@@ -1,6 +1,6 @@
 name: Harness
-# A pull request runs what protects its change once. main runs everything: the closed
-# stand is updated from its push run.
+# A pull request runs what protects its change once. main runs everything and then publishes
+# the image that production installs.
 on:
   push:
     branches: [main]
@@ -646,7 +646,6 @@ jobs:
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
       - run: python3 tests/release-contract.py
-      - run: python3 tests/preview-update.py
       - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
         with:
@@ -679,6 +678,33 @@ jobs:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .ci/checked
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
+      # The same script publishes on main. Here the registry is disposable.
+      - name: Проверить публикацию образа в одноразовом реестре
+        run: python3 tests/publish-image.py .ci/bundle .ci/checked/release/release-*.json
+  deploy:
+    needs: scope
+    if: needs.scope.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [contract, release, private, failure, late, interruption]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - if: matrix.scenario == 'contract'
+        run: python3 tests/deploy-contract.py
+      - name: Включить хранилище OCI-образов на временном runner
+        if: matrix.scenario != 'contract'
+        run: *configure-containerd
+      - name: Отрепетировать выпуск на копии рабочей установки
+        if: matrix.scenario != 'contract'
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: ./stand heavy -- python3 tests/deploy-stand.py "$SCENARIO"
   author-acceptance:
     needs: [scope, editorial, learning-video]
     if: needs.scope.outputs.heavy == 'true'
@@ -714,7 +740,7 @@ jobs:
   result:
     name: Harness
     if: always()
-    needs: [scope, code, interface, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, author-acceptance]
+    needs: [scope, code, interface, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -723,7 +749,7 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
           jq -e '
-            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "author-acceptance"] as $heavy
+            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "deploy", "author-acceptance"] as $heavy
             | .scope.outputs as $scope
             | def expected($run): if $run then "success" else "skipped" end;
               all($scope.documents, $scope.heavy; . == "true" or . == "false")
@@ -732,3 +758,51 @@ jobs:
                   if $job == "scope" then "success"
                   elif $heavy | index($job) then expected($scope.heavy == "true")
                   else expected($scope.documents != "true") end))' <<< "$RESULTS"
+  # Only a push to main gets here, after every job above. Nothing is built: this is the image
+  # that release and receive-release have started. A pull request never receives these permissions.
+  publish:
+    needs: [release, receive-release, result]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success' && needs.release.result == 'success' && needs.receive-release.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/kirillsachkov/author-platform
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Включить хранилище OCI-образов на временном runner
+        run: *configure-containerd
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ github.sha }}
+          path: .ci/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: .ci/checked
+      - name: Опубликовать проверенный образ под его digest
+        id: image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          python3 tools/publish_image.py .ci/bundle .ci/checked/release/release-*.json "$IMAGE" .ci/image >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+      # Production reads the digest from here while the package is closed for reading.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ github.sha }}
+          path: .ci/image/manifest.json
+          if-no-files-found: error

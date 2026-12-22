@@ -15,7 +15,7 @@ HEAVY = re.compile(
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/worker\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|import-release|library_rehearsal|preview-|previous-|release|reliability|scenario-|stand-"
+    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|reliability|scenario-|stand-"
     r"|test-callback|transfer|video-privacy).*")
 
 

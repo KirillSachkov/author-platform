@@ -58,7 +58,8 @@ class ScopeTest(unittest.TestCase):
                      "apps/telegram/bot.ts", "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
                      "packages/contracts/transfer.ts", "apps/server/transfer.ts", "apps/server/worker.ts",
                      "apps/server/modules/access/adapters/transfer.ts",
-                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py"):
+                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py",
+                     "tests/deploy-stand.py", "tests/deploy_fixture.py", "tests/publish-image.py", "tools/deploy_server.py"):
             with self.subTest(path):
                 self.assertEqual(self.files("apps/web/page.ts", path), {"documents": "false", "heavy": "true"})
 
