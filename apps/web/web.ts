@@ -159,6 +159,13 @@ const assets = new Map([
       "mist.css",
       "navigation-prototype.css",
       "overview.css",
+      "shell.css",
+      "frame.css",
+      "course.css",
+      "cards.css",
+      "sessions.css",
+      "home.css",
+      "material.css",
     ),
   ],
   [
@@ -211,9 +218,7 @@ function sendStatic(
 }
 
 const handleRequest: RequestListener = (req, res) => {
-  const render = () =>
-    localRequest.run(allowLocalRoles(req), () => serve(req, res));
-  render();
+  localRequest.run(allowLocalRoles(req), () => serve(req, res));
 };
 const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {

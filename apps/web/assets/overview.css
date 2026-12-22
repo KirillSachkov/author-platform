@@ -35,8 +35,6 @@
     transform 0.16s;
   line-height: 1.35;
 }
-.hp .ihead,
-.hp .ihead > span,
 .hp .ifocus,
 .hp .iline,
 .hp .irow,
@@ -47,23 +45,13 @@
   align-items: center;
   gap: 10px;
 }
-.hp .ihead,
 .hp .ilink {
   justify-content: space-between;
 }
-.hp .ihead {
-  font-size: 20px;
-  letter-spacing: -0.035em;
-  font-weight: 790;
-  line-height: 1.2;
-  margin-bottom: 16px;
-}
-.hp .ihead > span > svg,
 .hp .ilink,
 .hp .iline b {
   color: var(--acct);
 }
-.hp .ihead svg,
 .hp .irow svg,
 .hp .iprimary svg {
   flex: none;
@@ -235,11 +223,6 @@
     padding: 11px 6px;
     gap: 5px;
   }
-  .hp .ihead {
-    font-size: 17px;
-    letter-spacing: -0.03em;
-    margin-bottom: 10px;
-  }
   .hp .icopy strong {
     font-size: 15px;
   }
@@ -290,13 +273,6 @@
   border-radius: 23px;
   padding: 20px;
   box-shadow: var(--lift);
-}
-#islands .ihead {
-  margin-bottom: 12px;
-  font-size: 21px;
-}
-#islands .ihead > span svg {
-  display: none;
 }
 #islands .irow {
   border-radius: 0;
@@ -371,16 +347,8 @@
   #islands .i-study {
     padding: 16px;
   }
-  #islands .ihead {
-    font-size: 18px;
-  }
   #islands .isecond {
     padding-inline: 6px;
-  }
-}
-@media (max-width: 408px) {
-  #islands .ihead {
-    font-size: 16px;
   }
 }
 #islands .i-start summary {
@@ -389,11 +357,6 @@
 }
 #islands .steps .btn {
   min-height: 38px;
-}
-.hp .boardMid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 26px;
 }
 .hp .clubPanel {
   background: var(--card);
@@ -407,11 +370,9 @@
   align-content: start;
 }
 .hp .libHead,
-.hp .replayNav,
 .hp .libHead nav,
 .hp .libMark,
-.hp .libText small,
-.hp .replayNav button {
+.hp .libText small {
   display: flex;
   align-items: center;
 }
@@ -432,13 +393,6 @@
 .hp .clubPanel .ilink {
   gap: 6px;
 }
-.hp .boardMid .ihead {
-  height: 36px;
-}
-.hp .replayNav {
-  gap: 7px;
-}
-.hp .replayNav button,
 .hp .libMark {
   background: var(--card);
   border-radius: 50%;
@@ -447,7 +401,6 @@
   justify-content: center;
   box-shadow: 0 1px 5px #0001;
 }
-.hp .replayNav button:hover,
 .hp .libMark:hover {
   color: var(--acct);
 }
@@ -459,101 +412,6 @@
 .hp .replay {
   border-top: 1px solid var(--bd);
   padding-top: 22px;
-}
-.hp .airGrid {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 18px;
-}
-.hp .airPlan {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 18px;
-  border-radius: 20px;
-  padding: 21px;
-  text-align: left;
-  background: #262726;
-  color: #fff;
-}
-.hp .airTag,
-.hp .airDate {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 14px;
-  font-weight: 650;
-}
-.hp .airTag {
-  color: #ffb48e;
-}
-.hp .airDate {
-  width: 100%;
-  justify-content: space-between;
-}
-.hp .airPlan strong {
-  font-size: clamp(18px, 2.1cqw, 23px);
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-}
-.hp .airRecords .ishelf {
-  height: 100%;
-  gap: 18px;
-}
-.hp .airRecords .iposter > svg {
-  height: 100%;
-  width: 55%;
-  right: 5%;
-}
-.hp .airRecords .iposter i {
-  left: 10%;
-}
-.hp .airRecords .iposter {
-  aspect-ratio: 2.65;
-}
-.hp .airRecords .itile {
-  min-width: 0;
-}
-@container (width < 825px) {
-  .hp .airGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .hp .airPlan {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    padding: 16px;
-  }
-  .hp .airPlan strong {
-    font-size: 16px;
-  }
-}
-@container (width < 650px) {
-  .hp .airPlan {
-    display: flex;
-    align-items: start;
-    gap: 12px;
-  }
-  .hp .airRecords .ishelf {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .hp .airRecords .iposter {
-    aspect-ratio: 1.65;
-  }
-  .hp .airRecords .iposter i {
-    width: 28px;
-    height: 28px;
-  }
-  .hp .airRecords .iposter b {
-    font-size: 10px;
-    right: 5px;
-    bottom: 5px;
-  }
-  #islands .airRecords strong {
-    font-size: 14px;
-  }
 }
 .hp .libraryBlock {
   container-type: inline-size;
@@ -689,32 +547,9 @@
   overflow: hidden;
 }
 #islands .igrow,
-#islands .libText,
-#islands .airPlan {
+#islands .libText {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-#islands .airGrid > *:only-child {
-  grid-column: 1/-1;
-}
-@container (width >= 680px) {
-  .hp .airPlan:only-child {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    padding: 24px;
-  }
-  .hp .airGrid:has(.airPlan):has(.airRecords .itile:only-child) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .hp .airGrid:has(.airRecords .itile:only-child) .airPlan {
-    display: flex;
-    align-items: start;
-  }
-  .hp .airGrid:has(.airPlan) .airRecords .itile:only-child .iposter {
-    max-height: 160px;
-    width: 100%;
-  }
 }
 #islands .iactions > a:only-child {
   grid-column: 1/-1;
@@ -722,86 +557,9 @@
 #islands a {
   text-decoration: none;
 }
-#islands .airPlan,
 #islands .iprimary {
   color: white;
 }
-
-.hp .airRecords .ishelf:has(.itile:only-child) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.hp .airRecords:only-child .itile:only-child {
-  display: grid;
-  grid-template-columns: minmax(120px, 32%) minmax(0, 1fr);
-  align-items: center;
-  padding: 0;
-}
-.hp .airRecords:only-child .itile:only-child .icopy {
-  padding: clamp(14px, 2.4cqw, 26px);
-}
-.hp .airRecords:only-child .itile:only-child .iposter {
-  aspect-ratio: auto;
-  min-height: 110px;
-  height: 100%;
-}
-.hp .airRecords:only-child .itile:only-child .iposter i {
-  width: 26px;
-  height: 26px;
-}
-.hp .airRecords:only-child .itile:only-child .iposter b {
-  font-size: 10px;
-  bottom: 4px;
-  right: 4px;
-}
-
-.hp .watchReplay {
-  display: none;
-}
-@container (width >= 680px) {
-  .hp .airRecords:only-child .itile:only-child {
-    grid-template-columns: calc((100% - 12px) / 3) minmax(0, 1fr) auto;
-    padding-right: 24px;
-  }
-  .hp .airRecords:only-child .itile:only-child .iposter {
-    min-height: clamp(128px, 15cqw, 158px);
-  }
-  .hp .airRecords:only-child .itile:only-child .iposter i {
-    display: none;
-  }
-  .hp .airRecords:only-child .itile:only-child .iposter > svg {
-    width: 100%;
-    right: 0;
-    height: 85%;
-    top: 7.5%;
-  }
-  .hp .airRecords:only-child .itile:only-child .iposter b {
-    right: 10px;
-    bottom: 10px;
-    font-size: 12px;
-  }
-  #islands .airRecords:only-child .itile:only-child strong {
-    font-size: clamp(18px, 2.1cqw, 22px);
-    line-height: 1.28;
-  }
-  .hp .airRecords:only-child .itile:only-child .watchReplay {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    background: var(--sec);
-    color: var(--fg);
-    font-size: 15px;
-    font-weight: 730;
-    border-radius: 15px;
-    padding: 13px 20px;
-  }
-  .hp .airRecords .itile:hover .watchReplay {
-    color: var(--acct);
-  }
-}
-.hp .airRecords .itile .iposter.catalogue-art {aspect-ratio:16/9}
-#islands .airRecords .itile .iposter.catalogue-art > :is(img,svg) {width:100%;height:100%;object-fit:contain;inset:0;transform:none}
-.hp .i-courses .itile .iposter {aspect-ratio:16/7}
 #islands .libArt > :is(img,svg) {width:100%;height:100%;object-fit:contain;transform:none}
 
 #islands .clubPanel [hidden], #islands .clubPanel[hidden], #islands .clubPanel .ferr:empty {display:none}
@@ -863,32 +621,6 @@
     }
   }
 }
-
-/* The overview has its own horizontal section navigation. */
-@media (width >= 960px) {
-  .app.nv-top:has(#islands) {
-    --left: 0px;
-    --rail: 0px;
-  }
-  .app.app.app.nv-top:has(#islands) > .side {display:none}
-  .app.app.app.nv-top:has(#islands) > .main {margin-left:0}
-  .app.nv-top:has(#islands) .main > .section-tabs {
-    display:flex;
-    width:min(1100px, calc(100% - 52px));
-    margin:14px auto 0;
-    gap:4px;
-    flex:none;
-  }
-  .app:has(#islands) .section-tabs a {
-    padding:10px 16px;
-    font-weight:700;
-    font-size:15px;
-    color:var(--mfg);
-    border-radius:24px;
-  }
-  .app:has(#islands) .section-tabs a[aria-current] {background:var(--sec);color:var(--fg)}
-}
-.hp .boardTop {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .hp .ifocus {display:grid;grid-template-columns:42% minmax(0,1fr);gap:24px}
 .hp .ithumb {aspect-ratio:16/7;border-radius:14px;overflow:hidden}
 .hp .ithumb svg {display:block;width:100%;height:100%}
@@ -901,17 +633,6 @@
 #islands .iline {gap:12px;margin:0}
 #islands .iline b {color:var(--mfg);font:600 13px Manrope,sans-serif}
 .hp .imeter[style] {mask:repeating-linear-gradient(90deg,black 0 calc(var(--step) - 3px),transparent calc(var(--step) - 3px) var(--step))}
-.hp .i-courses .ishelf {grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
-.hp .i-courses .itile {
-  display:grid;
-  grid-template-columns:min(34%,180px) minmax(0,1fr);
-  gap:10px 16px;
-  padding:16px;
-  align-content:center;
-}
-.hp .i-courses .itile .iposter {grid-row:span 2;align-self:center;border-radius:13px}
-.hp .i-courses .itile .icopy {padding:0;align-self:end}
-.hp .i-courses .itile .iline {align-self:start}
 #islands .clubPanel {padding:6px 20px;gap:0}
 #islands .clubSteps {gap:0}
 #islands .clubRow {min-height:54px;grid-template-columns:20px minmax(0,1fr) auto}
@@ -925,7 +646,7 @@
   #islands .clubRow:nth-child(n+3) {border-top:1px solid var(--bd)}
   #islands .clubRow:last-child:nth-child(odd) {grid-column:1/-1;padding-right:0}
 }
-@container (width < 640px) {
+@container (width < 580px) {
   .hp .ifocus {grid-template-columns:30% minmax(0,1fr);gap:12px}
   .hp .igrow {display:contents}
   .hp .ithumb {border-radius:10px}
@@ -935,7 +656,5 @@
   .hp .igrow small strong,#islands .igrow .iline b {display:none}
   .hp .iactions a {flex:1;min-height:44px;padding:10px 5px;font-size:14px}
   .hp .iactions .iprimary {flex:1.18}
-  .hp .i-courses .itile {gap:10px 12px;padding:12px}
-  .hp .i-courses .itile .iposter {border-radius:9px}
   #islands .clubPanel {padding:5px 14px}
 }

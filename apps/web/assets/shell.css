@@ -1,0 +1,90 @@
+/* The reader's frame on a computer: one solid header, one column of sections, the page. */
+@media (width >= 960px) {
+  .app.nv-top:not(.solo) {
+    --head: 64px;
+    --rail: 248px;
+  }
+  .app.nv-top .ghead {
+    gap: 32px;
+    padding: 0 24px;
+    background: var(--card);
+    border-bottom: 1px solid var(--bd);
+  }
+  .app.app.nv-top .ghead .logo {
+    display: inline-flex;
+    margin-right: 14px;
+    padding: 0;
+    font-size: 21px;
+  }
+  /* The sections start where the page does. */
+  .gbrand {
+    min-width: calc(var(--rail) - 32px);
+  }
+  .gnav {
+    align-self: stretch;
+    gap: 4px;
+  }
+  .app .ghead .gnav .gitem {
+    position: relative;
+    align-self: stretch;
+    padding: 0 14px;
+    border-radius: 0;
+    font-size: 15px;
+    font-weight: 600;
+    background: none;
+  }
+  .app .ghead .gnav .gitem.on {
+    color: var(--fg);
+  }
+  .app .ghead .gnav .gitem.on::after {
+    content: "";
+    position: absolute;
+    inset: auto 14px -1px;
+    height: 2px;
+    background: var(--acct);
+  }
+  .app .ghead .gnav .gitem svg {
+    display: none;
+  }
+  .app .ghead .gside {
+    gap: 4px;
+  }
+  .app .ghead :is(.gthm, .gadm, .gcab) {
+    border-radius: 12px;
+  }
+  .app.app.app.nv-top > .side {
+    padding: 16px 12px 24px;
+    background: var(--card);
+    border-right: 1px solid var(--bd);
+  }
+  /* A page without sections of its own gives the whole width to its content. */
+  .app.app.app.nv-top:not(.ctx) > .side {
+    display: none;
+  }
+  .app.app.app.nv-top .side .fmi {
+    min-height: 42px;
+    padding: 4px 12px;
+    border-radius: 12px;
+    color: var(--mfg);
+    font-weight: 600;
+  }
+  .app.app.app.nv-top .side .fmi.on {
+    background: var(--sec);
+    color: var(--fg);
+    box-shadow: none;
+  }
+  .app.app.app.nv-top .side .fmi.on svg {
+    color: var(--acct);
+  }
+}
+@media (960px <= width < 1100px) {
+  .app.nv-top:not(.solo) {
+    --rail: 208px;
+  }
+  .app.nv-top .ghead {
+    gap: 12px;
+  }
+  .app .ghead .gnav .gitem {
+    padding: 0 10px;
+  }
+}

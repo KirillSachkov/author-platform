@@ -1,4 +1,4 @@
-import { currentCourse } from "./home-prototype.js";
+import { currentCourse } from "./home-blocks.js";
 import { welcomeSeen } from "./onboarding.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { communityView } from "../../packages/contracts/community.js";
@@ -8,7 +8,7 @@ import {
   libraryReply,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
-import { hiddenNews, readNews } from "./announcements-page.js";
+import { hiddenNews, openedNews, readNews } from "./announcements-page.js";
 import {
   canPreviewClub,
   homeRole,
@@ -32,9 +32,8 @@ async function api(path: string, cookie: string): Promise<unknown> {
 }
 export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie;
-  const tab = new URL(req.url ?? "/", "http://localhost").searchParams.get(
-    "tab",
-  );
+  const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+  const tab = query.get("tab");
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
@@ -114,7 +113,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     homePage({
       cabinet,
       programme,
-      news: news?.filter((n) => !hidden.has(n.id)).slice(0, 3) ?? null,
+      news: news?.filter((n) => !hidden.has(n.id)).slice(0, 6) ?? null,
       lives,
       cards: knowledge?.cards ?? null,
       files,
@@ -122,6 +121,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       authorClub,
       community,
       seen: welcomeSeen(cookie, "club"),
+      openedNews: openedNews(cookie),
       payment: paymentStrip(orders),
     }),
   );

@@ -1,3 +1,4 @@
+import { recordingIn, recordingSeconds } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
@@ -11,7 +12,9 @@ import {
   type Guide,
 } from "../../packages/contracts/club-guides.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
-import { livePage, liveRoute, courseLives, readLives } from "./live-page.js";
+import { courseLives, livePage, liveRoute, readLives } from "./live-page.js";
+import { recordingRoute } from "./live-parts.js";
+import { lessonPage, sessionPage } from "./material-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
 import { changedParts } from "./draft-programme.js";
 import {
@@ -33,9 +36,10 @@ import {
   newsKind,
   newsList,
   newsRoute,
+  openedNewsCookie,
 } from "./announcements-page.js";
 import { communityView } from "../../packages/contracts/community.js";
-import { knowledgePage, relatedRows } from "./knowledge-page.js";
+import { knowledgePage } from "./knowledge-page.js";
 import {
   backBar,
   cabinetOrNull,
@@ -50,8 +54,13 @@ import {
   type Section,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { programmePage, lessonPage, courseMaterials } from "./learner-page.js";
-import { courseCard, lessonsCount, courseInProgress } from "./course-cards.js";
+import { programmePage, courseMaterials } from "./learner-page.js";
+import {
+  courseRoute,
+  courseCard,
+  lessonsCount,
+  courseInProgress,
+} from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
@@ -417,15 +426,38 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         : null;
     const context = courseId ? await liveCourse(courseId) : undefined;
     const recorded = items.some((e) => e.materials.length);
+    const fromKnowledge = url.searchParams.get("from") === "knowledge";
+    const query = context
+      ? "?from=course"
+      : fromKnowledge
+        ? "?from=knowledge"
+        : "";
+    const back = context
+      ? courseRoute(context.programme.id) + "&tab=lives"
+      : liveRoute + (fromKnowledge ? "?from=knowledge" : "");
+    // A finished session opens as its recording.
+    const [recording, ...extra] = detail ? (event?.materials ?? []) : [];
+    if (recording && !extra.length) {
+      res.writeHead(303, { Location: recordingRoute(recording, back) }).end();
+      return;
+    }
+    const cards = byId(recorded ? await knowledgeCards(cookie) : []);
     res.end(
-      livePage(
-        items,
-        cabinet,
-        byId(recorded ? await knowledgeCards(cookie) : []),
-        detail,
-        url.searchParams.get("from") === "knowledge",
-        context,
-      ),
+      detail && event
+        ? sessionPage({
+            event,
+            cabinet,
+            back: {
+              label: context ? "К эфирам курса" : "К эфирам",
+              route: back,
+            },
+            context,
+            materials: event.materials.map((material) => ({
+              title: cards.get(material)?.title ?? "Материал",
+              route: recordingRoute(material, url.pathname + query),
+            })),
+          })
+        : livePage(items, cabinet, cards, fromKnowledge),
     );
     return;
   }
@@ -439,6 +471,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const items = newsList(await r.json());
     const [item] = items;
+    if (detail && item)
+      res.setHeader("Set-Cookie", openedNewsCookie(cookie, item.id));
     const q = url.searchParams.get("q") ?? "";
     const { cls, art, kicker } = newsKind(item ?? { link: null });
     res.end(
@@ -699,11 +733,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const group = community?.rows.find((c) => c.kind === "group");
     const cards =
       standalone && cabinet ? await knowledgeCards(cookie).catch(() => []) : [];
-    const related = fact?.topic
-      ? relatedRows(cards, material.id, fact.topic)
-      : "";
-    // A material of several courses does not guess one of them.
-    const courses = cards.find((c) => c.id === material.id)?.courses ?? [];
+    const card = cards.find((c) => c.id === material.id);
+    const recording = recordingIn(material);
+    // Outside a course the recording is the material, so it comes first.
+    const blocks =
+      standalone && recording
+        ? [recording, ...material.blocks.filter((b) => b !== recording)]
+        : material.blocks;
     const knowledgeNavigator =
       guide?.kind === "navigation" &&
       !guideCourse.success &&
@@ -727,7 +763,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         programme: reply.programme,
         cabinet,
         content: lessonContent(
-          material,
+          { ...material, blocks },
           standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons",
           reply.programme?.materials.find((m) => m.id === material.id)?.fact ??
             fact,
@@ -742,10 +778,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         fact,
         club: reply.club,
         received: reply.received[0],
-        related,
+        live: card?.live ?? false,
+        recording: recording && { seconds: recordingSeconds(recording.id) },
         source,
         sourceQuery,
-        course: courses.length === 1 ? courses[0] : undefined,
+        courses: card?.courses ?? [],
         discuss: group
           ? `<a class="discuss" href="${h(group.url ?? `/courses/${id}?published=1#community`)}"${group.url ? ' rel="noreferrer"' : ""}>${icon("discuss", 18)}Обсудить урок в группе курса</a>`
           : "",

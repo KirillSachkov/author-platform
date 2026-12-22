@@ -38,7 +38,6 @@ import { enrollmentNotice, enrollmentLabels } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
 import { readGuides } from "./guides-page.js";
-import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
@@ -54,7 +53,16 @@ import {
   type Offer,
 } from "./orders.js";
 
-type Tile = Parameters<typeof tiles>[0][number];
+interface Tile {
+  label: string;
+  route: string;
+  icon: string;
+  cls?: string;
+}
+function tiles(items: Tile[]) {
+  return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
+}
+
 type Sale = { title: string; amount: number; parts: Part[] };
 const scripts = ["/commerce.js"];
 const offerTermsUrl = z.url({ protocol: /^https$/ });

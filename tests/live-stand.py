@@ -121,7 +121,8 @@ try:
             mcp({"action":"record","id":event,"version":8,"materials":[mid]})
         finally:
             expect(200,"delegation/revoke",{},author)
-    assert "Смотреть запись" in page("/"+path+"/"+event,student)
+    # The address of a finished session opens its recording.
+    assert f'data-bookmark="{mid}"' in page("/"+path+"/"+event,student)
     expect(200,"lessons/"+mid,session=student)
     assert any(c["id"]==mid for c in expect(200,"courses/knowledge",session=student)[1]["cards"])
     for category in (False, True):

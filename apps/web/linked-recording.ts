@@ -40,6 +40,18 @@ export function matchesRecording(
     link.digest === createHash("sha256").update(source).digest("hex")
   );
 }
+// The recording a material carries, whichever publication it was indexed for.
+export const recordingIn = <
+  Block extends { id: string; body: { kind: string; text: string } },
+>(material: {
+  id: string;
+  blocks: Block[];
+}) =>
+  material.blocks.find(
+    ({ id, body }) =>
+      body.kind === "text" && matchesRecording(material.id, id, body.text),
+  );
+export const recordingSeconds = (block: string) => links[block]?.seconds;
 export function linkedRecording(
   material: string,
   block: string,

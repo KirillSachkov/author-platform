@@ -67,7 +67,9 @@ function features(page: Document) {
     if (
       src === "/cabinet-theme.js" ||
       src === "/cabinet.js" ||
-      src === "/navigation-prototype.js"
+      src === "/navigation-prototype.js" ||
+      // The role panel of a stand listens to the document.
+      src === "/local-roles.js"
     )
       continue;
     if (
@@ -177,6 +179,17 @@ document.addEventListener("click", (event) => {
   );
 });
 restoreModules();
+// The sidebar of a course opens at the lesson being read.
+function showLesson() {
+  const tree = document.querySelector(".nc-tree");
+  const row = tree?.querySelector(".here") ?? tree?.querySelector(".now");
+  if (!tree || !row) return;
+  const box = tree.getBoundingClientRect();
+  const at = row.getBoundingClientRect();
+  if (at.top < box.top || at.bottom > box.bottom)
+    tree.scrollTop += at.top - box.top - box.height / 3;
+}
+showLesson();
 export function linkDirection(anchor: HTMLAnchorElement) {
   if (anchor.hasAttribute("data-back")) return "bwd";
   return anchor.closest(
@@ -377,6 +390,7 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       patchChrome(header, newHeader);
       updateLinks(document.querySelector(".nav")!, page.querySelector(".nav")!);
       syncRegion(page, ".side", container);
+      showLesson();
       syncRegion(
         page,
         ".main > .section-tabs",

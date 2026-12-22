@@ -18,9 +18,14 @@ export function allowLocalRoles(req: IncomingMessage) {
   );
 }
 
-export function rolePanel(current: LocalRole) {
+// The panel stands wherever the page has a free corner, so one page may hold it twice:
+// styles show the copy that fits the window.
+export function rolePanel(
+  current: LocalRole,
+  place: "header" | "menu" | "sidebar" | "footer" | "corner",
+) {
   if (!localRequest.getStore()) return "";
   const choice = (role: LocalRole, label: string) =>
     `<button type="button" data-local-role="${role}" aria-pressed="${role === current}">${label}</button>`;
-  return `<div class="local-roles" role="group" aria-label="Роль на локальном стенде" data-role-path="${localRolePath}"><span>Локальный стенд</span><div>${choice("guest", "Гость")}${choice("buyer", "Ученик")}${choice("author", "Автор")}</div></div><script type="module" src="/local-roles.js"></script>`;
+  return `<div class="local-roles in-${place}" role="group" aria-label="Роль на локальном стенде" data-role-path="${localRolePath}">${choice("guest", "Гость")}${choice("buyer", "Ученик")}${choice("author", "Автор")}</div><script type="module" src="/local-roles.js"></script>`;
 }

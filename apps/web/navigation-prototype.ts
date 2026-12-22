@@ -1,4 +1,4 @@
-export {};
+import { foldCodes } from "./video-time.js";
 function openStory(index: number) {
   const cards = document.querySelectorAll<HTMLElement>(".story");
   const card = cards[index];
@@ -106,21 +106,13 @@ document.addEventListener(
 // Keep the original links and action elements so their routing and handlers survive.
 function mountPageHeading() {
   const main = document.querySelector(".app:not(.solo) > .main");
-  const title = main?.querySelector<HTMLElement>(
-    ".view :is(.page,.lpad) h1.h1",
-  );
-  if (
-    !main ||
-    !title ||
-    title.closest(".course-summary,.object-heading,.authw,.pform,.pstat")
-  )
+  const title = main?.querySelector<HTMLElement>(".view .page h1.h1");
+  if (!main || !title || title.closest(".object-heading,.authw,.pform,.pstat"))
     return;
   const source =
-    main.querySelector(".course-path,.lhead") ??
+    main.querySelector(".course-path") ??
     main.querySelector(":scope > .bars > .cbar");
-  const back =
-    source?.querySelector<HTMLAnchorElement>("a.tosrc[data-back]") ??
-    source?.querySelector<HTMLAnchorElement>("a[data-back]");
+  const back = source?.querySelector<HTMLAnchorElement>("a[data-back]");
   if (!source || !back) return;
   const heading = document.createElement("div");
   heading.className = "object-heading";
@@ -133,22 +125,7 @@ function mountPageHeading() {
   back.replaceChildren(...back.querySelectorAll("svg"));
   back.className = "object-back";
   heading.append(back, title);
-  if (source.matches(".lhead")) {
-    main.querySelectorAll(".lbar .tocourse").forEach((link) => link.remove());
-    if (main.querySelector(".lesson-course"))
-      source.querySelector(".tocourse")?.remove();
-    const programme = main.querySelector(".lbar .lpr");
-    if (programme) {
-      programme.setAttribute("aria-label", "Программа курса");
-      heading.append(programme);
-    }
-    const actions = main.querySelector(".lpad .acts:not(.end)");
-    if (actions) heading.after(actions);
-  } else {
-    heading.append(...source.children);
-  }
-  const save = title.closest(".reading")?.querySelector(".savebtn");
-  if (save) heading.append(save);
+  heading.append(...source.children);
   const menu = document.querySelector(".ghead .mobile-menu");
   if (menu) heading.append(menu.cloneNode(true));
   if (!source.childElementCount) source.remove();
@@ -156,18 +133,10 @@ function mountPageHeading() {
 function mountLibrary() {
   if (originPage?.lesson === location.pathname) {
     const origin = originPage;
-    for (const link of document.querySelectorAll<HTMLAnchorElement>(
-      ".lhead .tocourse, .bars .cbar .back-link",
-    )) {
-      const back =
-        link.classList.contains("tocourse") &&
-        !document.querySelector(".lesson-course")
-          ? (link.cloneNode(true) as HTMLAnchorElement)
-          : link;
-      if (back !== link) link.before(back);
-      back.setAttribute("data-return", "");
+    const back = document.querySelector<HTMLAnchorElement>(".acts .bk");
+    if (back) {
       back.href = origin.url;
-      back.replaceChildren(...back.querySelectorAll("svg"), origin.label);
+      back.title = origin.label;
       back.onclick = (e) => {
         if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
           e.preventDefault();
@@ -608,6 +577,8 @@ function mountRecordings(prose: Element) {
       current?.setAttribute("aria-current", "time");
       active = current;
     }
+    const codes = section.querySelector("nav");
+    if (codes) foldCodes(codes);
     video.ontimeupdate = () => highlight(video.currentTime);
     for (const button of chapters) {
       button.onclick = () => {

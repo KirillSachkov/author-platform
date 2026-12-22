@@ -1,4 +1,4 @@
-import { clock } from "./video-time.js";
+import { clock, foldCodes } from "./video-time.js";
 import { sdk } from "./kinescope-player.js";
 import {
   playbackReply,
@@ -189,13 +189,16 @@ async function mount(
     });
     if (chapters.length) {
       const nav = document.createElement("nav");
-      nav.className = "chips";
-      nav.setAttribute("aria-label", "Главы видео");
+      nav.className = "timecodes";
+      nav.setAttribute("aria-label", "Таймкоды");
       for (const chapter of chapters) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "btn sm sec";
-        button.textContent = clock(chapter.position) + " · " + chapter.title;
+        const time = document.createElement("time");
+        time.textContent = clock(chapter.position);
+        const title = document.createElement("span");
+        title.textContent = chapter.title;
+        button.append(time, title);
         button.onclick = async () => {
           try {
             await player.seekTo(chapter.position);
@@ -206,6 +209,7 @@ async function mount(
         };
         nav.append(button);
       }
+      foldCodes(nav);
       section.append(nav);
       listeners.signal.addEventListener("abort", () => nav.remove(), {
         once: true,

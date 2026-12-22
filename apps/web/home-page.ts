@@ -1,38 +1,47 @@
 import { fallbackCover } from "./catalogue-cover.js";
-import { byLastVisit, homePrototype } from "./home-prototype.js";
+import { cover, ring } from "./course-art.js";
+import {
+  nearest,
+  posterTile,
+  recordedOf,
+  recordingTile,
+  tiles,
+} from "./event-tile.js";
+import {
+  byLastVisit,
+  club,
+  currentCourse,
+  library,
+  stories,
+  study,
+} from "./home-blocks.js";
+import { liveRoute } from "./live-parts.js";
 import { type HomeData, communityLink } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { newsBoard } from "./announcements-page.js";
 import {
   cabinetPage,
   hero,
+  homeRole,
   isMember,
   personalMenu,
-  sectionHead,
+  progressOf,
 } from "./cabinet-shell.js";
 import {
   courseCard,
+  courseMeta,
+  courseRoute,
   lead,
   previewTile,
   materialCard,
   row,
 } from "./course-cards.js";
-import { icon } from "./graphics.js";
+import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 const failed = (text: string, route = "/") =>
   `<div class="errcard" role="status"><div class="bt">${text}</div><a class="btn btn-pri" href="${h(route)}">Повторить</a></div>`;
 
-interface Tile {
-  label: string;
-  route: string;
-  icon: string;
-  cls?: string;
-}
-export function tiles(items: Tile[]) {
-  return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
-}
 function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
   const own = (data.cards ?? [])
     .filter((c) => c.saved || c.received.length)
@@ -98,35 +107,83 @@ export function personalHomePage(
     body: `<div class="page personal-home${materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
+const block = (title: string, route: string, body: string, more = "Все") =>
+  body
+    ? `<section class="nh-block"><div class="nh-head"><h2>${title}</h2><a class="ilink" href="${route}">${more} ${icon("chevron", 16)}</a></div>${body}</section>`
+    : "";
+// The lesson, the news, sessions and materials on the left. What changes rarely,
+// the other courses and the club, stays on the right.
+function columns(data: HomeData, errors: string, chats: string) {
+  const { cabinet, community } = data;
+  const lives = data.lives ?? [];
+  const event = nearest(lives);
+  const cards = new Map(data.cards?.map((c) => [c.id, c]));
+  // The session on the page is not announced a second time.
+  const news = (data.news ?? []).filter(
+    (n) => !event || n.link !== `${liveRoute}/${event.id}`,
+  );
+  const sessions = [
+    ...(event ? [posterTile(event)] : []),
+    ...recordedOf(lives, cards).map((r) => recordingTile(r)),
+  ].slice(0, 3);
+  const current = currentCourse(cabinet.courses);
+  const others = cabinet.courses
+    .filter((c) => c.id !== current?.id)
+    .toSorted(byLastVisit)
+    .slice(0, 3)
+    .map((c) => {
+      const { pct } = progressOf(c);
+      return `<a class="nh-row" href="${courseRoute(c.id)}"><span class="nh-thumb">${cover(c.cover)}</span><span><b>${h(c.title)}</b><small>${courseMeta(c)}</small></span>${ring(pct, pct + "%")}</a>`;
+    });
+  // Unfinished first steps lead, a settled member sees the club itself.
+  const settled =
+    !community ||
+    (community.linked && community.rows.some((c) => c.state === "member"));
+  const side = [
+    block(
+      "Другие курсы",
+      "/?tab=courses",
+      others.length ? `<div class="nh-rows">${others.join("")}</div>` : "",
+    ),
+    block(
+      settled ? "Клуб" : "С чего начать",
+      "/club",
+      club(data),
+      "Открыть клуб",
+    ),
+    chats,
+  ].join("");
+  const main = [
+    study(data),
+    stories(news, data.openedNews),
+    block("Эфиры", liveRoute, sessions.length ? tiles(sessions) : ""),
+    library(data),
+    errors ? `<div class="nh-errors">${errors}</div>` : "",
+  ].join("");
+  if (!main) return side;
+  return `<div class="nh-cols${side ? "" : " one"}"><div class="nh-main">${main}</div>${side ? `<div class="nh-side">${side}</div>` : ""}</div>`;
+}
 // Home uses the reader's existing routes. No local role is required.
 export function homePage(data: HomeData) {
-  const member = isMember(data.cabinet);
-  const { cabinet, community, lives, cards, news } = data;
-  const heading = (name: string, route: string) =>
-    sectionHead(name, { label: "Все", route });
-  const notices = news?.length
-    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
-    : "";
+  const { cabinet, community } = data;
   const errors = [
     !community && failed("Не удалось загрузить сообщества"),
-    !news && failed("Не удалось загрузить объявления"),
-    !cards && failed("Не удалось загрузить материалы"),
+    !data.news && failed("Не удалось загрузить объявления"),
+    !data.cards && failed("Не удалось загрузить материалы"),
     !data.files && failed("Не удалось загрузить полученные файлы"),
-    !lives && failed("Не удалось загрузить эфиры"),
+    !data.lives && failed("Не удалось загрузить эфиры"),
   ]
     .filter(Boolean)
     .join("");
+  const body =
+    columns(data, errors, isMember(cabinet) ? "" : communityLinks(community)) ||
+    `<div class="emptycard nh-empty"><span class="iposter">${artwork("cover-first")}</span><div><b>Здесь появятся твои курсы и материалы</b><a class="iprimary" href="/courses">Посмотреть курсы</a></div></div>`;
   return cabinetPage({
     title: "Главная",
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: homePrototype(data, {
-      notices,
-      errors,
-      community: member ? "" : communityLinks(community),
-      renewal: renewal(cabinet),
-    }),
-    scripts: ["/home.js", "/live.js", "/knowledge.js", "/community.js"],
+    body: `<div class="day-page hp nh" id="islands" data-home="dashboard" data-home-role="${homeRole(cabinet)}"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${renewal(cabinet)}${body}</div>`,
+    scripts: ["/home.js", "/knowledge.js", "/community.js"],
   });
 }
