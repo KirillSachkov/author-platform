@@ -3,7 +3,7 @@ import json
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 
 class Feed(HTMLParser):
@@ -117,7 +117,7 @@ def record_library(page, base, library, directory, active):
     page.goto(base + "/courses/library")
     search = page.get_by_role("searchbox", name="Поиск материалов")
     search.fill("СВЕТ")
-    page.wait_for_function("new URL(location.href).searchParams.get('q') === 'СВЕТ'")
+    page.wait_for_url(lambda url: parse_qs(urlparse(url).query).get("q") == ["СВЕТ"])
     cards = page.locator("#materials .kc")
     expect(cards).to_have_count(library["searchResults"])
     check_cards(page.content(), expected_cards(library, active))
