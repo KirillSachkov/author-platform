@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-LINK = re.compile(r"\]\((?!https?:|mailto:|tel:)([^)\s]+)\)")
-FENCE = re.compile(r"^```.*?^```", re.M | re.S)
+LINK = re.compile(r"""\]\(<?(?!https?:|mailto:|tel:)([^)\s>]+)>?(?:\s+["'][^)]*["'])?\)""")
+FENCE = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
 CODE = re.compile(r"`[^`\n]*`")
 
 

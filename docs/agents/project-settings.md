@@ -30,8 +30,8 @@ One required result named `Harness` sums up the jobs.
 | When | Jobs |
 | --- | --- |
 | Pull request with Markdown only | Installed skills, links, choice of route |
-| Pull request with code | Types, lint, format, boundaries, unit tests, browser test, screens before and after, all scenarios of access, content, bot, money and video on PostgreSQL |
-| main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, transfer rehearsals and owner acceptance reports |
+| Pull request with code | Types, lint, format, boundaries, unit tests, browser test, screens before and after, all scenarios of access, content, course migration, bot, money and video on PostgreSQL |
+| main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, club transfer, previous bot compatibility and owner acceptance reports |
 
 `tools/checks/scope.py` makes the choice by changed paths. Extend it when a new path
 belongs to the last row. Reports are uploaded on failure and on the last row. After a
@@ -45,7 +45,7 @@ Name the chosen route in the PR.
 | Route | Change | Before merge |
 | --- | --- | --- |
 | Documents | Markdown that people read: designs, research, runbooks | Read the diff yourself. Harness checks the links |
-| Layout | Spacing, size, colour, order, wording and responsive behaviour in `apps/web` | One reviewer reads the diff and opens `screens/index.html` from the `interface` artifact. Every changed picture must be intended. Open an affected screen missing from that set on a phone and a desktop width yourself |
+| Layout | Spacing, size, colour, order, wording and responsive behaviour in `apps/web` | One reviewer reads the diff and opens `screens/index.html` from the `interface` artifact. Every changed picture must be intended. Open an affected screen that is missing there on a phone and a desktop width yourself |
 | Full | Everything else | Independent review. For key journeys and user-visible changes an independent verifier checks the built application |
 
 These always take the full route, however small: money, prices, offers and legal
