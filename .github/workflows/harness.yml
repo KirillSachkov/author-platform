@@ -506,18 +506,26 @@ jobs:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lifecycle, data-load]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - run: python3 tests/stand-recovery.py
-      - run: python3 tests/stand-data.py
-      - run: python3 tests/test-callback-origin.py
+      - name: Проверить управление стендом и правила копии данных
+        if: matrix.part == 'lifecycle'
+        run: |
+          python3 tests/stand-recovery.py
+          python3 tests/stand-data.py
+          python3 tests/test-callback-origin.py
+          ./stand heavy -- python3 tests/stand-lifecycle.py
       - name: Загрузить синтетическую копию данных в стенд
+        if: matrix.part == 'data-load'
         run: ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/stand-data-load.py && ./stand clean --light'
-      - run: ./stand heavy -- python3 tests/stand-lifecycle.py
   rehearsal:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
