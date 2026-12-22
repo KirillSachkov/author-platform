@@ -8,7 +8,7 @@ Write to people in Russian: replies, issues, specs, PRs and reports. Write agent
 
 ## Agent skills
 
-Use the project-local Agent Kit skills from the manifest. For design discovery use Wayfinder and grill-with-docs.
+Use the skills in `.agents/skills`; the Agent Kit ones are unmodified copies. For design discovery use Wayfinder and grill-with-docs.
 - GitHub Issues and decision maps: docs/agents/issue-tracker.md.
 - Implementation ticket labels: docs/agents/triage-labels.md.
 - Domain language and decisions: docs/agents/domain.md.
@@ -25,7 +25,7 @@ For each implementation ticket, check whether `inside-platform` already covers t
 ## Project rules
 
 Keep open questions distinct from accepted decisions. Implementation requires a subsequent assignment.
-Use synthetic people, purchases, lessons and media in public examples, tests and evidence. Keep private content, account records and credentials in their designated stores. The README documents the pinned harness check.
+Use synthetic people, purchases, lessons and media in public examples, tests and evidence. Keep private content, account records and credentials in their designated stores.
 
 ## Task completion
 
