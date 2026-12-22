@@ -54,7 +54,7 @@ try:
     assert progress["done"] == 7 and progress["completedAt"] is None
     assert progress["resume"]["id"] == lessons[2]["materialId"]
     last_page = html("/"+eighth)
-    assert "К пропущенному уроку · Урок 3" in last_page and "7 из 8 пройдено" in html("/"+route+"?published=1")
+    assert "К пропущенному уроку · Урок 3" in last_page and "Изучено 7 из 8" in html("/"+route+"?published=1")
     assert "Продолжить</a>" in html("/")
     mark(2)
     first = read()["progress"]

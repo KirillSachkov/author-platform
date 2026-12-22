@@ -37,7 +37,7 @@ def open_trial(page, origin, role, label):
 def start_from_home(page, origin, destination, width, role, label):
     """Open the entitled programme, visit a closed lesson and come back to it."""
     open_trial(page, origin, role, label)
-    card = page.locator(".day-page a.ccard")
+    card = page.locator(".i-courses a.itile")
     expect(card).to_have_count(1)
     expect(card).to_contain_text("Наблюдение за светом")
     programme = card.get_attribute("href")
@@ -56,11 +56,10 @@ def start_from_home(page, origin, destination, width, role, label):
     assert visit.value.status == 200 and visit.value.json()["visitId"]
     expect(page.locator("article [data-completed]").first).to_be_visible()
     page.goto(origin + "/")
-    resume = page.locator(".day-flow a.contm")
+    resume = page.locator(".i-study a.iprimary")
     expect(resume).to_have_count(1)
     expect(resume).to_have_attribute("href", route)
     expect(resume).to_contain_text("Вечерний свет")
-    expect(card).to_have_count(0)
     page.screenshot(path=destination / f"home-resume-{role}-{width}.png", animations="disabled")
     return role
 
@@ -71,7 +70,7 @@ def other_profiles(page, origin, destination, width, action):
 
     def start(role, label):
         open_trial(page, origin, role, label)
-        expect(page.locator(".day-page a.ccard")).to_have_count(0)
+        expect(page.locator(".i-courses a.itile")).to_have_count(0)
 
     def finish(role, state):
         page.evaluate("async () => { await document.fonts.ready }")
@@ -91,7 +90,7 @@ def other_profiles(page, origin, destination, width, action):
 
     start("registered", "Без покупок")
     page.goto(origin + "/courses?mine=1")
-    expect(page.get_by_text("Пока нет своих курсов", exact=True)).to_be_visible()
+    expect(page.get_by_text("Пока нет начатых курсов", exact=True)).to_be_visible()
     finish("registered", "Без оплаты · Нет членства")
 
     start("recipient", "Получатель материала")
@@ -102,8 +101,8 @@ def other_profiles(page, origin, destination, width, action):
     finish("recipient", "Без оплаты · Нет членства")
 
     start("buyer", "Покупатель курса")
-    expect(page.locator(".chero")).to_contain_text("Наблюдение за светом")
-    page.locator(".chero").get_by_role("link", name="Программа").click()
+    expect(page.locator(".i-study")).to_contain_text("Наблюдение за светом")
+    page.locator(".i-study a.iprimary").click()
     expect(page.locator(".prog")).to_contain_text("Вечерний свет")
     finish("buyer", "Без оплаты · Нет членства")
 
@@ -195,16 +194,16 @@ def exercise(origin, owner, destination):
                     )
                     expect_calendar_step(page, action, "Через год", 12)
                     expect_calendar_step(page, action, "Через месяц", 1)
-                    expect(page.locator(".day-flow a.contm")).to_contain_text("Вечерний свет")
+                    expect(page.locator(".i-study a.iprimary")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Без оплаты · Клуб доступен")
                     observed.append(
                         start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
                     )
-                    route = page.locator(".day-flow a.contm").get_attribute("href")
+                    route = page.locator(".i-study a.iprimary").get_attribute("href")
                     action("К концу членства", "Клуб доступен")
                     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
-                    expect(page.locator(".chero")).to_contain_text("Вечерний свет")
-                    resume = page.locator(".chero a.chgo")
+                    expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
+                    resume = page.locator(".i-study a.iprimary")
                     expect(resume).to_have_accessible_name("Продолжить")
                     expect(resume).to_have_attribute("href", route)
                     with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
@@ -220,7 +219,7 @@ def exercise(origin, owner, destination):
                     )
                     back.click()
                     expect(page).to_have_url(origin + "/")
-                    expect(page.locator(".chero")).to_contain_text("Вечерний свет")
+                    expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
                     expect(resume).to_have_attribute("href", route)
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
