@@ -8,6 +8,7 @@
 !docs/design/feature-checks/
 !docs/design/feature-checks/*.json
 !tools/
+!tools/migrate.sh
 !tools/scenarios/
 !tools/scenarios/*.mjs
 

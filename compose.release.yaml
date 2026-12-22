@@ -13,10 +13,6 @@ services:
     build:
       labels:
         org.opencontainers.image.revision: ${REVISION:?}
-  telegram:
-    build:
-      labels:
-        org.opencontainers.image.revision: ${REVISION:?}
   web:
     ports: !reset []
     user: "${RELEASE_UID:?}:${RELEASE_GID:?}"
