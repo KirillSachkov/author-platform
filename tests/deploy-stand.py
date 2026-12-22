@@ -122,7 +122,8 @@ class Rehearsal:
         self.compose_text = (self.server / "compose.yaml").read_bytes()
         # The services never pull, so a clean computer has to receive these images first.
         for image in (self.postgres, self.mailpit):
-            self.run("docker", "pull", "-q", image)
+            if self.run("docker", "image", "inspect", image, check=False).returncode:
+                self.run("docker", "pull", "-q", image)
         self.run("docker", "compose", "up", "-d", "--wait", "postgres", "mailpit")
         modules = self.checkout / "apps/server/modules"
         self.run("docker", "run", "--rm", "--network", f"container:{self.project}-postgres-1", "-e", "PGHOST=127.0.0.1", "-e", "PGUSER=platform",
@@ -374,25 +375,23 @@ def scenario_interruption(case):
         assert "уже идёт выпуск" in case.deploy("rollback", ok=False)
     wait_idle(case)
     case.verify(first, MARKER + " updated", 1)
-    second = case.publish("Synthetic killed release", UPDATE + "SELECT pg_sleep(5);\n")
-    with watching(case, "Копия базы сохранена") as process:
-        os.kill(int((case.server / "releases/lock").read_text()), signal.SIGKILL)
-        process.wait()
+    # Slow only in the real database: the way back has to begin while this migration still works.
+    second = case.publish("Synthetic killed release", UPDATE + "SELECT pg_sleep(CASE current_database() WHEN 'platform' THEN 15 ELSE 0 END);\n")
+    volume = kill_while_migrating(case)
     assert set(case.containers()) & set(SERVICES) == set(), "Вход должен быть закрыт"
     wait_idle(case)
     assert "Незавершённый выпуск: " + second[:8] in case.deploy("status")
     assert "незавершённый" in case.deploy("plan", ok=False)
     text = case.deploy("apply")
     assert "База возвращена" in text and "Работает версия " + second[:8] in text, text
+    assert case.run("docker", "volume", "inspect", volume, check=False).returncode, "Остался том прерванной миграции"
     case.verify(second, MARKER + " updated updated", 2)
 
 
 def interrupted(case, message):
     """The host script dies while the database is being changed. The entrance stays closed."""
     sha = case.publish(message, UPDATE + "SELECT pg_sleep(4);\n")
-    with watching(case, "Копия базы сохранена") as process:
-        os.kill(int((case.server / "releases/lock").read_text()), signal.SIGKILL)
-        process.wait()
+    kill_while_migrating(case)
     wait_idle(case)
     return sha
 
@@ -410,8 +409,8 @@ def scenario_reopened(case):
         assert case.processes() == working, "Работающий сайт нельзя останавливать до выбора"
     assert case.psql("SELECT title FROM stand.samples") == "written-by-learner"
     case.deploy("rollback", "--keep-data")
-    # The interrupted migration had time to finish: its own transaction is complete.
-    case.verify(None, "written-by-learner", int(case.psql("SELECT count(*) FROM platform_migrations WHERE name LIKE 'stand/migrations/9%'")))
+    # The learner's write waited for the interrupted migration, so that one is complete.
+    case.verify(None, "written-by-learner", 1)
     assert "Незавершённый выпуск: нет" in case.deploy("status")
     before = case.psql("SELECT count(*) FROM platform_migrations")
     interrupted(case, "Synthetic second killed release")
@@ -523,6 +522,21 @@ def watching(case, line):
         else:
             raise AssertionError("".join(seen))
         yield process
+
+
+def kill_while_migrating(case):
+    """Kill the host script when the migration already works in the real database. Return the volume of its container."""
+    with watching(case, "Копия базы сохранена") as process:
+        while case.psql("SELECT count(*) FROM pg_stat_activity WHERE datname = 'platform' AND wait_event = 'PgSleep'") != "1":
+            assert process.poll() is None
+            time.sleep(0.1)
+        volume = case.run("docker", "inspect", "--format", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}',
+                          case.project + "-release-migrate").stdout.strip()
+        assert volume
+        # With its Docker client, which would otherwise hold the lock until the migration ends. The container works on.
+        os.killpg(int((case.server / "releases/lock").read_text()), signal.SIGKILL)
+        process.wait()
+    return volume
 
 
 def wait_idle(case):

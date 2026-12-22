@@ -383,7 +383,7 @@ class Host:
 
     def remove_helpers(self):
         for helper in ("files", "migrate"):
-            self.run("docker", "rm", "-f", f"{self.project}-release-{helper}", check=False)
+            self.run("docker", "rm", "-fv", f"{self.project}-release-{helper}", check=False)
 
     def migrate(self, directory, database):
         """migrate.sh and the migrations come from the image itself. PostgreSQL trusts its own loopback."""
