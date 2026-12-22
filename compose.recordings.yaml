@@ -1,0 +1,12 @@
+# A stand with a copy of source data shows a stand-in for every linked recording.
+services:
+  web:
+    environment:
+      STAND_RECORDING_DIR: /var/lib/recordings
+      STAND_RECORDING_LINKS: ${STAND_RECORDING_LINKS:?}
+    volumes:
+      - type: bind
+        source: ${STAND_RECORDING_FILES:?}
+        target: /var/lib/recordings
+        read_only: true
+        bind: {create_host_path: false}

@@ -156,6 +156,10 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
         env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
                    SMTP_FILE_REVISION=binding["version"])
         command.extend(["-f", "compose.smtp.yaml"])
+    if recordings := (state.get("data") or {}).get("recordings"):
+        from tools import stand_data
+        env.update(stand_data.recording_environment(state, recordings))
+        command.extend(["-f", "compose.recordings.yaml"])
     if binding := state.get("telegram"):
         env.update(TELEGRAM_PRIVATE_FILE=binding["path"], TELEGRAM_FILE_OWNER=binding["owner"],
                    TELEGRAM_FILE_REVISION=binding["version"], TELEGRAM_ID=binding["id"],

@@ -22,6 +22,9 @@ AUTHOR = "author@studio.example"
 # Synthetic people. None of these values may survive in a copy.
 PERSONAL = ("anna@people.example", "boris@people.example", "Анна", "Борис", "7312345678", "7387654321",
             "+79990001122", "0000111122", "rebill-secret", "session-secret", "4242")
+BLOCK, LESSON = "00000000-0000-4000-8000-0000000000e2", "00000000-0000-4000-8000-0000000000e1"
+LINKS = {BLOCK: dict(material=LESSON, digest="a" * 64, seconds=5400, internal="not for a copy",
+                     url="https://school.example/lesson?token=hidden", chapters=[dict(start=4200, title="Итоги")])}
 SEED = """
 INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES
  ('owner','Автор школы','author@studio.example',true,'2026-01-01',now()),
@@ -96,12 +99,14 @@ class StandData(unittest.TestCase):
         objects = self.home / "objects/material"
         objects.mkdir(parents=True)
         (objects / "picture").write_bytes(b"synthetic image")
+        (self.home / "links.json").write_text(json.dumps(LINKS))
         ssh = self.home / "ssh"
         ssh.write_text(f"""#!/bin/sh
 for remote; do :; done
 echo "$remote" >> '{self.home}/remote.log'
 case "$remote" in
   *REVISION*) echo {REVISION} ;;
+  *RECORDING_LINKS*) cat '{self.home}/links.json' ;;
   *pg_dump*) [ -z "$BROKEN_DUMP" ] || {{ docker exec {SOURCE} pg_dump -U platform -Fc platform | head -c 9000; exit 1; }}
     docker exec {SOURCE} pg_dump -U platform -Fc platform ;;
   *tar*) tar -C '{self.home}/objects' -cf - . ;;
@@ -157,13 +162,41 @@ esac
         self.assertEqual(remote, [
             "cd /srv/school && docker compose exec -T api printenv REVISION",
             "cd /srv/school && docker compose exec -T postgres pg_dump -U platform -d platform -Fc",
-            "tar -C /srv/school/objects -cf - ."])
+            "tar -C /srv/school/objects -cf - .",
+            "cd /srv/school && docker compose exec -T web sh -c 'printenv STAND_RECORDING_LINKS || :'"])
         for path in [self.cache, *self.cache.rglob("*")]:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600, path)
         first = self.copy()
         self.run_stand("data-pull")
         self.assertNotEqual(first, self.copy())
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()), sorted([self.copy().name, "current.json"]))
+
+    def test_copy_lists_recordings_without_their_files(self):
+        self.run_stand("data-pull")
+        copy = self.copy()
+        self.assertEqual(json.loads((copy / "recordings.json").read_text()), {BLOCK: dict(
+            material=LESSON, digest="a" * 64, seconds=5400, url="https://school.example/lesson",
+            chapters=[dict(start=4200, title="Итоги")])})
+        (copy / "recordings.json").write_text("{}")
+        with self.assertRaisesRegex(SystemExit, "повреждена"):
+            self.run_stand("data-load", light=True)
+
+    def test_source_without_recordings(self):
+        (self.home / "links.json").write_text("")
+        self.run_stand("data-pull")
+        self.assertFalse((self.copy() / "recordings.json").exists())
+        (self.home / "links.json").write_text('{"not-a-block": {}}')
+        before = self.copy()
+        with self.assertRaisesRegex(SystemExit, "записей") as refusal:
+            self.run_stand("data-pull")
+        self.assertNotIn("not-a-block", str(refusal.exception))
+        self.assertEqual(self.copy(), before)
+
+    def test_lack_of_memory_is_named(self):
+        from tools import stand_data
+        with patch.object(stand_data, "SCRATCH_MEMORY", "70m"), self.assertRaisesRegex(SystemExit, "памяти"):
+            self.run_stand("data-pull")
+        self.assertFalse((self.cache / "current.json").exists())
 
     def test_failed_pull_keeps_the_previous_copy(self):
         self.run_stand("data-pull")

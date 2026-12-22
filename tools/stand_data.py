@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import time
+from urllib.parse import urlsplit
 
 from tools import backup
 from tools.stand_data_rules import (BOT, CONTENT, EMAIL, JOURNAL_KEYS, KEEP, KEPT, PAYMENT, REMOVED_ROWS, SUBJECT,
@@ -30,6 +31,9 @@ STAND_IN = "copy.example.test"
 SAFE_TYPES = {"uuid", "timestamp with time zone", "boolean", "integer", "smallint", "date", "double precision"}
 SENSITIVE = re.compile("mail|phone|telegram|person|recipient|contact_id|token|secret|password|card|address", re.I)
 OBJECTS = "/var/lib/material-objects"
+SCRATCH_MEMORY = "1g"
+RECORDINGS = "recordings.json"
+UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def quoted(table):
@@ -49,6 +53,8 @@ def current(directory):
     copy = directory / json.loads(pointer.read_text())["directory"]
     try:
         point = backup.inspect(copy)
+        if "recordings" in point and backup.digest(copy / RECORDINGS) != point["recordings"]:
+            raise ValueError("Неверная контрольная сумма " + RECORDINGS)
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(f"Копия данных повреждена, повтори ./stand data pull: {error}") from None
     if point.get("sanitised") != SANITISED:
@@ -68,6 +74,24 @@ def source_settings(path):
     return host, shlex.quote(project), shlex.quote(objects)
 
 
+def recording_links(text):
+    """Keep the fields the lesson page reads. A query in the address may hold a token."""
+    try:
+        links = {}
+        for block, link in json.loads(text).items():
+            address = urlsplit(link["url"])
+            if (not UUID.fullmatch(block) or not UUID.fullmatch(link["material"])
+                    or not re.fullmatch("[0-9a-f]{64}", link["digest"])
+                    or address.scheme != "https" or not address.hostname):
+                raise ValueError()
+            links[block] = {key: link[key] for key in ("material", "digest", "seconds", "publishedAt") if key in link}
+            links[block].update(url=f"https://{address.hostname}{address.path}", chapters=[
+                dict(start=int(chapter["start"]), title=str(chapter["title"])) for chapter in link["chapters"]])
+        return links
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise SystemExit("Список записей источника не читается, копия не создана") from None
+
+
 def object_files(archive):
     """Read the entire archive and count its files."""
     count = 0
@@ -85,19 +109,34 @@ def object_files(archive):
 
 @contextmanager
 def scratch_database():
-    """The raw data exists only in this container's memory."""
+    """The raw data exists only in this container's memory, so removal erases it."""
     image = re.search(r"&postgres-image (\S+)", (ROOT / "compose.yaml").read_text())[1]
 
     def remove():
         subprocess.run(["docker", "rm", "-fv", SCRATCH], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def state(field):
+        return subprocess.run(["docker", "inspect", "-f", "{{.State." + field + "}}", SCRATCH],
+                              capture_output=True, text=True).stdout.strip() == "true"
+
+    def out_of_memory():
+        # The kernel may end one PostgreSQL process and leave the container running.
+        killed = state("OOMKilled")
+        events = subprocess.run(["docker", "exec", SCRATCH, "cat", "/sys/fs/cgroup/memory.events"],
+                                capture_output=True, text=True).stdout
+        return killed or bool(re.search(r"^oom_kill [1-9]", events, re.MULTILINE))
+
     # A killed pull may leave its container. The controller lock admits one pull.
     remove()
     try:
-        subprocess.run(["docker", "run", "-d", "--rm", "--name", SCRATCH, "--network", "none", "--log-driver", "none",
-                        "--tmpfs", "/var/lib/postgresql", "--memory", "1g", "-e", "POSTGRES_USER=platform",
+        subprocess.run(["docker", "run", "-d", "--name", SCRATCH, "--network", "none", "--log-driver", "none",
+                        "--tmpfs", "/var/lib/postgresql", "--memory", SCRATCH_MEMORY,
+                        # Swap would write raw rows to the disk.
+                        "--memory-swap", SCRATCH_MEMORY, "-e", "POSTGRES_USER=platform",
                         "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image], check=True, stdout=subprocess.DEVNULL)
         for _ in range(60):
+            if not state("Running"):
+                raise SystemExit("Временная база для обезличивания остановилась")
             # The image's temporary setup server does not listen on TCP.
             if subprocess.run(["docker", "exec", SCRATCH, "pg_isready", "-h", "127.0.0.1", "-U", "platform"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -106,6 +145,11 @@ def scratch_database():
         else:
             raise SystemExit("Временная база для обезличивания не запустилась")
         yield
+    except (SystemExit, subprocess.CalledProcessError):
+        if out_of_memory():
+            raise SystemExit(f"Временной базе не хватило памяти ({SCRATCH_MEMORY}), копия не создана. "
+                             "Увеличь SCRATCH_MEMORY в tools/stand_data.py") from None
+        raise
     finally:
         remove()
 
@@ -284,8 +328,18 @@ def pull(config, directory):
             files = object_files(stage / "objects.tar")
         except tarfile.TarError:
             raise SystemExit("Архив файлов материалов не читается, копия не создана") from None
+        # An unset variable is an ordinary source, a failed connection is not.
+        answer = subprocess.run(remote(f"cd {project} && docker compose exec -T web "
+                                       "sh -c 'printenv STAND_RECORDING_LINKS || :'"),
+                                stdout=subprocess.PIPE, text=True)
+        if answer.returncode:
+            raise SystemExit("Не удалось прочитать список записей источника, копия не создана")
+        links = recording_links(answer.stdout) if answer.stdout.strip() else {}
         manifest = dict(format=1, revision=revision, created=created.isoformat(), sanitised=SANITISED, objects=files,
                         files={name: backup.digest(stage / name) for name in backup.FILES})
+        if links:
+            (stage / RECORDINGS).write_text(json.dumps(links, ensure_ascii=False))
+            manifest["recordings"] = backup.digest(stage / RECORDINGS)
         (stage / "backup.json").write_text(json.dumps(manifest))
         temporary = directory / "current.tmp"
         temporary.write_text(json.dumps(dict(directory=stage.name)))
@@ -295,10 +349,41 @@ def pull(config, directory):
         raise
     if kept:
         shutil.rmtree(directory / kept, ignore_errors=True)
-    return dict(created=manifest["created"], revision=revision, objects=files, directory=str(stage))
+    return dict(created=manifest["created"], revision=revision, objects=files, recordings=len(links),
+                directory=str(stage))
 
 
 # Loading into a stand.
+
+def recording_environment(state, name):
+    directory = Path(state["snapshot"]).parent / name
+    return dict(STAND_RECORDING_LINKS=(directory / RECORDINGS).read_text(), STAND_RECORDING_FILES=str(directory / "files"))
+
+
+def prepare_recordings(copy, state):
+    """Give every linked block the committed stand-in. The source files are never copied."""
+    if not (copy / RECORDINGS).exists():
+        return None
+    directory = Path(state["snapshot"]).parent / ("recordings-" + secrets.token_hex(4))
+    files = directory / "files"
+    files.mkdir(parents=True)
+    shutil.copy(copy / RECORDINGS, directory)
+    for kind in ("mp4", "jpg"):
+        original = files / ("stand-in." + kind)
+        shutil.copyfile(Path(state["snapshot"]) / "tools/stand_recording" / original.name, original)
+        # Readable by the non-root web process through its read-only bind mount.
+        original.chmod(0o644)
+        for block in json.loads((copy / RECORDINGS).read_text()):
+            (files / f"{block}.{kind}").hardlink_to(original)
+    files.chmod(0o755)
+    return directory.name
+
+
+def remove_recordings(state, kept):
+    for directory in Path(state["snapshot"]).parent.glob("recordings-*"):
+        if directory.name != (kept or {}).get("recordings"):
+            shutil.rmtree(directory)
+
 
 def load(directory, state, compose, lock, remember, start):
     copy, point = current(directory)
@@ -340,9 +425,10 @@ def load(directory, state, compose, lock, remember, start):
         drop("platform_incoming")
         raise
     prior = state.get("data")
+    recordings = prepare_recordings(copy, state)
     # Record the copy first. An interrupted swap must still refuse external providers.
     remember(dict(created=point["created"], revision=point["revision"],
-                  loaded=datetime.now(timezone.utc).isoformat()))
+                  loaded=datetime.now(timezone.utc).isoformat(), **({"recordings": recordings} if recordings else {})))
     try:
         stop()
         rename(("platform", "platform_previous"), ("platform_incoming", "platform"))
@@ -357,8 +443,10 @@ def load(directory, state, compose, lock, remember, start):
         drop("platform_incoming")
         remember(prior)
         start()
+        remove_recordings(state, prior)
         raise
     drop("platform_previous")
+    remove_recordings(state, state["data"])
     return dict(status, backup=str(saved))
 
 
