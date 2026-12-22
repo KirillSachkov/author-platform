@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from identity_fixture import account, expect, output, sql, status, web, revision
+from materials_fixture import READY_VIDEO
 
 
 def direct(path, cookie=None):
@@ -96,8 +97,8 @@ async def check(directory, author, buyer):
             opened = await publish(initial,visibility={"open":True,"expectedGeneration":0})
             assert not opened.isError
             await tool("append", materialId=protected_id, body={"kind":"video","text":"Наблюдение"})
-            from design_fixture import STATEMENTS
-            sql(STATEMENTS["ready-video"], id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
+            # A provider's answer that the product does not let a client write.
+            sql(READY_VIDEO, id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
             fields=dict(materialId=protected_id,blockId=(await tool("read",materialId=protected_id))["draft"]["blocks"][0]["id"])
             notes=await tool("video_annotations",**fields)
             caption=dict(language="ru",vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nНаблюдение")
