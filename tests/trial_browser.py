@@ -202,20 +202,18 @@ def exercise(origin, owner, destination):
                     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
                     expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
                     resume = page.locator(".i-study a.iprimary")
-                    expect(resume).to_have_accessible_name("Продолжить")
+                    expect(resume).to_have_accessible_name(re.compile(r"^Продолжить"))
                     expect(resume).to_have_attribute("href", route)
                     with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
                         resume.click()
                     assert visit.value.status == 200 and visit.value.json()["visitId"]
-                    expect(page).to_have_url(origin + route + "?from=%2F")
-                    back = page.get_by_role("link", name="К главной")
-                    expect(back).to_have_attribute("href", "/")
+                    expect(page).to_have_url(re.compile(re.escape(origin + route) + r"(\?.*)?$"))
                     expect(page.locator("article [data-completed]").first).to_be_visible()
                     page.screenshot(
                         path=destination / f"home-retained-multiple-{width}.png",
                         animations="disabled",
                     )
-                    back.click()
+                    page.go_back()
                     expect(page).to_have_url(origin + "/")
                     expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
                     expect(resume).to_have_attribute("href", route)

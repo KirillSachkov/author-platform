@@ -156,13 +156,16 @@ export function motions(f) {
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
       async (page) => {
-        const box = await page.locator(".v4").first().boundingBox();
+        const box = await page
+          .locator(".course-continue:visible")
+          .first()
+          .boundingBox();
         await page.mouse.move(box.x + 40, box.y + 20);
         await page.waitForTimeout(250);
         await page.mouse.down();
       },
       {
-        scope: ".v4",
+        scope: ".course-continue",
         times: [0, 40, 80, 119],
         clip: { x: 0, y: 200, width: 390, height: 260 },
       },
@@ -195,7 +198,7 @@ export function motions(f) {
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
       async (page) => {
-        await page.locator(".v4").first().hover();
+        await page.locator(".course-continue:visible").first().hover();
         await page.waitForTimeout(200);
         await page.mouse.move(5, 795);
       },
@@ -286,49 +289,20 @@ export function motions(f) {
     ),
     m(
       "module-open",
-      "раскрытие модуля",
+      "открытие главы",
       "learner",
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
-      both(
-        (page) =>
-          page.evaluate(() => {
-            const list = document.querySelector(".cm .mlist");
-            list.style.animationName = "none";
-            list.offsetWidth;
-            list.style.animationName = "";
-          }),
-        async (page) => {
-          await page.click('.cm .mhead[aria-expanded="true"]');
-          await page.mouse.move(5, 5);
-          await page.waitForTimeout(250);
-          await page.evaluate(() =>
-            document.querySelector(".cm .mod:has(.mhead .here) .mhead").click(),
-          );
-        },
-      ),
+      (page) =>
+        page
+          .locator(".cm .mhead[data-open-chapter]:not([disabled])")
+          .first()
+          .click(),
       {
-        scope: ".cm .mlist",
+        scope: ".chapter-dialog[open]",
         height: 1500,
         times: [0, 70, 140, 199],
-        clipTo: ".cm .mlist:not([hidden])",
-      },
-    ),
-    m(
-      "chevron",
-      "поворот стрелки модуля",
-      "learner",
-      `/courses/${ids.courses.first}?published=1`,
-      courseStack,
-      both(set(".cm .mhead .chev:not(.open)", "open"), (page) =>
-        page.evaluate(() =>
-          document.querySelector('.cm .mhead[aria-expanded="false"]').click(),
-        ),
-      ),
-      {
-        scope: ".cm .chev",
-        times: [0, 50, 100, 149],
-        clipTo: ".cm .mhead .chev",
+        clipTo: ".chapter-dialog[open]",
       },
     ),
     m(

@@ -1,7 +1,7 @@
 {
-  "revision": "20a3a61faf4ae87ec6dfe13786262f74658ceb02",
+  "revision": "8267fe6550f555d2714e33264eb025362b5105f8",
   "catalogue": {
-    "revision": "c11a1d32ba4b940a9a4eb07cbbc95bfe61253e53",
+    "revision": "8267fe6550f555d2714e33264eb025362b5105f8",
     "screens": [
       "about-closed",
       "about-done",
@@ -51,11 +51,10 @@
       "hover-row",
       "announcement-hide",
       "module-open",
-      "chevron",
       "skeleton"
     ]
   },
-  "motions": ["enter-forward", "enter-back", "enter-section", "press", "hover-card", "hover-row", "announcement-hide", "sheet-open", "sheet-close", "toast", "module-open", "reminder-ring", "save-pop", "progress-bar", "lesson-bar", "switch", "chevron", "skeleton"],
+  "motions": ["enter-forward", "enter-back", "enter-section", "press", "hover-card", "hover-row", "announcement-hide", "sheet-open", "sheet-close", "toast", "module-open", "reminder-ring", "save-pop", "progress-bar", "lesson-bar", "switch", "skeleton"],
   "screens": {
     "about-closed": {"both": [320, 360, 390, 768, 1280, 1440, 1920]},
     "about-done": {"both": [320, 360, 390, 768, 1280, 1440, 1920]},
