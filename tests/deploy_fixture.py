@@ -29,6 +29,29 @@ else:
     sys.exit("unexpected gh " + " ".join(args))
 """
 
+# Passes every call to the real Docker, except one prepared fault from $WORLD/fault.
+FAULTY_DOCKER = """#!{python}
+import os, signal, sys
+from pathlib import Path
+args, world = sys.argv[1:], Path(os.environ["WORLD"])
+fault = world / "fault"
+kind = fault.read_text() if fault.exists() else ""
+if kind == "rehearsal passes" and "pg_dump" in args:
+    fault.write_text("disk full")
+elif kind == "disk full" and "pg_dump" in args:
+    fault.unlink()
+    os.write(1, b"PGDMP cut in the middle")
+    sys.exit("write failed: No space left on device")
+elif kind == "power loss" and any("RENAME TO" in part for part in args):
+    # Only the first statement reaches PostgreSQL, then the host script dies.
+    fault.unlink()
+    first = args[:args.index("-c") + 2]
+    os.spawnvp(os.P_WAIT, os.environ["REAL_DOCKER"], ["docker", *first])
+    os.kill(int((world.parent / "server/releases/lock").read_text()), signal.SIGKILL)
+    sys.exit(1)
+os.execv(os.environ["REAL_DOCKER"], ["docker", *args])
+"""
+
 
 def install(directory, **commands):
     """Put fake commands in front of PATH."""

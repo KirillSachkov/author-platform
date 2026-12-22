@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import traceback
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 INSIDE = ("api", "web")
@@ -26,7 +27,11 @@ REMOVED_SETTINGS = ("STAND_SERVER_PREVIEW",)
 OVERRIDE = "compose.override.yaml"
 KEEP_RECORDS = 5
 FREE_BYTES = 3 * 2**30
+RESERVE_BYTES = 8 * 2**20
 WAIT_SECONDS = 60
+LOCK_SECONDS = 15
+COPY_SECONDS = 120
+NEVER_STARTED = "0001-01-01T00:00:00Z"
 OCI_REVISION = "org.opencontainers.image.revision"
 
 # Runs in the api container. The certificate is checked by the public request through the proxy.
@@ -49,8 +54,13 @@ class Failure(Exception):
     """A reason to show the operator."""
 
 
+class Choice(Failure):
+    """Only the owner can decide which data is lost."""
+
+
 def say(text):
-    print(datetime.datetime.now().strftime("%H:%M:%S ") + text, flush=True)
+    with contextlib.suppress(OSError):  # A full disk must not stop the way back.
+        print(datetime.datetime.now().strftime("%H:%M:%S ") + text, flush=True)
 
 
 def save(path, value):
@@ -76,7 +86,7 @@ class Host:
     def __init__(self, directory, origin):
         self.directory, self.origin = Path(directory), origin
         self.releases = self.directory / "releases"
-        self.lock = None
+        self.lock = self.memory = None
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("COMPOSE_")}
 
     # Commands
@@ -105,18 +115,27 @@ class Host:
 
     # The running installation
 
-    def containers(self):
-        """Service name to `docker inspect`, without one-off containers."""
+    def inspect(self, *filters):
         for _ in range(10):
             ids = self.text("docker", "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + self.project,
-                            "--filter", "label=com.docker.compose.oneoff=False").split()
+                            *filters).split()
             if not ids:
-                return {}
+                return []
             reply = self.run("docker", "inspect", *ids, check=False)
             if reply.returncode == 0:
-                return {item["Config"]["Labels"]["com.docker.compose.service"]: item for item in json.loads(reply.stdout)}
+                return json.loads(reply.stdout)
             time.sleep(0.3)  # A running release replaced a container between the two commands.
         raise Failure("Не удалось прочитать контейнеры")
+
+    def containers(self):
+        """Service name to `docker inspect`, without one-off containers."""
+        return {item["Config"]["Labels"]["com.docker.compose.service"]: item
+                for item in self.inspect("--filter", "label=com.docker.compose.oneoff=False")}
+
+    def processes(self):
+        """Every start changes StartedAt and every new container changes the ID, so equal values mean nothing ran."""
+        items = [(item, item["Config"]["Labels"]["com.docker.compose.service"]) for item in self.inspect()]
+        return {item["Id"]: [service, item["State"]["StartedAt"]] for item, service in items if service in SERVICES}
 
     @property
     def project(self):
@@ -149,13 +168,16 @@ class Host:
     # Records
 
     def state(self):
+        if self.memory:
+            return self.memory
         path = self.releases / "state.json"
         return json.loads(path.read_text()) if path.exists() else dict(current=None, operation=None)
 
     def set_state(self, **change):
+        """The process that holds the lock also remembers what it wrote."""
         value = dict(self.state(), **change)
         save(self.releases / "state.json", value)
-        return value
+        self.memory = value
 
     def phase(self, phase):
         self.set_state(operation=dict(self.state()["operation"], phase=phase))
@@ -203,10 +225,35 @@ class Host:
                 revision = (wanted[name].get("environment") or {}).get("REVISION")
                 if item["Config"]["Image"] != wanted[name]["image"] or environment.get("REVISION") != revision:
                     found.append(f"Контейнер {name} запущен не из текущих настроек")
-        size = int(self.psql("SELECT pg_database_size(current_database())")) if not found else 0
-        if shutil.disk_usage(self.directory).free < FREE_BYTES + 4 * size:
-            found.append("Мало места на диске")
+                elif self.image_id(wanted[name]["image"]) != item["Image"]:
+                    found.append(f"Имя {wanted[name]['image']} указывает на другой образ, чем работает в {name}: вернуть его не получится. "
+                                 "Верни имя командой docker tag или пересоздай контейнер")
+            if not found:
+                found += self.public_problems(self.installed()["api"]["environment"])
+        if not found:
+            found += self.space_problems(FREE_BYTES)
         return found
+
+    def space_problems(self, spare):
+        """Docker may keep its data on another disk. PostgreSQL sees both the disk of its volume and the disk of containers."""
+        need = spare + 4 * int(self.psql(f"SELECT pg_database_size('{self.database[1]}')", database="postgres"))
+        lines = self.compose("exec", "-T", "postgres", "df", "-Pk", "/", "/var/lib/postgresql").stdout.decode().splitlines()[1:]
+        free = min(shutil.disk_usage(self.directory).free, *(int(line.split()[-3]) * 1024 for line in lines))
+        return [f"Мало места на диске: свободно {free >> 20} МиБ, нужно {need >> 20} МиБ"] if free < need else []
+
+    def public_problems(self, version):
+        """The last check of a release goes through this address, so the server has to reach it beforehand."""
+        try:
+            with urlopen(self.origin + "/api/v1/stand", timeout=10) as reply:
+                if json.load(reply)["revision"] == version:
+                    return []
+        except HTTPError:
+            return []  # The proxy answers. A broken version may be the very reason for the release.
+        except OSError as error:
+            return ["Сервер не может открыть публичный адрес: " + type(error).__name__]
+        except (ValueError, KeyError, TypeError):
+            pass
+        return ["Публичный адрес отвечает не этой установкой"]
 
     def busy(self):
         try:
@@ -223,24 +270,36 @@ class Host:
         brief = lambda record: record and {key: record[key] for key in ("id", "revision", "digest")}
         current, operation, busy = self.record(state["current"]), state["operation"], self.busy()
         # A running release moves settings and databases: only its progress can be told.
-        problems = [] if busy else self.problems()
+        try:
+            problems = [] if busy else self.problems()
+        except Failure as error:
+            problems = [str(error)]
+        migrations = []
+        if not busy:
+            try:
+                migrations = self.psql("SELECT name FROM platform_migrations").splitlines()
+            except Failure:
+                problems = problems or ["Не удалось прочитать базу"]
         containers = self.containers() if (self.directory / "compose.yaml").is_file() else {}
         versions = self.versions(containers)
         previous = operation["from"] if operation and operation["phase"] == "open" else current and current["previous"]
         return dict(
             busy=busy, problems=problems,
             services={name: dict(revision=versions[name], running=containers[name]["State"]["Running"]) for name in versions},
-            migrations=self.psql("SELECT name FROM platform_migrations").splitlines()
-            if not busy and containers.get("postgres", {}).get("State", {}).get("Running") else [],
+            migrations=migrations,
             current=brief(current), previous=brief(self.record(previous)),
             operation=operation and dict(kind=operation["kind"], phase=operation["phase"],
-                                         revision=self.record(operation["to"])["revision"]),
+                                         revision=self.record(operation["to"])["revision"],
+                                         choice=None if busy else self.choice(operation)),
             downtime=current and current.get("downtime"), image=bool(digest) and self.has_image(f"{image}@{digest}"))
 
     # Images
 
+    def image_id(self, reference):
+        return self.text("docker", "image", "inspect", "--format", "{{.Id}}", reference, check=False) or None
+
     def has_image(self, reference):
-        return self.run("docker", "image", "inspect", reference, check=False).returncode == 0
+        return self.image_id(reference) is not None
 
     def own_image(self, reference):
         """Write ownership down first: an interrupted download still belongs to this tool."""
@@ -270,13 +329,16 @@ class Host:
     def dump(self, path):
         user, name = self.database
         partial = path.with_name(path.name + ".partial")
-        with partial.open("wb") as file:
-            self.compose("exec", "-T", "postgres", "pg_dump", "-U", user, "-Fc", name, stdout=file)
-            file.flush()
-            os.fsync(file.fileno())
-        with partial.open("rb") as file:
-            self.compose("exec", "-T", "postgres", "pg_restore", "-l", stdin=file)
-        partial.replace(path)
+        try:
+            with partial.open("wb") as file:
+                self.compose("exec", "-T", "postgres", "pg_dump", "-U", user, "-Fc", f"--lock-wait-timeout={LOCK_SECONDS}s", name, stdout=file)
+                file.flush()
+                os.fsync(file.fileno())
+            with partial.open("rb") as file:
+                self.compose("exec", "-T", "postgres", "pg_restore", "-l", stdin=file)
+            partial.replace(path)
+        finally:
+            partial.unlink(missing_ok=True)
         sync(path.parent)
 
     def drop(self, name):
@@ -295,11 +357,29 @@ class Host:
         copy, broken = name + "_returned", name + "_replaced"
         self.restore_as(copy, path)
         self.drop(broken)
-        self.psql(f'ALTER DATABASE "{name}" WITH ALLOW_CONNECTIONS false',
-                  f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'",
-                  f'BEGIN; ALTER DATABASE "{name}" RENAME TO "{broken}"; ALTER DATABASE "{copy}" RENAME TO "{name}"; COMMIT',
-                  database="postgres")
+        for attempt in range(5):
+            try:
+                # One transaction: after a break there is either the old database or the returned one, and it accepts connections.
+                self.psql(f"BEGIN; SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = '{name}'; "
+                          f'ALTER DATABASE "{name}" RENAME TO "{broken}"; ALTER DATABASE "{copy}" RENAME TO "{name}"; COMMIT',
+                          database="postgres")
+                break
+            except Failure:
+                if attempt == 4:
+                    raise
+                time.sleep(1)  # Somebody connected between the two steps.
         self.drop(broken)
+
+    def wait_for_copy(self):
+        """The snapshot timer reads every table. A migration would wait for it with the entrance closed."""
+        deadline, told = time.monotonic() + COPY_SECONDS, False
+        while self.psql(f"SELECT count(*) FROM pg_stat_activity WHERE datname = '{self.database[1]}' AND application_name = 'pg_dump'") != "0":
+            if not told:
+                say("Жду, пока закончится резервное копирование")
+                told = True
+            if time.monotonic() > deadline:
+                raise Failure("Резервное копирование не закончилось за две минуты, повтори позже")
+            time.sleep(1)
 
     def remove_helpers(self):
         for helper in ("files", "migrate"):
@@ -310,7 +390,7 @@ class Host:
         postgres = self.containers()["postgres"]
         result = self.run("docker", "run", "--rm", "--name", self.project + "-release-migrate",
                           "--network", "container:" + postgres["Id"], "-e", "PGHOST=127.0.0.1", "-e", "PGUSER=" + self.database[0],
-                          "-e", "PGDATABASE=" + database, "-v", f"{directory}/migrations:/source/apps/server/modules:ro",
+                          "-e", "PGDATABASE=" + database, "-e", f"PGOPTIONS=-c lock_timeout={LOCK_SECONDS}s", "-v", f"{directory}/migrations:/source/apps/server/modules:ro",
                           "-v", f"{directory}/migrate.sh:/migrate.sh:ro", "--entrypoint", "/bin/sh", postgres["Image"], "/migrate.sh",
                           check=False)
         if result.returncode:
@@ -328,7 +408,8 @@ class Host:
 
     def foreign(self, record, names):
         actual = self.installed()
-        return [name + " создан из другого образа или с другой версией" for name in names if actual.get(name) != record["services"][name]]
+        return [name + " создан из другого образа или с другой версией" for name in names
+                if name not in actual or any(actual[name][key] != record["services"][name][key] for key in actual[name])]
 
     def refusals(self, record, names):
         """What still differs from a working release. An empty list means every check passed."""
@@ -391,7 +472,20 @@ class Host:
     def start(self, names):
         self.compose("up", "-d", "--no-deps", "--no-build", *names)
 
+    def pin(self, record):
+        """compose.yaml of a manual installation may name another image by now. Start exactly the ones that ran."""
+        lines = [f"  {name}: {{image: {json.dumps(wanted['kept'])}, pull_policy: never}}" for name, wanted in record["services"].items()
+                 if "kept" in wanted and self.image_id(self.base[name]["image"]) != wanted["imageId"]]
+        path = self.releases / record["id"] / OVERRIDE
+        if lines:
+            say("В compose.yaml имена образов указывают на другие сборки, закрепляю прежние")
+            save(path, "\n".join(["# Создан tools/deploy.py. Не меняй вручную: закреплены прежние образы", "services:", *lines]) + "\n")
+        else:
+            path.unlink(missing_ok=True)
+
     def install(self, record):
+        if not record["digest"]:
+            self.pin(record)
         source, target = self.releases / record["id"] / OVERRIDE, self.directory / OVERRIDE
         if source.exists():
             save(target, source.read_text())
@@ -401,13 +495,56 @@ class Host:
 
     def switch(self, record):
         """Everything that can fail before the entrance opens: the images, api, web and the other containers."""
+        operation = self.state()["operation"]
+        with_data = operation["kind"] == "apply"
+        if with_data and self.written(operation):
+            raise Failure("Сервисы приложения запустил кто-то другой")
         self.install(record)
+        try:
+            self.compose("up", "--no-start", "--no-deps", "--no-build", *SERVICES)
+        finally:
+            if with_data:
+                self.adopt(operation)
         self.start(INSIDE)
-        self.compose("up", "--no-start", "--no-deps", "--no-build", *ENTRANCE)
         wrong = self.foreign(record, ENTRANCE)
         if wrong:
             raise Failure("; ".join(wrong))
         self.check(record, INSIDE, public=False)
+
+    def adopt(self, operation):
+        """Remember the containers this release has just created, unless some of them have already run."""
+        known, current = operation["processes"], self.processes()
+        if all(value == known.get(name, [value[0], NEVER_STARTED]) for name, value in current.items()):
+            operation = dict(operation, phase="switching", processes=current)
+            self.memory = dict(self.state(), operation=operation)  # True even when the disk refuses to keep it.
+            self.set_state(operation=operation)
+
+    def written(self, operation):
+        """Could anybody write after the copy was made? Any doubt counts as yes."""
+        known, current = operation.get("processes"), self.processes()
+        if operation["phase"] == "switching" and known:
+            # The release starts api and web itself. Without the entrance and the worker nobody asks them to write.
+            known, current = ({name: [service, None if service in INSIDE else started] for name, (service, started) in value.items()}
+                              for value in (known, current))
+        return not known or known != current
+
+    @staticmethod
+    def changed_data(operation):
+        return operation["kind"] == "apply" and operation["phase"] in ("migrating", "switching")
+
+    def choice(self, operation):
+        if not self.changed_data(operation) or not self.written(operation):
+            return None
+        return (f"После копии базы ({operation['copiedAt']}) сервисы приложения запускались, в базе могут быть новые записи. "
+                "Сама она из копии не вернётся. Выбери: python3 tools/deploy.py rollback --keep-data вернёт прежнюю версию с текущей базой, "
+                "python3 tools/deploy.py rollback --restore-data вернёт базу из копии, а текущую сохранит в файл на сервере")
+
+    def make_room(self):
+        """Give the journal the space kept for it and drop what an interruption has left."""
+        (self.releases / "reserve").unlink(missing_ok=True)
+        for pattern in ("*/*.partial", "*/rehearsal.dump", "*.tmp", "*/*.tmp"):
+            for path in self.releases.glob(pattern):
+                path.unlink(missing_ok=True)
 
     def finish(self, operation):
         """The entrance is open. From here the data belongs to the new release."""
@@ -418,6 +555,7 @@ class Host:
         except Failure as error:
             raise Failure(f"{error}. Вход уже открыт, поэтому данные не возвращаю. "
                           "Прежние образы вернёт python3 tools/deploy.py rollback") from None
+        self.make_room()
         record["result"] = "installed"
         if "closedAt" in operation:
             record["downtime"] = round(time.time() - operation["closedAt"])
@@ -427,20 +565,35 @@ class Host:
         say("Работает версия " + (record["revision"] or "")[:8])
         self.prune()
 
-    def go_back(self):
+    def go_back(self, data=None):
         """Return to the release before the operation. Safe to repeat after any interruption."""
         operation = self.state()["operation"]
         target, before = self.record(operation["to"]), self.record(operation["from"])
+        choice = self.choice(operation)
+        if choice and not data:
+            raise Choice(choice)  # The site may be working right now: nothing has been stopped.
         say("Возвращаю прежнюю версию")
         self.remove_helpers()
+        self.make_room()
+        unsaved = False
         if operation["phase"] != "returning":
-            self.stop()
-            if operation["phase"] == "migrating":
+            if self.changed_data(operation) and data != "keep":
+                if data == "restore" and (problems := self.space_problems(0)):
+                    raise Failure("; ".join(problems))
+                self.stop()
+                if data == "restore":
+                    path = self.releases / operation["to"] / f"before-restore-{self.stamp()}.dump"
+                    self.dump(path)
+                    say(f"Текущая база сохранена на сервере: {path}")
                 self.return_database(self.releases / operation["to"] / "database.dump")
-                say("База возвращена из копии")
+                say(f"База возвращена из копии ({operation['copiedAt']})")
             self.install(before)
             # Old processes may write from now on. A repeated return must not restore the copy again.
-            self.phase("returning")
+            # Without this line the changed containers still prove that they ran.
+            try:
+                self.phase("returning")
+            except OSError:
+                unsaved = True
         self.start(SERVICES)
         try:
             self.check(before, seconds=WAIT_SECONDS if operation["healthy"] else 15)
@@ -448,15 +601,19 @@ class Host:
             if operation["healthy"]:
                 raise
             say("Прежняя версия не проходила проверку и до выпуска")
+        if unsaved:
+            raise Failure("Прежняя версия работает, но журнал не записан: на диске нет места. Освободи место и запусти "
+                          "python3 tools/deploy.py rollback" + (" --keep-data" if self.changed_data(operation) else ""))
         if operation["kind"] == "apply":
             self.write_record(dict(target, result="returned"))
         self.set_state(operation=None)
-        say("Работает прежняя версия, данные не потеряны")
+        say("Работает прежняя версия" + ("" if data == "restore" else ", данные не потеряны"))
         self.prune()
 
     def close_and_switch(self, operation, change=None):
         """The only part with downtime. Any failure inside it goes back by itself."""
         try:
+            save(self.releases / "reserve", "0" * RESERVE_BYTES)
             self.set_state(current=operation["from"], operation=dict(operation, phase="closed", closedAt=time.time()))
             say("Вход закрыт")
             self.stop()
@@ -467,7 +624,9 @@ class Host:
             say(str(error) or type(error).__name__)
             try:
                 self.go_back()
-            except Failure as second:
+            except Choice:
+                raise
+            except Exception as second:
                 raise Failure(f"{second}. Возврат не завершён, повтори его: python3 tools/deploy.py rollback") from None
             raise Failure("Новая версия не установлена, работает прежняя") from None
         self.phase("open")
@@ -479,10 +638,15 @@ class Host:
     def current_record(self):
         """An installation made by hand is written down first, so there is something to return to."""
         current, services = self.record(self.state()["current"]), self.installed()
-        if current and (current["digest"] or current["services"] == services):
+        if current and (current["digest"] or not self.foreign(current, SERVICES)):
             return current
         record = dict(id=self.stamp() + "-manual", revision=services["api"]["environment"], digest=None, image=None,
                       previous=None, services=services, result="installed", downtime=None)
+        # Docker forgets an image without a name as soon as its last container is replaced.
+        for name, wanted in services.items():
+            wanted["kept"] = f"{self.project}-return:{record['id']}-{name}"
+            self.own_image(wanted["kept"])
+            self.run("docker", "image", "tag", wanted["imageId"], wanted["kept"])
         self.write_record(record)
         self.set_state(current=record["id"])
         return record
@@ -566,7 +730,7 @@ class Host:
                 say("Скачиваю образ")
                 self.run("docker", "pull", "--quiet", reference, timeout=1800)
             self.check_image(reference, revision)
-            image_id = self.text("docker", "image", "inspect", "--format", "{{.Id}}", reference)
+            image_id = self.image_id(reference)
             record["services"] = {service: dict(imageId=image_id, environment=revision) for service in SERVICES}
             self.write_record(record)
             save(directory / OVERRIDE, self.override(record, reference))
@@ -578,14 +742,22 @@ class Host:
                 raise Failure("В базе есть миграции, которых нет в образе: " + ", ".join(sorted(foreign)))
             say("Проверяю миграции на свежей копии базы")
             self.rehearse(directory)
+            problems = self.space_problems(2**30)  # The image has already taken its share.
+            if problems:
+                raise Failure("; ".join(problems))
+            self.wait_for_copy()
         except BaseException as error:
             self.abandon()
             raise Failure(f"{str(error) or type(error).__name__}. Рабочая версия не останавливалась") from None
 
         def change():
+            operation = dict(self.state()["operation"], processes=self.processes(),
+                             copiedAt=datetime.datetime.now().strftime("%d.%m %H:%M"))
             self.dump(directory / "database.dump")
+            if self.written(operation):
+                raise Failure("Сервисы приложения запустил кто-то другой")
             say("Копия базы сохранена")
-            self.phase("migrating")
+            self.set_state(operation=dict(operation, phase="migrating"))
             self.migrate(directory, self.database[1])
 
         self.close_and_switch(self.state()["operation"], change)
@@ -616,8 +788,10 @@ class Host:
         healthy = not operation and self.healthy(source)
         self.close_and_switch(dict(kind="rollback", to=target["id"], healthy=healthy, **{"from": source["id"]}))
 
-    def resolve(self):
+    def resolve(self, data=None):
         operation = self.state()["operation"]
+        if data and not (operation and self.changed_data(operation)):
+            raise Failure("Выбор о базе не нужен: она не менялась или уже возвращена. Запусти rollback без флага")
         if not operation:
             say("Незавершённых выпусков нет")
         elif operation["phase"] == "prepare":
@@ -626,7 +800,7 @@ class Host:
         elif operation["phase"] == "open":
             self.finish(operation)
         else:
-            self.go_back()
+            self.go_back(data)
 
     def prune(self):
         """Forget old releases. Only records and images written down by this tool are removed."""
@@ -635,13 +809,16 @@ class Host:
         records = sorted(path.parent.name for path in self.releases.glob("*/record.json"))
         keep = {*records[-KEEP_RECORDS:], current["id"], current["previous"]}
         for name in set(records) - keep:
-            shutil.rmtree(self.releases / name)
+            # Writes taken away from the site by --restore-data exist only there.
+            if not list((self.releases / name).glob("before-restore-*.dump")):
+                shutil.rmtree(self.releases / name)
         for log in sorted(self.releases.glob("*.log"))[:-2 * KEEP_RECORDS]:
             log.unlink()
         path = self.releases / "images.json"
         owned = json.loads(path.read_text()) if path.exists() else []
         kept = [record for record in map(self.record, keep) if record]
         needed = {record["image"] for record in kept if record["result"] not in ("refused", "returned")}
+        needed |= {wanted.get("kept") for record in kept for wanted in record["services"].values()}
         left = []
         for reference in owned:
             used = reference in needed or self.text("docker", "ps", "-aq", "--filter", "ancestor=" + reference)
@@ -701,6 +878,8 @@ def guarded(work):
         return 0
     except Failure as error:
         say("Отказ: " + str(error))
+    except OSError as error:
+        say("Отказ: " + (error.strerror or type(error).__name__) + ". Итог покажет python3 tools/deploy.py status")
     except Exception:
         traceback.print_exc()
     return 1

@@ -182,6 +182,17 @@ def short(revision):
     return revision[:8] if revision else "неизвестно"
 
 
+def losses(sha, migration):
+    """Statements after which a previous version may miss something. `rollback` does not bring it back."""
+    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", output("git", "show", f"{sha}:{MIGRATIONS}{migration}"), flags=re.DOTALL)
+    found = []
+    for statement in re.sub(r"\s+", " ", text).split(";"):
+        table = re.search(r"\bALTER TABLE (?:IF EXISTS )?(?:ONLY )?(\S+)", statement, re.IGNORECASE)
+        for action in re.findall(r"(?<!ON COMMIT )\b(?:DROP (?!NOT NULL|DEFAULT|EXPRESSION|IDENTITY)|RENAME )[^,]+", statement, re.IGNORECASE):
+            found.append((table[1] + " " if table else "") + action.strip()[:100])
+    return found
+
+
 def describe(release):
     return "нет" if not release else short(release["revision"]) + ("" if release["digest"] else " (ручная установка)")
 
@@ -228,8 +239,14 @@ def prepare(settings, requested, scratch):
     target = {path.removeprefix(MIGRATIONS) for path in files if re.search(r"/migrations/[^/]+\.sql$", path)}
     pending = sorted(target - set(facts["migrations"]))
     print("Новые миграции: " + (str(len(pending)) if pending else "нет"))
+    lossy = False
     for name in pending:
         print("  " + name)
+        for action in losses(sha, name):
+            print("    удаляет или переименовывает: " + action)
+            lossy = True
+    if lossy:
+        print("После rollback прежняя версия будет работать без этого. Проверь, что ей это не нужно")
     foreign = sorted(set(facts["migrations"]) - target)
     if foreign:
         refusals.append("В базе есть миграции, которых нет в цели: " + ", ".join(foreign))
@@ -288,6 +305,7 @@ def send_image(settings, plan, scratch):
 
 
 def refuse(reasons):
+    reasons = list(reasons)
     for reason in reasons:
         print("Отказ: " + reason, file=sys.stderr)
     if reasons:
@@ -297,8 +315,9 @@ def refuse(reasons):
 def show_plan(settings, requested):
     with tempfile.TemporaryDirectory() as directory:
         plan = prepare(settings, requested, Path(directory))
-    refuse([*plan["refusals"], *(["Есть незавершённый выпуск, команда apply сначала разберёт его"]
-                                 if plan["facts"]["operation"] else [])])
+    operation = plan["facts"]["operation"]
+    refuse([*plan["refusals"], *([operation.get("choice") or "Есть незавершённый выпуск, команда apply сначала разберёт его"]
+                                 if operation else [])])
     print("Можно ставить: python3 tools/deploy.py apply " + plan["sha"])
 
 
@@ -307,6 +326,7 @@ def apply(settings, requested):
         scratch = Path(directory)
         plan = prepare(settings, requested, scratch)
         if plan["facts"]["operation"]:
+            refuse(filter(None, [plan["facts"]["operation"].get("choice")]))
             print("Сначала разбираю незавершённый выпуск")
             change(settings, "resolve")
             plan = prepare(settings, requested, scratch)
@@ -317,13 +337,15 @@ def apply(settings, requested):
         change(settings, "apply", image=settings["image"], digest=plan["digest"], revision=plan["sha"], before=before)
 
 
-def rollback(settings):
+def rollback(settings, data):
     facts = host_facts(settings)
     refuse(["На сервере уже идёт выпуск"] if facts["busy"] else [])
     if facts["operation"] and facts["operation"]["phase"] != "open":
-        print("Выпуск прервался до открытия входа. Возвращаю прежнюю версию вместе с базой")
-        change(settings, "resolve")
+        refuse([facts["operation"]["choice"]] if facts["operation"].get("choice") and not data else [])
+        print("Выпуск прервался до открытия входа. Возвращаю прежнюю версию")
+        change(settings, "resolve", data=data)
         return
+    refuse(["Выбор о базе нужен только для выпуска, прерванного до открытия входа"] if data else [])
     refuse([] if facts["previous"] else ["Нет записи о прежнем выпуске"])
     print("Возвращаю образы " + describe(facts["previous"]) + ". База остаётся текущей")
     change(settings, "rollback")
@@ -339,7 +361,7 @@ def status(settings):
     operation = facts["operation"]
     print("Незавершённый выпуск: " + (f"{short(operation['revision'])}, этап {operation['phase']}"
                                       + (", сервер работает" if facts["busy"] else "") if operation else "нет"))
-    for problem in facts["problems"]:
+    for problem in filter(None, [operation and operation.get("choice"), *facts["problems"]]):
         print("Внимание: " + problem)
 
 
@@ -347,11 +369,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Выпуск проверенного образа на рабочий сервер")
     parser.add_argument("action", nargs="?", default="plan", choices=["plan", "apply", "rollback", "status"])
     parser.add_argument("sha", nargs="?", help="полный SHA коммита main, по умолчанию последний")
+    data = parser.add_mutually_exclusive_group()
+    data.add_argument("--keep-data", dest="data", action="store_const", const="keep",
+                      help="rollback прерванного выпуска: оставить текущую базу")
+    data.add_argument("--restore-data", dest="data", action="store_const", const="restore",
+                      help="rollback прерванного выпуска: вернуть базу из копии, новые записи пропадут с сайта")
     args = parser.parse_args()
+    if args.data and args.action != "rollback":
+        parser.error("флаги о базе относятся только к rollback")
     sys.stdout.reconfigure(line_buffering=True)
     os.umask(0o077)
     options = read_settings()
     if args.action in ("plan", "apply"):
         {"plan": show_plan, "apply": apply}[args.action](options, args.sha)
+    elif args.action == "rollback":
+        rollback(options, args.data)
     else:
-        {"rollback": rollback, "status": status}[args.action](options)
+        status(options)

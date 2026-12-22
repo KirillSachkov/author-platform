@@ -221,6 +221,68 @@ class DeployContract(unittest.TestCase):
         host.run = run
         self.assertEqual(host.containers()["api"]["Id"], "new")
 
+    def test_plan_names_what_the_previous_version_will_miss(self):
+        path = self.root / "apps/server/modules/stand/migrations/003-retire.sql"
+        path.write_text("-- DROP TABLE stand.commented;\nDROP TABLE stand.old_runs;\nALTER TABLE stand.samples\n  RENAME COLUMN title TO name;\n"
+                        "ALTER TABLE stand.samples ALTER COLUMN name DROP NOT NULL;\n")
+        sha = self.commit("Убрать старое", "004-plain.sql")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.published[sha] = self.manifest
+        self.put("runs", [self.finished(sha)])
+        self.put("attested", {self.digest[7:]: sha})
+        run, _ = self.deploy("plan")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for expected in ("DROP TABLE stand.old_runs", "stand.samples RENAME COLUMN title TO name", "rollback"):
+            self.assertIn(expected, run.stdout)
+        for unexpected in ("commented", "NOT NULL"):
+            self.assertNotIn(unexpected, run.stdout)
+
+    def test_the_owner_chooses_what_happens_to_new_writes(self):
+        choice = "Выбери rollback --keep-data или rollback --restore-data"
+        self.put("facts", {**self.facts, "operation": dict(kind="apply", phase="migrating", revision=self.new, choice=choice)})
+        for command in ("plan", "apply", "rollback"):
+            run, orders = self.deploy(command)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(choice, run.stdout + run.stderr)
+            self.assertEqual({order["action"] for order in orders}, {"facts"})
+        run, _ = self.deploy("status")
+        self.assertEqual(run.returncode, 0)
+        self.assertIn(choice, run.stdout)
+        for flag, data in (("--keep-data", "keep"), ("--restore-data", "restore")):
+            run, orders = self.deploy("rollback", flag)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((orders[-1]["action"], orders[-1]["data"]), ("resolve", data))
+            self.assertNotEqual(self.deploy("apply", flag)[0].returncode, 0)
+        self.assertNotEqual(self.deploy("rollback", "--keep-data", "--restore-data")[0].returncode, 0)
+        self.put("facts", {**self.facts, "previous": dict(id="a", revision=self.old, digest=None)})
+        run, orders = self.deploy("rollback", "--restore-data")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual({order["action"] for order in orders}, {"facts"})
+
+    def test_full_disk_does_not_keep_the_old_version_stopped(self):
+        module = runpy.run_path(str(ROOT / "tools/deploy_server.py"))
+        host = module["Host"](str(self.home), "https://example.test")
+        host._config = dict(name="example", services={name: dict(image=name + ":hand") for name in SERVICES})
+        services = {name: dict(imageId=name, environment="x") for name in SERVICES}
+        for name in ("old", "new"):
+            (host.releases / name).mkdir(parents=True)
+            (host.releases / name / "record.json").write_text(json.dumps(dict(id=name, digest=None, image=None, services=services, previous=None)))
+        (host.releases / "new/database.dump.partial").write_bytes(b"cut")
+        (host.releases / "state.json").write_text(json.dumps(dict(current="old", operation=dict(
+            kind="apply", to="new", phase="closed", healthy=True, processes={}, **{"from": "old"}))))
+
+        def full(*_):
+            raise OSError(28, "No space left on device")
+
+        started = []
+        host.go_back.__func__.__globals__["save"] = full
+        host.run = lambda *command, **_: subprocess.CompletedProcess(command, 0, command[-1].removesuffix(":hand").encode(), b"")
+        host.start, host.check = lambda names: started.extend(names), lambda *_, **__: None
+        with self.assertRaisesRegex(module["Failure"], "[Мм]ест"):
+            host.go_back()
+        self.assertEqual(set(started), set(SERVICES))
+        self.assertFalse((host.releases / "new/database.dump.partial").exists())
+
     def private_image(self):
         """An OCI archive as `./stand export` writes it: the application among other images."""
         blobs = {}

@@ -689,7 +689,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [contract, release, private, failure, late, interruption]
+        scenario: [contract, release, private, failure, late, interruption, reopened, retagged, stuck]
     steps:
       - uses: actions/checkout@v4
         with:

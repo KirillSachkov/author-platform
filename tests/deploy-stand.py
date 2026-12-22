@@ -23,7 +23,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from deploy_fixture import FAKE_GH, REGISTRY, install
+from deploy_fixture import FAKE_GH, FAULTY_DOCKER, REGISTRY, install
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -56,7 +56,8 @@ class Rehearsal:
         (self.world / "artifacts").mkdir(parents=True)
         self.env = dict(os.environ, HOME=str(directory), WORLD=str(self.world), SSL_CERT_FILE=str(self.server / "tls/cert.pem"),
                         DOCKER_CONFIG=os.environ.get("DOCKER_CONFIG", str(Path.home() / ".docker")),
-                        PATH=install(directory / "bin", ssh=FAKE_SSH, gh=FAKE_GH))
+                        REAL_DOCKER=shutil.which("docker"),
+                        PATH=install(directory / "bin", ssh=FAKE_SSH, gh=FAKE_GH, docker=FAULTY_DOCKER))
         self.env.pop("AUTHOR_DEPLOY_CONFIG_FILE", None)
         self.runs, self.attested = [], {}
 
@@ -228,7 +229,7 @@ class Rehearsal:
     def processes(self):
         return {name: (item["Id"], item["State"]["StartedAt"]) for name, item in self.containers().items()}
 
-    def verify(self, revision, title, migrations):
+    def verify(self, revision, title, migrations, pinned=False):
         """What a visitor, the timers and the owner see. `revision` is None for the installation made by hand."""
         # The timers count containers with a plain `docker compose` in this directory.
         assert len(self.run("docker", "compose", "ps", "--status", "running", "-q").stdout.split()) == 7
@@ -246,7 +247,7 @@ class Rehearsal:
         assert int(applied) == migrations, applied
         assert self.psql("SELECT count(*) FROM pg_database WHERE datname LIKE 'platform_%'") == "0"
         assert (self.server / "compose.yaml").read_bytes() == self.compose_text
-        assert (self.server / "compose.override.yaml").exists() is (revision is not None)
+        assert (self.server / "compose.override.yaml").exists() is (pinned or revision is not None)
         releases = self.server / "releases"
         for path in [releases, *releases.rglob("*")]:
             if path.parent.name not in ("migrations",) and "migrations" not in path.relative_to(releases).parts and path.name != "migrate.sh":
@@ -335,7 +336,7 @@ def scenario_failure(case):
     case.verify(None, MARKER, 0)
     assert "Незавершённый выпуск: нет" in case.deploy("status")
     # Images of refused releases are gone, those made by hand stay.
-    assert json.loads((case.server / "releases/images.json").read_text()) == []
+    assert not [name for name in json.loads((case.server / "releases/images.json").read_text()) if name.startswith(case.image)]
 
 
 def scenario_late(case):
@@ -376,6 +377,129 @@ def scenario_interruption(case):
     text = case.deploy("apply")
     assert "База возвращена" in text and "Работает версия " + second[:8] in text, text
     case.verify(second, MARKER + " updated updated", 2)
+
+
+def interrupted(case, message):
+    """The host script dies while the database is being changed. The entrance stays closed."""
+    sha = case.publish(message, UPDATE + "SELECT pg_sleep(4);\n")
+    with watching(case, "Копия базы сохранена") as process:
+        os.kill(int((case.server / "releases/lock").read_text()), signal.SIGKILL)
+        process.wait()
+    wait_idle(case)
+    return sha
+
+
+def scenario_reopened(case):
+    """Somebody opened the closed site by hand and people wrote: the copy must not erase that by itself."""
+    interrupted(case, "Synthetic killed release")
+    assert "Внимание" not in case.deploy("status")
+    case.run("docker", "compose", "up", "-d", "--wait")
+    case.psql("UPDATE stand.samples SET title = 'written-by-learner'")
+    working = case.processes()
+    for command in ("status", "plan", "apply", "rollback"):
+        text = case.deploy(command, ok=command == "status")
+        assert "--keep-data" in text and "--restore-data" in text, text
+        assert case.processes() == working, "Работающий сайт нельзя останавливать до выбора"
+    assert case.psql("SELECT title FROM stand.samples") == "written-by-learner"
+    case.deploy("rollback", "--keep-data")
+    # The interrupted migration had time to finish: its own transaction is complete.
+    case.verify(None, "written-by-learner", int(case.psql("SELECT count(*) FROM platform_migrations WHERE name LIKE 'stand/migrations/9%'")))
+    assert "Незавершённый выпуск: нет" in case.deploy("status")
+    before = case.psql("SELECT count(*) FROM platform_migrations")
+    interrupted(case, "Synthetic second killed release")
+    # Traces of a run that has already ended: the containers are stopped, then recreated without a start.
+    case.run("docker", "compose", "start", "api", "worker")
+    case.psql("UPDATE stand.samples SET title = 'written-and-stopped'")
+    case.run("docker", "compose", "stop", "-t", "1", "api", "worker")
+    assert "--restore-data" in case.deploy("rollback", ok=False)
+    case.run("docker", "compose", "up", "--no-start", "--force-recreate", *SERVICES)
+    assert "--restore-data" in case.deploy("rollback", ok=False)
+    assert case.psql("SELECT title FROM stand.samples") == "written-and-stopped"
+    case.deploy("rollback", "--restore-data")
+    case.verify(None, "written-by-learner", 1)
+    assert case.psql("SELECT count(*) FROM platform_migrations") == before
+    kept, = (case.server / "releases").glob("*/before-restore-*.dump")
+    with kept.open("rb") as file:
+        assert b"written-and-stopped" in subprocess.check_output(
+            ["docker", "compose", "exec", "-T", "postgres", "pg_restore", "-a", "-n", "stand", "-t", "samples", "-f", "-"],
+            cwd=case.server, env=case.env, stdin=file)
+
+
+def scenario_retagged(case):
+    """A tag may point to another image than the one that runs. The way back starts exactly what ran."""
+    first = case.publish("Synthetic first release", UPDATE)
+    before, tag = case.processes(), case.project + "-bot:hand"
+    running = case.containers()["worker"]["Image"]
+    case.run("docker", "tag", tag, case.project + "-original:hand")
+    case.images.append(case.project + "-original:hand")
+    case.build(tag, f"FROM {case.base}\nLABEL hand=rebuilt\n")
+    for command in ("plan", "apply"):
+        text = case.deploy(command, ok=False)
+        assert all(name in text for name in ("worker", "telegram", "bridge")) and "другой образ" in text, text
+    assert case.processes() == before
+    case.run("docker", "tag", case.project + "-original:hand", tag)
+    # An address the server cannot open would show itself only after the entrance has opened.
+    settings = case.home / ".config/author-platform/deploy.json"
+    working = settings.read_text()
+    settings.write_text(json.dumps(dict(json.loads(working), origin=f"https://127.0.0.1:{free_port()}")))
+    assert "убличный адрес" in case.deploy("plan", ok=False)
+    settings.write_text(working)
+    case.deploy("apply", first)
+    # Now the old containers are gone, and the only other name of their image goes too.
+    case.build(tag, f"FROM {case.base}\nLABEL hand=rebuilt-later\n")
+    case.run("docker", "image", "rm", case.project + "-original:hand")
+    case.deploy("rollback")
+    assert {case.containers()[name]["Image"] for name in ("worker", "telegram", "bridge")} == {running}
+    case.verify(None, MARKER + " updated", 1, pinned=True)
+    second = case.publish("Synthetic second release", UPDATE)
+    case.deploy("apply")
+    case.verify(second, MARKER + " updated updated", 2)
+
+
+def scenario_stuck(case):
+    """Trouble with the disk, with locks and with power while the entrance is closed."""
+    fault = case.world / "fault"
+    case.publish("Synthetic release without space", UPDATE)
+    fault.write_text("rehearsal passes")
+    text = case.deploy("apply", ok=False)
+    assert "No space left" in text and "работает прежняя" in text, text
+    assert not list((case.server / "releases").rglob("*.partial"))
+    case.verify(None, MARKER, 0)
+
+    def reading(name, seconds):
+        """A session like the one of the snapshot timer: it holds a shared lock on a table the migration changes."""
+        reader = subprocess.Popen(["docker", "compose", "exec", "-T", "-e", "PGAPPNAME=" + name, "postgres", "psql", "-XAtq", "-U", "platform", "-c",
+                                   f"BEGIN; LOCK TABLE stand.samples IN ACCESS SHARE MODE; SELECT pg_sleep({seconds}); COMMIT"],
+                                  cwd=case.server, env=case.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while case.psql(f"SELECT count(*) FROM pg_stat_activity WHERE application_name = '{name}'") != "1":
+            assert reader.poll() is None
+            time.sleep(0.2)
+        return reader
+
+    number = len(case.runs) - 1
+    (case.checkout / f"apps/server/modules/stand/migrations/9{number:02}-rehearsal.sql").write_text(
+        "ALTER TABLE stand.samples ADD COLUMN note text;\n" + UPDATE)
+    case.publish("Synthetic blocked release", UPDATE)
+    reader, started = reading("unknown", 100), time.monotonic()
+    text = case.deploy("apply", ok=False)
+    reader.wait()
+    assert "lock timeout" in text and "работает прежняя" in text and time.monotonic() - started < 90, text
+    case.verify(None, MARKER, 0)
+
+    case.publish("Synthetic release that breaks the return", UPDATE, "USER root\nRUN echo 'process.exit(1)' > /app/dist/apps/web/web.js\nUSER node")
+    fault.write_text("power loss")
+    case.deploy("apply", ok=False)
+    assert not fault.exists()
+    wait_idle(case)
+    assert "Незавершённый выпуск: нет" not in case.deploy("status")
+    case.deploy("rollback")
+    case.verify(None, MARKER, 0)
+
+    last = case.publish("Synthetic release after a copy", UPDATE)
+    reader = reading("pg_dump", 20)
+    text = case.deploy("apply")
+    assert reader.wait() == 0 and text.index("Жду") < text.index("Вход закрыт"), text
+    case.verify(last, MARKER + " updated" * 4, 4)
 
 
 @contextmanager
