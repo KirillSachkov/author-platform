@@ -1,5 +1,5 @@
 // Gathers the comparisons of one revision into a matrix and a gallery.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -13,6 +13,27 @@ const { values: args } = parseArgs({
 });
 const folder = args.evidence;
 const read = async (path) => JSON.parse(await readFile(path, "utf8"));
+// A set is one summary or every one of its N shards. A missing shard fails the report.
+async function summaries(set) {
+  const names = (await readdir(join(folder, set))).filter((name) =>
+    /^summary.*\.json$/.test(name),
+  );
+  const count = Number(names[0]?.match(/-of-(\d+)\.json$/)?.[1] ?? 1);
+  const expected =
+    count === 1
+      ? ["summary.json"]
+      : Array.from(
+          { length: count },
+          (_, i) => `summary-${i + 1}-of-${count}.json`,
+        );
+  if (names.sort().join() !== [...expected].sort().join())
+    throw Error(`${set}: expected ${expected}, found ${names}`);
+  const rows = (
+    await Promise.all(expected.map((name) => read(join(folder, set, name))))
+  ).flat();
+  if (!rows.length) throw Error(`${set}: no screens were compared`);
+  return rows;
+}
 const agreed = await read(new URL("./differences.json", import.meta.url));
 const sets = [
   ["learner", "Ученик и участник клуба"],
@@ -38,7 +59,7 @@ lines.push(
   "",
 );
 for (const [set, title] of sets) {
-  const rows = await read(join(folder, set, "summary.json"));
+  const rows = await summaries(set);
   const widths = [...new Set(rows.map((r) => r.width))].sort((a, b) => a - b);
   const screens = [...new Map(rows.map((r) => [r.screen, r]))];
   lines.push(

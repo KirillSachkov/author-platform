@@ -1,9 +1,32 @@
 # Project settings
 
-Implement in a task worktree. Deliver through a PR to main. Before merge, require independent review, a green Harness on the final PR revision and applicable behaviour checks. Use the pinned check documented in README. Add application checks with implementation.
+Implement in a task worktree. Deliver through a PR to main. Before merge, require a green Harness on the final PR revision and the review and behaviour checks of the matching [route](#check-routes). Use the pinned check documented in README. Add application checks with implementation.
 Run owner-gate against docs/agents/owner-gate.md before merge.
-For key journeys and user-visible changes, an independent verifier checks the built application. Stage the report and synthetic evidence in .evidence/ and present them in the PR. Use a short video for journeys and expected versus observed results for money and permissions. When a decision is due, send the owner the PR link and a concrete question.
+When a decision is due, send the owner the PR link and a concrete question.
 Use docs/agents/testing.md for test selection.
+
+## Check routes
+
+Pick the route by the whole PR diff. A mixed or doubtful change takes the full route.
+Name the chosen route in the PR.
+
+| Route | Change | Before merge |
+| --- | --- | --- |
+| Documents | Markdown that people read: designs, research, runbooks | Read the diff yourself, check changed links. Harness runs its short check by itself |
+| Layout | Spacing, size, colour, order, wording and responsive behaviour in `apps/web` | One reviewer reads the diff. Open every affected screen of the built application on a phone and a desktop width in the themes it supports, attach the screenshots to the PR. No separate verifier or video |
+| Full | Everything else | Independent review. For key journeys and user-visible changes an independent verifier checks the built application |
+
+These always take the full route, however small: money, prices, offers and legal
+wording; sign-in, sessions, roles and who sees what; personal data, requests,
+stored data and migrations; contracts, bot delivery, CI, releases and the stand;
+agent instructions and skills; the agreed differences and tolerances of the design
+comparison.
+
+On the full route stage the report and synthetic evidence in .evidence/ and present
+them in the PR. Use a short video for journeys and expected versus observed results
+for money and permissions.
+
+Gather the owner's remarks about one screen into one PR.
 
 Read [local stand ownership](../design/local-stand.md) before starting or changing local services. Use one worktree per task and the shared resource admission mechanism across worktrees. Include the owner-facing verification entry and evidence for the tested revision in each feature delivery.
 
@@ -17,8 +40,11 @@ resolve any outstanding decision under the [owner gate](owner-gate.md) first.
 1. Complete all required checks above and resolve review findings. Fix failures
    and rerun checks. Never bypass repository protections.
 2. For stacked PRs, land prerequisites first. Verify the intended base is main
-   and rerun affected checks after a base change. If the head changes, repeat
-   review and verification for the new revision.
+   and rerun affected checks after a base change. If the head changes, review only
+   the difference from the last reviewed revision and repeat the behaviour checks
+   it affects. Choose the route again for the whole PR. Merging main without
+   conflicts needs a green Harness on the new head, and a review only where both
+   sides changed the same behaviour. Record the last reviewed revision in the PR.
 3. Preserve pipeline records where applicable. Use `deliver` to merge the exact
    verified head with `gh pr merge <number> --merge --match-head-commit <sha>`.
    Confirm GitHub merged that head into main. Complete cleanup and record the

@@ -1,5 +1,5 @@
 // Screens of the running application beside the same screens of the design.
-// usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--set learner|buyer|edit|admin] [--only TEXT]
+// usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--set learner|buyer|edit|admin] [--only TEXT] [--shard K/N]
 // Compare the unmodified application in the same role, state, theme and window.
 // A proposed extension to the board also retains the unextended visual pair.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -19,10 +19,14 @@ const { values: args } = parseArgs({
     out: { type: "string" },
     set: { type: "string", default: "learner" },
     only: { type: "string", default: "" },
+    shard: { type: "string", default: "1/1" },
     tools: { type: "string", default: process.env.DESIGN_TOOLS ?? "." },
   },
 });
 const cases = { learner, buyer, edit, admin }[args.set];
+const [shard, shards] = args.shard.split("/").map(Number);
+if (!(shard >= 1 && shard <= shards))
+  throw Error("Unknown shard " + args.shard);
 const need = createRequire(join(args.tools, "package.json"));
 const { chromium } = need("playwright");
 const { PNG } = need("pngjs");
@@ -158,7 +162,8 @@ const browser = await chromium.launch({
   args: ["--disable-lcd-text", "--font-render-hinting=none"],
 });
 await mkdir(args.out, { recursive: true });
-for (const item of cases(fixture)) {
+for (const [index, item] of cases(fixture).entries()) {
+  if (index % shards !== shard - 1) continue;
   if (args.only && !new RegExp(args.only).test(item.name)) continue;
   const settings = {
     deviceScaleFactor: 1,
@@ -288,6 +293,9 @@ for (const item of cases(fixture)) {
 }
 await browser.close();
 await writeFile(
-  join(args.out, "summary.json"),
+  join(
+    args.out,
+    shards === 1 ? "summary.json" : `summary-${shard}-of-${shards}.json`,
+  ),
   JSON.stringify(summary, null, 1),
 );

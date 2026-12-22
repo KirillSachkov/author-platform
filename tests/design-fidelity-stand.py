@@ -82,7 +82,20 @@ def node(stage, facts=None):
     raise AssertionError("The fixture stopped before its result")
 
 
+# CI runs the parts beside each other, each on its own fresh stand. Every part prepares the same data.
+# "other" is whatever the first three do not name, so a new comparison is never left out.
+part = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else None
+if part not in (None, "learner", "buyer-1", "buyer-2", "other"):
+    raise SystemExit("Unknown part: " + part)
+
+
 def run(script, name, *args):
+    if part:
+        owner, _, half = part.partition("-")
+        if owner != (name if name in ("learner", "buyer") else "other"):
+            return
+        if half:
+            args += ("--shard", half + "/2")
     subprocess.run(["node", "tests/design/" + script, "--app", web, "--fixture", str(fixture),
                     "--out", str(folder / name), "--tools", tools, *args], check=True)
 
@@ -146,4 +159,5 @@ with ExitStack() as cleanup:
         id=demo, hash=fingerprint, size=str(len(movie)))
     run("video-annotations.mjs", "video-annotations")
     run("purchase-acceptance.mjs", "purchase-acceptance")
-    run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
+    if not part:
+        run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)

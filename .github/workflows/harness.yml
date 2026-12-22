@@ -1,14 +1,26 @@
 name: Harness
-on: [push, pull_request]
+# main is checked in full: the closed stand is updated from its push run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+# A new commit replaces the running check of the same PR. Runs of main never cancel each other.
+concurrency:
+  group: harness-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
-  verify:
-    runs-on: ubuntu-24.04
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      documents: ${{ steps.changes.outputs.documents }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -17,6 +29,21 @@ jobs:
           path: .ci/agent-kit
           persist-credentials: false
       - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
+      - run: python3 -m unittest tests/test_check_scope.py
+      - name: Определить, изменены ли только документы
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/checks/scope.py "$BASE" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -107,8 +134,19 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean
         if: always()
+  stand-lifecycle:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - run: ./stand heavy -- python3 tests/stand-lifecycle.py
   commerce:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     strategy:
       matrix:
         scenario: [purchase, history, club-community, club-acceptance, transfer]
@@ -177,6 +215,8 @@ jobs:
       - run: ./stand clean
         if: always()
   learning-video:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -213,7 +253,13 @@ jobs:
           if-no-files-found: error
       - run: ./stand clean
         if: always()
-  design:
+  design-screens:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [learner, buyer-1, buyer-2, other]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -232,8 +278,11 @@ jobs:
           npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
           npx playwright install --with-deps chromium
       - name: Проверить касание, клавиатуру и фокус в браузере
+        if: matrix.part == 'other'
         run: DESIGN_TOOLS="$RUNNER_TEMP/design-tools" node tests/interface.browser.mjs --out ".evidence/stand-$(git rev-parse HEAD)/design/interface"
       - name: Сравнить экраны и движения с принятым дизайном на стенде
+        env:
+          PART: ${{ matrix.part }}
         run: |
           umask 077
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
@@ -245,16 +294,45 @@ jobs:
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
           python3 tests/design-fidelity-stand.py --prepare-profile "$STAND_BANK_CONFIG_FILE"
           echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up && python3 tests/design-fidelity-stand.py'
+          ./stand heavy -- sh -ec './stand up && python3 tests/design-fidelity-stand.py --part "$PART"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-part-${{ matrix.part }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/design/
+          include-hidden-files: true
+          retention-days: 3
+      - run: ./stand clean
+        if: always()
+  design:
+    needs: design-screens
+    runs-on: ubuntu-24.04
+    env:
+      EVIDENCE: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/design
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: design-part-*-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ env.EVIDENCE }}
+          merge-multiple: true
+      - name: Собрать части в общий отчёт и сверить с допусками
+        run: node tests/design/report.mjs --evidence "$EVIDENCE" --out "$EVIDENCE/report" --revision "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: design-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-*/design/
           include-hidden-files: true
-      - run: ./stand clean
-        if: always()
   backup-restore:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -294,6 +372,8 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
   release:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -341,6 +421,8 @@ jobs:
           path: .ci/checked
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
   editorial:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     env:
       AUTHOR_AGENT_ENVIRONMENT: test
@@ -406,6 +488,8 @@ jobs:
       - run: ./stand clean --light
         if: always()
   course-release:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -482,6 +566,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
   club-tariffs:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -536,6 +622,8 @@ jobs:
       - run: ./stand clean --light
         if: always()
   club-agreements:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
