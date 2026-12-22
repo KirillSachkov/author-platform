@@ -243,3 +243,11 @@ export async function transferProgrammes(
     ]),
   );
 }
+
+export async function publishedProgrammeIds() {
+  return (
+    await db.query<{ id: string }>(
+      "SELECT id FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY id",
+    )
+  ).rows.map((r) => r.id);
+}

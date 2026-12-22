@@ -398,3 +398,8 @@ export function openedLinks(bot: string) {
 export function materialStatistics(bot: string) {
   return publications.materialStatistics(bot);
 }
+
+import { grantStandLearner as persistStandLearner } from "./adapters/database.js";
+export function grantStandLearner(account: string, courses: string[]) {
+  return persistStandLearner(account, courses);
+}

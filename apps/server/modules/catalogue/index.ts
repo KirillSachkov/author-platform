@@ -705,3 +705,7 @@ function deliveryToken(headers: Headers) {
     ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
   return z.uuid().safeParse(value).data;
 }
+import { publishedProgrammeIds as readPublishedIds } from "./adapters/database.js";
+export function publishedProgrammeIds() {
+  return readPublishedIds();
+}

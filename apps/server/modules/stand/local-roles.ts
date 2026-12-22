@@ -3,8 +3,9 @@ import {
   localRolesEnabled,
 } from "../../../../packages/contracts/local-roles.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
-import { switchLocalRole } from "../identity/index.js";
-import { prepareLayout } from "./adapters/layout.js";
+import { grantStandLearner } from "../access/index.js";
+import { publishedProgrammeIds } from "../catalogue/index.js";
+import { localAccount, switchLocalRole } from "../identity/index.js";
 
 export async function handleLocalRole(request: Request) {
   if (
@@ -17,6 +18,17 @@ export async function handleLocalRole(request: Request) {
   const input = localRole.safeParse(await readJson(request));
   if (!input.success)
     return Response.json({ error: "invalid_role" }, { status: 400 });
-  if (input.data.role === "buyer") await prepareLayout();
-  return switchLocalRole(request.headers, input.data.role);
+  if (input.data.role === "guest")
+    return switchLocalRole(request.headers, undefined);
+  const account = await localAccount(input.data.role);
+  if (!account)
+    return Response.json(
+      { error: "demo_account_unavailable" },
+      { status: 409 },
+    );
+  // The learner sees the stand's own catalogue, including courses published
+  // since the previous switch.
+  if (input.data.role === "buyer")
+    await grantStandLearner(account, await publishedProgrammeIds());
+  return switchLocalRole(request.headers, account);
 }

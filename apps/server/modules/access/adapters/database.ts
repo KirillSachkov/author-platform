@@ -6,6 +6,8 @@ import {
   schedulePeriods,
 } from "./club.js";
 import { Pool, type PoolClient } from "pg";
+import { randomUUID } from "node:crypto";
+import { clubId } from "../../../../../packages/contracts/club-id.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const pool = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 export async function activeCourseRights(
@@ -253,4 +255,53 @@ export async function extendManual(
       [basis, account],
     )
   ).rows[0]!.expires;
+}
+
+// The local stand learner holds a lifetime manual grant for every published
+// course and the club. Only missing parts are issued, so repeated switches
+// keep earlier grants and progress.
+export async function grantStandLearner(account: string, courses: string[]) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await lockClub(client, account);
+    const held = new Set(
+      (
+        await client.query<{ key: string }>(
+          `SELECT kind||':'||target_id AS key FROM access_purchase_rights
+           WHERE account_id=$1 AND revoked_at IS NULL AND expires_at IS NULL
+             AND starts_at<=access_term_now()`,
+          [account],
+        )
+      ).rows.map((r) => r.key),
+    );
+    const title = "Локальный стенд";
+    const wanted: ManualParts = [
+      ...courses.map((id) => ({
+        kind: "course" as const,
+        id,
+        title,
+        days: null,
+      })),
+      { kind: "club", id: clubId, title, days: null, months: null },
+    ];
+    const parts = wanted.filter(
+      (p) => !held.has(p.kind + ":" + p.id.toLowerCase()),
+    );
+    if (parts.length)
+      await issueManual(
+        client,
+        account,
+        randomUUID(),
+        parts,
+        new Date().toISOString(),
+        null,
+      );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
