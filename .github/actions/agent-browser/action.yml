@@ -1,0 +1,21 @@
+name: agent-browser
+description: Put agent-browser and the ffmpeg it records with on PATH.
+runs:
+  using: composite
+  steps:
+    # The Ubuntu ffmpeg brings 100 packages and its mirror has stalled whole jobs.
+    - shell: bash
+      run: |
+        tools="$RUNNER_TEMP/agent-browser"
+        mkdir -p "$tools/bin"
+        npm install --prefix "$tools" --no-audit --no-fund agent-browser@0.43.0
+        curl -sSfL --retry 3 --retry-all-errors --max-time 60 -o "$tools/ffmpeg.gz" \
+          https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz
+        echo "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa  $tools/ffmpeg.gz" | sha256sum --check
+        gunzip -c "$tools/ffmpeg.gz" > "$tools/bin/ffmpeg"
+        chmod +x "$tools/bin/ffmpeg"
+        # The options agent-browser records with: an unsuitable build fails here, not in a journey.
+        "$tools/bin/ffmpeg" -v error -f lavfi -i testsrc=d=1 -c:v libvpx -fps_mode vfr "$tools/probe.webm"
+        echo "$tools/node_modules/.bin" >> "$GITHUB_PATH"
+        echo "$tools/bin" >> "$GITHUB_PATH"
+        echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"

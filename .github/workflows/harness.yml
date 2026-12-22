@@ -72,7 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/browser-tools" && cd "$RUNNER_TEMP/browser-tools"
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
           echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
       - name: Проверить касание, клавиатуру и фокус в браузере
         run: node tests/interface.browser.mjs --out .evidence/interface
@@ -257,7 +257,7 @@ jobs:
         if: matrix.scenario == 'annotations'
         run: |
           npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
-          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install --with-deps chromium)
+          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
           echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
       - name: Проверить видео и обучение на выделенном стенде
         env:
@@ -306,18 +306,15 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Подготовить редакционный клиент и браузер
+      - name: Подготовить редакционный клиент
         run: |
           npm ci --no-audit --no-fund && npm run build
           python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env"
           echo "STAND_BANK_CONFIG_FILE=$RUNNER_TEMP/author-bank.env" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/editorial"
           "$RUNNER_TEMP/editorial/bin/pip" install mcp==1.26.0
-          npm install --prefix "$RUNNER_TEMP/editorial" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/editorial/node_modules/.bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/editorial/bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/agent-browser
       - name: Проверить общий материал в кабинете и MCP
         run: |
           ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python tests/editorial-stand.py'
@@ -371,11 +368,7 @@ jobs:
           node-version-file: .node-version
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для проверки курса
-        run: |
-          npm install --prefix "$RUNNER_TEMP/course" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/course/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        uses: ./.github/actions/agent-browser
       - name: Проверить публикацию, поддержку и возвращение к уроку с другого браузера
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
@@ -421,11 +414,7 @@ jobs:
           node-version-file: .node-version
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для проверки набора
-        run: |
-          npm install --prefix "$RUNNER_TEMP/enrollment" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/enrollment/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        uses: ./.github/actions/agent-browser
       - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
@@ -478,11 +467,7 @@ jobs:
           node-version-file: .node-version
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для проверки условий клуба
-        run: |
-          npm install --prefix "$RUNNER_TEMP/agreements" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/agreements/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        uses: ./.github/actions/agent-browser
       - name: Проверить редакции, согласия, напоминания и запрет списаний
         run: |
           umask 077
@@ -547,11 +532,7 @@ jobs:
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для репетиции переноса
         if: matrix.scenario == 'transfer'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/transfer" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/transfer/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        uses: ./.github/actions/agent-browser
       - uses: actions/checkout@v4
         if: matrix.scenario == 'previous-bot'
         with:
@@ -609,11 +590,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Подготовить браузер для восстановления
-        run: |
-          npm install --prefix "$RUNNER_TEMP/recovery" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/recovery/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        uses: ./.github/actions/agent-browser
       - name: Восстановить PostgreSQL и медиа, проверить кабинет до и после отката
         run: ./stand heavy -- python3 tests/backup-stand.py --browser
       - uses: actions/upload-artifact@v4
