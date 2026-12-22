@@ -4,10 +4,12 @@ from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
+import pty
 import pwd
 import shutil
 import subprocess
 import tempfile
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -193,6 +195,7 @@ case "$*" in
     if swapped; then case "$fault" in
       start) rm '{fault}'; exit 1 ;;
       kill) rm '{fault}'; kill -9 $PPID; exit 1 ;;
+      hangup) rm '{fault}'; sleep 20; exit 1 ;;
       copy) exit 1 ;;
       rollback) echo stop > '{fault}'; exit 1 ;;
     esac; elif [ "$fault" = copy ]; then echo rollback > '{fault}'; fi ;;
@@ -206,6 +209,28 @@ exec '{real}' "$@"
         fault.write_text(moment)
         failed = stand("data", "load", check=False, **env)
         assert failed.returncode and not fault.exists(), failed.stderr[-2000:]
+
+    def closed_terminal():
+        """Load from a terminal that closes right after the swap."""
+        fault.write_text("hangup")
+        child, terminal = pty.fork()
+        if not child:
+            os.chdir(root)
+            os.execve("./stand", ["./stand", "data", "load", *options], {**os.environ, **env})
+        os.set_blocking(terminal, False)
+        while fault.exists():
+            assert os.waitpid(child, os.WNOHANG)[0] == 0
+            try:
+                os.read(terminal, 65536)
+            except BlockingIOError:
+                time.sleep(.1)
+        os.close(terminal)
+        assert os.waitpid(child, 0)[1]
+
+    closed_terminal()
+    restored = stand("status")
+    assert restored["health"] == "ready" and restored["data"] == {"source": "synthetic"}, restored
+    assert sample(restored) == "Локальный урок"
 
     # The first service start after the swap fails. The stand returns with its own data.
     failed_load("start")
@@ -241,6 +266,15 @@ exec '{real}' "$@"
     kept = Path(loaded["backup"], "database.dump").read_bytes()
     own = saved_text(loaded["backup"])
     assert "Локальный урок" in own and "anna@people.example" in own and "copy.example.test" not in own
+
+    # A copy without its own mark cannot be told from own data, so nothing is replaced.
+    mark = docker("exec", project + "-postgres-1", "psql", "-XAtq", "-U", "platform", "-c",
+                  "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='platform'")
+    sql("COMMENT ON DATABASE platform IS NULL")
+    refused = stand("data", "load", check=False, **env)
+    assert refused.returncode and "без отметки" in refused.stderr, refused.stderr[-2000:]
+    assert stand("status")["health"] == "ready"
+    sql("COMMENT ON DATABASE platform IS '" + mark + "'")
 
     # The stand remembers its data, so a later up keeps the same protection.
     refuse_providers("up")

@@ -384,7 +384,7 @@ def load_data(light, lock, owner, revision):
         save(STATE / (state["project"] + ".json"), state)
     try:
         operate("up", light, lock, owner, revision, copied=True)
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, NotReady):
         # An interrupted load may have left a copy that does not start, with the own data beside it.
         state = current_state() if lease.exists() else None
         if (not state or not state.get("data") or not owns(state, require_identity=True)
@@ -505,6 +505,9 @@ def stop_project(state, action, lease, active, lock):
         # Keep the worktree's durable volume and release the full slot.
         retain(state, lease)
 
+class NotReady(SystemExit):
+    pass
+
 def start_services(state, lease, lock):
     light, releasing = state.get("light"), state.get("release")
     record_path = STATE / (state["project"] + ".json")
@@ -518,7 +521,7 @@ def start_services(state, lease, lock):
     compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
     status = describe(state)
     if status["health"] != "ready" or status["revision"] != state["revision"]:
-        raise SystemExit("Стенд не готов")
+        raise NotReady("Стенд не готов")
     publish_scenario_port(state, status, lock)
     return status
 

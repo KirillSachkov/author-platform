@@ -71,6 +71,23 @@ def orderly_end():
             signal.signal(number, handler)
 
 
+@contextmanager
+def undisturbed():
+    """Finish a return to the prior data whatever happens to the terminal. Children inherit this."""
+    present = {number: signal.signal(number, signal.SIG_IGN) for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        for stream in (1, 2):
+            try:
+                # A closed terminal refuses every write, and Compose reports its progress there.
+                os.write(stream, b"\n")
+            except OSError:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), stream)
+        yield
+    finally:
+        for number, handler in present.items():
+            signal.signal(number, handler)
+
+
 # The copy kept on this computer.
 
 def current(directory):
@@ -486,6 +503,11 @@ class Databases:
     def set_aside(self):
         return self.sql("SELECT count(*) FROM pg_database WHERE datname='platform_previous'", "postgres").strip() == "1"
 
+    def unfinished(self):
+        """An interrupted load leaves one of its two databases beside the present one."""
+        return self.sql("SELECT count(*) FROM pg_database WHERE datname IN ('platform_incoming','platform_previous')",
+                        "postgres").strip() != "0"
+
     def put_back(self):
         """Return the data a swap has set aside, if it is still there."""
         if not self.set_aside():
@@ -526,6 +548,9 @@ def load(directory, state, compose, lock, remember, start):
 def replace_data(directory, state, compose, lock, remember, start):
     copy, point = current(directory)
     databases = Databases(state, compose, lock)
+    if state.get("data") and not databases.copy() and not databases.unfinished():
+        raise SystemExit("В стенде копия без отметки, её загрузила прежняя версия команды. "
+                         "Выполни ./stand clean и повтори загрузку")
     try:
         # A record written after the backup would be lost by the swap.
         stop_application(state, compose, lock)
@@ -557,14 +582,15 @@ def replace_data(directory, state, compose, lock, remember, start):
         if status["telegramMode"] != "controlled" or status["mailMode"] != "local":
             raise SystemExit("Стенд с копией данных подключён к внешней почте или Telegram")
     except BaseException:
-        print("Копия не загружена, возвращаю прежние данные. Если возврат не удастся, "
-              "повтори ./stand data load: он начнёт с возврата", file=sys.stderr)
-        stop_application(state, compose, lock)
-        if not databases.put_back():
-            databases.drop("platform_incoming")
-        remember(databases.copy())
-        start()
-        remove_recordings(state, state["data"])
+        with undisturbed():
+            print("Копия не загружена, возвращаю прежние данные. Если возврат не удастся, "
+                  "повтори ./stand data load: он начнёт с возврата", file=sys.stderr)
+            stop_application(state, compose, lock)
+            if not databases.put_back():
+                databases.drop("platform_incoming")
+            remember(databases.copy())
+            start()
+            remove_recordings(state, state["data"])
         raise
     databases.drop("platform_previous")
     remove_recordings(state, state["data"])
