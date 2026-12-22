@@ -1,0 +1,15 @@
+name: agent-browser
+description: Put agent-browser and the ffmpeg it records with on PATH.
+runs:
+  using: composite
+  steps:
+    # The Ubuntu ffmpeg brings 100 packages and its mirror has stalled whole jobs.
+    - shell: bash
+      run: |
+        tools="$RUNNER_TEMP/agent-browser"
+        npm install --prefix "$tools" --no-audit --no-fund agent-browser@0.43.0 @ffmpeg-installer/linux-x64@4.1.0
+        chmod +x "$tools/node_modules/@ffmpeg-installer/linux-x64/ffmpeg"
+        "$tools/node_modules/@ffmpeg-installer/linux-x64/ffmpeg" -version | head -n 1
+        echo "$tools/node_modules/.bin" >> "$GITHUB_PATH"
+        echo "$tools/node_modules/@ffmpeg-installer/linux-x64" >> "$GITHUB_PATH"
+        echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
