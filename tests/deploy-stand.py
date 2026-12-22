@@ -37,6 +37,7 @@ import os, sys
 os.execvp("sh", ["sh", "-c", sys.argv[-1]])
 """
 MARKER = "synthetic-retained"
+MATERIAL = "/var/lib/material-objects/synthetic-material"
 UPDATE = "UPDATE stand.samples SET title = title || ' updated';\n"
 
 
@@ -119,6 +120,9 @@ class Rehearsal:
         settings.chmod(0o600)
         self.write_compose()
         self.compose_text = (self.server / "compose.yaml").read_bytes()
+        # The services never pull, so a clean computer has to receive these images first.
+        for image in (self.postgres, self.mailpit):
+            self.run("docker", "pull", "-q", image)
         self.run("docker", "compose", "up", "-d", "--wait", "postgres", "mailpit")
         modules = self.checkout / "apps/server/modules"
         self.run("docker", "run", "--rm", "--network", f"container:{self.project}-postgres-1", "-e", "PGHOST=127.0.0.1", "-e", "PGUSER=platform",
@@ -126,11 +130,13 @@ class Rehearsal:
                  "-v", f"{self.checkout}/tools/migrate.sh:/migrate.sh:ro", "--entrypoint", "/bin/sh", self.postgres, "/migrate.sh")
         self.psql(f"UPDATE stand.samples SET title = '{MARKER}'")
         self.run("docker", "compose", "up", "-d", "--wait")
+        # The application itself writes the material, with its own user and rights.
+        self.run("docker", "compose", "exec", "-T", "api", "node", "-e", f"require('fs').writeFileSync('{MATERIAL}', '{MARKER}', {{ mode: 0o600 }})")
 
     def write_compose(self):
         stand = (ROOT / "compose.yaml").read_text()
         self.postgres = re.search(r"postgres:\S+@sha256:\w+", stand)[0]
-        mailpit = re.search(r"ghcr\.io/axllent/mailpit:\S+", stand)[0]
+        self.mailpit = re.search(r"ghcr\.io/axllent/mailpit:\S+", stand)[0]
         with (self.home / "tls.lock").open("w") as lock:
             configure_tls(self.server / "tls", lock)
         for name in ("objects", "scenarios", "evidence", "recordings"):
@@ -151,7 +157,7 @@ class Rehearsal:
             "postgres": dict(common, image=self.postgres, volumes=["db:/var/lib/postgresql"],
                              environment=dict(POSTGRES_USER="platform", POSTGRES_DB="platform", POSTGRES_PASSWORD=password),
                              healthcheck=dict(test=["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "platform"], interval="2s", retries=20)),
-            "mailpit": dict(common, image=mailpit),
+            "mailpit": dict(common, image=self.mailpit),
             "api": dict(process, image=site, command=["node", "dist/apps/server/api.js"], networks=["isolated", "providers"],
                         volumes=[bind("objects", "/var/lib/material-objects", False), bind("scenarios", "/var/lib/scenarios", False)],
                         environment=dict(internal, **database, REVISION=self.old, BETTER_AUTH_SECRET=secret, STAND_PROJECT=self.project,
@@ -236,6 +242,8 @@ class Rehearsal:
         with urlopen(f"https://127.0.0.1:{self.port}/api/v1/stand", timeout=10,
                      context=ssl.create_default_context(cafile=str(self.server / "tls/cert.pem"))) as reply:
             assert json.load(reply) == dict(version=1, revision=revision or self.old, sample=title)
+        material = self.run("docker", "compose", "exec", "-T", "api", "node", "-e", f"process.stdout.write(require('fs').readFileSync('{MATERIAL}'))")
+        assert material.stdout == MARKER, "Файл материала изменился"
         containers = self.containers()
         for name in SERVICES:
             environment = dict(line.split("=", 1) for line in containers[name]["Config"]["Env"])
@@ -524,19 +532,14 @@ def wait_idle(case):
         time.sleep(1)
 
 
-if __name__ == "__main__":
-    scenarios = {name.removeprefix("scenario_"): value for name, value in list(globals().items()) if name.startswith("scenario_")}
-    parser = argparse.ArgumentParser()
-    parser.add_argument("scenario", choices=scenarios)
-    chosen = parser.parse_args().scenario
-    os.umask(0o022)  # ./stand heavy hides new files, and the image copies modes from the checkout.
+def rehearse(name, scenario):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         case = Rehearsal(Path(temporary).resolve())
         started = time.monotonic()
         try:
             case.prepare()
             print(f"  подготовка: {time.monotonic() - started:.0f} с", flush=True)
-            scenarios[chosen](case)
+            scenario(case)
         except BaseException:
             # Synthetic settings only: the logs carry no private value.
             print(case.run("docker", "compose", "logs", "--no-color", "--tail", "15", check=False).stdout[-5000:], file=sys.stderr)
@@ -545,4 +548,13 @@ if __name__ == "__main__":
             raise
         finally:
             case.clean()
-    print(f"PASS: {chosen}, {time.monotonic() - started:.0f} с")
+    print(f"PASS: {name}, {time.monotonic() - started:.0f} с", flush=True)
+
+
+if __name__ == "__main__":
+    scenarios = {name.removeprefix("scenario_"): value for name, value in list(globals().items()) if name.startswith("scenario_")}
+    parser = argparse.ArgumentParser()
+    parser.add_argument("scenarios", nargs="+", choices=scenarios, metavar="scenario", help=", ".join(scenarios))
+    os.umask(0o022)  # ./stand heavy hides new files, and the image copies modes from the checkout.
+    for chosen in parser.parse_args().scenarios:
+        rehearse(chosen, scenarios[chosen])

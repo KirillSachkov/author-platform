@@ -623,6 +623,7 @@ jobs:
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
       - run: python3 tests/release-contract.py
+      - run: python3 tests/deploy-contract.py
       - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
         with:
@@ -666,22 +667,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [contract, release, private, failure, late, interruption, reopened, retagged, stuck]
+        # The parts take about the same time and stay well under the limit.
+        scenarios: [release private failure late, interruption reopened retagged stuck]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - if: matrix.scenario == 'contract'
-        run: python3 tests/deploy-contract.py
       - name: Включить хранилище OCI-образов на временном runner
-        if: matrix.scenario != 'contract'
         run: *configure-containerd
       - name: Отрепетировать выпуск на копии рабочей установки
-        if: matrix.scenario != 'contract'
-        env:
-          SCENARIO: ${{ matrix.scenario }}
-        run: ./stand heavy -- python3 tests/deploy-stand.py "$SCENARIO"
+        run: ./stand heavy -- python3 tests/deploy-stand.py ${{ matrix.scenarios }}
   author-acceptance:
     needs: [scope, editorial, learning-video]
     if: needs.scope.outputs.heavy == 'true'
