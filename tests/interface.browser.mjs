@@ -1111,7 +1111,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1231,7 +1231,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
         botFiles: funnel ? [{id:"a".repeat(64),title:"План выпуска",content:"Запись"}] : [] });
     }
     if (url === "/api/v1/courses/knowledge")
-      return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
+      return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: lessonCards ? lessonTitles.map((title,i)=>({
         fact: withTopics || (withCover && i === 0) ? {
           kind: "video", excerpt: "Описание записи", files: [], minutes: 1,
           publishedAt: null, seconds: 60, position: 0, topic: withTopics ? (i<2?"Монтаж":"Звук") : null, image: id(901),
@@ -1319,7 +1319,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
   };
 }
 test("studio overview filters by touch and pages recordings from the keyboard", async t => {
-  const { page, state, go } = await openCourse(t, {preview:true, hasTouch:true});
+  const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
   state.lives = [1,2,3].map(n => ({
     id:id(600+n), courseId:null, title:"Запись "+n, at:"2026-01-0"+n+"T10:00:00Z",
@@ -1348,8 +1348,8 @@ test("studio overview filters by touch and pages recordings from the keyboard", 
   assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
 });
 
-test("reader preview can remove a bookmark after opening personal materials directly", async (t) => {
-  const { page, state, go } = await openCourse(t, { preview: true });
+test("learner can remove a bookmark after opening personal materials directly", async (t) => {
+  const { page, state, go } = await openCourse(t, { lessonCards: true });
   state.saved.add(1);
   await go("/?tab=materials");
   const button = page.locator(".kc-grid [data-bookmark]");
@@ -1369,7 +1369,7 @@ async function checkLessonContext(page) {
 }
 
 test("lesson context links directly to the programme on phone and desktop", async (t) => {
-  const { page, go, path } = await openCourse(t, { preview: true });
+  const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3000);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
@@ -1384,7 +1384,7 @@ test("lesson context links directly to the programme on phone and desktop", asyn
 });
 
 test("lesson context keeps the selected library topic after reload", async t => {
-  const { page, go } = await openCourse(t, {preview:true,withTopics:true});
+  const { page, go } = await openCourse(t, {lessonCards: true,withTopics:true});
   page.setDefaultTimeout(4000);
   await go("/courses/library");
   await page.locator('[aria-controls="kf-topic"]').click();
@@ -1402,8 +1402,8 @@ test("lesson context keeps the selected library topic after reload", async t => 
   await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
 });
 
-test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
-  const { page, go, path } = await openCourse(t, { preview: true });
+test("library keeps its filters and scroll position and scroll position when returning from a lesson", async (t) => {
+  const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3500);
   const url = "/courses/library?duration=unknown&state=unknown";
   await go(url);
@@ -1432,7 +1432,7 @@ const overflow = (page) =>
       if (
         !box.width ||
         !box.height ||
-        e.closest(".ctabs,.section-tabs,.sr,svg,.skel")
+        e.closest(".ctabs,.section-tabs,.sr,svg")
       )
         continue;
       const style = getComputedStyle(e);
@@ -1581,7 +1581,7 @@ async function checkCentered(page, selector) {
 }
 
 test("wide workspace centers the profile and reader sections", async (t) => {
-  const { page, go } = await openCourse(t, { preview: true, reducedMotion: "reduce" });
+  const { page, go } = await openCourse(t, { lessonCards: true, reducedMotion: "reduce" });
   for (const [url, selector] of [
     ["/account", "#signed-in .pgrid"],
     ["/account?tab=purchases", "#signed-in"],
@@ -1975,7 +1975,7 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
 });
 
 test("studio author keeps the header and visible content across reader pages", async (t) => {
-  const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
   await page.locator("[data-view-switch]").waitFor({timeout:3000});
   for (const route of ["/orders", "/offers", "/"]) {
@@ -1988,7 +1988,7 @@ test("studio author keeps the header and visible content across reader pages", a
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
-      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9 || document.querySelector("[data-skeleton]:not([hidden])")) window.flash = true;
+      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9) window.flash = true;
       requestAnimationFrame(sample);
     }
     sample();
@@ -2003,7 +2003,7 @@ test("studio author keeps the header and visible content across reader pages", a
 
 for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    preview:true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+    lessonCards: true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
   });
   page.setDefaultTimeout(3000);
   await go(programme);
@@ -2045,7 +2045,7 @@ for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in p
 for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
   test("studio chapter size and scrolling at " + width, async t => {
     const { page, go, programme } = await openCourse(t, {
-      preview:true, longChapter:true, viewport:{ width,height },
+      lessonCards: true, longChapter:true, viewport:{ width,height },
       hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
     });
     page.setDefaultTimeout(2500);
@@ -2081,7 +2081,7 @@ for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,fals
 }
 
 for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
-  const { page, go, path } = await openCourse(t, {preview:true, rich:true, viewport:{width,height:800}});
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich:true, viewport:{width,height:800}});
   page.setDefaultTimeout(3000);
   await page.route("**/assets/" + id(900), route => route.fulfill({
     contentType: "image/svg+xml",
@@ -2110,7 +2110,7 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
 });
 
 for (const width of [390, 1320]) test("studio course materials share library controls at " + width, async t => {
-  const { page, go, programme } = await openCourse(t, {preview:true, author:true, rich:true, viewport:{width,height:840}});
+  const { page, go, programme } = await openCourse(t, {lessonCards: true, author:true, rich:true, viewport:{width,height:840}});
   page.setDefaultTimeout(3500);
   await go(programme + "&tab=materials");
   const cards = page.locator("#materials .kc");
@@ -2158,7 +2158,7 @@ for (const width of [390, 1320]) test("studio course materials share library con
 });
 
 for(const width of [320,390,1320]) test("studio course header stays compact across tabs at "+width, async t=>{
-  const {page,go,programme,path}=await openCourse(t,{preview:true,author:true,viewport:{width,height:820}});
+  const {page,go,programme,path}=await openCourse(t,{lessonCards: true,author:true,viewport:{width,height:820}});
   const header=page.locator(".course-heading");
   let height;
   for(const tab of ["programme","materials","lives"]){
@@ -2195,7 +2195,7 @@ for(const width of [320,390,1320]) test("studio course header stays compact acro
 });
 
 test("mobile studio keeps personal links, vertical cards and a sliding dock while navigating", async t => {
-  const { page, go } = await openCourse(t, {preview:true, author:true, hasTouch:true, secondCourse:true});
+  const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
   const dock = page.locator("body > .nav");
@@ -2245,7 +2245,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
 });
 
 test("the author can move the cover to an earlier image and reload the saved draft", async t => {
-  const {page,go,state} = await openCourse(t,{preview:true,author:true});
+  const {page,go,state} = await openCourse(t,{lessonCards: true,author:true});
   state.draft = {
     id:id(401),title:"Практика записи",
     blocks:[1,2].map(n => ({
@@ -2270,7 +2270,7 @@ test("the author can move the cover to an earlier image and reload the saved dra
 });
 
 test("studio material cover stays above the caption", async (t) => {
-  const { page, go } = await openCourse(t, { preview: true, withCover: true });
+  const { page, go } = await openCourse(t, { lessonCards: true, withCover: true });
   await page.route("**/assets/" + id(901), route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
@@ -2289,7 +2289,7 @@ test("studio material cover stays above the caption", async (t) => {
 });
 
 test("studio library excludes demo recordings from the catalogue and search", async t => {
-  const { page, go } = await openCourse(t, { preview: true });
+  const { page, go } = await openCourse(t, { lessonCards: true });
   for (const suffix of ["", "?q=звук"]) {
     await go("/courses/library" + suffix);
     assert.equal(await page.locator(".kp").count(), 1);
@@ -2305,7 +2305,7 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
       resume: null, visitedAt: "2026-12-0" + day + "T10:00:00.000Z" },
   }));
   const { page, go, programme } = await openCourse(t, {
-    preview: true, author: true, hasTouch: true, additionalCourses,
+    lessonCards: true, author: true, hasTouch: true, additionalCourses,
   });
   page.setDefaultTimeout(3000);
   await go("/");
@@ -2336,7 +2336,7 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
 
 test("studio standalone text lessons keep one centered status mark", async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    preview: true, viewport: { width: 390, height: 1100 },
+    lessonCards: true, viewport: { width: 390, height: 1100 },
   });
   await go(programme);
   const lessons = page.locator(".prog > .mod > .les");
@@ -2360,7 +2360,7 @@ test("studio standalone text lessons keep one centered status mark", async t => 
 test("studio club shows only available steps and checks membership again on return", async t => {
   const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
   const community = {linked:false,introduction:null,rows:[chat]};
-  const {page,go} = await openCourse(t,{preview:true,membership:true,community});
+  const {page,go} = await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   page.setDefaultTimeout(3000);
   const panel = page.locator(".clubPanel");
@@ -2398,7 +2398,7 @@ test("studio club shows only available steps and checks membership again on retu
 
 test("studio club lets the author see setup without claiming a subscription",async t=>{
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community,secondCourse:true});
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
@@ -2424,7 +2424,7 @@ test("studio club lets the author see setup without claiming a subscription",asy
 
 test("studio club recovers after signing back in with the same role", async t => {
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
   await panel.waitFor({timeout:3000});
@@ -2440,7 +2440,7 @@ test("studio club keeps a text-only introduction visible", async t => {
   const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.equal(await panel.locator(".clubToggle").count(),0);
@@ -2451,7 +2451,7 @@ test("studio club keeps both rows after the welcome step and reload", async t =>
   const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await page.context().route("https://intro.example.test/**", route => route.fulfill({body:"welcome"}));
   await page.setViewportSize({width:390,height:900});
   await go("/");
@@ -2467,7 +2467,7 @@ test("studio club keeps both rows after the welcome step and reload", async t =>
 });
 
 test("studio club drops the author shortcut when the active account changes", async t => {
-  const {page,go,state}=await openCourse(t,{preview:true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
+  const {page,go,state}=await openCourse(t,{lessonCards: true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
   await go("/");
   const link=page.locator('a[href="https://t.me/c/123456/1"]');
   await link.waitFor({timeout:3000});
@@ -2495,13 +2495,13 @@ test("studio club drops the author shortcut when the active account changes", as
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456"});
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456"});
   await go("/");
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
 test("studio covers and progress fit the responsive home", async t => {
-  const { page, go } = await openCourse(t, {preview:true,secondCourse:true});
+  const { page, go } = await openCourse(t, {lessonCards: true,secondCourse:true});
   await go("/");
   for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
@@ -2533,7 +2533,7 @@ test("studio covers and progress fit the responsive home", async t => {
 });
 
 test("studio themes filter publications without a duration cutoff", async t => {
-  const {page,go,programme}=await openCourse(t,{preview:true,withTopics:true,viewport:{width:1440,height:900}});
+  const {page,go,programme}=await openCourse(t,{lessonCards: true,withTopics:true,viewport:{width:1440,height:900}});
   page.setDefaultTimeout(4000);
   await go("/courses/library?duration=long");
   assert.equal(await page.locator(".kc-grid .kc").count(),6);
@@ -2548,7 +2548,7 @@ test("studio themes filter publications without a duration cutoff", async t => {
 });
 
 test("studio standalone material stays in received and uses a full-width title",async t=>{
-  const {page,go}=await openCourse(t,{preview:true,funnel:true});
+  const {page,go}=await openCourse(t,{lessonCards: true,funnel:true});
   const hash="#file-"+"a".repeat(64);
   await go("/courses/library"+hash);
   await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});

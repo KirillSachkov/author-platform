@@ -765,7 +765,6 @@ await test("new club members can open precisely their own programmes from an oth
           rows: [],
         });
       case "/api/v1/courses/knowledge":
-      case "/api/v1/courses/knowledge?filter=recent":
         return json(res, 200, { cards: [] });
       case "/api/v1/courses/announcements":
       case "/api/v1/courses/live":
@@ -799,7 +798,7 @@ await test("new club members can open precisely their own programmes from an oth
   assert.deepEqual(await links("other", "/"), []);
 });
 
-await test("reader preview shares one dashboard across course, author, member and empty accounts", async (t) => {
+await test("home shares one dashboard across course, author, member and empty accounts", async (t) => {
   const materials = ["Введение", "Микрофон", "Дубль"].map((title, i) => ({
     id: "00000168-0000-4000-8000-00000000001" + i,
     title,
@@ -905,7 +904,6 @@ await test("reader preview shares one dashboard across course, author, member an
                 : [],
           });
         case "/api/v1/courses/knowledge":
-        case "/api/v1/courses/knowledge?filter=recent":
           return json(res, 200, { cards: [], topics: [], programmes: [] });
         case "/api/v1/courses/announcements":
           return json(res, 200, {

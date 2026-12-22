@@ -78,30 +78,7 @@ function enter(direction: string) {
   view.classList.add("enA");
 }
 enter(document.documentElement.dataset.enter ?? "");
-let skeleton = 0;
-const slow = document.querySelector<HTMLElement>("[data-skeleton]");
-const plainSkeleton = slow ? [...slow.childNodes] : [];
-// The placeholder takes the layout of the page being opened.
-function shape(path: string) {
-  if (path === "/") return "home";
-  if (path === "/courses") return "courses";
-  if (path === "/courses/library") return "knowledge";
-  return path === "/account" ? "account" : "";
-}
-function drawSkeleton(path: string) {
-  if (!slow) return;
-  const template = document.querySelector<HTMLTemplateElement>(
-    `[data-skeleton-shape="${shape(path)}"]`,
-  );
-  slow.classList.toggle("shaped", Boolean(template));
-  slow.replaceChildren(
-    ...(template ? [template.content.cloneNode(true)] : plainSkeleton),
-  );
-  slow.hidden = false;
-}
 window.addEventListener("pageshow", (event) => {
-  window.clearTimeout(skeleton);
-  if (slow) slow.hidden = true;
   if (event.persisted) {
     enter("bwd");
     markThemes();
@@ -138,10 +115,6 @@ document.addEventListener("click", (event) => {
   )
     return;
   remember(linkDirection(anchor));
-  if (slow && !document.documentElement.dataset.layout)
-    skeleton = window.setTimeout(() => {
-      drawSkeleton(anchor.pathname);
-    }, 250);
 });
 
 // Sheets open over the page and give focus back to their opener.
@@ -568,8 +541,6 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("cabinet:before-visit", () => {
   filterTurn++;
-  window.clearTimeout(skeleton);
-  if (slow) slow.hidden = true;
   if (!opened) return;
   window.clearTimeout(closing);
   closing = 0;

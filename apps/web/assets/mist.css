@@ -358,7 +358,6 @@ body:is(.app, .work) {
       .row,
       .gitem,
       .side,
-      .skel,
       .anDc
     ) {
     transition: none !important;

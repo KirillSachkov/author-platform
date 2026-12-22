@@ -50,11 +50,10 @@
       "hover-card",
       "hover-row",
       "announcement-hide",
-      "module-open",
-      "skeleton"
+      "module-open"
     ]
   },
-  "motions": ["enter-forward", "enter-back", "enter-section", "press", "hover-card", "hover-row", "announcement-hide", "sheet-open", "sheet-close", "toast", "module-open", "reminder-ring", "save-pop", "progress-bar", "lesson-bar", "switch", "skeleton"],
+  "motions": ["enter-forward", "enter-back", "enter-section", "press", "hover-card", "hover-row", "announcement-hide", "sheet-open", "sheet-close", "toast", "module-open", "reminder-ring", "save-pop", "progress-bar", "lesson-bar", "switch"],
   "screens": {
     "about-closed": {"both": [320, 360, 390, 768, 1280, 1440, 1920]},
     "about-done": {"both": [320, 360, 390, 768, 1280, 1440, 1920]},

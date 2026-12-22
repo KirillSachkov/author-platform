@@ -207,14 +207,23 @@ def exercise(origin, owner, destination):
                     with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
                         resume.click()
                     assert visit.value.status == 200 and visit.value.json()["visitId"]
-                    expect(page).to_have_url(re.compile(re.escape(origin + route) + r"(\?.*)?$"))
+                    expect(page).to_have_url(origin + route)
                     expect(page.locator("article [data-completed]").first).to_be_visible()
+                    # The lesson header leads back to its course; home is one step from the course.
+                    course = route.split("/lessons/")[0]
+                    back = page.locator(".object-heading a.object-back")
+                    expect(back).to_have_accessible_name("К курсу")
+                    expect(back).to_have_attribute("href", re.compile(re.escape(course) + r"(\?published=1)?$"))
+                    expect(page.locator("a.lesson-course")).to_have_attribute("href", back.get_attribute("href"))
                     page.screenshot(
                         path=destination / f"home-retained-multiple-{width}.png",
                         animations="disabled",
                     )
-                    page.go_back()
-                    expect(page).to_have_url(origin + "/")
+                    programme = back.get_attribute("href")
+                    back.click()
+                    expect(page).to_have_url(origin + programme)
+                    expect(page.locator(".prog")).to_contain_text("Вечерний свет")
+                    page.goto(origin + "/")
                     expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
                     expect(resume).to_have_attribute("href", route)
                     action("Завершить и очистить", "Нет членства")

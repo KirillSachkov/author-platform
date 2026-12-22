@@ -1,7 +1,7 @@
 // Each kind of movement in the prototype, its screen and the action that starts it.
 // Where a click, a scroll, a press or a server's answer starts the movement, the application
-// is moved by that action. Entering a screen, closing a sheet, the loading skeleton and the
-// endless payment parts are started again on the drawn element of both sides: the moment they
+// is moved by that action. Entering a screen, closing a sheet and the endless
+// payment parts are started again on the drawn element of both sides: the moment they
 // start is checked by the steps at the end of motion.mjs and by the journeys.
 import { appScreen, facts } from "./cases.mjs";
 
@@ -419,31 +419,6 @@ export function motions(f) {
         still: true,
         times: [0, 70, 140, 199],
         clip: { x: 0, y: 0, width: 340, height: 120 },
-      },
-    ),
-    m(
-      "skeleton",
-      "медленная загрузка экрана",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page, side) =>
-        side === "design"
-          ? page.evaluate(() => {
-              const s = document.createElement("div");
-              s.className = "skel";
-              s.innerHTML =
-                '<i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i>';
-              document.querySelector(".main").append(s);
-              document.querySelector(".scroll").style.visibility = "hidden";
-            })
-          : page.evaluate(() => {
-              document.querySelector("[data-skeleton]").hidden = false;
-            }),
-      {
-        scope: ".skel",
-        times: [0, 300, 600, 900],
-        clip: { x: 0, y: 0, width: 390, height: 740 },
       },
     ),
     m(
