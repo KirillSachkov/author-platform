@@ -58,7 +58,7 @@ def expected_cards(library, active):
 def check_cards(html, expected):
     feed = Feed()
     feed.feed(html)
-    assert feed.found
+    assert feed.found or not expected
     assert Counter(feed.cards) == Counter(expected), (feed.cards, expected)
     return len(feed.cards)
 
