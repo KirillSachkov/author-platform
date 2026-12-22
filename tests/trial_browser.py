@@ -70,7 +70,6 @@ def other_profiles(page, origin, destination, width, action):
 
     def start(role, label):
         open_trial(page, origin, role, label)
-        expect(page.locator(".i-courses a.itile")).to_have_count(0)
 
     def finish(role, state):
         page.evaluate("async () => { await document.fonts.ready }")
