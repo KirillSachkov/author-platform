@@ -11,11 +11,13 @@ export function piece(at: string, options: Intl.DateTimeFormatOptions) {
 export function shortTime(at: string) {
   return `${piece(at, { weekday: "short" })} ${piece(at, { day: "numeric", month: "long" })}, ${piece(at, { hour: "2-digit", minute: "2-digit" })}`;
 }
-export function nextSession(items: LiveItem[], now = Date.now()) {
-  return items.find((e) => !e.started && Date.parse(e.at) >= now);
-}
 export const recordingId = (event: LiveItem) => event.materials[0];
 export const upcoming = (event: LiveItem) => !recordingId(event);
+// A session leads the pages until it ends: its length is unknown, so it gets four hours.
+export const nextSession = (items: LiveItem[], now = Date.now()) =>
+  items
+    .filter((e) => upcoming(e) && Date.parse(e.at) > now - 4 * 3_600_000)
+    .sort((a, b) => a.at.localeCompare(b.at))[0];
 export function recordingRoute(id: string, from = "") {
   return (
     "/lessons/" +

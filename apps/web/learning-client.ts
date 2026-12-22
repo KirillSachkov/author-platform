@@ -205,6 +205,7 @@ async function mount(
           try {
             await player.seekTo(chapter.position);
             if (facade) facade.hidden = true;
+            follow?.(chapter.position);
           } catch {
             notify("Не удалось перейти к главе.");
           }
@@ -243,6 +244,10 @@ async function mount(
         once: true,
       });
     }
+    // The current part is marked for everyone, also when the position is not saved.
+    player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
+      if (Number.isFinite(currentTime)) follow?.(currentTime);
+    });
     if (!visitId) {
       if (play) await startPlayback();
       return;
@@ -284,7 +289,6 @@ async function mount(
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
       latest = currentTime;
-      follow?.(currentTime);
       if (Math.abs(latest - sent) >= 4) checkpoint();
     });
     let sample = 0;

@@ -12,7 +12,6 @@ import {
   piece,
   recordingId,
   recordingRoute,
-  upcoming,
   whenSession,
 } from "./live-parts.js";
 
@@ -37,11 +36,6 @@ export function recordingTile(r: Recorded, from = "") {
     : fallbackCover(r.title, r.id, "live");
   return `<article class="ne"><a class="ne-art" href="${h(recordingRoute(r.id, from))}" tabindex="-1" aria-hidden="true">${art}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Запись${seconds ? " · " + clock(seconds) : ""}${r.at ? " · " + shortDate(r.at) : ""}</span><a class="ne-title" href="${h(recordingRoute(r.id, from))}">${h(r.title)}</a></div></article>`;
 }
-export const byStart = (items: LiveItem[]) =>
-  items.filter(upcoming).sort((a, b) => a.at.localeCompare(b.at));
-// A session leads the page until it ends: its length is unknown, so it gets four hours.
-export const nearest = (items: LiveItem[], now = Date.now()) =>
-  byStart(items).find((e) => Date.parse(e.at) > now - 4 * 3_600_000);
 // Recordings of the schedule, then those published without a session.
 export function recordedOf(
   items: LiveItem[],

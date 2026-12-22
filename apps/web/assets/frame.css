@@ -438,8 +438,8 @@
   width: 24px;
   height: 19px;
 }
-/* One mark everywhere: a filled check, a ring where the reader is, an empty circle. */
-.app :is(.nc-les) .sti {
+/* A filled check, a ring where the reader is, an empty circle, a dashed one for an extra lesson. */
+.app .nc-les .sti {
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -449,21 +449,24 @@
   border-radius: 50%;
   background: var(--card);
 }
-.app :is(.nc-les) .sti::before,
-.app :is(.nc-les) .sti::after {
+.app .nc-les .sti::before,
+.app .nc-les .sti::after {
   display: none;
 }
-.app :is(.nc-les) .sti.done {
+.app .nc-les .sti.opt {
+  border-style: dashed;
+}
+.app .nc-les .sti.done {
   border-color: var(--accb);
   background: var(--accb);
   color: #fff;
 }
-.app :is(.nc-les) .sti.done svg {
+.app .nc-les .sti.done svg {
   width: 11px;
   height: 11px;
   stroke-width: 3;
 }
-.app :is(.nc-les) .sti.cur {
+.app .nc-les .sti.cur {
   border: 5px solid var(--accb);
 }
 .nc-les:hover {

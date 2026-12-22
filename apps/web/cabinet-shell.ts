@@ -90,8 +90,12 @@ export const shortDate = (at: string) =>
     timeZone: "Europe/Moscow",
     day: "numeric",
     month: "short",
+    ...(calendarYear.format(new Date(at)) === calendarYear.format(new Date())
+      ? {}
+      : { year: "numeric" as const }),
   })
     .format(new Date(at))
+    .replace(/\s?г\.$/, "")
     .replace(".", "");
 export function longDate(value: string, year: boolean | "ifDifferent" = false) {
   const date = new Date(value);

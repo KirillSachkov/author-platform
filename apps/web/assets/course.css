@@ -185,12 +185,34 @@ html[data-cards] .app .view .page h1.nc-tab {
 .ncc-art .s {
   stroke: var(--art-soft);
 }
+/* The names come from `tone` in chapter-art.ts. */
+.ncc-ink {
+  --art-ink: #f4f4f2;
+  --art-paper: #3a3d44;
+  --art-soft: #f4f4f266;
+  background: #25272d;
+}
+.ncc-coral {
+  background: #ffddd2;
+}
+.ncc-lavender {
+  background: #e9e2ff;
+}
+.ncc-good {
+  background: #dbefe6;
+}
+.ncc-blue {
+  background: #dceaff;
+}
 .ncc-art.planned {
   background: var(--sec);
 }
 .planned svg {
   filter: grayscale(1);
   opacity: 0.45;
+}
+[data-scheme="dark"] .ncc-ink {
+  background: #34373f;
 }
 [data-scheme="dark"] .ncc-art.planned {
   --art-ink: #f4f4f2;

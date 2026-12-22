@@ -1,12 +1,6 @@
 import { fallbackCover } from "./catalogue-cover.js";
 import { cover, ring } from "./course-art.js";
-import {
-  nearest,
-  posterTile,
-  recordedOf,
-  recordingTile,
-  tiles,
-} from "./event-tile.js";
+import { posterTile, recordedOf, recordingTile, tiles } from "./event-tile.js";
 import {
   byLastVisit,
   club,
@@ -15,7 +9,7 @@ import {
   stories,
   study,
 } from "./home-blocks.js";
-import { liveRoute } from "./live-parts.js";
+import { liveRoute, nextSession } from "./live-parts.js";
 import { type HomeData, communityLink } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -116,7 +110,7 @@ const block = (title: string, route: string, body: string, more = "Все") =>
 function columns(data: HomeData, errors: string, chats: string) {
   const { cabinet, community } = data;
   const lives = data.lives ?? [];
-  const event = nearest(lives);
+  const event = nextSession(lives);
   const cards = new Map(data.cards?.map((c) => [c.id, c]));
   // The session on the page is not announced a second time.
   const news = (data.news ?? []).filter(

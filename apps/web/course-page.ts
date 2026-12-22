@@ -5,8 +5,7 @@ import type { LiveItem } from "../../packages/contracts/live.js";
 import { longDate, plural, progressOf } from "./cabinet-shell.js";
 import { chaptersOf } from "./chapter-block.js";
 import { lessonsCount } from "./course-cards.js";
-import { nearest } from "./event-tile.js";
-import { piece, whenSession } from "./live-parts.js";
+import { nextSession, piece, whenSession } from "./live-parts.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { cover } from "./course-art.js";
@@ -74,7 +73,7 @@ const byChapter = (s: Scene) =>
 export function coursePage(view: CourseScene) {
   const { course } = view;
   const s = scene(view);
-  const event = nearest(view.lives);
+  const event = nextSession(view.lives);
   const go = s.resume
     ? `<a class="iprimary" href="${view.route(s.resume)}">${icon("play", 15)}${s.action}</a>`
     : "";
