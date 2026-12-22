@@ -301,9 +301,8 @@ export async function grantRecipients(
   ).rows;
 }
 
-// Never promote an existing account or replace an assigned author.
 // The local stand panel signs in whoever is the assigned author. A stand
-// without an author gets the synthetic one. The learner is a synthetic
+// without an author gets the synthetic one, never a promoted account. The learner is a synthetic
 // account in the same database and never an author.
 export async function demoAccount(role: "author" | "buyer") {
   if (role === "author") {
