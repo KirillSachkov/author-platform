@@ -13,7 +13,7 @@ Use the project-local Agent Kit skills from the manifest. For design discovery u
 - Implementation ticket labels: docs/agents/triage-labels.md.
 - Domain language and decisions: docs/agents/domain.md.
 - Delivery and verification: docs/agents/project-settings.md.
-- Implementation takes place in a task worktree. This initial design session uses the main checkout.
+- Implementation takes place in a task worktree.
 - Choose test seams from docs/agents/testing.md. Agree a new seam when a change lacks coverage.
 - Review against CODING_STANDARDS.md.
 - Before starting, refreshing or stopping a stand, follow docs/design/local-stand.md. Update the owner verification entry for each delivered feature.

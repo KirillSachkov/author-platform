@@ -9,7 +9,6 @@ const libraryKeys = new Set([
   "q",
   "filter",
   "topic",
-  "tools",
   "state",
   "type",
   "course",
@@ -81,7 +80,6 @@ export function lessonSource(
             "duration",
             "attachment",
             "order",
-            "tools",
           ].includes(key),
       )
     )

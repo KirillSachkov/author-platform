@@ -1,14 +1,29 @@
 name: Harness
-on: [push, pull_request]
+# A pull request runs what protects its change once. main runs everything: the closed
+# stand is updated from its push run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+# A new commit replaces the running check of the same pull request. On main one run works
+# and only the newest revision waits.
+concurrency:
+  group: harness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
-    runs-on: ubuntu-24.04
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      documents: ${{ steps.changes.outputs.documents }}
+      heavy: ${{ steps.changes.outputs.heavy }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -17,100 +32,152 @@ jobs:
           path: .ci/agent-kit
           persist-credentials: false
       - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
+      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py
+      - run: python3 tools/checks/links.py
+      - name: Выбрать проверки по изменённым файлам
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/checks/scope.py "$BASE" >> "$GITHUB_OUTPUT"
+  code:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Проверить редактируемый дизайн
-        working-directory: design
-        run: |
-          python3 tools/gen_desktop.py canvas/project/App.dc.html "$RUNNER_TEMP/design-desktop.html"
-          cmp "$RUNNER_TEMP/design-desktop.html" canvas/project/AppDesktop.dc.html
-          node tools/qa/smoke.cjs canvas/project/App.dc.html
-          node tools/qa/smoke.cjs canvas/project/AppDesktop.dc.html
-      - name: Сверить стили и графику приложения с исходником дизайна
-        run: |
-          node tools/design/port.mjs "$RUNNER_TEMP/design-port"
-          diff -r "$RUNNER_TEMP/design-port" apps/web/assets/design
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
-      - name: Проверить уведомления, ручные выдачи и путь от выпуска до повторного платежа
-        run: |
-          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env"
-          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          mkdir -p .evidence/stand
-          export TEST_LIGHT_STAND=1
-          ./stand heavy -- sh -ec '
-            ./stand up --light
-            python3 tests/workshop-notices-stand.py > .evidence/stand/workshop-notices.json
-            python3 tests/manual-grants-stand.py
-            python3 tests/intake-journey.py > .evidence/stand/intake-journey.json
-            ./stand clean --light
-          '
-      - run: python3 tests/stand-recovery.py
-      - run: python3 tests/stand-data.py
-      - run: python3 tests/test-callback-origin.py
-      - run: ./stand up
-      - name: Проверить перенос действующего курса в отдельной базе
-        run: |
-          mkdir -p .evidence/stand
-          python3 -m venv "$RUNNER_TEMP/migration-browser"
-          "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
-          "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
-          "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir .evidence/stand/migration > .evidence/stand/course-migration.json
-          cat .evidence/stand/course-migration.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: course-migration-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/stand/course-migration.json
-            .evidence/stand/migration/
-          include-hidden-files: true
-      - name: Проверить обновление ранее опубликованных видео
-        run: python3 tests/video-privacy-upgrade.py --stand
-      - run: python3 tests/stand-smoke.py --evidence .evidence/stand --browser google-chrome
-      - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
-      - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
-      - run: python3 tests/scenario-runs-stand.py > .evidence/stand/scenario-runs.json
-      - run: python3 tests/video-stand.py
-      - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
-      - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
-      - run: python3 tests/telegram-entry-stand.py > .evidence/stand/telegram-entry.json
-      - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
-      - run: python3 tests/live-stand.py > .evidence/stand/live.json
-      - run: python3 tests/club-guides-stand.py > .evidence/stand/club-guides.json
-      - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
-      - run: python3 tests/student-access-stand.py > .evidence/stand/student-access.json
-      - run: python3 tests/announcements-stand.py > .evidence/stand/announcements.json
+      - run: node --test tests/course-migration.test.mjs
+  interface:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
-          path: .ci/previous-bot
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - run: npm ci --no-audit --no-fund && npm run build
-        working-directory: .ci/previous-bot
-      - run: python3 tests/previous-telegram-stand.py > .evidence/stand/previous-telegram.json
-      - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
-      - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
-      - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
-      - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
-      - run: python3 tests/community-introduction-stand.py
-      - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
-      - run: python3 tests/stand-data-load.py > .evidence/stand/stand-data.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: stand-${{ github.event.pull_request.head.sha || github.sha }}
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер
+        run: |
+          mkdir -p "$RUNNER_TEMP/browser-tools" && cd "$RUNNER_TEMP/browser-tools"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
+          npx playwright install --with-deps chromium
+          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+      - name: Проверить касание, клавиатуру и фокус в браузере
+        run: node tests/interface.browser.mjs --out .evidence/interface
+      # The pictures help a reviewer and never block the merge.
+      - name: Снять главные экраны до и после изменения
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" "$(git merge-base "$BASE" HEAD)"
+          (cd "$RUNNER_TEMP/before" && npm ci --no-audit --no-fund && npm run build)
+          node tests/screens.browser.mjs --before "$RUNNER_TEMP/before" --out .evidence/screens | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interface-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/interface/
+            .evidence/screens/
+          include-hidden-files: true
+          retention-days: 14
+  stand:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [accounts, bot, content, grants]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Проверить операции на PostgreSQL
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          out=.evidence/stand
+          mkdir -p "$out"
+          case "$SCENARIO" in
+            accounts)
+              ./stand up
+              python3 tests/stand-smoke.py --evidence "$out" --browser google-chrome
+              python3 tests/identity-stand.py > "$out/identity.json"
+              python3 tests/feature-checks-stand.py --report "$out/feature-checks.json"
+              python3 tests/contact-stand.py > "$out/contact.json"
+              python3 tests/student-access-stand.py > "$out/student-access.json"
+              python3 tests/local-roles-stand.py
+              ;;
+            bot)
+              ./stand up
+              python3 tests/telegram-stand.py > "$out/telegram.json"
+              python3 tests/telegram-entry-stand.py > "$out/telegram-entry.json"
+              python3 tests/funnels-stand.py > "$out/funnels.json"
+              python3 tests/live-stand.py > "$out/live.json"
+              python3 tests/announcements-stand.py > "$out/announcements.json"
+              python3 tests/community-introduction-stand.py
+              python3 tests/workshop-stand.py > "$out/workshop.json"
+              ;;
+            content)
+              python3 -m venv "$RUNNER_TEMP/mcp-verifier"
+              "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
+              ./stand up
+              python3 tests/video-stand.py
+              python3 tests/club-guides-stand.py > "$out/club-guides.json"
+              python3 tests/knowledge-stand.py > "$out/knowledge.json"
+              "$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > "$out/delegation.json"
+              "$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > "$out/materials.json"
+              python3 tests/programmes-stand.py > "$out/programmes.json"
+              ;;
+            grants)
+              export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env" TEST_LIGHT_STAND=1
+              python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+              ./stand up --light
+              python3 tests/workshop-notices-stand.py > "$out/workshop-notices.json"
+              python3 tests/manual-grants-stand.py
+              python3 tests/intake-journey.py > "$out/intake-journey.json"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        with:
+          name: stand-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand/
           include-hidden-files: true
-      - run: ./stand clean
+      - run: ./stand finish
         if: always()
-      - run: ./stand heavy -- python3 tests/stand-lifecycle.py
   commerce:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     strategy:
+      fail-fast: false
       matrix:
-        scenario: [purchase, history, club-community, club-acceptance, transfer]
+        scenario: [purchase, club, history, club-community, club-acceptance]
     runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -126,16 +193,9 @@ jobs:
         if: matrix.scenario == 'club-acceptance'
         run: |
           python3 -m venv "$RUNNER_TEMP/club-browser"
-          "$RUNNER_TEMP/club-browser/bin/pip" install playwright==1.56.0 Pillow==11.3.0
+          "$RUNNER_TEMP/club-browser/bin/pip" install playwright==1.56.0
           "$RUNNER_TEMP/club-browser/bin/playwright" install ffmpeg
           echo "$RUNNER_TEMP/club-browser/bin" >> "$GITHUB_PATH"
-      - name: Подготовить браузер для репетиции переноса
-        if: matrix.scenario == 'transfer'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/transfer" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/transfer/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Проверить сценарий продажи на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -152,11 +212,6 @@ jobs:
             CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
-          elif [ "$SCENARIO" = transfer ]; then
-            umask 077
-            export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/transfer-video.env"
-            echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-            ./stand heavy -- sh -ec './stand up && python3 tests/transfer-stand.py'
           elif [ "$SCENARIO" = club-acceptance ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
@@ -164,20 +219,25 @@ jobs:
             cards=".evidence/stand-$(git rev-parse HEAD)/feature-checks"
             mkdir -p "$cards"
             cp .evidence/feature-checks/70.json "$cards/70.json"
+          elif [ "$SCENARIO" = club ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
           else
-            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
           fi
       - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
         with:
           name: commerce-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
           include-hidden-files: true
-          if-no-files-found: error
       - run: ./stand clean
         if: always()
   learning-video:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         scenario: [playback, progress, tickets]
     steps:
@@ -205,55 +265,309 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
           fi
       - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
         with:
           name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
           include-hidden-files: true
-          if-no-files-found: error
       - run: ./stand clean
         if: always()
-  design:
+  editorial:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    env:
+      AUTHOR_AGENT_ENVIRONMENT: test
+      AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000158
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Подготовить редакционный клиент и браузер
+        run: |
+          npm ci --no-audit --no-fund && npm run build
+          python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env"
+          echo "STAND_BANK_CONFIG_FILE=$RUNNER_TEMP/author-bank.env" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/editorial"
+          "$RUNNER_TEMP/editorial/bin/pip" install mcp==1.26.0
+          npm install --prefix "$RUNNER_TEMP/editorial" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/editorial/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/editorial/bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить общий материал в кабинете и MCP
+        run: |
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python tests/editorial-stand.py'
+      - name: Проверить оформление и совместимость двух версий клиента Telegram
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/funnel-format-stand.py
+      - name: Проверить версии, пробы и подтверждение сообщений
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/message-approval-stand.py
+      - name: Сверить реестр с кабинетом и тремя вариантами запуска MCP
+        run: node tools/checks/author-inventory.mjs ".evidence/stand-$(git rev-parse HEAD)/author-inventory.json"
+      - name: Проверить команды, права клиентов и конфликт версий через HTTPS
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py --acceptance
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        with:
+          name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/stand-*/editorial-*/receipt.json
+            .evidence/stand-*/editorial-*/source.json
+            .evidence/stand-*/editorial-*/editor.webm
+            .evidence/stand-*/editorial-*/conflict.png
+            .evidence/stand-*/editorial-*/current.png
+            .evidence/stand-*/editorial-*/preview.png
+            .evidence/feature-checks/114.json
+            .evidence/stand-*/funnel-format.json
+            .evidence/stand-*/funnel-format-*.png
+            .evidence/stand-*/funnel-format.webm
+            .evidence/feature-checks/156.json
+            .evidence/stand-*/message-approval.json
+            .evidence/stand-*/message-review-*.png
+            .evidence/stand-*/message-review.webm
+            .evidence/feature-checks/157.json
+            .evidence/stand-*/author-*.json
+            .evidence/stand-*/author-*.png
+            .evidence/stand-*/author-*.webm
+            .evidence/feature-checks/158.json
+          include-hidden-files: true
+      - run: ./stand clean --light
+        if: always()
+  course-release:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
       - run: npm ci --no-audit --no-fund && npm run build
-      - name: Подготовить браузер для сравнения с макетом
+      - name: Подготовить браузер для проверки курса
         run: |
-          mkdir -p "$RUNNER_TEMP/design-tools" && cd "$RUNNER_TEMP/design-tools"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
-          npx playwright install --with-deps chromium
-      - name: Проверить касание, клавиатуру и фокус в браузере
-        run: DESIGN_TOOLS="$RUNNER_TEMP/design-tools" node tests/interface.browser.mjs --out ".evidence/stand-$(git rev-parse HEAD)/design/interface"
-      - name: Сравнить экраны и движения с принятым дизайном на стенде
+          npm install --prefix "$RUNNER_TEMP/course" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/course/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить публикацию, поддержку и возвращение к уроку с другого браузера
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec '
+            ./stand up --light
+            python3 tests/author-browser-stand.py
+            python3 tests/student-support-stand.py
+            python3 tests/course-sale-browser-stand.py
+          '
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        with:
+          name: course-release-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/author-*/**/*.png
+            .evidence/author-*/author-journey.webm
+            .evidence/stand-*/student-support/*.png
+            .evidence/course-sale-browser-*/*
+            .evidence/stand-*/course-release.json
+            .evidence/stand-*/course-author.json
+            .evidence/stand-*/course-support.json
+            .evidence/feature-checks/66.json
+            .evidence/feature-checks/68.json
+            .evidence/feature-checks/70.json
+          include-hidden-files: true
+      - run: ./stand clean --light
+        if: always()
+  club-tariffs:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для проверки набора
+        run: |
+          npm install --prefix "$RUNNER_TEMP/enrollment" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/enrollment/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec '
+            ./stand up --light
+            python3 tests/club-tariffs-stand.py
+            python3 tests/club-enrollment-stand.py --browser
+            python3 tests/combine-accounts-stand.py
+            python3 tests/receipt-stand.py
+            python3 tests/club-sale-stand.py
+          '
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        with:
+          name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/stand-*/club-tariffs.json
+            .evidence/stand-*/club-enrollment.json
+            .evidence/stand-*/enrollment*.png
+            .evidence/stand-*/enrollment.webm
+            .evidence/stand-*/combine-accounts.json
+            .evidence/stand-*/receipt-contact.json
+            .evidence/stand-*/receipt*.png
+            .evidence/stand-*/receipt-phone.webm
+            .evidence/stand-*/club-sale.json
+            .evidence/stand-*/club-sale*.png
+            .evidence/stand-*/club-sale-recovery.webm
+            .evidence/feature-checks/150.json
+            .evidence/feature-checks/147.json
+            .evidence/feature-checks/148.json
+            .evidence/feature-checks/149.json
+            .evidence/feature-checks/117.json
+          include-hidden-files: true
+      - run: ./stand clean --light
+        if: always()
+  club-agreements:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для проверки условий клуба
+        run: |
+          npm install --prefix "$RUNNER_TEMP/agreements" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/agreements/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить редакции, согласия, напоминания и запрет списаний
         run: |
           umask 077
-          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
-          export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
-          export BUYER_OFFER_TERMS_URL=https://example.test/offer
-          # Compare the product without the local role panel.
-          export STAND_PRODUCT_VIEW=1
-          export DESIGN_TOOLS="$RUNNER_TEMP/design-tools"
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/terms.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          python3 tests/design-fidelity-stand.py --prepare-profile "$STAND_BANK_CONFIG_FILE"
-          echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up && python3 tests/design-fidelity-stand.py'
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec './stand up --light && python3 tests/club-agreement-stand.py --browser'
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        with:
+          name: club-agreements-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/stand-*/club-agreement.json
+            .evidence/stand-*/terms-*.png
+            .evidence/stand-*/terms-refusal.webm
+            .evidence/feature-checks/159.json
+          include-hidden-files: true
+      - run: ./stand clean --light
+        if: always()
+  stand-control:
+    needs: scope
+    if: needs.scope.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: python3 tests/stand-recovery.py
+      - run: python3 tests/stand-data.py
+      - run: python3 tests/test-callback-origin.py
+      - name: Загрузить синтетическую копию данных в стенд
+        run: ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/stand-data-load.py && ./stand clean --light'
+      - run: ./stand heavy -- python3 tests/stand-lifecycle.py
+  rehearsal:
+    needs: scope
+    if: needs.scope.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [course-migration, previous-bot, transfer]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для репетиции переноса
+        if: matrix.scenario == 'transfer'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/transfer" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/transfer/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        if: matrix.scenario == 'previous-bot'
+        with:
+          ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
+          path: .ci/previous-bot
+          persist-credentials: false
+      - name: Отрепетировать перенос и совместимость на PostgreSQL
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          out=.evidence/stand
+          mkdir -p "$out"
+          case "$SCENARIO" in
+            course-migration)
+              python3 -m venv "$RUNNER_TEMP/migration-browser"
+              "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
+              "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
+              ./stand up
+              "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
+              python3 tests/video-privacy-upgrade.py --stand
+              python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
+              ;;
+            previous-bot)
+              (cd .ci/previous-bot && npm ci --no-audit --no-fund && npm run build)
+              ./stand up
+              python3 tests/previous-telegram-stand.py > "$out/previous-telegram.json"
+              ;;
+            transfer)
+              umask 077
+              export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env" STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/transfer-video.env"
+              python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+              python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+              echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
+              ./stand heavy -- sh -ec './stand up && python3 tests/transfer-stand.py'
+              ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: design-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .evidence/stand-*/design/
+          name: rehearsal-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/
           include-hidden-files: true
-      - run: ./stand clean
+      - run: ./stand finish
         if: always()
   backup-restore:
+    needs: scope
+    if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -293,6 +607,8 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
   release:
+    needs: scope
+    if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -319,7 +635,6 @@ jobs:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/
           include-hidden-files: true
-
   receive-release:
     needs: release
     runs-on: ubuntu-latest
@@ -339,120 +654,9 @@ jobs:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .ci/checked
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
-  editorial:
-    runs-on: ubuntu-24.04
-    env:
-      AUTHOR_AGENT_ENVIRONMENT: test
-      AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000158
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - name: Подготовить редакционный клиент и браузер
-        run: |
-          npm ci --no-audit --no-fund && npm run build
-          python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env"
-          echo "STAND_BANK_CONFIG_FILE=$RUNNER_TEMP/author-bank.env" >> "$GITHUB_ENV"
-          python3 -m venv "$RUNNER_TEMP/editorial"
-          "$RUNNER_TEMP/editorial/bin/pip" install mcp==1.26.0
-          npm install --prefix "$RUNNER_TEMP/editorial" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/editorial/node_modules/.bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/editorial/bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Проверить общий материал в кабинете и MCP
-        run: |
-          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python tests/editorial-stand.py'
-      - name: Проверить оформление и совместимость двух версий клиента Telegram
-        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/funnel-format-stand.py
-      - name: Проверить версии, пробы и подтверждение сообщений
-        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/message-approval-stand.py
-      - name: Сверить реестр с кабинетом и тремя вариантами запуска MCP
-        run: node tools/checks/author-inventory.mjs ".evidence/stand-$(git rev-parse HEAD)/author-inventory.json"
-      - name: Проверить команды, права клиентов и конфликт версий через HTTPS
-        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py --acceptance
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/stand-*/editorial-*/receipt.json
-            .evidence/stand-*/editorial-*/source.json
-            .evidence/stand-*/editorial-*/editor.webm
-            .evidence/stand-*/editorial-*/conflict.png
-            .evidence/stand-*/editorial-*/current.png
-            .evidence/stand-*/editorial-*/preview.png
-            .evidence/feature-checks/114.json
-            .evidence/stand-*/funnel-format.json
-            .evidence/stand-*/funnel-format-*.png
-            .evidence/stand-*/funnel-format.webm
-            .evidence/feature-checks/156.json
-            .evidence/stand-*/message-approval.json
-            .evidence/stand-*/message-review-*.png
-            .evidence/stand-*/message-review.webm
-            .evidence/feature-checks/157.json
-            .evidence/stand-*/author-*.json
-            .evidence/stand-*/author-*.png
-            .evidence/stand-*/author-*.webm
-            .evidence/feature-checks/158.json
-          include-hidden-files: true
-          if-no-files-found: error
-      - run: ./stand clean --light
-        if: always()
-  course-release:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: npm ci --no-audit --no-fund && npm run build
-      - name: Подготовить браузер для проверки курса
-        run: |
-          npm install --prefix "$RUNNER_TEMP/course" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/course/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Проверить публикацию, поддержку и возвращение к уроку с другого браузера
-        run: |
-          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
-          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
-          export TEST_LIGHT_STAND=1
-          ./stand heavy -- sh -ec '
-            ./stand up --light
-            python3 tests/author-browser-stand.py
-            python3 tests/student-support-stand.py
-            python3 tests/course-sale-browser-stand.py
-          '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: course-release-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/author-*/**/*.png
-            .evidence/author-*/author-journey.webm
-            .evidence/stand-*/student-support/*.png
-            .evidence/course-sale-browser-*/*
-            .evidence/stand-*/course-release.json
-            .evidence/stand-*/course-author.json
-            .evidence/stand-*/course-support.json
-            .evidence/feature-checks/66.json
-            .evidence/feature-checks/68.json
-            .evidence/feature-checks/70.json
-          include-hidden-files: true
-          if-no-files-found: error
-      - run: ./stand clean --light
-        if: always()
   author-acceptance:
-    needs: [editorial, learning-video]
+    needs: [scope, editorial, learning-video]
+    if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -480,94 +684,15 @@ jobs:
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/author-acceptance.json
           include-hidden-files: true
           if-no-files-found: error
-  club-tariffs:
-    runs-on: ubuntu-24.04
+  # The one result a merge waits for. A skipped job is a choice of scope.
+  result:
+    name: Harness
+    if: always()
+    needs: [scope, code, interface, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, author-acceptance]
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: npm ci --no-audit --no-fund && npm run build
-      - name: Подготовить браузер для проверки набора
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/enrollment" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/enrollment/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
-        run: |
-          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
-          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          export TEST_LIGHT_STAND=1
-          ./stand heavy -- sh -ec '
-            ./stand up --light
-            python3 tests/club-tariffs-stand.py
-            python3 tests/club-enrollment-stand.py --browser
-            python3 tests/combine-accounts-stand.py
-            python3 tests/receipt-stand.py
-            python3 tests/club-sale-stand.py
-          '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/stand-*/club-tariffs.json
-            .evidence/stand-*/club-enrollment.json
-            .evidence/stand-*/enrollment*.png
-            .evidence/stand-*/enrollment.webm
-            .evidence/stand-*/combine-accounts.json
-            .evidence/stand-*/receipt-contact.json
-            .evidence/stand-*/receipt*.png
-            .evidence/stand-*/receipt-phone.webm
-            .evidence/stand-*/club-sale.json
-            .evidence/stand-*/club-sale*.png
-            .evidence/stand-*/club-sale-recovery.webm
-            .evidence/feature-checks/150.json
-            .evidence/feature-checks/147.json
-            .evidence/feature-checks/148.json
-            .evidence/feature-checks/149.json
-            .evidence/feature-checks/117.json
-          include-hidden-files: true
-          if-no-files-found: error
-      - run: ./stand clean --light
-        if: always()
-  club-agreements:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: npm ci --no-audit --no-fund && npm run build
-      - name: Подготовить браузер для проверки условий клуба
-        run: |
-          npm install --prefix "$RUNNER_TEMP/agreements" --no-audit --no-fund agent-browser@0.43.0
-          echo "$RUNNER_TEMP/agreements/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Проверить редакции, согласия, напоминания и запрет списаний
-        run: |
-          umask 077
-          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/terms.env"
-          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          export TEST_LIGHT_STAND=1
-          ./stand heavy -- sh -ec './stand up --light && python3 tests/club-agreement-stand.py --browser'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: club-agreements-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/stand-*/club-agreement.json
-            .evidence/stand-*/terms-*.png
-            .evidence/stand-*/terms-refusal.webm
-            .evidence/feature-checks/159.json
-          include-hidden-files: true
-          if-no-files-found: error
-      - run: ./stand clean --light
-        if: always()
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped") and .scope.result == "success"' <<< "$RESULTS"

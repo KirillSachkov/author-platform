@@ -387,11 +387,9 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       const bars = page.querySelector(".main > .bars");
       if (bars) workspace.before(bars);
       for (const child of [...container.children])
-        if (!child.matches(".section-tabs,.bars,.view,[data-skeleton]"))
-          child.remove();
+        if (!child.matches(".section-tabs,.bars,.view")) child.remove();
       for (const child of [...incoming.parentElement!.children])
-        if (!child.matches(".section-tabs,.bars,.view,[data-skeleton]"))
-          workspace.after(child);
+        if (!child.matches(".section-tabs,.bars,.view")) workspace.after(child);
       for (const script of incoming.querySelectorAll("script")) script.remove();
       workspace.replaceChildren(...incoming.childNodes);
       for (const old of document.querySelectorAll(

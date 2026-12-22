@@ -4,7 +4,7 @@ Working title for a public monorepo for configurable creator products. The first
 
 Start with the [product brief](docs/product/brief.md). The [release specification](https://github.com/KirillSachkov/author-platform/issues/17) indexes the five implementation specifications.
 
-[Дизайн интерфейса](design/README.md) содержит редактируемые эталоны и команды просмотра. [План нового выпуска](docs/design/course-release.md) связывает их со спецификациями и приёмкой.
+[Интерфейс](docs/design/interface.md) описывает, где лежит дизайн, как его менять и проверять. [План нового выпуска](docs/design/course-release.md) связывает спецификации с приёмкой.
 
 ## Локальная проверка
 
