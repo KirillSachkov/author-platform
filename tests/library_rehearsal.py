@@ -21,15 +21,15 @@ class Feed(HTMLParser):
             self.depth += 1
             if values.get("id") == "materials":
                 self.materials = self.depth
-            if self.materials and "feed" in values.get("class", "").split():
+            if self.materials and "kc-grid" in values.get("class", "").split():
                 self.feed_depth = self.depth
                 self.found = True
         if not self.feed_depth:
             return
         classes = set(values.get("class", "").split())
-        if classes.intersection({"mcard", "fcard"}):
+        if "kc" in classes:
             self.cards.append(("", values.get("href") if tag == "a" else None))
-        if tag == "span" and (self.title_depth or "mtitle" in classes):
+        if tag == "span" and (self.title_depth or "kc-title" in classes):
             self.title_depth += 1
 
     def handle_data(self, data):

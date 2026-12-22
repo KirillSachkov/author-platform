@@ -136,26 +136,6 @@ export function cardLabel(card: KnowledgeCard) {
           : "";
   return [formatBadge(card), detail].filter(Boolean).join(" · ");
 }
-export function materialSource(card: KnowledgeCard, showCourse = true) {
-  const received = card.received[0];
-  if (card.live)
-    return {
-      text: card.club ? "Клуб · запись эфира" : "Запись эфира",
-      club: card.club,
-    };
-  if (card.club) return { text: "Клуб", club: true };
-  if (received)
-    return {
-      text:
-        received.source === "Личная выдача"
-          ? received.source
-          : "Получен в боте",
-      club: false,
-    };
-  if (showCourse && card.courses[0])
-    return { text: `Курс «${card.courses[0].title}»`, club: false };
-  return null;
-}
 export function previewTile(
   title: string,
   label: string,

@@ -51,9 +51,6 @@ export function collectionCover(guide: ReaderGuide) {
     `<svg data-collection-cover="${key}" style="background:${background}" `,
   );
 }
-export function collectionSize(guide: ReaderGuide) {
-  return guide.sections.reduce((n, s) => n + s.steps.length, 0);
-}
 function collectionCard(guide: ReaderGuide) {
   return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
 }

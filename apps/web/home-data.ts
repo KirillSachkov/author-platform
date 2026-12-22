@@ -34,9 +34,3 @@ export function communityLink(
   const direct = chat.state === "member" && chat.url;
   return { route: direct || "/communities/" + chat.id, external: !!direct };
 }
-
-export function mainChat(community: HomeData["community"]) {
-  const chat =
-    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
-  return chat && { title: chat.title, kind: chat.kind, ...communityLink(chat) };
-}
