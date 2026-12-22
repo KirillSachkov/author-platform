@@ -486,6 +486,7 @@ def stop_project(state, action, lease, active, lock):
         for resource in ("volume", "network"):
             if output("docker", resource, "ls", "-q", "--filter", project_filter):
                 raise SystemExit(f"Остались ресурсы {resource}, квитанция сохранена")
+        # A stand built before the images were merged still owns a second one.
         for suffix in ("application", "telegram"):
             image = state["project"] + "-" + suffix
             if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
@@ -709,7 +710,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None, c
             if not new_project:
                 compose(state, "stop", "web", "telegram", "worker", "api", lock=lock)
         else:
-            compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+            compose(state, "build", "api", lock=lock)
         if restoring:
             backup.restore(bundle, state, compose, lock)
             del state["pendingRestore"]

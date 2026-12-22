@@ -59,7 +59,7 @@ def prepare(state, compose, lock, save, bundle=None, imported=None):
         return
     if manifest_path.is_file():
         return
-    compose(state, "build", "api", "telegram", lock=lock, preparing=True)
+    compose(state, "build", "api", lock=lock, preparing=True)
     config = json.loads(compose(state, "config", "--format", "json", capture=True, preparing=True))
     images = {}
     for service, spec in config["services"].items():

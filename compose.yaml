@@ -110,10 +110,7 @@ services:
       <<: *environment
       TELEGRAM_ACCOUNT_URL: ${TELEGRAM_ACCOUNT_URL:-}
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
-    image: ${COMPOSE_PROJECT_NAME}-telegram
-    build:
-      context: .
-      target: telegram
+    command: ["node", "dist/apps/telegram/bot.js"]
     depends_on:
       api: {condition: service_healthy}
 volumes:

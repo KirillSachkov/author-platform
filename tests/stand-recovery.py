@@ -279,7 +279,7 @@ class StandRecovery(unittest.TestCase):
         self.lease.unlink()
         docker = self.home / "docker"
         docker.write_text(docker.read_text().replace("info*)", """
-          *'config --quiet'|*'build api telegram') ;;
+          *'config --quiet'|*'build api') ;;
           *'120 web') exit 23 ;;
           *'logs --no-color --no-log-prefix --tail 40 migrate')
             echo 'psql:/source/broken.sql:1: ERROR:  22012: private-detail' ;;
