@@ -23,6 +23,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parent
 STATE = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local/state/author-platform"
 LEASE = STATE / "full.json"
+DATA = Path(os.environ.get("STAND_DATA_DIR") or STATE / "data")
 
 def output(*command, cwd=ROOT, env=None):
     return subprocess.check_output(command, cwd=cwd, env=env, text=True).strip()
@@ -100,8 +101,8 @@ def retain(state, lease):
     save(STATE / (state["project"] + ".json"), state)
     lease.unlink(missing_ok=True)
 
-def private_binding(service):
-    configured = os.environ.get(f"STAND_{service}_CONFIG_FILE")
+def private_binding(service, default=None):
+    configured = os.environ.get(f"STAND_{service}_CONFIG_FILE") or default
     if not configured:
         return None
     try:
@@ -155,6 +156,10 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
         env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
                    SMTP_FILE_REVISION=binding["version"])
         command.extend(["-f", "compose.smtp.yaml"])
+    if recordings := (state.get("data") or {}).get("recordings"):
+        from tools import stand_data
+        env.update(stand_data.recording_environment(state, recordings))
+        command.extend(["-f", "compose.recordings.yaml"])
     if binding := state.get("telegram"):
         env.update(TELEGRAM_PRIVATE_FILE=binding["path"], TELEGRAM_FILE_OWNER=binding["owner"],
                    TELEGRAM_FILE_REVISION=binding["version"], TELEGRAM_ID=binding["id"],
@@ -183,6 +188,7 @@ def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
     status["telegramMode"] = "external" if state.get("telegram") else "controlled"
     status["mailMode"] = "external" if state.get("smtp") or state.get("postbox") else "local"
+    status["data"] = dict(state["data"], source="copy") if state.get("data") else {"source": "synthetic"}
     status.update(owned=owns(state), url=None, health="unavailable", services={})
     if state.get("pendingRestore"):
         status["reason"] = "Импорт резервной копии ещё не завершён"
@@ -319,8 +325,8 @@ def heavy_slot(nested_build):
 
 def run(action, light=False, command=None, bundle=None, bundle_id=None):
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if action in ("heavy", "up", "release", "export", "backup", "restore"):
-        with heavy_slot(nested_build=action in ("up", "release", "export", "backup", "restore")) as reservation:
+    if action in ("heavy", "up", "release", "export", "backup", "restore", "data-load"):
+        with heavy_slot(nested_build=action != "heavy") as reservation:
             if action == "heavy":
                 lock, token = reservation
                 # A surviving Compose child can still hold the lifecycle lock after its parent died.
@@ -357,7 +363,52 @@ def controller(action, light, bundle=None, bundle_id=None):
                 except (SystemExit, ValueError, OSError, subprocess.CalledProcessError) as error:
                     result[mode] = {"health": "failed", "reason": str(error)}
             return result
+        if action == "data-pull":
+            from tools import stand_data
+            source = private_binding("DATA", Path.home() / ".config/author-platform/data-source.json")
+            return stand_data.pull(source["path"], DATA)
+        if action == "data-load":
+            return load_data(light, lock, owner, revision)
         return operate(action, light, lock, owner, revision, bundle, bundle_id)
+
+def load_data(light, lock, owner, revision):
+    from tools import stand_data
+    stand_data.current(DATA)
+    lease = STATE / "light.json" if light else LEASE
+    state = None
+    def current_state():
+        return validate_record(json.loads(lease.read_text()), "light" if light else "full")
+    def remember(data):
+        state["data"] = data
+        save(lease, state)
+        save(STATE / (state["project"] + ".json"), state)
+    try:
+        operate("up", light, lock, owner, revision, copied=True)
+    except (subprocess.CalledProcessError, NotReady):
+        # An interrupted load may have left a copy that does not start, with the own data beside it.
+        state = current_state() if lease.exists() else None
+        if (not state or not state.get("data") or not owns(state, require_identity=True)
+                or not stand_data.put_back(state, compose, lock, remember)):
+            raise
+        operate("up", light, lock, owner, revision, copied=True)
+    state = current_state()
+    return stand_data.load(DATA, state, compose, lock, remember, lambda: start_services(state, lease, lock))
+
+def refuse_external_providers(kinescope, others):
+    # Source records on a local stand must never reach real people, money or recordings.
+    if any(others):
+        raise SystemExit("Стенд с копией данных работает только с локальной почтой, банком и Telegram")
+    if not kinescope:
+        return
+    # Compose decides what the API receives: "export KEY", "KEY: value" and a bare KEY from the environment count too.
+    probe = {"services": {"api": {"image": "none", "env_file": [kinescope["path"].replace("$", "$$")]}}}
+    result = subprocess.run(["docker", "compose", "-p", "profile-check", "-f", "-", "config", "--format", "json"],
+                            input=json.dumps(probe), text=True, capture_output=True)
+    # The parser may quote the profile in its error, so neither it nor a key is shown.
+    allowed = {"KINESCOPE_PROJECT_ID"}
+    if result.returncode or set(json.loads(result.stdout)["services"]["api"].get("environment") or {}) - allowed:
+        raise SystemExit("Для стенда с копией данных в профиле Kinescope допустим только KINESCOPE_PROJECT_ID: "
+                         "остальные ключи могут изменить рабочие записи или подключить другой сервис")
 
 def validate_record(record, mode, project=None, importing=None):
     fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")
@@ -454,7 +505,27 @@ def stop_project(state, action, lease, active, lock):
         # Keep the worktree's durable volume and release the full slot.
         retain(state, lease)
 
-def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
+class NotReady(SystemExit):
+    pass
+
+def start_services(state, lease, lock):
+    light, releasing = state.get("light"), state.get("release")
+    record_path = STATE / (state["project"] + ".json")
+    # Both modes need the assigned public port for account and support mail links.
+    compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
+    port = compose(state, "port", endpoint_service(state), "8080", capture=True)
+    origin = (state.get("telegram") or {}).get("origin")
+    state["accountUrl"] = (origin or ("https://" if releasing else "http://") + port) + "/account"
+    save(lease, state)
+    save(record_path, state)
+    compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
+    status = describe(state)
+    if status["health"] != "ready" or status["revision"] != state["revision"]:
+        raise NotReady("Стенд не готов")
+    publish_scenario_port(state, status, lock)
+    return status
+
+def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None, copied=False):
     releasing = action == "release"
     if releasing:
         action = "up"
@@ -508,6 +579,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         if action == "reconcile":
             return backup.reconcile(state, compose)
         return backup.create(bundle, state, compose, lock)
+    if copied and state and (state.get("release") or state.get("recovery")):
+        raise SystemExit("Копия данных загружается только в обычный или лёгкий стенд")
     restoring = action == "restore"
     pending = state and state.get("pendingRestore")
     if restoring or pending:
@@ -578,6 +651,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
+    if copied or (state and state.get("data")):
+        refuse_external_providers(kinescope, (binding, telegram, bank, postbox))
     product_view = os.environ.get("STAND_PRODUCT_VIEW") == "1"
     if state and state.get("productView", False) == product_view and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
@@ -640,18 +715,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             del state["pendingRestore"]
             save(lease, state)
             save(record_path, state)
-        # Both modes need the assigned public port for account and support mail links.
-        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
-        port = compose(state, "port", endpoint_service(state), "8080", capture=True)
-        state["accountUrl"] = ((telegram or {}).get("origin") or ("https://" if releasing else "http://") + port) + "/account"
-        save(lease, state)
-        save(record_path, state)
-        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
-        status = describe(state)
-        if status["health"] != "ready" or status["revision"] != revision:
-            raise SystemExit("Стенд не готов")
-        publish_scenario_port(state, status, lock)
-        return status
+        return start_services(state, lease, lock)
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
         if new_project or releasing:
             print(f"Не удалось запустить проект {state['project']}", file=sys.stderr)
@@ -669,7 +733,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export", "backup", "restore", "reconcile", "verify-videos"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export", "backup", "restore", "reconcile", "verify-videos", "data"])
+    parser.add_argument("step", nargs="?", choices=["pull", "load"], help="для data: забрать копию или загрузить её в стенд")
     parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
     parser.add_argument("--release", action="store_true", help="поставить изолированный выпуск по digest и проверить HTTPS")
     parser.add_argument("--bundle", type=Path, help="каталог переносимого выпуска")
@@ -684,6 +749,12 @@ if __name__ == "__main__":
     else:
         command = None
         args = parser.parse_args()
+        if (args.action == "data") != bool(args.step):
+            parser.error("используй ./stand data pull или ./stand data load [--light]")
+        if args.step:
+            args.action += "-" + args.step
+        if args.action == "data-pull" and args.light:
+            parser.error("--light выбирает стенд для data load")
     if args.action in ("backup", "restore", "export"):
         if not args.bundle or args.light or args.release or args.bundle_id:
             parser.error("для этой команды нужен --bundle <новый каталог>")
@@ -702,7 +773,7 @@ if __name__ == "__main__":
             release_lock = (STATE / "release.lock").open("a")
             if not try_lock(release_lock):
                 sys.exit("Выкладка уже выполняется")
-    if args.action in ("up", "heavy", "export", "backup", "restore") and shutil.which("agent-heavy") and not admitted:
+    if args.action in ("up", "heavy", "export", "backup", "restore", "data-load") and shutil.which("agent-heavy") and not admitted:
         # The machine queue may delay admission. Inspect live memory inside its slot.
         os.environ["AP_STAND_ADMITTED"] = "1"
         command_line = ["agent-heavy", "--", sys.executable, __file__, *sys.argv[1:]]
