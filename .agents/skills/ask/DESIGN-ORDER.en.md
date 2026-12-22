@@ -22,13 +22,13 @@ The consolidated spec names the status of each input: requirement, implementatio
 
 ## Updating a spec before implementation
 
-Before implementation starts, an updated spec goes one of two ways: into the body of the earlier issue, or into a new issue that links the earlier one and lists the criteria it replaces. `/to-spec` publishes a new issue by default. The owner chooses. In [ai-first-platform#48](https://github.com/KirillSachkov/ai-first-platform/issues/48) the owner chose to update the body.
+Before implementation starts, an updated spec goes one of two ways: into the body of the earlier issue, or into a new issue that links the earlier one and lists the criteria it replaces. `/to-spec` publishes a new issue by default. The owner chooses. In ai-first-platform#48 the owner chose to update the body.
 
 ## Where things live
 
 | What | Where |
 |---|---|
-| Product document: problem, goals, first-version slice | Usually a vision issue or a map in the tracker. In `ai-first-platform` map [#1](https://github.com/KirillSachkov/ai-first-platform/issues/1) takes this role, and the owner decided to remove the file `docs/first-version.md` ([#63](https://github.com/KirillSachkov/ai-first-platform/issues/63), still open on 13 November 2026). A product document kept as a file describes intent, not current behaviour, so it does not conflict with the [original harness’s current-behaviour rule](https://github.com/KirillSachkov/agent-harness/blob/5e051a49287724bff80a2568d73512d9b334d692/docs/agents/requirements.md#current-behavior-and-history) |
+| Product document: problem, goals, first-version slice | Usually a vision issue or a map in the tracker. In the `ai-first-platform` project, since deleted, map #1 took this role, and the owner had decided to remove the file `docs/first-version.md` (#63, still open on 13 November 2026). A product document kept as a file describes intent, not current behaviour, so it does not conflict with the [original harness’s current-behaviour rule](https://github.com/KirillSachkov/agent-harness/blob/5e051a49287724bff80a2568d73512d9b334d692/docs/agents/requirements.md#current-behavior-and-history) |
 | Terms | the declared domain glossary |
 | A decision that is hard to reverse | ADR |
 | Requirements for a change | Issue or spec; after merge it is history |
