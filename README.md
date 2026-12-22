@@ -12,12 +12,6 @@ Start with the [product brief](docs/product/brief.md). The [release specificatio
 
 ## Agent Kit
 
-The full preset is installed for Codex and Claude Code. The manifest and lock are in `.agents/`. To verify it locally, use Python 3.11+ and a checkout of [Agent Kit](https://github.com/KirillSachkov/agent-kit) at `32ec03be96560b4982d9438ffeba8d7380881aaf`:
-
-```sh
-python3 /path/to/agent-kit/tools/skills.py check --project "$PWD"
-```
-
-CI runs the same check. Project instructions are in [AGENTS.md](AGENTS.md).
+Skills for development, planning and delivery are copies from [Agent Kit](https://github.com/KirillSachkov/agent-kit) in `.agents/skills`, shared by Codex and Claude Code. Each folder carries its license. Leave the copies unchanged and change a procedure in Agent Kit. Project instructions are in [AGENTS.md](AGENTS.md).
 
 Запусти `./stand up` из чистой рабочей копии на Linux или macOS с Git, Python 3.11+ и Docker Compose. Команда вернёт адрес. `./stand status` показывает владельца и ревизию. При разработке используй Node из `.node-version`, затем `npm ci && npm run check`. Сквозную проверку приложения запускает `python3 tests/stand-smoke.py`.

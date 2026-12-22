@@ -26,13 +26,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: KirillSachkov/agent-kit
-          ref: 32ec03be96560b4982d9438ffeba8d7380881aaf
-          path: .ci/agent-kit
-          persist-credentials: false
-      - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
       - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py
       - run: python3 tools/checks/links.py
       - name: Выбрать проверки по изменённым файлам

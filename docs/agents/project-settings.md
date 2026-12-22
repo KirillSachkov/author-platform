@@ -1,6 +1,6 @@
 # Project settings
 
-Implement in a task worktree. Deliver through a PR to main. Before merge, require a green Harness on the final PR revision and the review and behaviour checks of the matching [route](#check-routes). Use the pinned check documented in README. Add application checks with implementation.
+Implement in a task worktree. Deliver through a PR to main. Before merge, require a green Harness on the final PR revision and the review and behaviour checks of the matching [route](#check-routes). Add application checks with implementation.
 Run owner-gate against docs/agents/owner-gate.md before merge.
 When a decision is due, send the owner the PR link and a concrete question.
 Use docs/agents/testing.md for test selection.
@@ -29,7 +29,7 @@ One required result named `Harness` sums up the jobs.
 
 | When | Jobs |
 | --- | --- |
-| Pull request with Markdown only | Installed skills, links, choice of route |
+| Pull request with Markdown only | Links, choice of route |
 | Pull request with code | Types, lint, format, boundaries, unit tests, browser test, screens before and after, all scenarios of access, content, course migration, bot, money and video on PostgreSQL |
 | main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, club transfer, previous bot compatibility and owner acceptance reports |
 
