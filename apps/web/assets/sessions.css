@@ -35,8 +35,14 @@
   position: absolute;
   right: 3cqi;
   bottom: 2cqi;
-  width: 30cqi;
+  width: 22cqi;
   height: auto;
+}
+/* A narrow tile keeps the time and drops the drawing. */
+@container (width < 172px) {
+  .ne.soon .ne-art > svg {
+    display: none;
+  }
 }
 .ne-date {
   position: absolute;

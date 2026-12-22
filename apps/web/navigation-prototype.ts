@@ -473,18 +473,19 @@ document.addEventListener(
 );
 
 // The list of courses of a material closes like any menu.
+const courseLists = ":is(.mc-many, .kc-courses)";
 function closeCourses(except?: Element | null) {
   for (const list of document.querySelectorAll<HTMLDetailsElement>(
-    ".mc-many[open]",
+    courseLists + "[open]",
   ))
     if (list !== except) list.open = false;
 }
 document.addEventListener("click", (event) => {
   if (event.target instanceof Element)
-    closeCourses(event.target.closest(".mc-many"));
+    closeCourses(event.target.closest(courseLists));
 });
 document.addEventListener("keydown", (event) => {
-  const list = document.querySelector<HTMLElement>(".mc-many[open]");
+  const list = document.querySelector<HTMLElement>(courseLists + "[open]");
   if (event.key !== "Escape" || !list) return;
   closeCourses();
   list.querySelector("summary")?.focus();

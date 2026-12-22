@@ -22,6 +22,77 @@
   box-shadow: var(--lift);
   color: var(--fg);
 }
+/* A material of several courses: the choice opens over the cards below. */
+.kc-item > article {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.app .kc-item > article > .kc {
+  border-radius: 20px 20px 0 0;
+  box-shadow: none;
+}
+.kc-item:has(.kc-courses[open]) {
+  z-index: 8;
+}
+.kc-courses {
+  position: relative;
+}
+.kc-courses summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mfg);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.kc-courses summary::-webkit-details-marker {
+  display: none;
+}
+.kc-courses summary:hover {
+  color: var(--acct);
+}
+.kc-courses[open] summary svg {
+  transform: rotate(180deg);
+}
+.kc-courses ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow:
+    0 12px 38px #0002,
+    0 2px 6px #0001;
+  list-style: none;
+}
+.kc-courses li a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.kc-courses li a:hover {
+  background: var(--sec);
+  color: var(--acct);
+}
 .kc-art {
   display: block;
   flex: none;

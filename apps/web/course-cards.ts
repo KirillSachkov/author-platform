@@ -177,7 +177,7 @@ export function materialCard(
           `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
       )
       .join("");
-    return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
+    return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;
   };
   const cover = cardArt(card, !!href);
   const linked = recordingFor(card.id, fact?.publishedAt);

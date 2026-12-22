@@ -2249,6 +2249,31 @@ test("studio themes filter publications without a duration cutoff", async t => {
   }
 });
 
+test("studio the courses of a material open over the cards below", async t => {
+  const {page, go} = await openCourse(t, {lessonCards: true});
+  page.setDefaultTimeout(3000);
+  for (const width of [390, 1000, 1360]) {
+    await page.setViewportSize({width, height: 900});
+    await go("/courses/library");
+    const card = page.locator(".kc-grid .kc-item").first();
+    // The fixture has one course: the card gets the choice the server draws for two.
+    await card.evaluate(item => {
+      const article = document.createElement("article");
+      const tile = item.querySelector(".kc");
+      tile.before(article);
+      article.append(tile);
+      article.insertAdjacentHTML("beforeend", '<details class="kc-courses"><summary>Выбрать курс</summary><ul><li><a href="/courses">Первый</a></li><li><a href="/courses">Второй</a></li></ul></details>');
+    });
+    const summary = card.locator("summary");
+    await summary.click();
+    // A click reaches the link itself, not a card under the list.
+    for (const link of await card.locator("li a").all()) await link.click({trial: true});
+    await page.keyboard.press("Escape");
+    assert.ok(await card.locator("ul").isHidden());
+    assert.ok(await summary.evaluate(e => e === document.activeElement));
+  }
+});
+
 test("studio standalone material stays in received and uses a full-width title",async t=>{
   const {page,go}=await openCourse(t,{lessonCards: true,funnel:true});
   const hash="#file-"+"a".repeat(64);
