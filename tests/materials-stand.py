@@ -15,6 +15,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from identity_fixture import account, expect, output, sql, status, web, revision
 
+READY_VIDEO = """INSERT INTO materials_video_uploads(id,material,block,project,filename,bytes,fingerprint,state,external,embed,init_sent,duration_seconds)
+SELECT gen_random_uuid(),id,(b->>'id')::uuid,:'project','video.mp4',1,repeat('a',64),'ready',gen_random_uuid(),'https://kinescope.io/embed/'||gen_random_uuid(),true,:'seconds'
+FROM materials_drafts, jsonb_array_elements(blocks) b WHERE id=:'id' AND b->'body'->>'kind'='video'"""
+
 
 def direct(path, cookie=None):
     try:
@@ -96,8 +100,8 @@ async def check(directory, author, buyer):
             opened = await publish(initial,visibility={"open":True,"expectedGeneration":0})
             assert not opened.isError
             await tool("append", materialId=protected_id, body={"kind":"video","text":"Наблюдение"})
-            from design_fixture import STATEMENTS
-            sql(STATEMENTS["ready-video"], id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
+            # A provider's answer that the product does not let a client write.
+            sql(READY_VIDEO, id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
             fields=dict(materialId=protected_id,blockId=(await tool("read",materialId=protected_id))["draft"]["blocks"][0]["id"])
             notes=await tool("video_annotations",**fields)
             caption=dict(language="ru",vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nНаблюдение")

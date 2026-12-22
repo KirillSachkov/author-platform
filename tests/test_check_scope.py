@@ -1,4 +1,4 @@
-"""The short CI route opens for documents only."""
+"""Documents take the short route, risky infrastructure adds the heavy checks."""
 from pathlib import Path
 import subprocess
 import sys
@@ -6,6 +6,10 @@ import tempfile
 import unittest
 
 SCOPE = Path(__file__).resolve().parents[1] / "tools/checks/scope.py"
+
+
+def route(run):
+    return dict(line.split("=") for line in run.stdout.split())
 
 
 class ScopeTest(unittest.TestCase):
@@ -30,31 +34,45 @@ class ScopeTest(unittest.TestCase):
             change(root, write)
             git("add", "-A")
             git("commit", "-qm", "change", "--allow-empty")
-            return subprocess.run([sys.executable, SCOPE, base], cwd=root, check=True,
-                                  capture_output=True, text=True).stdout.strip()
+            return route(subprocess.run([sys.executable, SCOPE, base], cwd=root, check=True,
+                                        capture_output=True, text=True))
+
+    def files(self, *paths):
+        return self.scope(lambda _, write: [write(path, "new\n") for path in paths])
 
     def test_documents(self):
         for path in ("docs/a.md", "docs/design/Макет.md", "README.md", ".agents/skills/pr/SKILL.md"):
             with self.subTest(path):
-                self.assertEqual(self.scope(lambda _, write: write(path, "new\n")), "documents=true")
+                self.assertEqual(self.files(path), {"documents": "true", "heavy": "false"})
 
-    def test_everything_else_is_checked_in_full(self):
-        for path in ("apps/web/assets/buyer.css", "docs/design/feature-checks/70.json", "docs/design/author-operations.json",
-                     "packages/contracts/README.md", ".github/workflows/harness.yml", "stand"):
+    def test_application_takes_the_ordinary_route(self):
+        for path in ("apps/web/assets/buyer.css", "docs/design/feature-checks/70.json", "packages/contracts/README.md",
+                     "apps/server/modules/commerce/index.ts", "tests/commerce-stand.py", "tools/checks/boundaries.mjs"):
             with self.subTest(path):
-                def change(_, write):
-                    write("docs/a.md", "new\n")
-                    write(path, "new\n")
-                self.assertEqual(self.scope(change), "documents=false")
+                self.assertEqual(self.files("docs/a.md", path), {"documents": "false", "heavy": "false"})
+
+    def test_infrastructure_adds_heavy_checks(self):
+        for path in ("stand", "compose.yaml", "compose.release.yaml", "Dockerfile", "package-lock.json", ".node-version",
+                     ".github/workflows/harness.yml", "tools/backup.py", "tools/scenarios/runtime.mjs",
+                     "apps/server/modules/access/migrations/200-new.sql", "apps/server/modules/transfer/index.ts",
+                     "apps/telegram/bot.ts", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py"):
+            with self.subTest(path):
+                self.assertEqual(self.files("apps/web/page.ts", path), {"documents": "false", "heavy": "true"})
+
+    def test_removed_infrastructure_is_still_heavy(self):
+        def move(root, _):
+            (root / "tools").mkdir()
+            (root / "apps/web/page.ts").rename(root / "tools/page.ts")
+        self.assertEqual(self.scope(move)["heavy"], "true")
 
     def test_code_moved_into_documents(self):
-        self.assertEqual(self.scope(lambda root, _: (root / "apps/web/page.ts").rename(root / "docs/page.md")),
-                         "documents=false")
+        moved = self.scope(lambda root, _: (root / "apps/web/page.ts").rename(root / "docs/page.md"))
+        self.assertEqual(moved["documents"], "false")
 
-    def test_no_change_and_no_base(self):
-        self.assertEqual(self.scope(lambda *_: None), "documents=false")
-        run = subprocess.run([sys.executable, SCOPE, ""], check=True, capture_output=True, text=True)
-        self.assertEqual(run.stdout.strip(), "documents=false")
+    def test_main_and_an_empty_change_are_checked_in_full(self):
+        full = {"documents": "false", "heavy": "true"}
+        self.assertEqual(self.scope(lambda *_: None), full)
+        self.assertEqual(route(subprocess.run([sys.executable, SCOPE, ""], check=True, capture_output=True, text=True)), full)
 
 
 if __name__ == "__main__":
