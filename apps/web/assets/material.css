@@ -44,6 +44,25 @@
 .lpad .ab.bk:last-child::after {
   display: none;
 }
+/* The row stays one line: the least needed words give way to their icons. */
+@media (width < 390px) {
+  .lpad .acts:not(.end) .ab.st .abl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (960px <= width < 1040px) {
+  .lpad .acts:not(.end) .ab[data-share] .abl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 
 .mhd {
   display: grid;
@@ -94,6 +113,10 @@ html[data-cards] .app .view .lpad .mhd h1.h1.long {
 }
 .mabout > span:last-child {
   padding-right: 0;
+}
+.mabout svg {
+  margin-right: 6px;
+  vertical-align: -3px;
 }
 .mabout a:hover {
   color: var(--acct);
@@ -175,7 +198,9 @@ html[data-cards] .app .view .lpad .mhd h1.h1.long {
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--card);
-  box-shadow: 0 12px 38px #0002, 0 2px 6px #0001;
+  box-shadow:
+    0 12px 38px #0002,
+    0 2px 6px #0001;
 }
 .mc-many nav a {
   padding: 4px 10px 4px 8px;
@@ -300,10 +325,14 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
   border: 0;
   border-radius: 20px;
   background:
-    linear-gradient(var(--card) 40%, transparent) top / 100% 48px no-repeat local,
-    linear-gradient(transparent, var(--card) 60%) bottom / 100% 48px no-repeat local,
-    linear-gradient(color-mix(in srgb, var(--fg) 9%, transparent), transparent) top / 100% 14px no-repeat scroll,
-    linear-gradient(transparent, color-mix(in srgb, var(--fg) 9%, transparent)) bottom / 100% 14px no-repeat scroll,
+    linear-gradient(var(--card) 40%, transparent) top / 100% 48px no-repeat
+      local,
+    linear-gradient(transparent, var(--card) 60%) bottom / 100% 48px no-repeat
+      local,
+    linear-gradient(color-mix(in srgb, var(--fg) 9%, transparent), transparent)
+      top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--fg) 9%, transparent))
+      bottom / 100% 14px no-repeat scroll,
     var(--card);
   box-shadow: var(--lift);
   font-size: 15px;
@@ -350,7 +379,12 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
   box-shadow: none;
   font-weight: 650;
 }
-.app .lpad .prose :is(.linked-recording nav, .timecodes) > :is(:hover, [aria-current]) time {
+.app
+  .lpad
+  .prose
+  :is(.linked-recording nav, .timecodes)
+  > :is(:hover, [aria-current])
+  time {
   color: var(--acct);
 }
 

@@ -1989,14 +1989,19 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
 
 for (const width of [390, 1000, 1360]) test("studio time codes scroll in one column at " + width, async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // The fixture links to its recording. Here the page gets a player and a long list.
+  const rows = Array.from({length: 15}, (_, i) =>
+    `<button type="button" data-seek="${i * 60}"><time>${i}:00</time><span>Часть ${i + 1}</span></button>`).join("");
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section>`);
+    await route.fulfill({response: reply, body});
+  });
   await go(path(1));
   const list = page.locator(".linked-recording nav");
   await list.waitFor();
-  // The page draws a long list itself: the fixture has one time code.
-  await list.evaluate(nav => {
-    const first = nav.firstElementChild;
-    for (let i = 0; i < 14; i++) nav.append(first.cloneNode(true));
-  });
   const state = await list.evaluate(nav => ({
     left: new Set([...nav.children].map(row => row.getBoundingClientRect().left)).size,
     scrolls: nav.scrollHeight > nav.clientHeight,
@@ -2006,6 +2011,30 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   assert.ok(state.height < 320);
   assert.deepEqual(await overflow(page), []);
   if (width >= 960) assert.equal((await page.locator(".side").boundingBox()).width, 264);
+  // A chosen part plays where it is: the page stays where the reader left it.
+  const place = () => page.evaluate(() => [scrollY, document.querySelector(".view").scrollTop]);
+  await list.evaluate(nav => {
+    for (const box of [document.documentElement, document.querySelector(".view")])
+      box.scrollTop += nav.getBoundingClientRect().top - 120;
+  });
+  const before = await place();
+  assert.ok(before.some(top => top > 0));
+  await list.locator("button").nth(2).click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(await place(), before);
+});
+
+test("studio the actions of a lesson stay in one row", async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
+  await go(path(1));
+  for (const width of [320, 360, 390, 690, 960, 1000, 1040, 1360]) {
+    await page.setViewportSize({width, height: 800});
+    const rows = await page.locator(".acts:not(.end) .ab").evaluateAll(all => [...new Set(all.map(e => {
+      const box = e.getBoundingClientRect();
+      return Math.round((box.top + box.bottom) / 2);
+    }))]);
+    assert.equal(rows.length, 1, `${width}: ${rows}`);
+  }
 });
 
 test("studio standalone text lessons keep one centered status mark", async t => {

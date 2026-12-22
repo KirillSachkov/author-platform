@@ -593,9 +593,6 @@ function mountRecordings(prose: Element) {
         void video.play().catch(() => {
           if (video.error && error) error.hidden = false;
         });
-        const bounds = video.getBoundingClientRect();
-        if (bounds.top < 78 || bounds.bottom > innerHeight)
-          video.scrollIntoView({ block: "center" });
       };
     }
   }

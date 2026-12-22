@@ -201,6 +201,8 @@
   scrollbar-width: none;
 }
 .ns-one {
+  /* The hidden note scrolls together with its card. */
+  position: relative;
   flex: 1 0 108px;
   max-width: 128px;
   padding: 3px;

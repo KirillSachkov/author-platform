@@ -205,6 +205,9 @@ html[data-cards] .app .view .page h1.nc-tab {
   background: #dceaff;
 }
 .ncc-art.planned {
+  --art-ink: #212327;
+  --art-paper: #fff;
+  --art-soft: #21232759;
   background: var(--sec);
 }
 .planned svg {
