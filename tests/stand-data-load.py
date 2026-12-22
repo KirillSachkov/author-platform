@@ -189,14 +189,15 @@ swapped() {{
 fault=$(cat '{fault}' 2>/dev/null)
 case "$*" in
   *"pg_dump -U platform -Fc platform")
-    [ -z "$('{real}' ps -q --filter name={project}-api-1)" ] || touch '{private}/written' ;;
+    [ -z "$('{real}' ps -q --filter name={project}-api-1)" ] || touch '{private}/written'
+    if [ "$fault" = backup ] && ! swapped; then rm '{fault}'; kill -9 $PPID; exit 1; fi ;;
   *" up -d --wait postgres") ;;
   *" up -d "*)
     if swapped; then case "$fault" in
       start) rm '{fault}'; exit 1 ;;
       kill) rm '{fault}'; kill -9 $PPID; exit 1 ;;
       hangup) rm '{fault}'; sleep 20; exit 1 ;;
-      copy) exit 1 ;;
+      copy|backup) exit 1 ;;
       rollback) echo stop > '{fault}'; exit 1 ;;
     esac; elif [ "$fault" = copy ]; then echo rollback > '{fault}'; fi ;;
   *" stop web "*) [ "$fault" != stop ] || {{ rm '{fault}'; exit 1; }} ;;
@@ -249,6 +250,10 @@ exec '{real}' "$@"
     # The controller dies right after the swap.
     failed_load("kill")
     assert waiting() == "Локальный урок"
+    # The repeated load returns the own data and dies during its backup. The record names the data truly.
+    failed_load("backup")
+    assert stand("status")["data"] == {"source": "synthetic"}
+    failed_load("kill")
     # The copy left in place does not start. The repeated load returns the own data first. Its rollback fails too.
     failed_load("copy")
     assert waiting() == "Локальный урок"
@@ -272,7 +277,7 @@ exec '{real}' "$@"
                   "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='platform'")
     sql("COMMENT ON DATABASE platform IS NULL")
     refused = stand("data", "load", check=False, **env)
-    assert refused.returncode and "без отметки" in refused.stderr, refused.stderr[-2000:]
+    assert refused.returncode and "без отметки" in refused.stderr and "data-backup" in refused.stderr, refused.stderr[-2000:]
     assert stand("status")["health"] == "ready"
     sql("COMMENT ON DATABASE platform IS '" + mark + "'")
 

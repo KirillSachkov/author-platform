@@ -549,13 +549,18 @@ def replace_data(directory, state, compose, lock, remember, start):
     copy, point = current(directory)
     databases = Databases(state, compose, lock)
     if state.get("data") and not databases.copy() and not databases.unfinished():
+        kept = Path(state["snapshot"]).parent / "data-backup"
         raise SystemExit("В стенде копия без отметки, её загрузила прежняя версия команды. "
-                         "Выполни ./stand clean и повтори загрузку")
+                         + (f"Твои прежние данные лежат в {kept}, ./stand clean удалит и их. "
+                            "Сначала скопируй этот каталог, затем в" if kept.exists() else "В")
+                         + "ыполни ./stand clean и повтори загрузку")
     try:
         # A record written after the backup would be lost by the swap.
         stop_application(state, compose, lock)
         # Only an interrupted load leaves this database. It holds the data to save, the present one is a copy.
-        databases.put_back()
+        if databases.put_back():
+            # The record still described the copy. Another interruption must find own data named so.
+            remember(databases.copy())
         saved = back_up(state, compose, lock, databases.copy())
         recordings = prepare_recordings(copy, state)
         data = dict(created=point["created"], revision=point["revision"],
