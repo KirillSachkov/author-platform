@@ -350,8 +350,6 @@ export function cases(f) {
     if (state === "approved" || state === "pending")
       await page.click("#telegram-link");
     else {
-      if (new URL(page.url()).origin === process.env.DESIGN_ACCEPTED_WEB)
-        await page.fill("#email", "guest@example.test");
       await page.click("#telegram-login");
     }
     await page.waitForSelector(

@@ -123,7 +123,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA fwd"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "enter-back",
@@ -135,7 +136,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA bwd"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "enter-section",
@@ -147,7 +149,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "press",
@@ -300,9 +303,8 @@ export function motions(f) {
           .click(),
       {
         scope: ".chapter-dialog[open]",
-        height: 1500,
         times: [0, 70, 140, 199],
-        clipTo: ".chapter-dialog[open]",
+        clip: { x: 0, y: 0, width: 390, height: 844 },
       },
     ),
     m(
@@ -411,8 +413,10 @@ export function motions(f) {
             );
           }),
       ),
+      // The lesson keeps its bar in place while the reader scrolls.
       {
         scope: ".lbar",
+        still: true,
         times: [0, 70, 140, 199],
         clip: { x: 0, y: 0, width: 340, height: 120 },
       },
