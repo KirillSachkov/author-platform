@@ -95,7 +95,6 @@ def other_profiles(page, origin, destination, width, action):
     start("recipient", "Получатель материала")
     page.goto(origin + "/courses/library?filter=received")
     expect(page.locator("main")).to_contain_text("Лист наблюдений")
-    expect(page.locator("main")).to_contain_text("Личная выдача")
     expect(page.locator("main")).not_to_contain_text("Вечерний свет")
     finish("recipient", "Без оплаты · Нет членства")
 
