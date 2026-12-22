@@ -128,7 +128,6 @@ export function lessonContent(
   );
   const out: string[] = [];
   let files: string[] = [];
-  let stepOpen = false;
   const single =
     material.blocks.filter((b) => b.body.kind === "file").length === 1;
   const flush = () => {
@@ -219,7 +218,6 @@ export function lessonContent(
     }
   }
   flush();
-  if (stepOpen) out.push("</details>");
   return out.join("");
 }
 
