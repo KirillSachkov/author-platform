@@ -66,23 +66,28 @@ for (const dialog of document.querySelectorAll("dialog"))
     close(dialog);
   });
 // A name shows its save button once it differs from the saved one.
+// It is compared at once too: the author may type before this script arrives.
 for (const name of document.querySelectorAll<
   HTMLInputElement | HTMLTextAreaElement
 >("[data-dirty]")) {
   const save = name
     .closest("form")
     ?.querySelector<HTMLElement>("[data-when-dirty]");
-  name.addEventListener("input", () => {
+  const compare = () => {
     if (save) save.hidden = name.value === name.defaultValue;
-  });
+  };
+  name.addEventListener("input", compare);
+  compare();
 }
 // The name of a page wraps like its heading and stays one line of text.
 for (const name of document.querySelectorAll<HTMLTextAreaElement>(
   "h1 textarea",
 )) {
-  name.addEventListener("input", () => {
+  const fit = () => {
     if (name.parentElement) name.parentElement.dataset.value = name.value;
-  });
+  };
+  name.addEventListener("input", fit);
+  fit();
   name.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();

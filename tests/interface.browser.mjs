@@ -812,6 +812,30 @@ await test("the author previews unsaved navigation and returns to the same draft
   assert.equal(await title.isVisible(), true);
 });
 
+await test("a name typed before the page script arrives can still be saved", async (t) => {
+  const { web, page } = await open(t);
+  const script = Promise.withResolvers();
+  await page.route("**/edit.js", async (route) => {
+    await script.promise;
+    await route.continue();
+  });
+  const loaded = page.goto(web.url + "/author/courses/" + course);
+  const title = page.getByRole("textbox", { name: "Название", exact: true });
+  const save = page.getByRole("button", { name: "Сохранить название" });
+  try {
+    await title.fill("Ранний ввод", { timeout: 3000 });
+    assert.equal(await save.isVisible(), false);
+  } finally {
+    script.resolve();
+    await loaded;
+  }
+  await save.waitFor({ timeout: 3000 });
+  assert.equal(
+    await title.evaluate((name) => name.parentElement.dataset.value),
+    "Ранний ввод",
+  );
+});
+
 await test("the author can return to learning from the phone and tablet menus", async (t) => {
   const { page } = await opened(await open(t));
   for (const width of [390, 768]) {
