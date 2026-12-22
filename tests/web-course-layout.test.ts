@@ -35,6 +35,9 @@ async function pages(
     guest?: boolean;
     botDelivery?: boolean;
     recorded?: boolean;
+    at?: string;
+    parts?: number[];
+    news?: boolean;
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
     cards?: KnowledgeCard[];
@@ -133,6 +136,18 @@ async function pages(
         topics: [],
         programmes: [],
       });
+    if (options.news && path.startsWith("/api/v1/courses/announcements"))
+      return json(res, 200, {
+        items: [
+          {
+            id: id(8),
+            title: "Новая встреча",
+            text: "Приходите с вопросами",
+            link: null,
+            publishedAt: "2026-01-01T10:00:00Z",
+          },
+        ],
+      });
     if (
       path === "/api/v1/courses/live" ||
       path === "/api/v1/courses/live/" + id(7)
@@ -143,12 +158,14 @@ async function pages(
             id: id(7),
             courseId: options.clubLive ? null : course,
             title: "Разбор записи",
-            at: "2030-01-01T10:00:00Z",
+            at: options.at ?? "2030-01-01T10:00:00Z",
             link: "https://meet.example.test/session",
             version: 1,
             announced: true,
             started: false,
-            materials: options.recorded ? [id(201)] : [],
+            materials:
+              options.parts?.map((n) => id(200 + n)) ??
+              (options.recorded ? [id(201)] : []),
             remind: false,
           },
         ],
@@ -190,11 +207,13 @@ async function pages(
     return json(res, 404, { error: "not_found" });
   });
   t.after(web.close);
-  return async (path: string) => {
+  return async (path: string, seen: string[] = []) => {
+    const cookies = [...(options.guest ? [] : ["learner=1"]), ...seen];
     const reply = await fetch(web.url + path, {
-      headers: options.guest ? {} : { cookie: "learner=1" },
+      headers: cookies.length ? { cookie: cookies.join("; ") } : {},
     });
     assert.equal(reply.status, 200, path);
+    seen.push(...reply.headers.getSetCookie().map((c) => c.split(";")[0]!));
     return reply.text();
   };
 }
@@ -204,9 +223,14 @@ const part = (html: string, from: string, to: string) => {
   return html.slice(start, html.indexOf(to, start));
 };
 const panels = (html: string) => [
-  part(html, 'aria-label="Действия урока"', "</nav>"),
-  part(html, 'aria-label="Действия в конце урока"', "</nav>"),
+  part(html, 'aria-label="Действия с материалом"', "</nav>"),
+  part(html, 'aria-label="Действия в конце материала"', "</nav>"),
 ];
+// The way back stands first among the actions of a material.
+const backTo = (html: string) =>
+  /<a class="ab ico bk" data-back data-return href="([^"]+)" title="([^"]+)"/
+    .exec(html)
+    ?.slice(1);
 const states = (panel: string) => ({
   saved: /data-bookmark="[^"]+" aria-pressed="(\w+)"/.exec(panel)?.[1],
   done: /data-completed="(\w+)"/.exec(panel)?.[1],
@@ -248,11 +272,7 @@ await test("catalogue and programme highlight the chosen section and knowledge k
     const detailRoute = "/courses/live/" + id(7) + from;
     assert.ok(schedule.includes('href="' + detailRoute + '"'));
     const detail = await open(detailRoute);
-    assert.ok(
-      detail.includes(
-        'class="back-link" data-back href="/courses/live' + from + '"',
-      ),
-    );
+    assert.equal(backTo(detail)?.[0], "/courses/live" + from);
   }
   const library = await open("/courses/library");
   assert.ok(
@@ -264,61 +284,92 @@ await test("catalogue and programme highlight the chosen section and knowledge k
   );
 });
 
-await test("course sessions keep the course tab and recording return destination", async (t) => {
+await test("a session ahead keeps the course tab and a finished one opens its recording", async (t) => {
   const tab = `/courses/${course}?published=1&tab=lives`;
+  const escaped = tab.replace("&", "&amp;");
   const detail = `/courses/live/${id(7)}?from=course`;
+  const recording =
+    "/lessons/" + id(201) + "?" + new URLSearchParams({ from: tab }).toString();
   for (const recorded of [false, true]) {
     const open = await pages(t, { recorded });
     const html = await open(tab);
-    const recording = "/lessons/" + id(201);
-    if (!recorded) assert.ok(html.includes('href="' + detail + '"'));
-    const card = await open(detail);
-    assert.ok(
-      part(card, '<nav class="gnav"', "</nav>")
-        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
-        .includes("Курсы"),
-    );
-    const sidebar = part(card, '<nav class="side"', "</nav>");
-    assert.ok(
-      sidebar.includes(
-        'href="' + tab.replace("&", "&amp;") + '" aria-current=',
-      ),
-    );
-    assert.ok(
-      card.includes(
-        'class="back-link" data-back href="' + tab.replace("&", "&amp;") + '"',
-      ),
-    );
-    if (recorded)
-      for (const [page, origin] of [
-        [html, tab],
-        [card, detail],
-      ] as const) {
-        const href =
-          recording + "?" + new URLSearchParams({ from: origin }).toString();
-        assert.ok(page.includes('href="' + href + '"'), origin);
-        const lesson = await open(href);
-        const menu = part(lesson, '<nav class="side"', "</nav>");
-        assert.ok(
-          menu.includes(
-            'href="' + tab.replace("&", "&amp;") + '" aria-current=',
-          ),
-          origin,
-        );
-        assert.ok(
-          lesson.includes(
-            'class="back-link" data-back href="' +
-              origin.replace("&", "&amp;") +
-              '"',
-          ),
-          origin,
-        );
-      }
+    assert.ok(html.includes('href="' + (recorded ? recording : detail) + '"'));
+    // The address of a finished session leads to the same material page.
+    for (const route of recorded ? [detail, recording] : [detail]) {
+      const page = await open(route);
+      const sidebar = part(page, '<nav class="side"', "</nav>");
+      assert.ok(
+        sidebar.includes('href="' + escaped + '" aria-current='),
+        route,
+      );
+      assert.match(
+        part(page, '<nav class="nav"', "</nav>").match(
+          /<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/,
+        )?.[0] ?? "",
+        /Курсы/,
+      );
+      assert.equal(backTo(page)?.[0], escaped);
+      assert.equal(page.includes("Перейти на встречу"), !recorded);
+      assert.equal(
+        page.includes("После эфира здесь появится запись."),
+        !recorded,
+      );
+      assert.doesNotMatch(page, /Напомнить|Вопрос</);
+    }
   }
   const club = await pages(t, { clubLive: true });
-  assert.ok(
-    !(await club(detail)).includes('href="' + tab.replace("&", "&amp;") + '"'),
-  );
+  assert.ok(!(await club(detail)).includes('href="' + escaped + '"'));
+});
+
+await test("a session stays on the pages while it goes and leaves them later", async (t) => {
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * 3_600_000).toISOString();
+  for (const [hours, shown] of [
+    [1, true],
+    [24, false],
+  ] as const) {
+    const open = await pages(t, { at: ago(hours) });
+    for (const path of ["/", `/courses/${course}`]) {
+      const page = await open(path);
+      assert.equal(page.includes("уже начался"), shown, path);
+      assert.equal(page.includes("/courses/live/" + id(7)), shown, path);
+    }
+  }
+});
+
+await test("a finished session with several materials is one recording on Home", async (t) => {
+  const open = await pages(t, {
+    parts: [1, 2],
+    cards: [1, 2].map((n) => ({
+      id: id(200 + n),
+      title: titles[n - 1]!,
+      route: `/lessons/${id(200 + n)}`,
+      courses: [],
+      course: null,
+      received: [],
+      open: false,
+      club: true,
+      live: true,
+      fresh: false,
+      saved: false,
+      recent: null,
+      repeat: null,
+    })),
+  });
+  const page = await open("/");
+  const tiles = page.match(/<article class="ne">[^]*?<\/article>/g) ?? [];
+  assert.equal(tiles.length, 1);
+  assert.ok(tiles[0].includes(titles[0]!));
+  // The picture repeats the title, so the keyboard meets the session once.
+  assert.match(tiles[0], /class="ne-art"[^>]*tabindex="-1" aria-hidden="true"/);
+});
+
+await test("an opened announcement loses its mark on Home", async (t) => {
+  const open = await pages(t, { news: true });
+  const cookies: string[] = [];
+  assert.match(await open("/", cookies), /class="ns-one"/);
+  await open("/courses/announcements/" + id(8), cookies);
+  assert.match(await open("/", cookies), /class="ns-one seen"/);
 });
 
 await test("collection cards keep guide order, notes and only the permitted previews", async (t) => {
@@ -428,48 +479,62 @@ await test("both action panels of a lesson show the same state", async (t) => {
   const open = await pages(t);
   for (const n of [1, 2, 3, 4, 5, 6]) {
     const [top, end] = panels(await open(route(n))).map(states);
-    assert.deepEqual(top, end);
+    const last = n === 6 ? "back" : "next";
+    const next = n === 6 ? `/courses/${course}?published=1` : route(n + 1);
     assert.deepEqual(top, {
       saved: String(n === 4),
       done: String(n === 2),
       shared: "/lessons/" + id(200 + n),
-      next: n === 6 ? `/courses/${course}?published=1` : route(n + 1),
-      order: ["bookmark", "completed", "share", n === 6 ? "back" : "next"],
+      next,
+      order: ["back", "bookmark", "completed", "share", last],
+    });
+    // The end of the text asks only for what is left to do.
+    assert.deepEqual(end, {
+      saved: undefined,
+      done: top.done,
+      shared: undefined,
+      next,
+      order: ["completed", last],
     });
   }
   for (const panel of panels(await open(route(6))))
-    assert.match(panel, /К курсу/);
-  // The border of a module is named before the reader crosses it.
+    assert.match(panel, />Программа</);
+  // The border of a chapter is named before the reader crosses it.
   for (const panel of panels(await open(route(3))))
-    assert.match(panel, /aria-label="Дальше · модуль «Запись»: Первый дубль"/);
+    assert.match(panel, /aria-label="Дальше · глава «Запись»: Первый дубль"/);
 });
 
-await test("the programme of a lesson keeps the module choice and its lessons in one block", async (t) => {
+await test("the programme of a lesson opens at its chapter beside the text and in the sheet", async (t) => {
   const open = await pages(t);
   const html = await open(route(4));
-  for (const scope of ["panel", "sheet"]) {
-    const block = part(html, `data-chapters="${scope}"`, "<!--/chapters-->");
-    assert.match(block, /Модуль 2 из 2/);
-    const shown = [
-      ...block.matchAll(/data-chapter="([^"]+)"( hidden)?/g),
-    ].flatMap(([, chapter, hidden]) => (hidden ? [] : [chapter]));
-    assert.deepEqual(shown, [id(12)]);
-    assert.equal([...block.matchAll(/class="cpc[ "]/g)].length, 4);
-    assert.equal([...block.matchAll(/aria-current="page"/g)].length, 1);
-    assert.equal([...block.matchAll(/class="les[ "]/g)].length, 6);
-  }
-  // The sections stand in the common header, the left column holds the module only.
-  const header = part(html, '<header class="ghead"', "</header>");
+  const sheet = part(html, 'data-chapters="sheet"', "<!--/chapters-->");
+  assert.match(sheet, /Глава 2 из 2/);
+  const shown = [
+    ...sheet.matchAll(/data-chapter="([^"]+)"( hidden)?/g),
+  ].flatMap(([, chapter, hidden]) => (hidden ? [] : [chapter]));
+  assert.deepEqual(shown, [id(12)]);
+  assert.equal([...sheet.matchAll(/class="cpc[ "]/g)].length, 4);
+  assert.equal([...sheet.matchAll(/aria-current="page"/g)].length, 1);
+  assert.equal([...sheet.matchAll(/class="les[ "]/g)].length, 6);
+  // One sidebar: the sections of the site on top, the course below them.
+  const column = part(html, '<nav class="side"', "</nav>");
+  const jump = part(column, '<div class="nc-jump"', "</div>");
   for (const label of ["Главная", "Курсы", "Знания", "Кабинет"])
-    assert.ok(header.includes(label), label);
-  const column = part(html, '<nav class="side"', "<!--/chapters-->");
-  assert.doesNotMatch(column, /Программа<|Подкаст с нуля|1 из 6|Дальше/);
-  assert.match(
-    part(html, '<div class="lhead"', "</div>"),
-    new RegExp(
-      `<a class="tocourse"[^>]* href="/courses/${course}\\?published=1">.*К курсу</a>`,
-    ),
+    assert.ok(jump.includes(label), label);
+  assert.ok(column.includes(`href="/courses/${course}?published=1"`));
+  assert.equal(
+    [...column.matchAll(/<details class="nc-ch[^>]* open/g)].length,
+    1,
   );
+  assert.equal([...column.matchAll(/class="nc-les[ "]/g)].length, 6);
+  assert.equal(
+    [...column.matchAll(/class="nc-les here"[^>]*aria-current="page"/g)].length,
+    1,
+  );
+  assert.deepEqual(backTo(html), [
+    `/courses/${course}?published=1`,
+    "К программе",
+  ]);
 });
 
 await test("a lesson keeps the page it was opened from through its steps", async (t) => {
@@ -493,13 +558,7 @@ await test("a lesson keeps the page it was opened from through its steps", async
   ] as const) {
     const query = "?" + new URLSearchParams({ from }).toString();
     const html = await open(route(3) + query);
-    const head = part(html, '<div class="lhead"', "</div>");
-    assert.match(head, /К курсу/);
-    assert.ok(head.includes(label), from);
-    assert.ok(
-      head.includes(`href="${from.replaceAll("&", "&amp;")}"`),
-      from + " " + head,
-    );
+    assert.deepEqual(backTo(html), [from.replaceAll("&", "&amp;"), label]);
     const link = (n: number) => (route(n) + query).replaceAll("&", "&amp;");
     for (const panel of panels(html))
       assert.ok(panel.includes(`href="${link(4)}"`), panel);
@@ -521,19 +580,19 @@ await test("a lesson keeps the page it was opened from through its steps", async
     const html = await open(
       route(3) + "?" + new URLSearchParams({ from }).toString(),
     );
-    assert.doesNotMatch(html, /class="tosrc"/, from);
+    assert.equal(backTo(html)?.[1], "К программе", from);
     assert.ok(html.includes(`href="${route(4)}"`), from);
   }
 });
 
-await test("a programme without modules shows its lessons at once", async (t) => {
+await test("a programme without chapters shows its lessons at once", async (t) => {
   const open = await pages(t, { entries: [1, 2, 3, 4, 5, 6].map(lesson) });
   const html = await open(route(3));
   assert.doesNotMatch(html, /data-choose-chapter|data-chapter-toggle/);
-  assert.match(html, /Урок 3 из 6/);
+  assert.match(html, /урок 3 из 6/i);
   assert.equal(
     [
-      ...part(html, 'data-chapters="panel"', "<!--/chapters-->").matchAll(
+      ...part(html, 'data-chapters="sheet"', "<!--/chapters-->").matchAll(
         /class="les[ "]/g,
       ),
     ].length,
@@ -544,11 +603,15 @@ await test("a programme without modules shows its lessons at once", async (t) =>
 await test("a guest of an open lesson has neither marks nor bookmarks", async (t) => {
   const open = await pages(t, { guest: true });
   const html = await open(route(2));
-  assert.match(part(html, '<header class="ghead"', "</header>"), /Войти/);
-  for (const panel of panels(html)) {
+  // The sign-in brings the guest back to this lesson.
+  assert.match(
+    part(html, '<nav class="side"', "</nav>"),
+    /<a[^>]*href="\/account"[^>]*data-guest-sign-in[^>]*>.*?Войти/,
+  );
+  const [top = "", end = ""] = panels(html);
+  assert.match(top, /data-share/);
+  for (const panel of [top, end])
     assert.doesNotMatch(panel, /data-bookmark|data-completed/);
-    assert.match(panel, /data-share/);
-  }
   assert.match(html, /data-learning-sign-in/);
 });
 
@@ -628,6 +691,16 @@ await test("a shared library lesson groups both course links inside its card", a
       ),
     );
   }
+  // The material opened on its own folds the same courses into one line.
+  const material = await open("/lessons/" + id(201));
+  const list = part(material, '<details class="mc-many">', "</details>");
+  assert.ok(list.includes("В 2 курсах"));
+  assert.deepEqual(
+    [...list.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href),
+    courses.map((c) => `/courses/${c.id}/lessons/${id(201)}`),
+  );
+  const own = await open(route(1));
+  assert.doesNotMatch(own, /class="mc[ "-]/);
 });
 
 await test("course lesson keeps its illustration but does not repeat the card cover", async (t) => {

@@ -983,7 +983,7 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
-test("studio overview filters by touch and pages recordings from the keyboard", async t => {
+test("studio overview filters by touch and shows the newest recordings", async t => {
   const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
   state.lives = [1,2,3].map(n => ({
@@ -1003,14 +1003,10 @@ test("studio overview filters by touch and pages recordings from the keyboard", 
   assert.equal(state.saved.size,0);
   await library.locator('[data-library="latest"]').tap();
   assert.equal(await saved.count(),6);
-  const visible = page.locator(".airRecords .itile:visible");
-  const routes = () => visible.evaluateAll(links => links.map(a => a.pathname));
-  const lesson = n => "/lessons/" + id(400+n);
-  assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
-  await page.locator('[data-shift="1"]').press("Enter");
-  assert.deepEqual(await routes(),[lesson(2),lesson(1)]);
-  await page.locator('[data-shift="-1"]').press("Space");
-  assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
+  assert.deepEqual(
+    await page.locator(".nh-main a.ne-title:visible").evaluateAll(links => links.map(a => a.pathname)),
+    [3,2,1].map(n => "/lessons/" + id(400+n)),
+  );
 });
 
 test("learner can remove a bookmark after opening personal materials directly", async (t) => {
@@ -1024,13 +1020,20 @@ test("learner can remove a bookmark after opening personal materials directly", 
   assert.equal(state.saved.has(1), false);
 });
 
+// Where the lesson stands: a phone names it in the bar, a computer in the sidebar.
 async function checkLessonContext(page) {
-  const course = page.locator(".lesson-course");
+  if (page.viewportSize().width < 960) {
+    assert.match(await page.locator(".lpr").innerText(), /Глава 2 · урок 1 из 2/);
+    await page.locator(".lpr").click();
+  } else
+    assert.match(await page.locator(".side .nc-ch[open] summary").innerText(), /2.*Запись дома/s);
+  const course = page.locator(
+    (page.viewportSize().width < 960 ? "#programme-sheet" : ".side") +
+      ` a[href="/courses/${learner}?published=1"]:visible`,
+  ).first();
   await course.waitFor();
   assert.match(await course.innerText(), /Подкаст и видео с нуля/);
-  assert.equal(await course.getAttribute("href"), `/courses/${learner}?published=1`);
-  assert.match(await page.locator(".lplace").innerText(), /Модуль 2\. Запись дома.*урок 1 из 2/s);
-  assert.equal(await page.locator(".lhead .tocourse").count(), 0);
+  return course;
 }
 
 test("lesson context links directly to the programme on phone and desktop", async (t) => {
@@ -1039,12 +1042,13 @@ test("lesson context links directly to the programme on phone and desktop", asyn
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await go(path(4));
-    await checkLessonContext(page);
+    const course = await checkLessonContext(page);
     await page.screenshot({ path: join(args.out, `context-${width}.png`) });
-    await page.locator(".lesson-course").click();
+    await course.click();
     await page.waitForURL(u => u.pathname === `/courses/${learner}`);
     await go(path(1));
-    assert.doesNotMatch(await page.locator(".lplace").innerText(), /Модуль/);
+    if (width < 960)
+      assert.doesNotMatch(await page.locator(".lpr").innerText(), /Глава/);
   }
 });
 
@@ -1057,10 +1061,10 @@ test("lesson context keeps the selected library topic after reload", async t => 
   await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
   const source = page.url();
   await page.locator(".kc-grid .kc").first().click();
-  await page.locator(".lesson-course").waitFor();
+  await page.locator(".lpad").waitFor();
   await page.reload();
-  await page.locator(".lesson-course").waitFor();
-  const back=page.locator(".object-back");
+  await page.locator(".lpad").waitFor();
+  const back=page.locator(".acts .bk");
   assert.equal(await back.evaluate(a=>a.href),source);
   await back.click();
   await page.waitForURL(source);
@@ -1080,7 +1084,8 @@ test("library keeps its filters and scroll position and scroll position when ret
   await target.click();
   await page.waitForURL((u) => u.pathname === path(4));
   await checkLessonContext(page);
-  const back = page.locator(".object-back");
+  await page.keyboard.press("Escape");
+  const back = page.locator(".acts .bk");
   assert.ok((await back.getAttribute("href")).endsWith(url));
   await back.click();
   await target.waitFor();
@@ -1161,7 +1166,9 @@ test("both action panels of a lesson follow one state", async (t) => {
         ),
       [selector, expected[0]],
     );
-    assert.deepEqual(await pair(selector), [expected, expected]);
+    // Only the mark is repeated at the end of the text.
+    const times = selector === "[data-completed]" ? 2 : 1;
+    assert.deepEqual(await pair(selector), Array(times).fill(expected));
   };
   await same("[data-completed]", ["false", "Изучено"]);
   await page.locator(".acts").first().locator("[data-completed]").click();
@@ -1179,18 +1186,15 @@ test("both action panels of a lesson follow one state", async (t) => {
     ),
     true,
   );
-  // The module beside the lesson counts the mark; the whole course is counted on its page.
+  // The sidebar counts the mark in the chapter and beside the lesson.
   await page.waitForFunction(() =>
-    document
-      .querySelector(".pgm .cps:not([hidden]) > .chp")
-      ?.textContent.includes("1 из 2"),
+    document.querySelector(".side .nc-ch.now summary small")?.textContent === "1/2",
   );
-  assert.equal(await page.locator(".pch .bar").count(), 0);
   assert.equal(
-    await page.locator('.pgm .les[aria-current="page"] .sti.done').count(),
+    await page.locator('.side .nc-les[aria-current="page"] .sti.done').count(),
     1,
   );
-  await page.locator(".acts.end [data-bookmark]").click();
+  await page.locator(".acts:not(.end) [data-bookmark]").click();
   await same("[data-bookmark]", ["true", "Сохранено"]);
   assert.deepEqual([...state.saved], [3]);
   state.failMark = true;
@@ -1375,7 +1379,7 @@ test("the module choice and its lessons are one block for the keyboard and the t
   assert.equal(await sheet.locator("a.les:visible").count(), 2);
   assert.match(
     await sheet.locator(".brw:visible").innerText(),
-    /Ты читаешь: модуль 1/,
+    /Ты читаешь: глава 1/,
   );
   await sheet.locator(".brw:visible button").tap();
   assert.match(
@@ -1466,7 +1470,7 @@ test("the states of a lesson differ without colour on every width and in both th
         reducedMotion: "reduce",
       });
       const read = (scope) =>
-        page.locator(scope + " a.les").evaluateAll((rows) => {
+        page.locator(scope + " :is(a.les, a.nc-les)").evaluateAll((rows) => {
           const canvas = document.createElement("canvas").getContext("2d");
           const rgb = (color, under) => {
             canvas.fillStyle = under;
@@ -1487,7 +1491,7 @@ test("the states of a lesson differ without colour on every width and in both th
             document.documentElement,
           ).getPropertyValue("--bg");
           return rows.map((row) => {
-            const title = row.querySelector(".ltt");
+            const title = row.querySelector(".ltt") ?? row.lastElementChild;
             const ground = rgb(getComputedStyle(row).backgroundColor, page);
             const [a, b] = [
               light(rgb(getComputedStyle(title).color, page)),
@@ -1495,7 +1499,7 @@ test("the states of a lesson differ without colour on every width and in both th
             ];
             return {
               check: Boolean(row.querySelector(".sti.done svg")),
-              bold: getComputedStyle(title).fontWeight === "700",
+              bold: Number(getComputedStyle(title).fontWeight) >= 650,
               bar: getComputedStyle(row, "::before").content !== "none",
               label: Boolean(row.querySelector(".curm")),
               spoken: row.textContent.includes("Изучено"),
@@ -1519,7 +1523,9 @@ test("the states of a lesson differ without colour on every width and in both th
           pick(current),
           scope === ".prog"
             ? [currentDone, true, true, true, currentDone]
-            : [currentDone, false, true, false, currentDone],
+            : scope === ".side"
+              ? [currentDone, true, false, false, currentDone]
+              : [currentDone, false, true, false, currentDone],
           scope,
         );
         assert.deepEqual(
@@ -1527,7 +1533,8 @@ test("the states of a lesson differ without colour on every width and in both th
           [false, false, false, false, false],
           scope,
         );
-        assert.notEqual(done.color, todo.color);
+        // The sidebar tells a finished lesson by its filled mark alone.
+        if (scope !== ".side") assert.notEqual(done.color, todo.color);
         if (scope === ".prog") assert.equal(current.color, todo.color);
         else assert.notEqual(current.background, todo.background);
         for (const row of [done, current, todo])
@@ -1552,7 +1559,7 @@ test("the states of a lesson differ without colour on every width and in both th
         await go(path(3));
         if (width < 960)
           await page.locator('[data-open-sheet="programme-sheet"]').click();
-        await look(width < 960 ? "#programme-sheet" : ".pgm", currentDone);
+        await look(width < 960 ? "#programme-sheet" : ".side", currentDone);
         await page.screenshot({
           path: join(
             args.out,
@@ -1632,30 +1639,32 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.equal(await page.evaluate(() => window.starts),1);
   if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
-  assert.equal(await page.getByRole("navigation",{name:"Главы видео"}).count(),1);
+  assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
   assert.equal(permits,retry ? 2 : 1);
   assert.equal(await page.evaluate(() => window.starts),permits);
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 
-test("studio author keeps the header and visible content across reader pages", async (t) => {
-  const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, viewport: {width: 1360,height: 800} });
+test("studio author keeps the sidebar and visible content across reader pages", async (t) => {
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, localRoles: true, viewport: {width: 1360,height: 800} });
   await go("/");
-  await page.locator(".ghead").waitFor({timeout:3000});
+  await page.locator(".side").waitFor({timeout:3000});
   assert.equal(await page.locator("[data-view-switch]").count(), 0);
   await page.evaluate(() => {
-    window.header = document.querySelector(".ghead");
+    window.frame = document.querySelector(".side");
     function sample() {
       if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9) window.flash = true;
       requestAnimationFrame(sample);
     }
     sample();
   });
+  // The panel of a stand is there and does not turn a step into a full load.
+  assert.ok(await page.locator(".side [data-local-role]").first().isVisible());
   for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/", "/?tab=materials", "/"]) {
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
-    assert.ok(await page.evaluate(() => window.header === document.querySelector(".ghead") && !window.flash));
+    assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
   }
 });
 
@@ -1806,8 +1815,6 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
-  assert.equal(await page.locator(".lhead .tocourse").count(), 0);
-  await page.locator(".lesson-course").waitFor();
   const back = page.locator('a[data-return][href*="tab=materials"]').first();
   assert.equal(await back.evaluate(a => a.href),filtered);
   await back.click();
@@ -1815,41 +1822,29 @@ for (const width of [390, 1320]) test("studio course materials share library con
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
 });
 
-for(const width of [320,390,1320]) test("studio course header stays compact across tabs at "+width, async t=>{
+for(const width of [320,390,1320]) test("the page of a course leads to the next lesson at "+width, async t=>{
   const {page,go,programme,path}=await openCourse(t,{lessonCards: true,author:true,viewport:{width,height:820}});
-  const header=page.locator(".course-heading");
-  let height;
-  for(const tab of ["programme","materials","lives"]){
+  page.setDefaultTimeout(3500);
+  for(const [tab,title] of [["materials","Материалы"],["lives","Эфиры"]]){
     await go(programme+"&tab="+tab);
-    await page.evaluate(()=>document.fonts.ready);
-    assert.equal(await header.locator(".ccov,.course-resume-title").count(),0);
-    const action = page.locator(".course-continue:visible");
-    if (width < 960) {
-      const title = await header.locator("h1").boundingBox();
-      const art = await header.locator(".course-thumb").boundingBox({timeout:800});
-      assert.ok(art && title.y >= art.y + art.height && title.width >= width - 68);
-      const progress = await header.locator(".course-progress").boundingBox();
-      const button = await action.boundingBox();
-      assert.equal(button.height, 36);
-      assert.ok(await action.evaluate(link => {
-        const { x, y, width, bottom } = link.getBoundingClientRect();
-        return [y - 3.5, bottom + 3.5].every(point =>
-          link.contains(document.elementFromPoint(x + width / 2, point)));
-      }), "the compact button keeps a 44px touch target");
-      assert.ok(button.y >= progress.y + progress.height && button.width >= title.width - 1);
-    } else {
-      assert.equal(await header.locator(".course-mark").innerText(),"ПВ");
-      assert.ok(await page.locator(".course-crumbs .course-continue").isVisible());
-    }
-    assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
-    assert.equal(await action.getAttribute("href"),path(3));
-    const box=await header.boundingBox();
-    assert.ok(box.x>=0 && box.x+box.width<=width);
-    height??=box.height;
-    assert.equal(box.height,height);
+    assert.equal(await page.locator("main h1").innerText(),title);
+    assert.deepEqual(await overflow(page),[]);
   }
-  await page.locator(".course-continue:visible").click();
-  await page.waitForURL(u=>u.pathname===path(3),{timeout:3500});
+  await go(programme);
+  await page.evaluate(()=>document.fonts.ready);
+  const header=page.locator(".ncc-head");
+  assert.match(await header.locator("h1").innerText(),/Подкаст и видео с нуля/);
+  assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
+  assert.deepEqual(await overflow(page),[]);
+  const action=header.locator(".iprimary");
+  assert.equal(await action.getAttribute("href"),path(3));
+  const button=await action.boundingBox();
+  assert.ok(button.height>=44);
+  if(width<700) assert.ok(button.width>=width-80,"the button takes the width of the card on a phone");
+  // The first chapter starts on the first screen.
+  assert.ok((await page.locator(".prog .mod").first().boundingBox()).y<820);
+  await action.click();
+  await page.waitForURL(u=>u.pathname===path(3));
 });
 
 test("mobile studio keeps personal links, vertical cards and a sliding dock while navigating", async t => {
@@ -1970,25 +1965,83 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   const title = await page.locator(".i-study h2").boundingBox();
   const thumb = await page.locator(".i-study .ithumb").boundingBox();
   assert.ok(title.y >= thumb.y + thumb.height && title.width >= 315);
-  assert.deepEqual(await page.locator(".i-courses .itile strong").allTextContents(),
-    ["Курс 4", "Курс 3", "Курс 2"]);
+  assert.deepEqual(await page.locator(".nh-side .nh-row b").allTextContents(),
+    ["Курс 3", "Курс 2", "Подкаст и видео с нуля"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
-  await page.getByRole("button", { name: "Меню", exact: true }).tap();
   assert.equal(await page.getByText("Смотреть как", { exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Сменить тему" }).tap();
+  // The theme has one place, the account.
+  assert.equal(await page.locator("[data-theme-flip]").count(), 0);
+  await go("/account");
+  await page.getByRole("button", { name: "Тёмная", exact: true }).tap();
   assert.equal(await page.locator("html").getAttribute("data-scheme"), "dark");
-  await page.keyboard.press("Escape");
-  await page.locator(".i-courses .ilink").tap();
+  await go("/");
+  await page.locator('.nh-side .ilink[href="/?tab=courses"]').tap();
   await page.waitForURL("**/?tab=courses");
   assert.equal(await page.locator(".ccards .ccard").count(), 4);
   await page.setViewportSize({width:320, height:710});
   for (const route of ["/courses", "/courses/library", programme]) {
     await go(route);
     assert.ok(!await page.locator(".ghead .logo").isVisible());
-    assert.ok(await page.getByRole("button", {name:"Меню", exact:true}).isVisible());
     assert.ok(await page.locator(".section-tabs a[aria-current]").evaluate(a => a.offsetHeight >= 44));
     assert.ok(await page.locator(".section-tabs").evaluate(el => el.scrollWidth <= el.clientWidth));
   }
+});
+
+for (const width of [390, 1000, 1360]) test("studio time codes scroll in one column at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // The fixture links to its recording. Here the page gets a player and a long list.
+  const rows = Array.from({length: 15}, (_, i) =>
+    `<button type="button" data-seek="${i * 60}"><time>${i}:00</time><span>Часть ${i + 1}</span></button>`).join("");
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section>`);
+    await route.fulfill({response: reply, body});
+  });
+  await go(path(1));
+  const list = page.locator(".linked-recording nav");
+  await list.waitFor();
+  const state = await list.evaluate(nav => ({
+    left: new Set([...nav.children].map(row => row.getBoundingClientRect().left)).size,
+    scrolls: nav.scrollHeight > nav.clientHeight,
+    height: nav.clientHeight,
+  }));
+  assert.deepEqual([state.left, state.scrolls], [1, true]);
+  assert.ok(state.height < 320);
+  assert.deepEqual(await overflow(page), []);
+  if (width >= 960) assert.equal((await page.locator(".side").boundingBox()).width, 264);
+  // A chosen part plays where it is: the page stays where the reader left it.
+  const place = () => page.evaluate(() => [scrollY, document.querySelector(".view").scrollTop]);
+  await list.evaluate(nav => {
+    for (const box of [document.documentElement, document.querySelector(".view")])
+      box.scrollTop += nav.getBoundingClientRect().top - 120;
+  });
+  const before = await place();
+  assert.ok(before.some(top => top > 0));
+  await list.locator("button").nth(2).click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(await place(), before);
+});
+
+test("studio the actions of a lesson stay in one row", async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
+  // The first lesson leads to the next one, the last one to the programme.
+  const texts = [];
+  for (const n of [1, 6]) {
+    await go(path(n));
+    texts.push(await page.locator(".acts:not(.end) .go").innerText());
+    for (const [from, to] of [[320, 440], [690, 710], [950, 1100], [1360, 1360]])
+      for (let width = from; width <= to; width += 3) {
+        await page.setViewportSize({width, height: 800});
+        const rows = await page.locator(".acts:not(.end) .ab").evaluateAll(all => new Set(all.map(e => {
+          const box = e.getBoundingClientRect();
+          return Math.round((box.top + box.bottom) / 2);
+        })).size);
+        assert.equal(rows, 1, `lesson ${n} at ${width}`);
+      }
+  }
+  assert.deepEqual(texts, ["Дальше", "Программа"]);
 });
 
 test("studio standalone text lessons keep one centered status mark", async t => {
@@ -2066,8 +2119,8 @@ test("studio club lets the author see setup without claiming a subscription",asy
     await page.setViewportSize({width,height:900});
     await go("/");
     await page.evaluate(()=>document.fonts.ready);
-    const [tg,chat]=await panel.locator(".clubRow").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().top));
-    assert.equal(tg===chat,width>=768);
+    const [tg,chat]=await panel.locator(".clubRow").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().toJSON()));
+    assert.ok(chat.top>=tg.bottom && chat.width===tg.width, width+" "+JSON.stringify([tg,chat]));
     await page.screenshot({path:join(args.out,"overview-"+width+".png"),animations:"disabled"});
   }
   community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
@@ -2163,29 +2216,28 @@ test("studio covers and progress fit the responsive home", async t => {
   for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
     await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
-    const covers = page.locator(".i-courses .iposter, .i-study .ithumb");
-    assert.equal(await covers.count(),3);
+    const covers = page.locator(".nh-row .nh-thumb, .i-study .ithumb");
+    assert.equal(await covers.count(),2);
     for(const cover of await covers.all()){
       const box = await cover.boundingBox();
       const svg = await cover.locator("svg").boundingBox();
-      assert.ok(Math.abs(box.width-svg.width)<1 && Math.abs(box.height-svg.height)<1, JSON.stringify({box,svg}));
-      assert.ok(Math.abs(box.width*7/16-box.height)<1);
+      assert.ok(svg.width>box.width-1 && svg.height>box.height-1, width+" "+JSON.stringify({box,svg}));
     }
     const hero=page.locator(".i-study");
     assert.doesNotMatch(await hero.innerText(), /пройдено/);
     assert.ok(await hero.getByRole("progressbar").isVisible());
     assert.equal(await hero.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
-    assert.ok(await page.locator(".main > .section-tabs").isVisible());
+    assert.ok(await page.locator(width>=960 ? ".side" : ".main > .section-tabs").isVisible());
     assert.ok(await page.locator("#islands").evaluate(el=>el.scrollWidth<=el.clientWidth));
     const cover=await hero.locator(".ithumb").boundingBox();
     const title=await hero.locator("h2").boundingBox();
-    if(width>=768){
-      assert.ok(cover.width>240 && title.x>=cover.x+cover.width);
+    // A wide card puts the text beside the cover, a narrow one below it.
+    if(width===1440 || width===768){
+      assert.ok(cover.width>240 && title.x>=cover.x+cover.width, String(width));
       assert.match(await hero.innerText(),/Подкаст и видео с нуля/);
-    }else{
-      assert.ok(title.y>=cover.y+cover.height);
-      assert.doesNotMatch(await hero.innerText(),/Подкаст и видео с нуля/);
-    }
+    }else assert.ok(title.y>=cover.y+cover.height, String(width));
+    const [main,second]=await hero.locator(".iactions a").evaluateAll(all=>all.map(a=>a.getBoundingClientRect().width));
+    assert.ok(Math.abs(main-second)<1,"both buttons share the row evenly");
   }
 });
 
@@ -2201,6 +2253,31 @@ test("studio themes filter publications without a duration cutoff", async t => {
     await go(path);
     assert.equal(await page.locator(".kf").count(),1);
     assert.equal(await page.locator('.kf [name="duration"]').count(),0);
+  }
+});
+
+test("studio the courses of a material open over the cards below", async t => {
+  const {page, go} = await openCourse(t, {lessonCards: true});
+  page.setDefaultTimeout(3000);
+  for (const width of [390, 1000, 1360]) {
+    await page.setViewportSize({width, height: 900});
+    await go("/courses/library");
+    const card = page.locator(".kc-grid .kc-item").first();
+    // The fixture has one course: the card gets the choice the server draws for two.
+    await card.evaluate(item => {
+      const article = document.createElement("article");
+      const tile = item.querySelector(".kc");
+      tile.before(article);
+      article.append(tile);
+      article.insertAdjacentHTML("beforeend", '<details class="kc-courses"><summary>Выбрать курс</summary><ul><li><a href="/courses">Первый</a></li><li><a href="/courses">Второй</a></li></ul></details>');
+    });
+    const summary = card.locator("summary");
+    await summary.click();
+    // A click reaches the link itself, not a card under the list.
+    for (const link of await card.locator("li a").all()) await link.click({trial: true});
+    await page.keyboard.press("Escape");
+    assert.ok(await card.locator("ul").isHidden());
+    assert.ok(await summary.evaluate(e => e === document.activeElement));
   }
 });
 
@@ -2220,13 +2297,13 @@ test("studio standalone material stays in received and uses a full-width title",
   await page.locator("#materials").waitFor({timeout:3000});
   assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
   await go("/lessons/"+id(401)+"?from=%2F");
-  await page.locator(".object-heading").waitFor({timeout:3000});
+  await page.locator(".mhd").waitFor({timeout:3000});
   for(const width of [320,390,430]){
     await page.setViewportSize({width,height:844});
-    const box=await page.locator(".object-heading h1").boundingBox();
+    const box=await page.locator(".mhd h1").boundingBox();
     assert.ok(box.width>=width-40);
     if(width>=390) assert.ok(box.height<62);
-    assert.ok((await page.locator(".main > .section-tabs").boundingBox()).width>=width-32);
+    assert.ok((await page.locator(".acts:not(.end)").boundingBox()).width>=width-32);
     assert.doesNotMatch(await page.locator("article").innerText(),/Получен в боте/);
     await page.screenshot({path:join(args.out,"reader-"+width+".png")});
   }

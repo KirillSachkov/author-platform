@@ -23,14 +23,12 @@ import {
 import {
   inGeneralFeed,
   previewTile,
-  kindLabel,
   materialCard,
   materialsCount,
-  row,
 } from "./course-cards.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { nextSession, shortTime } from "./live-page.js";
+import { nextSession, shortTime } from "./live-parts.js";
 
 export interface BotFile {
   title: string;
@@ -236,42 +234,4 @@ export function knowledgePage(data: KnowledgeData) {
     body: `<div class="page kp">${hero(title, cabinet, "navigation")}${pins}${sets}<div class="kf-caption${filter === "saved" ? " saved-caption" : ""}"><h2 class="h2 kf-heading">${filter === "saved" ? "Материалы" : "Все материалы"}</h2><div class="kf-applied" hidden></div></div><div class="kf-layout">${libraryTools(params, topics, courses, types)}${results}</div></div>`,
     scripts: ["/knowledge.js"],
   });
-}
-// Other publications on the same topic, below a material.
-export function relatedRows(
-  cards: KnowledgeCard[],
-  id: string,
-  topic: string | null,
-) {
-  const same = cards
-    .filter(
-      (c) =>
-        inGeneralFeed(c) &&
-        c.id !== id &&
-        c.route &&
-        c.fact?.topic === topic &&
-        topic,
-    )
-    .sort((a, b) =>
-      (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
-    );
-  const related = [
-    ...same.filter((c) => !c.courses.length).slice(0, 2),
-    ...same.filter((c) => c.courses.length).slice(0, 1),
-  ];
-  return related.length
-    ? `<div class="sechead"><h2 class="h2">Похожие материалы</h2></div><div class="rows">${related
-        .map((c) => {
-          const video = c.fact?.kind === "video";
-          return row({
-            title: h(c.title),
-            sub: c.courses[0]
-              ? `Из курса «${h(c.courses[0].title)}»`
-              : kindLabel(c.fact),
-            route: c.route ?? "",
-            lead: `<span class="ic ${video ? "ic-ink" : "ic-mut"}">${icon(video ? "video" : "doc", video ? 20 : 18)}</span>`,
-          });
-        })
-        .join("")}</div>`
-    : "";
 }

@@ -228,12 +228,6 @@ const preferences = [
     title: "Анонсы и начало эфиров",
     help: "Расписание и старт доступных эфиров",
   },
-  {
-    key: "reminders",
-    route: "live/preferences/reminders",
-    title: "Напоминания об эфирах",
-    help: "За час, если нажать «Напомнить»",
-  },
 ];
 function clubCard(cabinet: Cabinet) {
   const { expires, previous } = cabinet.club;

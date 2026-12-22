@@ -25,6 +25,8 @@ export interface HomeData {
   community: z.infer<typeof communityView> | null;
   authorClub?: HomeData["community"];
   seen: boolean;
+  // Announcements already opened in this browser.
+  openedNews: Set<string>;
   payment?: string;
 }
 

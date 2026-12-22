@@ -1,20 +1,3 @@
-// A closed announcement stays hidden in this browser.
-document.addEventListener("click", (event) => {
-  const button =
-    event.target instanceof Element
-      ? event.target.closest<HTMLButtonElement>("button[data-hide-news]")
-      : null;
-  if (!button) return;
-  const id = button.dataset.hideNews;
-  const card = button.closest(".anDc");
-  if (!id || !card) return;
-  const hidden =
-    /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
-  const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
-  document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  card.classList.add("out");
-  window.setTimeout(() => card.remove(), 220);
-});
 export {};
 
 function filterLibrary(library: Element, filter: string) {
@@ -45,21 +28,10 @@ document.addEventListener("bookmark-change", (event) => {
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
   const button = event.target.closest<HTMLButtonElement>(
-    "#islands [data-library],#islands [data-shift]",
+    "#islands [data-library]",
   );
-  if (!button) return;
-  if (button.dataset.library)
+  if (button?.dataset.library)
     filterLibrary(button.closest(".libraryBlock")!, button.dataset.library);
-  if (button.dataset.shift) {
-    const shelf = button
-      .closest(".replay")!
-      .querySelector<HTMLElement>(".ishelf")!;
-    if (button.dataset.shift === "1") shelf.append(shelf.firstElementChild!);
-    else shelf.prepend(shelf.lastElementChild!);
-    shelf
-      .querySelectorAll<HTMLElement>(".itile")
-      .forEach((tile, i) => (tile.hidden = i >= Number(shelf.dataset.visible)));
-  }
 });
 
 // Another tab can sign out or change the club role while this page is hidden.

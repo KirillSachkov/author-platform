@@ -1,0 +1,258 @@
+/* A material as a card, the same on Home, in Knowledge, in bookmarks and in a course:
+   the cover, one line about it, the title. */
+.app .kc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+  gap: 16px;
+}
+.kc-item {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  container-type: inline-size;
+}
+.app .kc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+  color: var(--fg);
+}
+/* A material of several courses: the choice opens over the cards below. */
+.kc-item > article {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.app .kc-item > article > .kc {
+  border-radius: 20px 20px 0 0;
+  box-shadow: none;
+}
+.kc-item:has(.kc-courses[open]) {
+  z-index: 8;
+}
+.kc-courses {
+  position: relative;
+}
+.kc-courses summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mfg);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.kc-courses summary::-webkit-details-marker {
+  display: none;
+}
+.kc-courses summary:hover {
+  color: var(--acct);
+}
+.kc-courses[open] summary svg {
+  transform: rotate(180deg);
+}
+.kc-courses ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  max-height: 148px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow:
+    0 12px 38px #0002,
+    0 2px 6px #0001;
+  list-style: none;
+}
+.kc-courses li a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.kc-courses li a:hover {
+  background: var(--sec);
+  color: var(--acct);
+}
+.kc-art {
+  display: block;
+  flex: none;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--sec);
+}
+.kc-art > :is(svg, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.kc-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 16px;
+}
+.kc-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding-right: 32px;
+  color: var(--mfg);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kc-kind > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kc-kind > svg {
+  flex: none;
+}
+.kc-kind progress {
+  position: absolute;
+  top: calc(56.25cqi - 4px);
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  appearance: none;
+  background: #ffffff55;
+}
+.kc-kind progress::-webkit-progress-bar {
+  background: #ffffff55;
+}
+.kc-kind progress::-webkit-progress-value {
+  background: #f3652a;
+}
+.kc-kind progress::-moz-progress-bar {
+  background: #f3652a;
+}
+.kc-title {
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  hyphenate-limit-chars: 12 4 4;
+}
+a.kc:hover .kc-title {
+  color: var(--acct);
+}
+.app a.kc:focus-visible {
+  outline: 2px solid var(--acct);
+  outline-offset: 2px;
+}
+.kc-new {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 7px 2px 0;
+  border-radius: 50%;
+  background: var(--acct);
+}
+.app .kc-item .kc-save {
+  position: absolute;
+  top: calc(56.25cqi + 5px);
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--mfg);
+}
+.app .kc-item .kc-save:hover,
+.app .kc-item .kc-save[aria-pressed="true"] {
+  color: var(--acct);
+}
+.app .kc-item .kc-save[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+/* A cover of a collection keeps the button on its drawing. */
+.app .kf-sets .kc-save {
+  top: 14px;
+  right: 10px;
+  background: #ffffffe0;
+  color: #202220;
+}
+@media (width < 700px) {
+  .app .kc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .kc-info {
+    padding: 10px 11px 13px;
+  }
+  .kc-kind {
+    gap: 5px;
+    padding-right: 24px;
+    font-size: 12px;
+  }
+  .kc-kind > svg:first-child {
+    display: none;
+  }
+  .kc-title {
+    font-size: 14px;
+  }
+  .app .kc-item .kc-save {
+    top: calc(56.25cqi + 3px);
+    right: 3px;
+  }
+}
+/* The page of announcements */
+.app .anD.news {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.app .anD.news > .anDc {
+  width: auto;
+  min-width: 0;
+}
+@media (width < 700px) {
+  .app .anD.news {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+/* Courses carry the same weight of title as materials. */
+html[data-cards] .app.app .view .ccard .ctitle {
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+.app .ccard .mono {
+  font-family: inherit;
+}

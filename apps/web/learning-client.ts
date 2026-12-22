@@ -1,4 +1,4 @@
-import { clock } from "./video-time.js";
+import { followCodes, moment } from "./video-time.js";
 import { sdk } from "./kinescope-player.js";
 import {
   playbackReply,
@@ -187,25 +187,33 @@ async function mount(
       playing = true;
       if (facade) facade.hidden = true;
     });
+    let follow: ((seconds: number) => void) | undefined;
     if (chapters.length) {
       const nav = document.createElement("nav");
-      nav.className = "chips";
-      nav.setAttribute("aria-label", "Главы видео");
+      nav.className = "timecodes";
+      nav.setAttribute("aria-label", "Таймкоды");
+      const codes: { at: number; row: HTMLElement }[] = [];
       for (const chapter of chapters) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "btn sm sec";
-        button.textContent = clock(chapter.position) + " · " + chapter.title;
+        const time = document.createElement("time");
+        time.textContent = moment(chapter.position);
+        const title = document.createElement("span");
+        title.textContent = chapter.title;
+        button.append(time, title);
         button.onclick = async () => {
           try {
             await player.seekTo(chapter.position);
             if (facade) facade.hidden = true;
+            follow?.(chapter.position);
           } catch {
             notify("Не удалось перейти к главе.");
           }
         };
         nav.append(button);
+        codes.push({ at: chapter.position, row: button });
       }
+      follow = followCodes(nav, codes);
       section.append(nav);
       listeners.signal.addEventListener("abort", () => nav.remove(), {
         once: true,
@@ -236,6 +244,10 @@ async function mount(
         once: true,
       });
     }
+    // The current part is marked for everyone, also when the position is not saved.
+    player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
+      if (Number.isFinite(currentTime)) follow?.(currentTime);
+    });
     if (!visitId) {
       if (play) await startPlayback();
       return;

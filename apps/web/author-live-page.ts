@@ -99,17 +99,13 @@ function manage(e: LiveItem, targets: TargetCard[], preview: boolean) {
       : e.announced
         ? "Эфир объявлен"
         : "В расписании";
-  const remind =
-    !e.started && Date.parse(e.at) > Date.now()
-      ? `<form data-live="reminder" ${ref}><input type="hidden" name="enabled" value="${!e.remind}"><button class="btn line" aria-pressed="${e.remind}">${workIcon("bell", 18)}${e.remind ? "Отменить напоминание" : "Напомнить за час"}</button></form>`
-      : "";
   const materials = e.materials
     .map(
       (id, i) =>
         `<a class="row" href="/lessons/${id}"><span class="pl${i ? "" : " ink"}">${workIcon(i ? "text" : "video", 18)}</span><span class="rt"><span class="rtt">${i ? "Материал " + i : "Смотреть запись"}</span></span>${workIcon("chev", 18)}</a>`,
     )
     .join("");
-  const head = `<div class="card" ${column}><div style="display: flex; gap: 12px; align-items: center"><span class="ldt${e.courseId ? " course" : ""}" aria-hidden="true"><b style="font-size: 20px">${part(e.at, { day: "numeric" })}</b><span class="mono">${part(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><h1 class="h2">${h(e.title)}</h1><span class="rts">${h(scope(e, targets))} · ${date(e.at)} · ${state}</span></span></div><a class="btn sec" href="${h(e.link)}" rel="noreferrer">${workIcon("ext", 18)}Перейти на встречу</a>${preview ? "" : remind}</div>`;
+  const head = `<div class="card" ${column}><div style="display: flex; gap: 12px; align-items: center"><span class="ldt${e.courseId ? " course" : ""}" aria-hidden="true"><b style="font-size: 20px">${part(e.at, { day: "numeric" })}</b><span class="mono">${part(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><h1 class="h2">${h(e.title)}</h1><span class="rts">${h(scope(e, targets))} · ${date(e.at)} · ${state}</span></span></div><a class="btn sec" href="${h(e.link)}" rel="noreferrer">${workIcon("ext", 18)}Перейти на встречу</a></div>`;
   const overview = `<div>${head}${materials ? `<div class="sh"><h2 class="h2">Запись и материалы</h2></div><div class="rows">${materials}</div>` : ""}</div>`;
   if (preview) return overview;
   const announce = e.announced

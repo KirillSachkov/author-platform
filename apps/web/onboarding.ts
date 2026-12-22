@@ -175,7 +175,7 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
         (item.done
           ? `<span class="clubStatus">${icon("check", 16)}Подключён</span>`
           : "");
-      return `<div class="clubRow${intro ? " clubIntro" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
+      return `<div class="clubRow${intro ? " clubIntro" : ""}${intro && item.done ? " seen" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
     });
     // An author can open the existing group before membership migration.
     // This is a private message link, never a join invitation.

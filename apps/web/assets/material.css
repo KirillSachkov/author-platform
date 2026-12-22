@@ -1,0 +1,578 @@
+/* The page of a material. A lesson, a material of its own, a recording and a session
+   ahead share it, so nothing here depends on where the page was opened from. */
+.app.app.app.app .lpad {
+  box-sizing: border-box;
+  flex: none;
+  width: min(100%, 844px);
+  max-width: none;
+  margin: 0 auto;
+  padding: 24px 32px 72px;
+}
+
+/* The actions: the way back, what to do with the material, the next step. */
+.app .lpad .acts {
+  gap: 4px 8px;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: var(--lift);
+}
+.lpad .ab.ico,
+.lpad .ab.st {
+  color: var(--mfg);
+}
+.lpad .ab.bk {
+  color: var(--fg);
+}
+.lpad .ab.bk::after {
+  content: "";
+  width: 1px;
+  height: 20px;
+  margin: 0 -7px 0 9px;
+  background: var(--bd);
+}
+.lpad :is(.ab.sv.on, .ab.st.on) {
+  color: var(--acct);
+}
+/* The way back alone needs no panel. */
+.app .lpad .acts:not(.end):not(:has(.ab + .ab, .go)) {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.lpad .ab.bk:last-child::after {
+  display: none;
+}
+/* The row stays one line: the least needed words give way to their icons. */
+@media (width < 430px) {
+  .lpad .acts:not(.end) .ab.st .abl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (width < 370px) {
+  .app .lpad .acts:not(.end),
+  .lpad .acts:not(.end) .acl {
+    gap: 0;
+  }
+  .app .lpad .acts:not(.end) .ab.go {
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+  .lpad .acts:not(.end) .ab.go svg {
+    display: none;
+  }
+}
+@media (960px <= width < 1080px) {
+  .lpad .acts:not(.end) .ab[data-share] .abl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.mhd {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin: 28px 0 24px;
+}
+html[data-cards] .app .view .lpad .mhd h1.h1 {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 38px);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+html[data-cards] .app .view .lpad .mhd h1.h1.long {
+  font-size: clamp(24px, 2.8vw, 33px);
+}
+.mline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+}
+/* The dot of a wrapped line hides behind the edge. */
+.mabout {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  overflow: hidden;
+  color: var(--mfg);
+}
+.mabout > span {
+  margin-left: -9px;
+  padding-right: 18px;
+}
+.mabout > span::before {
+  content: "·";
+  display: inline-block;
+  width: 9px;
+  margin-right: 0;
+  text-align: center;
+  transform: translateX(-4.5px);
+}
+.mabout > span:last-child {
+  padding-right: 0;
+}
+.mabout svg {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+.mabout a:hover {
+  color: var(--acct);
+}
+/* The courses of a material that was opened on its own. */
+.mc,
+.mc-many nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  color: var(--fg);
+  line-height: 1.3;
+}
+.mc {
+  margin-block: -8px;
+  cursor: pointer;
+  list-style: none;
+}
+.mc::-webkit-details-marker {
+  display: none;
+}
+.mc b {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc > svg,
+.mc-many nav svg.i {
+  flex: none;
+  color: var(--mfg);
+}
+.mc:hover,
+.mc-many nav a:hover {
+  color: var(--acct);
+}
+.mc-art {
+  flex: none;
+  width: 38px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.mc-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.mc-pile {
+  display: flex;
+  flex: none;
+}
+.mc-pile .mc-art {
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.mc-pile .mc-art + .mc-art {
+  margin-left: -20px;
+}
+.mc-many {
+  position: relative;
+  max-width: 100%;
+}
+.mc-many[open] > .mc > svg {
+  transform: rotate(180deg);
+}
+.mc-many nav {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 10px);
+  left: -8px;
+  display: grid;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, 100vw - 32px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow:
+    0 12px 38px #0002,
+    0 2px 6px #0001;
+}
+.mc-many nav a {
+  padding: 4px 10px 4px 8px;
+  border-radius: 12px;
+}
+.mc-many nav a > b {
+  flex: 1;
+  font-weight: 600;
+}
+.mc-many nav a:hover {
+  background: var(--sec);
+}
+
+/* The text */
+.app .lpad .prose {
+  padding: 0;
+  font-size: 17px;
+  line-height: 1.7;
+}
+.app .lpad .prose > :first-child {
+  margin-top: 0;
+}
+.app .lpad .prose :is(h1, h2) {
+  margin: 1.9em 0 0.7em;
+  font-size: 25px;
+  font-weight: 720;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.app .lpad .prose h3 {
+  margin: 1.7em 0 0.6em;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+/* Notes of the author stand on warm paper, quotes on the usual one. */
+.app .lpad .prose .callout {
+  --note: #f3eadb;
+  margin: 24px 0;
+  padding: 16px 20px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--note);
+  box-shadow: none;
+}
+html[data-scheme="dark"] .app .lpad .prose .callout {
+  --note: #37322a;
+}
+.app .lpad .prose details.callout > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  font-weight: 700;
+  list-style: none;
+}
+.app .lpad .prose details.callout > summary::-webkit-details-marker {
+  display: none;
+}
+.app .lpad .prose details.callout > summary::before {
+  flex: none;
+  order: 2;
+  margin: 0 4px;
+}
+.app .lpad .prose details.callout[open] > summary {
+  margin-bottom: 8px;
+}
+.app .lpad .prose .lesson-exercise {
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.app .lpad .prose .lesson-exercise :is(details, label) {
+  background: var(--bg);
+}
+.app .lpad .prose .rows {
+  overflow: hidden;
+  border: 0;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.app .lpad .prose .fig {
+  border-radius: 20px;
+}
+
+/* The recording: a player, then its time codes in the same column. */
+.app .lpad .prose > :is(.linked-recording, .video-block) {
+  margin: 0 0 28px;
+}
+.app .lpad .prose > * + :is(.linked-recording, .video-block) {
+  margin-top: 28px;
+}
+.app .lpad :is(.video, .linked-recording video) {
+  margin: 0;
+  border-radius: 22px;
+}
+.app .lpad .vplay {
+  width: 72px;
+  height: 72px;
+  background: #fff;
+  color: #c0400f;
+  box-shadow: 0 10px 30px #0006;
+}
+.app .lpad .vplay svg {
+  margin-left: 3px;
+}
+/* One list under the video. It scrolls inside, a soft edge tells there is more. */
+.app .lpad .prose .linked-recording nav,
+.app .lpad .prose .timecodes {
+  position: relative;
+  box-sizing: border-box;
+  max-height: 306px;
+  margin: 12px 0 0;
+  padding: 8px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 20px;
+  background:
+    linear-gradient(var(--card) 40%, transparent) top / 100% 48px no-repeat
+      local,
+    linear-gradient(transparent, var(--card) 60%) bottom / 100% 48px no-repeat
+      local,
+    linear-gradient(color-mix(in srgb, var(--fg) 9%, transparent), transparent)
+      top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--fg) 9%, transparent))
+      bottom / 100% 14px no-repeat scroll,
+    var(--card);
+  box-shadow: var(--lift);
+  font-size: 15px;
+  scrollbar-color: var(--bd) transparent;
+  scrollbar-width: thin;
+}
+.app .lpad .prose .linked-recording nav > :is(a, button),
+.app .lpad .prose .timecodes button {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 14px 11px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.app .lpad .prose :is(.linked-recording nav, .timecodes) time {
+  min-width: 0;
+  color: var(--mfg);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.app .lpad .prose .linked-recording nav > :is(a, button):hover,
+.app .lpad .prose .timecodes button:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.app .lpad .prose .linked-recording nav > [aria-current],
+.app .lpad .prose .timecodes [aria-current] {
+  background: color-mix(in srgb, var(--acct) 10%, transparent);
+  box-shadow: none;
+  font-weight: 650;
+}
+.app
+  .lpad
+  .prose
+  :is(.linked-recording nav, .timecodes)
+  > :is(:hover, [aria-current])
+  time {
+  color: var(--acct);
+}
+
+/* A session ahead stands where its recording will be. */
+.await {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  padding: clamp(20px, 4vw, 40px);
+  border-radius: 22px;
+  background: #ffddd2;
+  color: #202934;
+}
+.await > svg {
+  position: absolute;
+  right: 4cqi;
+  bottom: 3cqi;
+  width: 40cqi;
+  height: auto;
+}
+.await-when b {
+  display: block;
+  font-size: clamp(28px, 8cqi, 60px);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+.await-when span {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(15px, 3cqi, 21px);
+  font-weight: 600;
+}
+.await-do {
+  position: relative;
+}
+.app .lpad .await-do .btn {
+  width: auto;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 14px;
+  text-decoration: none;
+}
+.app .lpad .prose .await-note {
+  margin: 18px 0 0;
+  color: var(--mfg);
+}
+
+/* The end: what was read or what comes next, the mark and the step on. */
+.app .lpad .acts.end {
+  gap: 16px 24px;
+  margin: 44px 0 16px;
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: #212327;
+  color: #f6f6f4;
+  box-shadow: none;
+}
+html[data-scheme="dark"] .app .lpad .acts.end {
+  background: #30323a;
+}
+.fin {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 4px;
+  min-width: 0;
+}
+.fin small {
+  color: #b9bcb4;
+  font-size: 14px;
+}
+.fin b {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.app .lpad .acts.end .acl {
+  gap: 8px;
+}
+.app .lpad .acts.end .ab {
+  min-height: 48px;
+  padding: 0 20px;
+  color: #f6f6f4;
+}
+.app .lpad .acts.end .ab::before {
+  inset: 0;
+  border-radius: 14px;
+}
+.app .lpad .acts.end .ab.st::before {
+  background: none;
+  box-shadow: inset 0 0 0 1px #ffffff4d;
+}
+.app .lpad .acts.end .ab.st:hover::before {
+  background: #ffffff1a;
+}
+.app .lpad .acts.end .ab.st.on::before {
+  background: #ffffff24;
+  box-shadow: inset 0 0 0 1px #ffffff99;
+}
+.app .lpad .discuss {
+  margin-top: 4px;
+}
+
+@media (width < 960px) {
+  .app.app.app.app .lpad {
+    padding: 14px clamp(16px, 3vw, 32px) 48px;
+  }
+  .app:has(.lpad .acts, .lbar) > .ghead.ghead {
+    display: none;
+  }
+  .app.nv-top:not(.solo):has(.lpad .acts, .lbar) {
+    --head: 0px;
+  }
+  /* The bar over a lesson: where the reader is, and the programme behind it. */
+  .app.app.im .lbar .lpr {
+    flex: 1;
+    justify-content: flex-start;
+    min-width: 0;
+    padding: 0 6px;
+  }
+  .lbar .lpr > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lbar .lpr > svg {
+    flex: none;
+    color: var(--mfg);
+  }
+}
+@media (width < 700px) {
+  .mhd {
+    margin: 22px 0 20px;
+  }
+  .lpad .ab.bk::after {
+    display: none;
+  }
+  .app .lpad .prose {
+    font-size: 16.5px;
+    line-height: 1.65;
+  }
+  .app .lpad .prose :is(h1, h2) {
+    font-size: 22px;
+  }
+  .app .lpad .prose h3 {
+    font-size: 18.5px;
+  }
+  .app .lpad .vplay {
+    width: 60px;
+    height: 60px;
+  }
+  .app .lpad .acts.end {
+    padding: 18px;
+  }
+  .app .lpad .acts.end .acl {
+    flex: 1 1 100%;
+  }
+  .app .lpad .acts.end .ab {
+    flex: 1;
+  }
+  .await {
+    aspect-ratio: 5 / 4;
+  }
+  .await > svg {
+    top: 22cqi;
+    bottom: auto;
+    width: 46cqi;
+  }
+  .app .lpad .await-do .btn {
+    width: 100%;
+  }
+}

@@ -163,7 +163,7 @@ try:
         control("wait", "--text", "Предпросмотр черновика")
         control("wait", "article.lpad")
         assert control("get", "count", "#programme-sheet") == "1"
-        assert control("get", "attr", "a.lesson-course", "href") == "/author" + root + "?preview=1"
+        assert control("get", "attr", ".acts:not(.end) .bk", "href") == "/author" + root + "?preview=1"
     click_visible("main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."

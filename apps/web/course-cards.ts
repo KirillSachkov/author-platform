@@ -7,6 +7,7 @@ import type {
   PublicationFact,
 } from "../../packages/contracts/learning.js";
 import { clock, plural, progressOf } from "./cabinet-shell.js";
+import { courseTree } from "./chapter-block.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
@@ -15,19 +16,27 @@ export function inGeneralFeed(card: KnowledgeCard) {
 }
 
 export const courseRoute = (id: string) => `/courses/${id}?published=1`;
-export function coursePanel(course: LearnerProgramme) {
+export function coursePanel(
+  course: LearnerProgramme,
+  {
+    route = courseRoute(course.id),
+    tree,
+  }: { route?: string; tree?: Parameters<typeof courseTree>[1] } = {},
+) {
   const { pct, text } = progressOf(course);
   return {
     title: course.title,
-    route: courseRoute(course.id),
+    route,
     pct,
     text: course.progress ? text : "",
+    cover: course.cover ?? "first",
+    tree: courseTree(course, tree),
   };
 }
 export function courseMenu(
   course: LearnerProgramme,
   options: {
-    active: "programme" | "materials" | "lives" | "navigation";
+    active: "programme" | "materials" | "lives" | "navigation" | "lesson";
     preview?: boolean;
     lives?: number | null | undefined;
     guide?: boolean | undefined;
@@ -85,7 +94,7 @@ export const asterisk = (label: string) =>
 export function courseMeta(course: { modules: number; lessons: number }) {
   return (
     (course.modules
-      ? plural(course.modules, ["модуль", "модуля", "модулей"]) + " · "
+      ? plural(course.modules, ["глава", "главы", "глав"]) + " · "
       : "") + lessonsCount(course.lessons)
   );
 }
@@ -123,7 +132,10 @@ export function cardLabel(card: KnowledgeCard) {
     return (
       "Запись эфира" + (linked.seconds ? " · " + clock(linked.seconds) : "")
     );
-  if (linked && fact?.kind === "text") return "Текст + видео";
+  if (linked && fact?.kind === "text")
+    return linked.seconds
+      ? "Видео · " + clock(linked.seconds)
+      : "Текст + видео";
   const detail =
     fact?.kind === "file"
       ? fileExtension(fact)
@@ -143,7 +155,7 @@ export function previewTile(
   symbol: string,
   status = "",
 ) {
-  return `<span class="kc-art">${image}<span class="kc-kind">${icon(symbol, 14)}${h(label)}</span>${status}</span><span class="kc-info"><span class="kc-title">${title}</span></span>`;
+  return `<span class="kc-art">${image}</span><span class="kc-info"><span class="kc-kind">${icon(symbol, 15)}<span>${h(label)}</span>${status}</span><span class="kc-title">${title}</span></span>`;
 }
 export function materialCard(
   card: KnowledgeCard,
@@ -165,7 +177,7 @@ export function materialCard(
           `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
       )
       .join("");
-    return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
+    return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;
   };
   const cover = cardArt(card, !!href);
   const linked = recordingFor(card.id, fact?.publishedAt);
@@ -184,12 +196,14 @@ export function materialCard(
       `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
       cardLabel(card),
       cover,
-      kind === "video" || linked
-        ? "play"
-        : kind === "file"
-          ? "template"
-          : "doc",
-      (status ? `<span class="kc-status">${status}</span>` : "") + progress,
+      card.live
+        ? "radio"
+        : kind === "video" || linked
+          ? "video"
+          : kind === "file"
+            ? "clip"
+            : "book",
+      status + progress,
     ),
   );
   return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;

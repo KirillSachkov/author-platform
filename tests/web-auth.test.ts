@@ -647,7 +647,6 @@ await test("Home and account expose personal tabs, all received files and profil
     profile,
     /class="sw on" role="switch" aria-checked="true" id="news-preference"[^>]*aria-describedby="news-help"/,
   );
-  assert.match(profile, /id="reminders-preference"[^>]* disabled/);
   assert.match(profile, /Не удалось проверить/);
 });
 
@@ -966,37 +965,31 @@ await test("home shares one dashboard across course, author, member and empty ac
       /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
     );
     if (account === "author") {
-      assert.match(dashboard, /Разбор записи.*watchReplay.*Смотреть/s);
-      assert.doesNotMatch(dashboard, /replayNav|airPlan|Подписка/);
+      assert.match(dashboard, /class="ne-title"[^>]*>Разбор записи</);
+      assert.doesNotMatch(dashboard, /Подписка/);
       assert.match(dashboard, /clubPanel.*clubSteps/s);
     }
-    const shelf = dashboard.match(
-      /data-block="courses">(.*?)<\/section>/s,
-    )?.[1];
-    if (account === "empty") assert.equal(shelf, undefined);
+    // The course being studied leads the page, the column lists the others.
+    const shelf = dashboard.match(/<h2>Другие курсы(.*?)<\/section>/s)?.[1];
+    if (account !== "member") assert.equal(shelf, undefined, account);
     else {
       assert.ok(shelf);
-      assert.match(dashboard, /i-study.*data-block="courses"/s);
-      assert.match(shelf, /Мои курсы.*href="\/\?tab=courses"/s);
-      assert.equal(
-        shelf.match(/class="itile"/g)?.length,
-        account === "member" ? 3 : 1,
-      );
+      assert.match(dashboard, /i-study.*Свет.*Другие курсы/s);
+      assert.match(shelf, /href="\/\?tab=courses"/);
+      assert.equal(shelf.match(/class="nh-row"/g)?.length, 3);
       assert.ok(
         shelf.includes('href="/courses/' + course.id + '?published=1"'),
       );
-      if (account === "member") {
-        assert.match(dashboard, /data-received="true"[^]*Давняя памятка/);
-        assert.match(shelf, /Свет.*Звук в студии.*Камера 0/s);
-        const mine = await fetch(web.url + "/?tab=courses", {
-          headers: { cookie: "session=member" },
-        });
-        assert.match(
-          await mine.text(),
-          /Свет.*Звук в студии.*Камера 0.*Камера 1/s,
-        );
-        assert.doesNotMatch(shelf, /Камера 1/);
-      }
+      assert.match(dashboard, /data-received="true"[^]*Давняя памятка/);
+      assert.match(shelf, /Звук в студии.*Камера 0.*Камера 1/s);
+      const mine = await fetch(web.url + "/?tab=courses", {
+        headers: { cookie: "session=member" },
+      });
+      assert.match(
+        await mine.text(),
+        /Свет.*Звук в студии.*Камера 0.*Камера 1/s,
+      );
+      assert.doesNotMatch(shelf, /Камера 2|Свет/);
     }
     if (account === "member") {
       assert.doesNotMatch(dashboard, /data-pick|Сменить/);

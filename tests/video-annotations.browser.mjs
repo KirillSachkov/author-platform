@@ -11,9 +11,9 @@ const { values } = parseArgs({
     ["app", "fixture", "out"].map((key) => [key, { type: "string" }]),
   ),
 });
-const { chromium } = createRequire(join(process.env.BROWSER_TOOLS, "package.json"))(
-  "playwright",
-);
+const { chromium } = createRequire(
+  join(process.env.BROWSER_TOOLS, "package.json"),
+)("playwright");
 const { author: authorCookie, lesson } = JSON.parse(
   await readFile(values.fixture, "utf8"),
 );
@@ -197,10 +197,16 @@ try {
     await provider(reader);
     await reader.goto(values.app + "/lessons/" + lesson);
     await reader
-      .getByRole("button", { name: "00:02 · Второй пример после правки" })
+      .getByRole("button", { name: /0:02\s*Второй пример после правки/ })
       .click();
+    // The chosen part is marked without playing.
     await reader
-      .getByRole("button", { name: "00:01 · Отдельное наблюдение" })
+      .locator('.timecodes [aria-current="time"]', {
+        hasText: "Второй пример после правки",
+      })
+      .waitFor();
+    await reader
+      .getByRole("button", { name: /0:01\s*Отдельное наблюдение/ })
       .waitFor();
     const frameElement = await reader
       .locator("[data-recording-player]")

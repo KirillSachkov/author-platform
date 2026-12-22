@@ -1,6 +1,6 @@
 import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
-import { lessonPage } from "./learner-page.js";
+import { lessonPage } from "./material-page.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import { previewBar } from "./author-page.js";
 import { materialEditor } from "./material-editor.js";

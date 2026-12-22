@@ -1,46 +1,73 @@
+/* The role switch of the local stand. Each place shows it only where the others are absent. */
 .local-roles {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 10px 6px;
-  font: 700 12px/1.4 Manrope, sans-serif;
-  color: var(--mfg);
-}
-.local-roles > div {
-  display: flex;
-  padding: 3px;
-  border: 1px solid var(--bd);
-  border-radius: 14px;
+  display: none;
+  width: max-content;
+  padding: 2px;
+  border-radius: 18px;
   background: var(--sec);
 }
-.local-roles > div > button {
-  padding: 0 15px;
-  text-align: center;
-  min-height: 40px;
-  font: 700 14px Manrope, sans-serif;
+:is(.app, .work) .local-roles > button {
+  flex: 1;
+  min-height: 28px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 11px;
-  color: var(--fg);
+  border-radius: 16px;
+  font: 600 12px/1.3 Manrope, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--mfg);
   background: transparent;
   cursor: pointer;
 }
-.local-roles button[aria-pressed="true"] {
+:is(.app, .work) .local-roles > button[aria-pressed="true"] {
   background: var(--card);
   box-shadow: 0 1px 4px #0002;
   color: var(--acct);
 }
-.local-roles button:is(:hover, :focus-visible) {
+:is(.app, .work) .local-roles > button:is(:hover, :focus-visible) {
   outline: 2px solid var(--acc);
   outline-offset: -2px;
 }
-.local-roles[aria-busy] button {
+.local-roles[aria-busy] > button {
   cursor: wait;
   opacity: 0.6;
 }
-@media (max-width: 420px) {
-  .local-roles {
-    flex-direction: column;
+.app.solo > .local-roles.in-corner {
+  display: flex;
+  position: fixed;
+  z-index: 14;
+  top: 12px;
+  right: 12px;
+}
+/* The way back stands in the opposite corner and keeps clear of the switch. */
+.app.app.solo.solo:has(> .local-roles) .cbar {
+  padding-right: 192px;
+}
+.work .local-roles.in-footer {
+  display: flex;
+  margin: 8px auto 16px;
+}
+@media (min-width: 960px) {
+  .app .local-roles.in-header {
+    display: flex;
+  }
+}
+@media (width < 960px) {
+  .app .local-roles.in-menu {
+    display: flex;
+    width: auto;
+    margin: 24px 16px;
+  }
+  .app .local-roles.in-menu > button {
+    min-height: 40px;
+  }
+}
+@media (min-width: 1200px) {
+  .work .local-roles.in-sidebar {
+    display: flex;
+    margin: 0 12px 12px;
+  }
+  .work .local-roles.in-footer {
+    display: none;
   }
 }

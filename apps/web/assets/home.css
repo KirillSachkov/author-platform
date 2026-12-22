@@ -1,0 +1,618 @@
+/* Home: the lesson, the news, sessions and materials; other courses and the club aside. */
+.app #islands.nh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-content: start;
+}
+
+#islands.nh > .libraryBlock {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+.app.app .nh > :is(.pstrip, .lapse, .rows),
+.app.app .nh .anw {
+  max-width: none;
+}
+
+.nh .anw {
+  margin: 0;
+}
+
+.nh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.nh-head h2,
+.app #islands.nh .libHead h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.app #islands.nh .ilink {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.app #islands.nh .replay {
+  padding-top: 0;
+  border: 0;
+}
+
+.nh .clubPanel {
+  margin: 0;
+}
+
+/* The first steps, then the routes and the subscription in one line. */
+.app #islands.nh .clubPanel > .ilink {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  font-size: 15px;
+}
+
+@media (width >= 960px) {
+  .app #islands.nh .clubPanel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 44px;
+  }
+
+  .app #islands.nh .clubPanel > .steps {
+    grid-column: 1 / -1;
+  }
+
+  .app #islands.nh .clubPanel > .irow {
+    margin: 0;
+    border-top: 0;
+  }
+
+  .app #islands.nh .clubPanel > .ilink {
+    border: 0;
+  }
+}
+
+/* Covers and titles alone keep the rows of materials even. */
+.app #islands.nh .libText > span {
+  display: none;
+}
+
+@media (width >= 960px) {
+  .app .nh.hp.day-page .anDc {
+    flex: 1 1 0;
+    min-height: 148px;
+  }
+}
+
+/* Several failed parts read as one list. */
+.nh-errors {
+  overflow: hidden;
+  background: var(--card);
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+
+.app .nh-errors .errcard {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.app .nh-errors .errcard + .errcard {
+  border-top: 1px solid var(--line);
+}
+
+.app .nh-errors .btn {
+  flex: none;
+  width: auto;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 16px;
+}
+
+.app .nh-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) 1fr;
+  align-items: center;
+  gap: 24px;
+  margin: 0;
+  padding: 20px;
+  border: 0;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+
+.nh-empty .iposter {
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.nh-empty svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.nh-empty > div {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+}
+
+.app .nh-empty .iprimary {
+  padding-inline: 22px;
+}
+
+.nh-empty b {
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+
+@media (width < 700px) {
+  .app .nh-empty {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The bookmark leaves the drawing and joins the line about the material. */
+.app .nh .libItem {
+  container-type: inline-size;
+}
+
+.app .nh .libMark {
+  top: calc(56.25cqi + 5px);
+  right: 8px;
+  box-shadow: none;
+}
+
+.app .nh .libText small {
+  padding-right: 32px;
+}
+
+@media (width < 960px) {
+  .app #islands.nh {
+    gap: 22px;
+  }
+}
+
+/* Announcements as stories: a ring around those not opened yet */
+.ns {
+  display: flex;
+  gap: 8px;
+  margin: -4px -16px;
+  padding: 4px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ns-one {
+  /* The hidden note scrolls together with its card. */
+  position: relative;
+  flex: 1 0 108px;
+  max-width: 128px;
+  padding: 3px;
+  border: 2px solid var(--acct);
+  border-radius: 24px;
+}
+.ns-one.seen,
+.ns-all {
+  border-color: var(--bd);
+}
+.ns-all {
+  border-color: transparent;
+}
+.ns-one > span:first-child {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 126px;
+  padding: 10px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--an, var(--card));
+  color: #1d1f1a;
+}
+.ns-one.seen > span:first-child {
+  opacity: 0.72;
+}
+.ns-one svg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+}
+.ns small {
+  display: none;
+}
+.ns b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.ns-one.ns-all > span:first-child {
+  color: var(--fg);
+}
+.ns-all svg {
+  top: 10px;
+  right: auto;
+  left: 10px;
+  width: 22px;
+  height: 22px;
+  color: var(--acct);
+}
+
+/* Two columns */
+.nh-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-rows: auto 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.nh-cols.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nh-side {
+  grid-area: 1 / 2 / span 2;
+}
+.nh-main {
+  grid-area: 1 / 1 / span 2;
+}
+.nh-side,
+.nh-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  align-content: start;
+  min-width: 0;
+}
+.nh-rows {
+  display: grid;
+  overflow: hidden;
+  background: var(--card);
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+.nh-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+}
+.nh-row + .nh-row {
+  border-top: 1px solid var(--line);
+}
+.nh-row > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.nh-row b {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.nh-row small {
+  color: var(--mfg);
+  font-size: 13px;
+}
+.nh-row > svg {
+  color: var(--mfg);
+}
+.nh-row:hover b {
+  color: var(--acct);
+}
+.nh-thumb {
+  flex: none;
+  width: 72px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.nh-thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nh .ring {
+  width: 40px;
+  height: 40px;
+}
+.nh .ring .ring-arc {
+  stroke: var(--acct);
+}
+#islands .nh-main > .libraryBlock {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+@media (960px <= width < 1200px) {
+  .nh-cols {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 18px;
+  }
+}
+/* Two sessions in a row leave no gap for a third. */
+@media (700px <= width < 1200px) {
+  .nh .ne-grid > :nth-child(3) {
+    display: none;
+  }
+}
+@media (width < 960px) {
+  .nh-cols {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .nh-side,
+  .nh-main {
+    display: contents;
+  }
+  /* The lesson and what is new first, the club last. */
+  .nh-side > * {
+    order: 1;
+  }
+  .nh-main > * {
+    order: 1;
+  }
+}
+
+/* The club: every line has one icon, one text and one action. */
+.app.app #islands.nh .clubPanel {
+  padding: 4px 16px;
+}
+.app.app #islands.nh .clubRow.clubRow,
+.app.app #islands.nh .clubPanel > .irow {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  font-size: 15px;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+.app.app #islands.nh .clubRow.clubRow:first-child {
+  border-top: 0;
+}
+.app.app #islands.nh .clubPanel :is(.clubIcon, .istamp) {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+.app.app #islands.nh .clubPanel .clubIcon {
+  background: color-mix(in srgb, #219aff 12%, var(--card));
+}
+.app.app #islands.nh .clubPanel .clubIntro .clubIcon {
+  background: color-mix(in srgb, #987aff 15%, var(--card));
+}
+.app.app #islands.nh .clubPanel .icopy {
+  display: grid;
+  gap: 2px;
+}
+.app.app #islands.nh .clubPanel .icopy strong {
+  font-size: 15px;
+  font-weight: 680;
+}
+.app.app #islands.nh .clubPanel small {
+  margin-top: 2px;
+  color: var(--mfg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.app.app #islands.nh .clubPanel .clubAction {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+.app.app #islands.nh .clubPanel > .irow > svg {
+  color: var(--mfg);
+}
+/* The text beside a video stays on the page of the club: the column is narrow. */
+.app.app #islands.nh .nh-side .clubIntro:not(.seen):has(.clubAction) small {
+  display: none;
+}
+@media (width >= 960px) {
+  .app.app #islands.nh .nh-side .clubPanel,
+  .app.app #islands.nh .nh-side .clubSteps {
+    display: block;
+  }
+  .app.app #islands.nh .nh-side .clubPanel :is(.clubRow, .irow) {
+    gap: 10px;
+    overflow-wrap: normal;
+  }
+}
+
+/* Sessions and materials are cards of one size. */
+.nh .nh-main .ne-grid,
+.app #islands.nh .nh-main .libGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.nh .ne {
+  position: relative;
+  container-type: inline-size;
+}
+.nh .ne-body,
+.app #islands.nh .nh-main .libText {
+  gap: 6px;
+  padding: 12px 14px 16px;
+}
+.nh .ne-title,
+.app #islands.nh .nh-main .libText strong {
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.nh .ne-kind,
+.app #islands.nh .nh-main .libText small {
+  color: var(--mfg);
+  font-size: 12.5px !important;
+  font-weight: 500;
+}
+.app #islands.nh .nh-main .libText small,
+.nh .ne-kind {
+  white-space: nowrap;
+}
+.nh .soon .ne-kind {
+  color: var(--acct);
+  font-weight: 650;
+}
+@media (700px <= width < 1200px) {
+  .nh .nh-main .ne-grid,
+  .app #islands.nh .nh-main .libGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (width < 960px) {
+  .nh-main > .libraryBlock {
+    order: 3;
+  }
+  .nh-side > .nh-block:has(.clubPanel),
+  .nh-side > :last-child {
+    order: 4;
+  }
+}
+@media (width < 700px) {
+  .app #islands.nh .nh-main .libGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Sessions slide sideways, so they take one row instead of three. */
+  .nh .nh-main .ne-grid {
+    display: flex;
+    margin-inline: -16px;
+    padding: 2px 16px 8px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding: 16px;
+    scrollbar-width: none;
+  }
+  .nh .ne {
+    flex: 0 0 236px;
+    scroll-snap-align: start;
+  }
+}
+@media (width >= 960px) {
+  .nh-main > .ns {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+@media (960px <= width < 1200px) {
+  .app #islands.nh .nh-main .libText small svg,
+  .nh .ne-kind svg {
+    display: none;
+  }
+  .app #islands.nh .nh-main .libText small {
+    padding-right: 24px;
+  }
+}
+@media (width < 960px) {
+  .app.app #islands.nh .clubSteps {
+    display: block;
+  }
+}
+
+/* The course to continue: the cover fills its side of the card. */
+.app #islands.nh .i-study {
+  padding: 0;
+  overflow: hidden;
+}
+.nh .ifocus {
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+}
+.nh .ithumb {
+  aspect-ratio: auto;
+  min-height: 216px;
+  border-radius: 0;
+}
+.nh .igrow {
+  align-content: center;
+  padding: 24px 26px;
+}
+.nh .iactions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.app .nh.hp .iactions a {
+  justify-content: center;
+  padding-inline: 12px;
+  overflow-wrap: normal;
+}
+@container (width < 580px) {
+  .nh .ifocus {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nh .ithumb {
+    aspect-ratio: 16 / 7;
+    min-height: 0;
+  }
+  .nh .igrow {
+    display: grid;
+    padding: 16px;
+  }
+}
+.nh .libHead {
+  flex-wrap: wrap;
+}
+.nh .libHead .ilink {
+  margin-left: auto;
+}
+@container (width < 565px) {
+  /* The link stands beside the name of the block, the choice below them. */
+  .app #islands.nh .libHead {
+    flex-direction: row;
+    align-items: center;
+  }
+  .app #islands.nh .libHead h2 {
+    flex: 1;
+  }
+  .app .nh.hp .libHead .ilink {
+    order: 1;
+  }
+  .app .nh.hp .libHead nav {
+    order: 2;
+    flex-basis: 100%;
+  }
+}

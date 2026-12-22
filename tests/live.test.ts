@@ -25,7 +25,9 @@ await test("an author schedules one course or club session with a zoned time and
   assert.equal(accepts({ link: "javascript:alert(1)" }), false);
 });
 
-import { liveRow, nextSession } from "../apps/web/live-page.js";
+import { posterTile } from "../apps/web/event-tile.js";
+import { shortDate } from "../apps/web/cabinet-shell.js";
+import { nextSession } from "../apps/web/live-parts.js";
 import type { LiveItem } from "../packages/contracts/live.js";
 await test("Home links to the nearest available session, including after a schedule change", () => {
   const base: LiveItem = {
@@ -52,7 +54,12 @@ await test("Home links to the nearest available session, including after a sched
   ];
   const next = nextSession(items, Date.parse("2027-01-02T10:00:00Z"));
   assert(next);
-  const html = liveRow(next);
+  const html = posterTile(next);
   assert.match(html, /Следующий эфир/);
   assert.doesNotMatch(html, /Прошедший эфир|Второй эфир|meet.example/);
+});
+await test("a short date names the year only when it is not the current one", () => {
+  assert.equal(shortDate("2024-05-05T10:00:00Z"), "5 мая 2024");
+  assert.equal(shortDate("2024-03-05T10:00:00Z"), "5 мар 2024");
+  assert.doesNotMatch(shortDate(new Date().toISOString()), /\d{4}/);
 });

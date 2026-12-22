@@ -167,7 +167,7 @@ export const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-export async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -344,6 +344,7 @@ export async function openCourse(t, { funnel = false, authorChat, membership = f
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
   }, { CLUB_AUTHOR_CHAT: authorChat ?? "",
+    ...(localRoles ? { PLATFORM_VERIFICATION: "local", STAND_ROLE_KEY: "synthetic-key" } : {}),
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
       material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
