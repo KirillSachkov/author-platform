@@ -1,5 +1,4 @@
 import { libraryTools, matchesMaterialType } from "./library-tools.js";
-import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
 import {
   backBar,
@@ -8,7 +7,6 @@ import {
   clock,
   knowledgeMenu,
   mobileMenuButton,
-  longDate,
   personalMenu,
   plural,
   progressBar,
@@ -18,7 +16,6 @@ import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   courseMenu,
   coursePanel,
-  courseMeta,
   courseRoute,
   kindLabel,
   materialCard,
@@ -205,7 +202,6 @@ export interface ProgrammeView {
 }
 export function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
-  const base = courseRoute(course.id) + "&tab=materials";
   const topicOf = (m: Lesson) => {
     if (m.fact?.topic) return m.fact.topic;
     const module = moduleOf(course, m.id);
@@ -223,39 +219,34 @@ export function courseMaterials(view: ProgrammeView) {
         )),
   );
   const params = new URLSearchParams(view.filters);
-  if (readerPreview) {
-    const type = params.get("type");
-    const state = params.get("state");
-    const key = params.get("order");
-    found = found.filter((m) => {
-      const fact = m.fact;
-      return (
-        matchesMaterialType(m.id, fact, type) &&
-        (state !== "done" || m.completed) &&
-        (state !== "pending" || !m.completed) &&
-        (params.get("attachment") !== "yes" ||
-          fact?.kind === "file" ||
-          !!fact?.files.length)
-      );
-    });
-    const sortValue =
-      key === "topic"
-        ? topicOf
-        : key === "type"
-          ? (m: Lesson) => m.fact?.kind ?? "text"
-          : key === "title"
-            ? (m: Lesson) => m.title
-            : null;
-    if (sortValue)
-      found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
-  }
-  const link = (value: string, label: string) =>
-    `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
+  const type = params.get("type");
+  const state = params.get("state");
+  const key = params.get("order");
+  found = found.filter((m) => {
+    const fact = m.fact;
+    return (
+      matchesMaterialType(m.id, fact, type) &&
+      (state !== "done" || m.completed) &&
+      (state !== "pending" || !m.completed) &&
+      (params.get("attachment") !== "yes" ||
+        fact?.kind === "file" ||
+        !!fact?.files.length)
+    );
+  });
+  const sortValue =
+    key === "topic"
+      ? topicOf
+      : key === "type"
+        ? (m: Lesson) => m.fact?.kind ?? "text"
+        : key === "title"
+          ? (m: Lesson) => m.title
+          : null;
+  if (sortValue)
+    found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
   const source = new URLSearchParams(params);
   for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
   const destination = (lesson: Lesson) => {
     const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
-    if (!readerPreview) return route;
     const url = new URL(route, "http://localhost");
     url.searchParams.set(
       "from",
@@ -290,12 +281,9 @@ export function courseMaterials(view: ProgrammeView) {
       ),
     )
     .join("");
-  if (readerPreview) {
-    const results = `<div id="materials" data-count="${materialsCount(found.length)}"><div class="kc-grid">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
-    if (params.get("fragment") === "results") return results;
-    return `<div class="kp course-library"><div class="kf-applied" hidden></div><div class="kf-layout">${libraryTools(params, topics, null)}${results}</div></div>`;
-  }
-  return `<form class="searchw" role="search" action="/courses/${course.id}" style="margin-top: 14px"><input type="hidden" name="published" value="1"><input type="hidden" name="tab" value="materials">${topic ? `<input type="hidden" name="topic" value="${h(topic)}">` : ""}${icon("search")}<input class="search" type="search" name="q" value="${h(query)}" placeholder="Найти в курсе" aria-label="Поиск по материалам курса"></form>${topics.length > 1 ? `<div class="ctrl">${link("", "Все темы")}${topics.map((t) => link(t, t)).join("")}</div>` : ""}<div class="count"><span class="mono">${plural(found.length, ["материал", "материала", "материалов"])}</span><span class="mono mutc">По программе</span></div><div class="feed">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось</p>'}`;
+  const results = `<div id="materials" data-count="${materialsCount(found.length)}"><div class="kc-grid">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
+  if (params.get("fragment") === "results") return results;
+  return `<div class="kp course-library"><div class="kf-applied" hidden></div><div class="kf-layout">${libraryTools(params, topics, null)}${results}</div></div>`;
 }
 function compactCourseHeading(
   { course, preview, guide }: ProgrammeView,
@@ -339,11 +327,8 @@ function compactCourseHeading(
 export function programmePage(view: ProgrammeView) {
   const { course, cabinet, preview = "", tab = "programme" } = view;
   const p = course.progress;
-  const resume = p?.resume;
   const previewing = Boolean(preview);
-  const { pct, text } = progressOf(course);
   const grid =
-    readerPreview &&
     !!cabinet &&
     course.full &&
     !previewing &&
@@ -352,21 +337,7 @@ export function programmePage(view: ProgrammeView) {
   const newLessons = (p?.newLessons ?? []).flatMap(
     (id) => course.materials.find((m) => m.id === id) ?? [],
   );
-  const card = cabinet?.courses.find((c) => c.id === course.id);
-  const required = new Set(
-    course.entries
-      .flatMap(lessonsOf)
-      .filter((l) => !l.optional)
-      .map((l) => l.materialId),
-  ).size;
   // A preview counts the draft it shows.
-  const meta = courseMeta(
-    (previewing ? undefined : card) ?? {
-      modules: course.entries.filter((e) => "lessons" in e).length,
-      lessons: required,
-    },
-  );
-  const navigation = `/courses/${course.id}/navigation`;
   const lives = view.lives;
   const menu = courseMenu(course, {
     active: tab,
@@ -375,26 +346,10 @@ export function programmePage(view: ProgrammeView) {
     guide: view.guide,
   });
   const tabs = menu.filter((item) => item.key !== "navigation");
-  const resumeFact = course.materials.find((m) => m.id === resume?.id)?.fact;
-  const video = resumeFact ? resumeFact.kind === "video" : resume?.video;
-  const action =
-    resume && p
-      ? `<div class="course-resume">
-          <div class="course-progress"><div class="prow"><span>${text} пройдено</span><span class="mono">${pct}%</span></div>${progressBar(pct)}</div>
-          <a class="v4" href="${withPreview(resume.route, previewing)}">${video ? icon("play", 16) : icon("next", 18, { style: "stroke-width: 2.2" })}${resumeAction(p)}</a>
-          <p class="course-resume-title">${h(resume.title)}${resumeFact?.position ? " · с " + clock(resumeFact.position) : ""}</p>
-        </div>${finishedNote(p)}`
-      : "";
-  const heading = readerPreview
-    ? compactCourseHeading(
-        view,
-        tabs.find((t) => t.key === tab)?.label ?? "Программа",
-      )
-    : `<header class="course-heading">
-        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("cover-" + (course.cover ?? "first"))}</span>` : ""}
-          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
-        </div>${action}
-      </header>`;
+  const heading = compactCourseHeading(
+    view,
+    tabs.find((t) => t.key === tab)?.label ?? "Программа",
+  );
   const content =
     tab === "materials"
       ? courseMaterials(view)
@@ -410,7 +365,7 @@ export function programmePage(view: ProgrammeView) {
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
     body: (
       sectionTabs,
-    ) => `<div class="page cpage course-page">${readerPreview ? "" : `<div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div>`}<div class="course-body"${grid ? " data-programme" : ""}>
+    ) => `<div class="page cpage course-page"><div class="course-body"${grid ? " data-programme" : ""}>
       ${heading}
       ${sectionTabs}
       ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
@@ -499,14 +454,8 @@ function materialPage(view: LessonView) {
     view.club
       ? `<span class="badge big club">${icon("crown", 12, { cls: "dia" })}Клуб</span>`
       : "",
-    !readerPreview && view.received
-      ? `<span class="badge big">${view.received.personal ? "Личная выдача" : "Получен в боте"} ${longDate(view.received.at)}</span>`
-      : "",
   ].join("");
-  const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
-  const heading = readerPreview
-    ? `<h1 class="h1">${h(view.title)}</h1><div class="badges"><span class="mutc">${h(kind)}</span>${badges}${saveButton(view)}</div>`
-    : `<div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${saveButton(view)}${badges}</div>`;
+  const heading = `<h1 class="h1">${h(view.title)}</h1><div class="badges"><span class="mutc">${h(kind)}</span>${badges}${saveButton(view)}</div>`;
   return cabinetPage({
     title: view.title,
     cabinet: view.cabinet,
@@ -536,7 +485,7 @@ function materialPage(view: LessonView) {
         : view.cabinet
           ? knowledgeMenu(view.cabinet, current)
           : [],
-    body: `<article class="page narrow cpage${readerPreview ? " reading" : ""}"${visits(view)}>${heading}<div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage reading"${visits(view)}>${heading}<div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
@@ -598,12 +547,11 @@ export function lessonPage(view: LessonView) {
       ? chapterBlock(programme, { here: id, scope, route: address })
       : "";
   const place = programme
-    ? lessonPlace(programme, id, true, readerPreview)
+    ? lessonPlace(programme, id, true, true)
     : "Материал курса";
-  const courseLink =
-    readerPreview && programme
-      ? `<a class="lesson-course" href="${programmeRoute}">${h(programme.title)}</a>`
-      : "";
+  const courseLink = programme
+    ? `<a class="lesson-course" href="${programmeRoute}">${h(programme.title)}</a>`
+    : "";
   const back = source
     ? `<a class="tosrc" data-back data-return href="${h(source.route)}">${icon("return", 16)}<span class="rett">${h("label" in source ? source.label : source.title)}</span></a>`
     : "";

@@ -1411,7 +1411,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
     if (url === "/api/v1/courses/" + learner)
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
-  }, { CLUB_AUTHOR_CHAT: authorChat ?? "", STAND_SERVER_PREVIEW: preview ? "1" : "0",
+  }, { CLUB_AUTHOR_CHAT: authorChat ?? "",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
       material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),

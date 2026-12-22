@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { serveRecording } from "./recording-stream.js";
 import { inspectPage } from "./reader-view.js";
 import { readCabinet } from "./cabinet-shell.js";
-import { readerPreview } from "./reader-preview.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
@@ -173,7 +172,8 @@ const assets = new Map([
       "top.css",
       "local-roles.css",
       "mist.css",
-      ...(readerPreview ? ["navigation-prototype.css", "overview.css"] : []),
+      "navigation-prototype.css",
+      "overview.css",
     ),
   ],
   [

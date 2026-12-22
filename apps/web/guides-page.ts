@@ -1,4 +1,3 @@
-import { readerPreview } from "./reader-preview.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   readerGuide,
@@ -11,7 +10,6 @@ import type {
 } from "../../packages/contracts/learning.js";
 import {
   hero,
-  backBar,
   cabinetPage,
   knowledgeMenu,
   progressOf,
@@ -22,12 +20,9 @@ import {
   courseMeta,
   coursePanel,
   courseRoute,
-  materialCard,
-  materialsCount,
 } from "./course-cards.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { collectionCover, collectionSize } from "./knowledge-page.js";
 
 const path = "/api/v1/courses/club/guides";
 export async function readGuides(cookie: string, course?: string) {
@@ -119,7 +114,7 @@ export function navigatorPage(
   const sections = guides
     .filter((g) => g.kind === "navigation")
     .flatMap((guide) => guide.sections.map((section) => ({ guide, section })));
-  if (!course && readerPreview) {
+  if (!course) {
     const routes = [
       [
         "Записать голос без гула",
@@ -221,100 +216,46 @@ export function navigatorPage(
     }</div>`,
   });
 }
-function collectionMaterial(
-  step: TargetCard,
-  guide: ReaderGuide,
-  card?: KnowledgeCard,
-) {
-  const route = stepRoute(step, guide);
-  const closed = card?.route === null;
-  let body: string;
-  if (card && !closed) {
-    body = materialCard(card, route);
-  } else {
-    // The guide contains only visible steps. A newer access result can close one.
-    const label = closed
-      ? icon("lock", 15) + "Доступ закрыт"
-      : kinds[step.kind];
-    const summary = `<span class="mbody"><span class="mtitle">${h(step.title)}</span><span class="mmeta">${label}</span></span>`;
-    body = closed
-      ? `<div class="mcard">${summary}</div>`
-      : `<a class="mcard" href="${h(route)}">${summary}</a>`;
-  }
-  return `<li>${body}${step.note && !closed ? `<p class="collection-note">${h(step.note)}</p>` : ""}</li>`;
-}
 export function collectionPage(
   guide: ReaderGuide,
   cabinet: Cabinet,
   cards: KnowledgeCard[],
 ) {
   const byId = new Map(cards.map((card) => [card.id, card]));
-  if (readerPreview) {
-    let number = 0;
-    const sections = guide.sections.filter((section) => section.steps.length);
-    const rows = sections
-      .map((section) => {
-        const start = number + 1;
-        const entries = section.steps
-          .map((step) => {
-            const card =
-              step.kind === "material" ? byId.get(step.id) : undefined;
-            const closed = card?.route === null;
-            const sub = closed
-              ? "Доступ закрыт"
-              : card?.fact
-                ? kindLabel(card.fact)
-                : kinds[step.kind];
-            const description = `<span class="nstep" aria-hidden="true">${++number}</span><span class="set-copy"><span>${h(step.title)}</span><small>${h(sub)}</small>${step.note && !closed ? `<small>${h(step.note)}</small>` : ""}</span>`;
-            const bookmark =
-              card && !closed
-                ? `<button type="button" class="set-mark" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 18)}</button>`
-                : "";
-            return `<li>${closed ? `<div>${description}${icon("lock", 17)}</div>` : `<a href="${h(stepRoute(step, guide))}">${description}</a>`}${bookmark}</li>`;
-          })
-          .join("");
-        const list = `<ol start="${start}" role="list">${entries}</ol>`;
-        return sections.length > 1
-          ? `<section class="set-group"><h2 class="h2">${h(section.title)}</h2>${list}</section>`
-          : list;
-      })
-      .join("");
-    return cabinetPage({
-      title: guide.title,
-      cabinet,
-      section: "knowledge",
-      menu: knowledgeMenu(cabinet, "collections"),
-      scripts: ["/knowledge.js"],
-      body: `<div class="page kp set-page"><div class="hero object-heading"><a data-back data-return href="/courses/library" aria-label="Ко всем материалам">${icon("arrow", 20)}</a><h1 class="h1">${h(guide.title)}</h1></div>${rows || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
-    });
-  }
-  const size = collectionSize(guide);
-  const lists = guide.sections
-    .filter((section) => section.steps.length)
+  let number = 0;
+  const sections = guide.sections.filter((section) => section.steps.length);
+  const rows = sections
     .map((section) => {
-      const title =
-        guide.sections.length > 1
-          ? `<div class="sechead"><h2 class="h2">${h(section.title)}</h2></div>`
-          : "";
-      const items = section.steps
-        .map((step) =>
-          collectionMaterial(
-            step,
-            guide,
-            step.kind === "material" ? byId.get(step.id) : undefined,
-          ),
-        )
+      const start = number + 1;
+      const entries = section.steps
+        .map((step) => {
+          const card = step.kind === "material" ? byId.get(step.id) : undefined;
+          const closed = card?.route === null;
+          const sub = closed
+            ? "Доступ закрыт"
+            : card?.fact
+              ? kindLabel(card.fact)
+              : kinds[step.kind];
+          const description = `<span class="nstep" aria-hidden="true">${++number}</span><span class="set-copy"><span>${h(step.title)}</span><small>${h(sub)}</small>${step.note && !closed ? `<small>${h(step.note)}</small>` : ""}</span>`;
+          const bookmark =
+            card && !closed
+              ? `<button type="button" class="set-mark" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 18)}</button>`
+              : "";
+          return `<li>${closed ? `<div>${description}${icon("lock", 17)}</div>` : `<a href="${h(stepRoute(step, guide))}">${description}</a>`}${bookmark}</li>`;
+        })
         .join("");
-      return `${title}<ol class="feed collection-materials" role="list">${items}</ol>`;
+      const list = `<ol start="${start}" role="list">${entries}</ol>`;
+      return sections.length > 1
+        ? `<section class="set-group"><h2 class="h2">${h(section.title)}</h2>${list}</section>`
+        : list;
     })
     .join("");
   return cabinetPage({
     title: guide.title,
     cabinet,
     section: "knowledge",
-    bars: backBar("Подборки", "/courses/library?view=collections"),
     menu: knowledgeMenu(cabinet, "collections"),
-
-    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(guide)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
+    scripts: ["/knowledge.js"],
+    body: `<div class="page kp set-page"><div class="hero object-heading"><a data-back data-return href="/courses/library" aria-label="Ко всем материалам">${icon("arrow", 20)}</a><h1 class="h1">${h(guide.title)}</h1></div>${rows || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
   });
 }

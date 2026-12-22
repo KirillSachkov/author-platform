@@ -987,7 +987,7 @@ await test("reader preview shares one dashboard across course, author, member an
           return json(res, 503, {});
       }
     },
-    { STAND_SERVER_PREVIEW: "1", STAND_ROLE_KEY: "" },
+    { STAND_ROLE_KEY: "" },
   );
   t.after(web.close);
   for (const account of ["reader", "author", "member", "empty"]) {
@@ -1067,32 +1067,29 @@ await test("reader preview shares one dashboard across course, author, member an
 });
 
 await test("only the author can inspect another reader view without changing their session", async (t) => {
-  const web = await startWebFixture(
-    (req, res) => {
-      if (req.url === "/api/v1/courses/cabinet") {
-        const cookie = req.headers.cookie ?? "";
-        return json(res, 200, {
-          ...cabinet,
-          author:
-            cookie.startsWith("session=author") &&
-            !cookie.includes("author_reader_view="),
-        });
-      }
-      if (req.url?.includes("/assets/")) {
-        const cookie = req.headers.cookie;
-        return json(
-          res,
-          cookie?.includes("author_reader_view=member") &&
-            !cookie.includes("hidden_news=")
-            ? 200
-            : 403,
-          {},
-        );
-      }
-      return json(res, 503, {});
-    },
-    { STAND_SERVER_PREVIEW: "1" },
-  );
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") {
+      const cookie = req.headers.cookie ?? "";
+      return json(res, 200, {
+        ...cabinet,
+        author:
+          cookie.startsWith("session=author") &&
+          !cookie.includes("author_reader_view="),
+      });
+    }
+    if (req.url?.includes("/assets/")) {
+      const cookie = req.headers.cookie;
+      return json(
+        res,
+        cookie?.includes("author_reader_view=member") &&
+          !cookie.includes("hidden_news=")
+          ? 200
+          : 403,
+        {},
+      );
+    }
+    return json(res, 503, {});
+  });
   t.after(web.close);
   const open = (path: string, role = "author") =>
     fetch(web.url + path, { headers: { cookie: "session=" + role } });

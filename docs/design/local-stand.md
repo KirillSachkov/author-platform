@@ -214,7 +214,7 @@ python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
 
 ### Серверный стенд с внешними провайдерами
 
-Для выделенного проекта задай `STAND_SERVER_PREVIEW=1` при `./stand up --release`.
+Для выделенного проекта запусти `./stand up --release`.
 Путь `STAND_KINESCOPE_CONFIG_FILE` подключает тестовый видеопроект к API.
 Путь `STAND_POSTBOX_CONFIG_FILE` подключает почту к API и worker.
 Оба файла должны принадлежать оператору, иметь режим 0600 и находиться вне checkout.

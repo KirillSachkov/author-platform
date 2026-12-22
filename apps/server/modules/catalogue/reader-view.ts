@@ -20,8 +20,7 @@ export async function catalogueRequest(
     .map((c) => c.trim())
     .find((c) => c.startsWith(viewCookie + "="));
   if (!value) return handle(req);
-  if (req.method !== "GET" || process.env.STAND_SERVER_PREVIEW !== "1")
-    return new Response(null, { status: 403 });
+  if (req.method !== "GET") return new Response(null, { status: 403 });
   const view = readerView.safeParse(value.slice(viewCookie.length + 1));
   if (
     !view.success ||

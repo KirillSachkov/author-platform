@@ -2,37 +2,32 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
-for (const preview of [true, false]) {
-  await test(
-    "reader layout is independent of local roles, preview " + preview,
-    async (t) => {
-      const web = await startWebFixture(
-        (_req, res) =>
-          json(res, 200, {
-            material: {
-              id: "00000000-0000-4000-8000-000000000046",
-              title: "Свет",
-              blocks: [],
-            },
-            author: false,
-            completed: null,
-          }),
-        { STAND_SERVER_PREVIEW: preview ? "1" : "0", STAND_ROLE_KEY: "" },
-      );
-      t.after(web.close);
-      const page = await fetch(
-        web.url +
-          "/courses/00000000-0000-4000-8000-000000000045/lessons/00000000-0000-4000-8000-000000000046",
-      );
-      assert.equal(page.status, 200);
-      const html = await page.text();
-      assert.equal(html.includes('src="/navigation-prototype.js"'), preview);
-      assert.doesNotMatch(html, /data-local-role|class="navlab"/);
-      const css = await (await fetch(web.url + "/cabinet.css")).text();
-      assert.equal(css.includes(".object-heading"), preview);
-    },
+await test("reader layout is independent of local roles", async (t) => {
+  const web = await startWebFixture(
+    (_req, res) =>
+      json(res, 200, {
+        material: {
+          id: "00000000-0000-4000-8000-000000000046",
+          title: "Свет",
+          blocks: [],
+        },
+        author: false,
+        completed: null,
+      }),
+    { STAND_ROLE_KEY: "" },
   );
-}
+  t.after(web.close);
+  const page = await fetch(
+    web.url +
+      "/courses/00000000-0000-4000-8000-000000000045/lessons/00000000-0000-4000-8000-000000000046",
+  );
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes('src="/navigation-prototype.js"'));
+  assert.doesNotMatch(html, /data-local-role|class="navlab"/);
+  const css = await (await fetch(web.url + "/cabinet.css")).text();
+  assert.ok(css.includes(".object-heading"));
+});
 
 await test("unchanged shared assets revalidate without retransmitting their bodies", async (t) => {
   const web = await startWebFixture((_req, res) => json(res, 404, {}));

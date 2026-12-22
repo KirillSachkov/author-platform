@@ -539,10 +539,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
                 raise SystemExit("Для этой ревизии в проекте сохранён другой манифест")
     if state and releasing != bool(state.get("release")):
         raise SystemExit("Для смены режима нужен отдельный проект с собственным томом")
-    preview = releasing and os.environ.get("STAND_SERVER_PREVIEW") == "1"
     if releasing:
-        forbidden = ("SMTP", "TELEGRAM", "BANK") if preview else ("SMTP", "TELEGRAM", "KINESCOPE", "POSTBOX", "BANK")
-        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in forbidden):
+        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in ("SMTP", "TELEGRAM", "BANK")):
             raise SystemExit("Для изолированного выпуска нужны локальные провайдеры")
         if state and subprocess.run(["git", "merge-base", "--is-ancestor", state["revision"], revision],
                                     cwd=ROOT).returncode:
@@ -553,8 +551,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     bank = private_binding("BANK")
     kinescope = private_binding("KINESCOPE")
     postbox = private_binding("POSTBOX")
-    if postbox and not preview:
-        raise SystemExit("Профиль Postbox требует STAND_SERVER_PREVIEW=1 и --release")
+    if postbox and not releasing:
+        raise SystemExit("Профиль Postbox требует --release")
     binding = private_binding("SMTP")
     telegram = private_binding("TELEGRAM")
     if (restoring or (state and state.get("recovery"))) and (binding or telegram or bank or postbox):
