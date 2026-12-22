@@ -462,7 +462,7 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
     cabinetOrNull(cookie),
     readOrders(cookie ?? "").catch(() => null),
     readTelegram(cookie ?? "").catch(() => undefined),
-    readLives(cookie ?? "").catch(() => []),
+    readLives(cookie ?? "").catch(() => null),
     ...preferences.map((p) =>
       readPreference(cookie ?? "", p.route).catch(() => null),
     ),
@@ -478,9 +478,11 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
         choices: Object.fromEntries(
           preferences.map((p, i) => [p.key, choices[i] ?? null]),
         ),
-        reminded: lives.some(
-          (e) => e.remind && !e.started && Date.parse(e.at) > Date.now(),
-        ),
+        // Without the schedule the switch stays: a reminder may still come.
+        reminded:
+          lives?.some(
+            (e) => e.remind && !e.started && Date.parse(e.at) > Date.now(),
+          ) ?? true,
       },
       url.searchParams.get("tab"),
     ),

@@ -661,7 +661,10 @@ await test("the reminder switch stays only while a chosen reminder is still to c
     started: false,
     materials: [],
   };
-  let live = { at: "2099-01-01T10:00:00Z", remind: true };
+  let live: { at: string; remind: boolean } | null = {
+    at: "2099-01-01T10:00:00Z",
+    remind: true,
+  };
   const web = await startWebFixture((req, res) => {
     switch (req.url) {
       case "/api/v1/account":
@@ -671,7 +674,9 @@ await test("the reminder switch stays only while a chosen reminder is still to c
           email: "reader@example.test",
         });
       case "/api/v1/courses/live":
-        return json(res, 200, { items: [{ ...event, ...live }] });
+        return live
+          ? json(res, 200, { items: [{ ...event, ...live }] })
+          : json(res, 503, {});
       case "/api/v1/courses/live/preferences/reminders":
         return json(res, 200, { enabled: true });
       default:
@@ -689,6 +694,8 @@ await test("the reminder switch stays only while a chosen reminder is still to c
     { at: "2025-01-01T10:00:00Z", remind: true },
   ])
     assert.doesNotMatch(await account(), /reminders-preference/);
+  live = null;
+  assert.match(await account(), /id="reminders-preference"/);
 });
 
 await test("a signed-in visitor of the entry page returns to the wanted place", async (t) => {
