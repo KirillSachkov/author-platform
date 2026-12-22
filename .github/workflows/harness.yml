@@ -50,6 +50,7 @@ jobs:
             ./stand clean --light
           '
       - run: python3 tests/stand-recovery.py
+      - run: python3 tests/stand-data.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
       - name: Проверить перенос действующего курса в отдельной базе
@@ -97,6 +98,7 @@ jobs:
       - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
       - run: python3 tests/community-introduction-stand.py
       - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
+      - run: python3 tests/stand-data-load.py > .evidence/stand/stand-data.json
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}
