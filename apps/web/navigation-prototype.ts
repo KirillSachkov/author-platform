@@ -609,6 +609,18 @@ function mountCode(pre: HTMLPreElement) {
   head.append(label, copy);
   pre.replaceWith(wrap);
   wrap.append(head, pre, status);
+  // Safari gives the keyboard no way into a scrolling block by itself.
+  new ResizeObserver(() => {
+    const scrolls =
+      pre.scrollWidth > pre.clientWidth || pre.scrollHeight > pre.clientHeight;
+    if (scrolls) {
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "group");
+      pre.setAttribute("aria-label", prompt ? "Промпт" : "Код");
+    } else
+      for (const name of ["tabindex", "role", "aria-label"])
+        pre.removeAttribute(name);
+  }).observe(pre);
 }
 function mountReadingTools() {
   const prose = document.querySelector(".prose");

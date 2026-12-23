@@ -1799,10 +1799,14 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
       width: pre.scrollWidth / line, height: pre.clientHeight, page: innerHeight,
     };
   });
+  assert.equal(prompt.across, width < 700, "only a narrow screen scrolls sideways");
   assert.ok(prompt.down && prompt.height <= Math.min(480, prompt.page * .6) + 1, JSON.stringify(prompt));
   assert.ok(prompt.width < 60, "a paragraph wraps: " + JSON.stringify(prompt));
   await page.setViewportSize({width: 390, height: 844});
   assert.ok(await code.locator("pre").evaluate(pre => pre.scrollWidth > pre.clientWidth));
+  // Safari needs the attribute, a resize puts it on a block that scrolls.
+  await page.setViewportSize({width: 340, height: 844});
+  await code.locator('pre[tabindex="0"][role="group"]').waitFor({timeout: 3000});
   assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 });
 
@@ -2334,19 +2338,33 @@ test("studio home keeps one column until the cards beside the club have room", a
 
 test("studio home puts the first steps before the sessions in one column", async t => {
   const community = {linked:false,introduction:null,rows:[]};
-  const { page, go } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});
+  const { page, go, state } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});
+  state.news = [{id:id(700), title:"Новый урок", text:"Урок открыт", link:null, publishedAt:"2026-01-04T10:00:00Z"}];
+  state.lives = [{
+    id:id(601), courseId:null, title:"Запись", at:"2026-01-01T10:00:00Z", link:"https://example.test/live",
+    version:1, announced:true, started:true, materials:[id(401)], remind:false,
+  }];
   await go("/");
   assert.match(await page.locator(".clubPanel").innerText(), /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить\s+Подписка/);
   assert.equal(await page.getByText("Открыть клуб").count(), 0);
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({width, height: 900});
-    const tops = await page.evaluate(() => [".i-study", ".clubPanel", ".nh-row", ".libraryBlock"]
-      .map(selector => document.querySelector(selector).getBoundingClientRect().top));
-    assert.deepEqual(tops, tops.toSorted((a, b) => a - b), String(width));
-    const sessions = page.locator(".nh-main > .nh-block");
-    if (await sessions.count())
-      assert.ok(await sessions.first().evaluate(el => el.getBoundingClientRect().top) > tops[1]);
-  }
+  // The line about unlimited access leads nowhere, yet looks like the rest of the panel.
+  await page.setViewportSize({width: 1280, height: 900});
+  assert.deepEqual(await page.locator(".railfoot > .term").evaluate(el => [el.tagName, getComputedStyle(el).display]), ["SPAN", "flex"]);
+  const ordered = async first => {
+    await go("/");
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({width, height: 900});
+      const tops = await page.evaluate(names => names
+        .map(name => document.querySelector(name).getBoundingClientRect().top),
+      [".i-study", ".ns", first, ".nh-main > .nh-block", ".nh-row", ".libraryBlock"]);
+      assert.deepEqual(tops, tops.toSorted((a, b) => a - b), first + " " + width);
+    }
+  };
+  await ordered(".clubPanel");
+  // A course buyer outside the club has only the chats there.
+  state.membership = false;
+  community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
+  await ordered(".home-communities");
 });
 
 test("studio covers and progress fit the responsive home", async t => {

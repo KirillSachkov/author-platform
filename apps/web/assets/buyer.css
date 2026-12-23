@@ -345,18 +345,6 @@ select.inp {
 .app.app.app .clubp .sw.on::after {
   left: 21px;
 }
-.app.app.app .clubp .thumb {
-  width: 56px;
-  height: 34px;
-  border-radius: 8px;
-  overflow: hidden;
-  flex: none;
-}
-.app.app.app .clubp .thumb svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
 .app.app.app .clubp .ink .tile {
   background: oklch(0.31 0.013 128);
   border-color: transparent;

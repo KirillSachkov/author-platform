@@ -85,7 +85,7 @@ export function club(data: HomeData) {
     ? "Доступ до " + longDate(cabinet.club.expires, true)
     : "Бессрочный доступ";
   const crown = `<span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}`;
-  // Unlimited access has no payments or renewal to manage.
+  // Unlimited access has no term to manage.
   const subscription = cabinet.club.expires
     ? `<a class="irow" href="/club">${crown}${icon("chevron", 18)}</a>`
     : `<div class="irow">${crown}</div>`;
