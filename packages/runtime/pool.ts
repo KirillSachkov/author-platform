@@ -2,7 +2,7 @@ import { scenarioPool } from "./scenario-pool.js";
 
 // PostgreSQL has 100 connections. A pool of ten per module let one burst of readers take
 // them all, and every page then failed. The pools of the API, all full, now leave the
-// rest to the worker, whose queues run one by one, and to the operator. Give a pool more
+// rest to the worker, which seldom needs more than ten, and to the operator. Give a pool more
 // only within that budget: tests/pool-budget.test.ts adds up the pools of the API.
 export function poolSettings(max: number, scenarioMax?: number) {
   return {

@@ -76,7 +76,7 @@ await test("a stopped process finishes the request it has taken", async () => {
        import { drainOnStop } from ${JSON.stringify(new URL("../packages/runtime/shutdown.js", import.meta.url).href)};
        const server = createServer((_req, res) => {
          console.log("taken");
-         setTimeout(() => res.end("answered"), 300);
+         setTimeout(() => res.end("answered".repeat(500_000)), 300);
        });
        drainOnStop(server);
        server.listen(0, "127.0.0.1", () => console.log(server.address().port));`,
@@ -87,10 +87,15 @@ await test("a stopped process finishes the request it has taken", async () => {
     String(((await once(child.stdout, "data")) as [Buffer])[0]).trim();
   const url = `http://127.0.0.1:${await line()}/`;
   const taken = line();
-  const reply = fetch(url, { headers: { connection: "close" } });
+  const reply = fetch(url);
   await taken;
   const stopped = once(child, "exit");
   child.kill("SIGTERM");
-  assert.equal(await (await reply).text(), "answered");
+  // The reader is slow: the answer is still on its way when the server stops.
+  const answer = await reply;
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal((await answer.text()).length, 4_000_000);
+  const done = Date.now();
   assert.deepEqual(await stopped, [0, null]);
+  assert.ok(Date.now() - done < 5000, "an open connection held the process");
 });
