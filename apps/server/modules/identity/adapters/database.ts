@@ -347,17 +347,18 @@ export async function demoState(
       [id, email, email !== null],
     );
     // Telegram has not issued numbers of this length, so no person can receive a message.
+    const number = "(9000000000000+abs(hashtext($2::text)::bigint))::text";
     if (created.rowCount && telegram)
       await db.query(
-        `INSERT INTO identity.telegram_link(bot,telegram_id,account_id)
-         VALUES ($1,(9000000000000+abs(hashtext($2::text)::bigint))::text,$2)`,
+        `INSERT INTO identity.telegram_link(bot,telegram_id,account_id) VALUES ($1,${number},$2)`,
         [bot, id],
       );
     const kept = await db.query(
-      `SELECT FROM identity."user" u WHERE id=$1 AND email IS NOT DISTINCT FROM $2
-         AND $4=EXISTS(SELECT FROM identity.telegram_link WHERE account_id=u.id AND bot=$3)
+      `SELECT FROM identity."user" u WHERE id=$2 AND email IS NOT DISTINCT FROM $3
+         AND (SELECT telegram_id FROM identity.telegram_link WHERE account_id=u.id AND bot=$1)
+           IS NOT DISTINCT FROM CASE WHEN $4 THEN ${number} END
          AND NOT EXISTS(SELECT FROM identity.author WHERE user_id=u.id)`,
-      [id, email, bot, telegram],
+      [bot, id, email, telegram],
     );
     return kept.rowCount === 1;
   });

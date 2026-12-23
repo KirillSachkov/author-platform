@@ -106,7 +106,7 @@ export async function resetStandPurchase(
         `INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_on,agreed_date,state,stopped_at,next_due,mode,months,last_four,declined_notified)
          VALUES ($1,$2,'stand',$3,$4,$4::timestamptz::date,$5,$6,$7,'recurring-card',1,'4242',true)
          ON CONFLICT(parent_attempt) DO UPDATE SET agreed_on=excluded.agreed_on,agreed_date=excluded.agreed_date,
-           state=excluded.state,stopped_at=excluded.stopped_at,next_due=excluded.next_due`,
+           state=excluded.state,stopped_at=excluded.stopped_at,next_due=excluded.next_due,declined_notified=true`,
         [
           paid,
           account,

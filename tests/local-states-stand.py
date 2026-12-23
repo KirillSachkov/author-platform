@@ -68,10 +68,16 @@ try:
 finally:
     sql("DELETE FROM identity.telegram_link WHERE account_id=:'id'", id=accounts["new"])
 
-# The same goes for money: a refused card, a refund or another order stay with the old copy.
+# The same goes for a replaced Telegram, a place in the waiting list and money:
+# a refused card, a refund or another order stay with the old copy.
 renewing = accounts["renewing"]
+number = sql("SELECT telegram_id FROM identity.telegram_link WHERE account_id=:'id'", id=renewing)
 attempt = "SELECT a.id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE o.account_id=:'id' AND a.status='paid'"
 left_behind = [
+    ("UPDATE identity.telegram_link SET telegram_id='9100000000002' WHERE account_id=:'id'",
+     f"UPDATE identity.telegram_link SET telegram_id='{number}' WHERE account_id=:'id'"),
+    ("INSERT INTO commerce_club_waitlist(account_id) VALUES (:'id')",
+     "DELETE FROM commerce_club_waitlist WHERE account_id=:'id'"),
     (f"INSERT INTO commerce_card_refusals(parent_attempt,source) SELECT id,'cabinet' FROM ({attempt}) a",
      f"DELETE FROM commerce_card_refusals WHERE parent_attempt IN ({attempt})"),
     (f"INSERT INTO commerce_refunds(connection,external_id,attempt_id,status) SELECT 'test','stand-check',id,'pending' FROM ({attempt}) a",
@@ -90,10 +96,10 @@ for leave, clear in left_behind:
     assert choose("renewing")[1]["accountId"] == renewing
 
 # No worker may take these payments: the terminal is unknown and no card is saved.
-assert sql("""SELECT count(*) FROM commerce_club_consents WHERE account_id LIKE 'local-%'
-AND (terminal<>'stand' OR rebill_id IS NOT NULL OR NOT declined_notified)""") == "0"
-
 own = json.dumps(list(accounts.values()))
+assert sql("""SELECT count(*) FROM commerce_club_consents
+WHERE account_id IN (SELECT jsonb_array_elements_text(:'own'::jsonb))
+AND (terminal<>'stand' OR rebill_id IS NOT NULL OR NOT declined_notified)""", own=own) == "0"
 assert sql("""SELECT count(*) FROM commerce_support_messages m JOIN commerce_orders o ON o.id=m.order_id
 WHERE o.account_id IN (SELECT jsonb_array_elements_text(:'own'::jsonb))""", own=own) == "0"
 print("PASS: buyer situations, repeated choice, changed account, left payments and silent sales" +

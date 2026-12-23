@@ -124,6 +124,8 @@ jobs:
             accounts)
               ./stand up
               python3 tests/stand-smoke.py --evidence "$out" --browser google-chrome
+              # Once before any course is published and once after all of them.
+              python3 tests/local-states-stand.py
               python3 tests/identity-stand.py > "$out/identity.json"
               python3 tests/feature-checks-stand.py --report "$out/feature-checks.json"
               python3 tests/contact-stand.py > "$out/contact.json"
