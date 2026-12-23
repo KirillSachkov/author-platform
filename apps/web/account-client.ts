@@ -688,7 +688,8 @@ function openTelegramTab() {
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
   // Arriving from another page is not a click, a new tab would be blocked.
-  let tab = navigator.userActivation?.isActive ? openTelegramTab() : null;
+  let tab =
+    (navigator.userActivation?.isActive ?? true) ? openTelegramTab() : null;
   lastTelegram = body;
   const labels = Array.from(
     document.querySelectorAll("[data-login-label]"),
@@ -701,7 +702,7 @@ async function beginTelegram(body: TelegramBegin) {
     const response = await postAuth(
       "telegram/begin",
       body,
-      body.purpose === "login" ? AbortSignal.timeout(10000) : undefined,
+      AbortSignal.timeout(10000),
     );
     if (response.status !== 200) {
       if (response.status === 429) show("limited");
