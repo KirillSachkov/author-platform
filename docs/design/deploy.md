@@ -42,7 +42,7 @@ Harness на `main` публикует проверенный образ. На �
 
 ### Ограничение частых запросов в nginx
 
-Приложение ограничивает коды входа для одного адреса почты. Число запросов с одного IP ограничивает nginx перед ним:
+Приложение ограничивает коды входа для одного адреса почты. Массовую рассылку кодов по многим адресам и поток открытий страницы покупки с одного IP ограничивает nginx перед ним. Один адрес почты этим не защитить: десяти запросов в час хватает, чтобы временно закрыть ему вход по коду. Вход через Telegram при этом работает.
 
 ```nginx
 # В контексте http. Пустой ключ nginx не считает, поэтому остальные адреса не ограничены.
@@ -54,13 +54,13 @@ map $uri $offer_client {
     default "";
     ~^/offers/ $binary_remote_addr;
 }
-limit_req_zone $sign_in_client zone=sign_in:1m rate=20r/m;
-limit_req_zone $offer_client zone=offers:1m rate=60r/m;
+limit_req_zone $sign_in_client zone=sign_in:1m rate=60r/m;
+limit_req_zone $offer_client zone=offers:1m rate=300r/m;
 limit_req_status 429;
 
 # В существующем location /
-limit_req zone=sign_in burst=15 nodelay;
-limit_req zone=offers burst=30 nodelay;
+limit_req zone=sign_in burst=40 nodelay;
+limit_req zone=offers burst=100 nodelay;
 ```
 
 Не ограничивай `/api/v1/auth/telegram/status`: вкладка спрашивает его каждые две секунды, пока ждёт подтверждения. За общим адресом мобильного оператора сидят многие ученики, поэтому не снижай пределы без проверки по журналу.
