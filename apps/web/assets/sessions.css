@@ -89,8 +89,8 @@
 .ne-title:hover {
   color: var(--acct);
 }
-.app .kp .ne-grid + .sechead,
-.app .course-body .ne-grid + .sechead {
+.app .kp .sechead ~ .sechead,
+.app .course-body .sechead ~ .sechead {
   margin-top: 32px;
 }
 .app .kp .ne-grid,
