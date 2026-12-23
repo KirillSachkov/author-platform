@@ -90,12 +90,13 @@ export async function revokeProfilesSince(
   account: string,
   since: Date,
 ) {
+  // The caller's transaction may look for tables in its own schema first.
   await query(
     `WITH revoked AS (
-     UPDATE delegation_profiles SET revoked_at=clock_timestamp()
+     UPDATE public.delegation_profiles SET revoked_at=clock_timestamp()
      WHERE account_id=$1 AND created_at>=$2 AND revoked_at IS NULL
      RETURNING connection_id,installation,environment)
-     INSERT INTO delegation_history(account_id,connection_id,installation,environment,tool,action,status)
+     INSERT INTO public.delegation_history(account_id,connection_id,installation,environment,tool,action,status)
      SELECT $1,connection_id,installation::text,environment,'settings','revoke',200 FROM revoked`,
     [account, since],
   );
