@@ -221,7 +221,10 @@ function terms(o: Payable, view?: ClubPresentation) {
     member +
     method +
     (o.methods.includes("prodamus")
-      ? '<p class="fine">Иностранные карты – через Prodamus, без автосписаний. Проверьте сумму после конвертации на странице оплаты.</p>'
+      ? '<p class="fine">Иностранные карты – через Prodamus, без автосписаний. Проверьте сумму после конвертации на странице оплаты.</p>' +
+        (club
+          ? '<p class="fine">Открытая ссылка Prodamus приостановит автосписание до сверки. Чтобы закрыть неоплаченную ссылку, обратитесь в поддержку.</p>'
+          : "")
       : "") +
     (club?.discount && !view?.calendar
       ? `<p class="fine">${discountTerms(club, o.amount)}</p>`

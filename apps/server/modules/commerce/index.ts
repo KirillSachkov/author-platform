@@ -53,6 +53,7 @@ import {
   offerInput,
   renewalConsent,
   type Part,
+  type Method,
   commerceBodyBytes,
   courseSale,
   memberSale,
@@ -65,7 +66,7 @@ import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { payformNotice } from "./adapters/prodamus.js";
-import { enabledMethods } from "./adapters/methods.js";
+import { canResume, enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
@@ -192,12 +193,7 @@ export async function handleCommerce(
 ) {
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
-    let event;
-    try {
-      event = payformNotice(await req.formData(), req.headers);
-    } catch {
-      return fail(400);
-    }
+    const event = await payformNotice(req);
     return event && (await acceptNotice("prodamus", event))
       ? new Response("success")
       : fail(400);
@@ -340,6 +336,7 @@ export async function handleCommerce(
       amount: number,
       order?: string,
       restoration?: typeof edition,
+      pendingMethods: Method[] = [],
     ) => {
       const restoring = restoration !== undefined;
       const document = restoring ? restoration : edition;
@@ -383,13 +380,18 @@ export async function handleCommerce(
             ? []
             : enabledMethods(parts, amount).filter(
                 (method) =>
-                  !club ||
-                  !pending ||
-                  (order === pending.order_id &&
-                    method === pending.connection) ||
-                  (!pending.permanent &&
-                    pending.connection !== "prodamus" &&
-                    method !== "prodamus"),
+                  canResume(
+                    method,
+                    pendingMethods,
+                    parts.some((p) => p.kind === "course"),
+                  ) &&
+                  (!club ||
+                    !pending ||
+                    (order === pending.order_id &&
+                      method === pending.connection) ||
+                    (!pending.permanent &&
+                      pending.connection !== "prodamus" &&
+                      method !== "prodamus")),
               ),
         ...courseDestination(
           parts,
@@ -560,6 +562,7 @@ export async function handleCommerce(
             editable,
             restore_parent,
             clubControls,
+            pendingMethods,
             ...order
           }) => {
             const restoring =
@@ -589,6 +592,7 @@ export async function handleCommerce(
                     order.amount,
                     order.id,
                     restoring ? restoration : undefined,
+                    pendingMethods,
                   )
                 : {}),
               ...(!selling && !order.paid

@@ -3,7 +3,7 @@ import {
   type Method,
   type Part,
 } from "../../../../../packages/contracts/commerce.js";
-import { checkoutOrigin, payform } from "./prodamus.js";
+import { checkoutOrigin, payform, minimumPayformAmount } from "./prodamus.js";
 export function terminalFor(method: Method) {
   return method === "prodamus"
     ? payform()?.domain
@@ -29,7 +29,15 @@ export function enabledMethods(parts: Part[] = [], amount?: number) {
     (m) =>
       !disabled.includes(m) &&
       (m !== "prodamus" ||
-        (checkoutOrigin() && (amount === undefined || amount >= 10000))) &&
+        (checkoutOrigin() &&
+          (amount === undefined || amount >= minimumPayformAmount))) &&
       (!recurring || m === "tbank"),
   );
+}
+
+export function canResume(method: Method, pending: Method[], course: boolean) {
+  if (!pending.length) return true;
+  if (course || method === "prodamus" || pending.includes("prodamus"))
+    return pending.includes(method);
+  return true;
 }

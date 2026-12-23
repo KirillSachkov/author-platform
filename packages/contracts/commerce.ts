@@ -269,6 +269,7 @@ export const subscriptionView = z
       .nullish(),
     regular_amount: z.int().positive().nullish(),
     discounted_remaining: z.int().nonnegative().nullish(),
+    foreignOrder: z.uuid().nullish(),
     reconciling: z.boolean(),
     next_due: z.iso.datetime().nullable(),
   })

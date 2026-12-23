@@ -4,11 +4,11 @@ import { randomUUID, createHmac } from "node:crypto";
 import { methods, tariffCommand } from "../packages/contracts/commerce.js";
 import {
   initialize,
-  notice,
   reconcile,
   cancelPayment,
   refundedState,
 } from "../apps/server/modules/commerce/adapters/bank.js";
+import { payformNotice } from "../apps/server/modules/commerce/adapters/prodamus.js";
 import { enabledMethods } from "../apps/server/modules/commerce/adapters/methods.js";
 
 const merchant = "synthetic.payform.ru";
@@ -107,7 +107,7 @@ await test("signed Payform link is foreign only and preserves the receipt destin
   );
   await assert.rejects(initialize(attempt()));
 });
-await test("only a signed final Payform success for this merchant in live RUB can settle", () => {
+await test("only a signed final Payform success for this merchant in live RUB can settle", async () => {
   const fields = {
     currency: "rub",
     domain: merchant,
@@ -131,16 +131,15 @@ await test("only a signed final Payform success for this merchant in live RUB ca
     const body = new URLSearchParams(data);
     for (const [key, value] of Object.entries(products[0]!))
       body.append("products[0][" + key + "]", value);
-    return notice(
-      connection(),
-      body.toString() + suffix,
-      new Headers({
-        sign,
-        "content-type": "application/x-www-form-urlencoded",
+    return payformNotice(
+      new Request(origin, {
+        method: "POST",
+        body: body.toString() + suffix,
+        headers: { sign, "content-type": "application/x-www-form-urlencoded" },
       }),
     );
   }
-  assert.deepEqual(callback(), {
+  assert.deepEqual(await callback(), {
     status: "paid",
     external: "1234",
     amount: 36001,
@@ -154,9 +153,9 @@ await test("only a signed final Payform success for this merchant in live RUB ca
     { payment_status: "pending" },
     { demo_mode: "1" },
   ])
-    assert.equal(callback(change), undefined);
-  assert.equal(callback({}, "&sum=360.01"), undefined);
-  assert.equal(callback({}, "&extra=changed"), undefined);
+    assert.equal(await callback(change), undefined);
+  assert.equal(await callback({}, "&sum=360.01"), undefined);
+  assert.equal(await callback({}, "&extra=changed"), undefined);
 });
 import { supportCommand } from "../packages/contracts/support.js";
 await test("recording a verified external refund requires an explicit full payment match", () => {

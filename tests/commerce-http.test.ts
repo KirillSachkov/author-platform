@@ -731,3 +731,32 @@ await test("changing club term retains the placement through a direct visit", as
     encodeURIComponent("/offers/" + id + "?source=partner_128");
   assert.ok(direct.includes('href="' + entry + '"'));
 });
+
+await test("Prodamus webhook proxy preserves signed form data without sending browser credentials", async (t) => {
+  const web = await startWebFixture(async (req, res) => {
+    assert.equal(req.url, "/integrations/payments/prodamus");
+    assert.equal(req.headers.sign, "synthetic-signature");
+    assert.equal(req.headers.cookie, undefined);
+    assert.equal(
+      req.headers["content-type"],
+      "application/x-www-form-urlencoded",
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of req as AsyncIterable<Buffer>) chunks.push(chunk);
+    res.end(Buffer.concat(chunks));
+  });
+  t.after(web.close);
+  const body = "order_num=1&products%5B0%5D%5Bname%5D=Test+%2F+123";
+  const send = (data: string) =>
+    fetch(web.url + "/integrations/payments/prodamus", {
+      method: "POST",
+      headers: {
+        sign: "synthetic-signature",
+        cookie: "local=hidden",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: data,
+    });
+  assert.equal(await (await send(body)).text(), body);
+  assert.equal((await send("x".repeat(65537))).status, 413);
+});

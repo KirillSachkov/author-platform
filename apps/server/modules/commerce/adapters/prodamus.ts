@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Attempt } from "./database.js";
+
 import type { Result } from "./payment-event.js";
 import { receiptDestination, type FiscalOrder } from "../receipt.js";
 
+export const minimumPayformAmount = 10000;
 const config = z.object({
   domain: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}\.payform\.ru$/),
   secret: z.string().trim().min(1),
@@ -38,7 +39,14 @@ function sign(data: object, secret: string) {
   return createHmac("sha256", secret).update(raw).digest("hex");
 }
 
-export async function payformLink(a: Attempt & FiscalOrder) {
+export async function payformLink(
+  a: FiscalOrder & {
+    id: string;
+    order_id: string;
+    terminal?: string | null;
+    method: string;
+  },
+) {
   const profile = payform();
   const origin = checkoutOrigin();
   if (
@@ -46,7 +54,7 @@ export async function payformLink(a: Attempt & FiscalOrder) {
     !origin ||
     a.terminal !== profile.domain ||
     a.method !== "foreign-card" ||
-    a.amount < 10000
+    a.amount < minimumPayformAmount
   )
     throw new Error("Payform unavailable");
   const contact = receiptDestination(a);
@@ -132,10 +140,16 @@ const confirmation = z.object({
   domain: z.string(),
   sys: z.string(),
 });
-export function payformNotice(
-  entries: Iterable<[string, FormDataEntryValue]>,
-  headers: Headers,
-): Result | undefined {
+export async function payformNotice(
+  request: Request,
+): Promise<Result | undefined> {
+  try {
+    return confirm(await request.formData(), request.headers);
+  } catch {
+    return;
+  }
+}
+function confirm(entries: FormData, headers: Headers): Result | undefined {
   const profile = payform();
   const signature = headers.get("sign")?.toLowerCase();
   if (!profile || !signature || !/^[a-f0-9]{64}$/.test(signature)) return;
@@ -152,7 +166,7 @@ export function payformNotice(
     return;
   const [rub, kop = ""] = parsed.sum.split(".");
   const amount = Number(rub) * 100 + Number(kop.padEnd(2, "0"));
-  if (amount < 10000 || amount > 2147483647) return;
+  if (amount <= 0 || amount > 2147483647) return;
   return {
     id: parsed.order_num,
     external: parsed.order_id,

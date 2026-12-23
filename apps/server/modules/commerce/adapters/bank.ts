@@ -8,7 +8,7 @@ import type { BoundCard } from "./card-refusals.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
-import { payformLink, payformNotice } from "./prodamus.js";
+import { payformLink } from "./prodamus.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import { receiptDestination, type FiscalOrder } from "../receipt.js";
@@ -195,14 +195,7 @@ function parseNotice(
   headers: Headers,
 ): BankEvent | undefined {
   if (!configuredMethods().includes(connection)) return;
-  if (connection === "prodamus") {
-    if (
-      headers.get("content-type")?.split(";")[0] !==
-      "application/x-www-form-urlencoded"
-    )
-      return;
-    return payformNotice(new URLSearchParams(raw), headers);
-  }
+  if (connection === "prodamus") return;
   if (connection === "test") {
     if (
       !equal(

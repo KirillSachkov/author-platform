@@ -55,7 +55,7 @@ import {
   setPurchaseRevocation,
 } from "../../access/index.js";
 import { configuredCommunityIds } from "../../community/index.js";
-import { enabledMethods, terminalFor } from "./methods.js";
+import { canResume, enabledMethods, terminalFor } from "./methods.js";
 import {
   receiptDestination,
   type FiscalOrder,
@@ -386,6 +386,7 @@ export async function orders(account: string, order?: string) {
           acceptedTerms: unknown;
           clubControls: unknown;
           pendingQuote: PurchaseQuote | null;
+          pendingMethods: Method[];
           issued: boolean;
           paid: boolean;
           payments: number;
@@ -397,6 +398,7 @@ export async function orders(account: string, order?: string) {
         }
     >(
       `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
+ ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -628,8 +630,10 @@ export async function startAttempt(
       return null;
     if (
       !previous &&
-      attempts.some(
-        (a) => a.connection === "prodamus" || connection === "prodamus",
+      !canResume(
+        connection,
+        attempts.map((a) => a.connection),
+        course,
       )
     )
       return null;
