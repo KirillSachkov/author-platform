@@ -717,6 +717,10 @@ body:is(.app, .work) {
     font-size: 13px;
   }
 }
+/* A field of one or two lines still needs room for the bar. */
+textarea {
+  --track: 6px;
+}
 /* The bar of a rounded box stops before its corners. A browser that cannot shape
    the bar gets the thin one. */
 :is(
@@ -759,7 +763,7 @@ body:is(.app, .work) {
       height: 12px;
     }
     &::-webkit-scrollbar-track {
-      margin: 14px;
+      margin: var(--track, 14px);
       background: none;
     }
     &::-webkit-scrollbar-thumb {
