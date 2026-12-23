@@ -151,8 +151,7 @@ function syncRegion(page: Document, selector: string, before: Element) {
 // The sidebar of a course opens at the lesson being read.
 function showLesson() {
   const tree = document.querySelector(".nc-tree");
-  const row =
-    tree?.querySelector('[aria-current="page"]') ?? tree?.querySelector(".now");
+  const row = tree?.querySelector('[aria-current="page"]');
   // Another chapter may be open in place of the reader's own.
   if (!tree || !row?.getClientRects().length) return;
   const box = tree.getBoundingClientRect();

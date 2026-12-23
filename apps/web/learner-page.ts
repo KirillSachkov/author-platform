@@ -282,17 +282,10 @@ export function programmePage(view: ProgrammeView) {
     section: "courses",
     bars: preview,
     menu: cabinet ? menu : [],
-    panelCourse: coursePanel(course, {
-      ...(previewing
-        ? { route: `/author/courses/${course.id}?preview=1` }
-        : {}),
-      tree: {
-        route: (m) =>
-          (previewing ? "/author" : "") +
-          (m.route ?? `/courses/${course.id}/lessons/${m.id}`) +
-          (previewing ? "?preview=1" : ""),
-      },
-    }),
+    panelCourse: coursePanel(
+      course,
+      previewing ? { route: `/author/courses/${course.id}?preview=1` } : {},
+    ),
     body: (sectionTabs) =>
       `<div class="page cpage course-page"><div class="course-body"${tab === "programme" ? " data-programme" : ""}>${sections(sectionTabs)}${content}</div></div>`,
     scripts: course.full && !previewing ? ["/community.js"] : [],

@@ -214,7 +214,7 @@ export interface CabinetPage {
     pct: number;
     text: string;
     cover?: string;
-    // The whole programme for the sidebar that a course has of its own.
+    // The chapter being read, only beside a lesson.
     tree?: string;
   };
   screen?: "page" | "lesson" | "solo" | "immersive";
@@ -244,8 +244,8 @@ export function cabinetPage(page: CabinetPage) {
   // Inside a course the sidebar belongs to the course, not to the site.
   const course = page.panelCourse;
   const courseSide =
-    course?.tree && !page.profile && !publicPage
-      ? `<a class="nc-course" href="${h(course.route)}"><span class="nc-thumb">${cover(course.cover ?? "first")}</span><b>${h(course.title)}</b><span class="chp" data-live="side-course">${progressBar(course.pct)}<span class="mono">${h(course.text)}</span></span></a>${menuHtml}${course.tree}`
+    course && !page.profile && !publicPage
+      ? `<a class="nc-course" href="${h(course.route)}"><span class="nc-thumb">${cover(course.cover ?? "first")}</span><b>${h(course.title)}</b><span class="chp" data-live="side-course">${progressBar(course.pct)}<span class="mono">${h(course.text)}</span></span></a>${menuHtml}${course.tree ?? ""}`
       : "";
   const context = panel + menuHtml;
   const cls = [
