@@ -1,5 +1,5 @@
 import { lessonHref, type LessonSource } from "./lesson-source.js";
-import { recordingFor } from "./linked-recording.js";
+import { materialKind, recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -170,7 +170,7 @@ export function materialCard(
 ) {
   const href = card.route && lessonHref(card.route, source);
   const { fact } = card;
-  const kind = fact?.kind ?? "text";
+  const kind = materialKind(card.id, fact);
   const showCourseLinks = !!href && card.courses.length > 1;
   const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
   const open = (cls: string, body: string) => {
@@ -186,7 +186,6 @@ export function materialCard(
     return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;
   };
   const cover = cardArt(card, !!href);
-  const linked = recordingFor(card.id, fact?.publishedAt);
   const progress =
     fact?.position && fact.seconds && kind === "video"
       ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
@@ -204,7 +203,7 @@ export function materialCard(
       cover,
       card.live
         ? "radio"
-        : kind === "video" || linked
+        : kind === "video"
           ? "video"
           : kind === "file"
             ? "clip"

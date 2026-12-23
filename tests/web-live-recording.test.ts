@@ -25,7 +25,9 @@ await test("an imported replay is labelled as a recording instead of reading tim
   });
   const { materialCard, cardLabel, kindLabel } =
     await import("../apps/web/course-cards.js");
-  const { materialKind } = await import("../apps/web/linked-recording.js");
+  const { materialKind, recordedLesson } =
+    await import("../apps/web/linked-recording.js");
+  const { matchesMaterialType } = await import("../apps/web/library-tools.js");
   const card = (revision: string): Parameters<typeof materialCard>[0] => ({
     fact: {
       kind: "text",
@@ -60,6 +62,10 @@ await test("an imported replay is labelled as a recording instead of reading tim
   assert.equal(cardLabel(lesson), "Видео · 04:59");
   assert.equal(kindLabel(lesson), "Видео · 04:59");
   assert.equal(materialKind(undated, lesson.fact), "video");
+  assert.ok(matchesMaterialType(undated, lesson.fact, "video"));
+  assert.ok(!matchesMaterialType(undated, lesson.fact, "text"));
+  assert.ok(recordedLesson(undated));
+  assert.ok(!recordedLesson(id));
   const reading = { ...lesson, id: "00000000-0000-4000-8000-000000000024" };
   assert.equal(cardLabel(reading), "Текст · 10 мин");
   assert.equal(materialKind(reading.id, reading.fact), "text");

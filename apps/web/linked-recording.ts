@@ -33,6 +33,11 @@ export const recordingFor = (id: string, publishedAt?: string | null) =>
     : undefined;
 export const hasRecordingLink = (id: string, publishedAt?: string | null) =>
   !!recordingFor(id, publishedAt);
+// A programme lists lessons without the date of their publication.
+export const recordedLesson = (id: string) =>
+  Object.values(links).some(
+    (link) => link.material === id && !link.publishedAt,
+  );
 // What a reader gets first: a text lesson with a linked recording is a video.
 export const materialKind = (
   id: string,

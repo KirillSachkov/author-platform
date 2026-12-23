@@ -1,4 +1,4 @@
-import { hasRecordingLink } from "./linked-recording.js";
+import { materialKind } from "./linked-recording.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -22,8 +22,7 @@ export function matchesMaterialType(
   return (
     !type ||
     !materialTypes.some(([key]) => key === type) ||
-    (fact?.kind ?? "text") === type ||
-    (type === "video" && hasRecordingLink(id, fact?.publishedAt))
+    materialKind(id, fact) === type
   );
 }
 export function libraryTools(
