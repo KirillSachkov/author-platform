@@ -6,9 +6,9 @@ import type { Server } from "node:http";
 // no new ones and leave.
 export function drainOnStop(server: Server) {
   process.once("SIGTERM", () => {
+    // A connection its client keeps open after the last answer would hold the process.
+    server.keepAliveTimeout = 1;
     server.close();
-    // A connection kept open by its client after the last answer would hold the process.
-    setInterval(() => server.closeIdleConnections(), 100).unref();
     setTimeout(() => process.exit(0), 8000).unref();
   });
 }

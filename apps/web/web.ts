@@ -493,8 +493,8 @@ const port = Number(process.env.PORT ?? 8080);
 if (!process.env.SCENARIO_CHILD) {
   // Answer the requests already taken and leave before Docker kills the process.
   process.once("SIGTERM", () => {
+    webServer.keepAliveTimeout = 1;
     webServer.close();
-    setInterval(() => webServer.closeIdleConnections(), 100).unref();
     setTimeout(() => process.exit(0), 8000).unref();
   });
   webServer.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {

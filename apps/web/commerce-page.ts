@@ -799,7 +799,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             : { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
-      signal: AbortSignal.timeout(body === undefined ? 10000 : 30000),
+      // A checkout may wait for its turn and then for the bank.
+      signal: AbortSignal.timeout(body === undefined ? 10000 : 45000),
       redirect: "error",
     });
     const answer = await r.text();
