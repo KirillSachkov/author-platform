@@ -1,4 +1,5 @@
 import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
+import { randomUUID } from "node:crypto";
 import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
@@ -46,6 +47,7 @@ import { z } from "zod";
 import {
   methods,
   recurringClub,
+  renewsAutomatically,
   paymentStatus,
   subscriptionView,
   offerInput,
@@ -147,9 +149,44 @@ const fail = (status: number) =>
     { error: status === 401 ? "sign_in_required" : "request_rejected" },
     { status },
   );
+async function publishClubOffer(
+  author: string,
+  command: z.infer<typeof tariffCommand>,
+  names?: { title: string; membership: string },
+) {
+  const { id, months, amount, recurring, discount } = command;
+  const input = offerInput.safeParse({
+    title:
+      names?.title ??
+      (months === null
+        ? "Бессрочное членство в клубе"
+        : months === 1
+          ? "Клуб на месяц"
+          : `Клуб на ${months} месяцев`),
+    amount,
+    parts: [
+      {
+        kind: "club",
+        id: clubId,
+        title: names?.membership ?? "Членство в клубе",
+        days: null,
+        months,
+        recurring,
+        discount,
+      },
+      ...clubCommunityParts(),
+    ],
+  });
+  if (!input.success) return fail(400);
+  return (await publishTariff(author, command, input.data))
+    ? Response.json({ id })
+    : fail(409);
+}
+
 export async function handleCommerce(
   req: Request,
   resolveSource: (tag: string) => Promise<string | null>,
+  checkCourses: db.CheckCourses,
 ) {
   const path = new URL(req.url).pathname;
   const callback =
@@ -232,32 +269,7 @@ export async function handleCommerce(
     if (actor instanceof Response) return actor;
     const parsed = tariffCommand.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
-    const { id, months, amount, recurring, discount } = parsed.data;
-    const input = offerInput.safeParse({
-      title:
-        months === null
-          ? "Бессрочное членство в клубе"
-          : months === 1
-            ? "Клуб на месяц"
-            : `Клуб на ${months} месяцев`,
-      amount,
-      parts: [
-        {
-          kind: "club",
-          id: clubId,
-          title: "Членство в клубе",
-          days: null,
-          months,
-          recurring,
-          discount,
-        },
-        ...clubCommunityParts(),
-      ],
-    });
-    if (!input.success) return fail(400);
-    return (await publishTariff(actor.accountId, parsed.data, input.data))
-      ? Response.json({ id })
-      : fail(409);
+    return publishClubOffer(actor.accountId, parsed.data);
   }
   if (route === "course-sales") {
     const auth = await authorizeAuthor(req.headers);
@@ -651,10 +663,19 @@ export async function handleCommerce(
     const b = offerInput.safeParse(body);
     if (!b.success) return fail(400);
     const club = b.data.parts.find((p) => p.kind === "club");
-    if (club) b.data.parts = [club, ...clubCommunityParts()];
-    return offerInput.safeParse(b.data).success
-      ? Response.json(await db.publishOffer(b.data))
-      : fail(400);
+    if (!club) return Response.json(await db.publishStandaloneOffer(b.data));
+    return publishClubOffer(
+      account.accountId,
+      {
+        id: randomUUID(),
+        months: club.months,
+        amount: b.data.amount,
+        recurring: renewsAutomatically(club),
+        discount: club.discount,
+        notify: false,
+      },
+      { title: b.data.title, membership: club.title },
+    );
   }
   if (route === "orders") {
     const b = z
@@ -714,6 +735,7 @@ export async function handleCommerce(
       b.data.order,
       account.accountId,
       b.data.connection,
+      checkCourses,
       b.data.consent,
       b.data.purchaseAcceptance,
       b.data.lifetimePurchase,
@@ -735,6 +757,7 @@ export async function handleCommerce(
     const result = await db.initializeCheckout(
       start.attempt,
       () => initialize(start.attempt),
+      checkCourses,
       b.data.lifetimePurchase,
     );
     return result

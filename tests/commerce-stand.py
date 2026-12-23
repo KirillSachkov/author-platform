@@ -1,6 +1,6 @@
 """One-time purchase through the public site on an isolated PostgreSQL stand."""
 from bank_server import start_bank
-from cabinet_fixture import publish_test_offer, accepted_purchase
+from cabinet_fixture import publish_sample_course, publish_test_offer, accepted_purchase
 from identity_fixture import account, expect, web
 from urllib.request import urlopen
 
@@ -65,7 +65,7 @@ cid=course("create",title="Основы композиции")["id"]
 mid=course("addLesson",courseId=cid,version=1,title="Ритм",text="Упражнение",publish=True)["materialId"]
 course("publishProgramme",courseId=cid,version=2)
 part=dict(kind="course",title="Основы композиции",id=cid,days=None)
-group=dict(kind="community",title="Практикум",id=str(uuid4()),days=30)
+group=dict(kind="community",title="Практикум",id="00000000-0000-4000-8000-000000000039",days=30)
 conditions=dict(title="Курс с практикумом",amount=36000,parts=[part,group])
 large_title="界"*200
 large=call("offers",dict(title=large_title,amount=100,parts=[
@@ -182,7 +182,7 @@ assert destination()["openCourse"]==cid and not destination().get("groupSupport"
 expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),buyer)
 expect(409,"commerce/attempts",attempt("test",stale),buyer)
 # The union of an active course and another tab's pending course covers a two-course offer.
-extra={**part,"id":course("create",title="Цвет")["id"]}
+extra={**part,"id":publish_sample_course(author, "Цвет")}
 extra_offer=publish_test_offer({**conditions,"parts":[extra]},author)["id"]
 mixed_offer=publish_test_offer({**conditions,"parts":[part,extra]},author)["id"]
 extra_order,mixed_order=str(uuid4()),str(uuid4())

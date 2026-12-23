@@ -2,6 +2,7 @@
 
 from secrets import randbelow
 
+from cabinet_fixture import publish_sample_course
 from identity_fixture import account, expect, output, sql
 from support_bank_fixture import (
     attempt, checkout, container, notify, order_row, purchase, setup, wait,
@@ -114,7 +115,7 @@ def verify():
     assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=shared_url))==(200,"OK")
     rows=[r for r in detail(first["order"])["receipts"] if r["url"]==shared_url]
     assert {r["documentId"]:r["status"] for r in rows}=={None:"issued","shared-a":"unavailable","shared-b":"unavailable"}
-    extra = course("create", title="Отдельный курс")["id"]
+    extra = publish_sample_course(author, "Отдельный курс")
     independent = purchase(author, buyer, course_id, 37002, additional_course=extra)
     assert refund(first)["status"] == "confirmed"
     assert refund(first)["status"] == "confirmed"

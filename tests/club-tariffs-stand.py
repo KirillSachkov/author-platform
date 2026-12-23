@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from offer_admission import check_delivery, check_tariff
 from club_terms_fixture import configure_club, agree, agreed_change
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from support_bank_fixture import checkout as course_checkout, container, setup, notify, wait, attempt as start_payment
@@ -280,6 +281,10 @@ output(*role, "grant", data=email)
 try:
     configure_club(author)
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
+    _, visitor = account()
+    check_delivery(author, visitor)
+    check_tariff(author, visitor)
+    checks.append("Курс без опубликованного урока и неизвестная группа не дошли до банка. Обе команды смены тарифа закрыли старую ссылку.")
     buyer_email, buyer = account()
     half = plan(6, 47000, 2)
     expect(403, path, half, buyer)

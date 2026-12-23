@@ -24,6 +24,7 @@ import {
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
+  coursesReady,
   courseUsages,
   publicationTopics,
   publicationCourses,
@@ -62,7 +63,7 @@ const delegation = toNodeHandler((request: Request) =>
   handleDelegation(request, dispatchAuthorCall),
 );
 const commerce = toNodeHandler((request: Request) =>
-  handleCommerce(request, knownSource),
+  handleCommerce(request, knownSource, coursesReady),
 );
 const support = toNodeHandler((request: Request) =>
   handleSupport(request, supportMaterials),

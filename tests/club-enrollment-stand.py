@@ -112,12 +112,13 @@ def launch_locked(buyer, draft):
     oid = str(uuid4())
     script = """
         import {readFileSync} from "node:fs";
+        import {coursesReady} from "./dist/apps/server/modules/catalogue/index.js";
         import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
         const {cookie, offer, payment, id} = JSON.parse(readFileSync(0,'utf-8'));
         const request=(url,body)=>handleCommerce(new Request('http://localhost/api/v1/commerce/'+url,{
             headers:{cookie,'content-type':'application/json'},
             method:body?'POST':'GET', body:JSON.stringify(body)
-        }), async()=>null);
+        }), async()=>null,coursesReady);
         const listing=await (await request('offers/'+offer)).json();
         const order=await request('orders',{id,offer});
         const attempt=await request('attempts',payment);

@@ -1,5 +1,5 @@
 """Exercise admission, rights expiry and provider failures on an isolated, controlled stand."""
-from cabinet_fixture import publish_test_offer
+from cabinet_fixture import publish_sample_course, publish_test_offer
 from pathlib import Path
 import time
 import json
@@ -178,7 +178,7 @@ try:
     old = expect(200, "support", dict(action="read", id=order), support_owner)[1]["payments"][0]
     full_refund({"reference": old["externalId"]})
     both = paid_bundle([course_part, channel_part, group_part], 37311)
-    extra = expect(200, "courses", dict(action="create", title="Второй курс"), support_owner)[1]["id"]
+    extra = publish_sample_course(support_owner, "Второй курс")
     channel_only = paid_bundle([course_part, {**course_part, "id": extra}, channel_part], 37312)
     patch(members={group+":"+str(user):"left",channel+":"+str(user):"left"},events=[])
     assert rows() == ["outside", "outside"]
