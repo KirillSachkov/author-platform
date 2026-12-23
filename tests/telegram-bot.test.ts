@@ -129,6 +129,78 @@ await test("a private sign-in prompt names the site and action without a number 
   assert.doesNotMatch(caption, /подтверди почту/);
 });
 
+await test("the chat names the browser that asks for access and lets the person take it back", async () => {
+  const { delivery } = await import("../apps/telegram/delivery.js");
+  const attemptId = "533493d4-9708-4cf8-8026-080b395010ba";
+  const read = (reply: Parameters<typeof delivery>[1]) => {
+    const { body } = delivery("123", reply);
+    assert.ok(typeof body === "string");
+    return body;
+  };
+  assert.match(
+    read({
+      kind: "prompt",
+      purpose: "login",
+      attemptId,
+      device: "Chrome, Windows",
+    }),
+    /Chrome, Windows.*получит доступ/,
+  );
+  const approved = { kind: "message", text: "Подтверждено." } as const;
+  const undo = read({
+    ...approved,
+    device: "Safari, iPhone",
+    revoke: attemptId,
+  });
+  assert.match(undo, /Safari, iPhone/);
+  assert.match(undo, /"text":"Это не я","callback_data":"revoke:533493d4/);
+  assert.doesNotMatch(read(approved), /Это не я/);
+  assert.deepEqual(
+    readUpdate({
+      update_id: 46,
+      callback_query: {
+        id: "callback",
+        message: { chat: message.chat },
+        from: message.from,
+        data: "revoke:" + attemptId,
+      },
+    }),
+    { updateId: 46, telegramId: "123", action: "revoke", attemptId },
+  );
+});
+
+await test("a browser is named in words the person knows", async () => {
+  const { deviceName } =
+    await import("../apps/server/modules/identity/device.js");
+  const webkit = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0";
+  for (const [agent, name] of [
+    [
+      `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) ${webkit} Version/18.5 Mobile/15E148 Safari/604.1`,
+      "Safari, iPhone",
+    ],
+    [
+      `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${webkit} Version/18.5 Safari/605.1.15`,
+      "Safari, Mac или iPad",
+    ],
+    [
+      `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${chrome} Safari/537.36`,
+      "Chrome, Mac",
+    ],
+    [
+      `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} YaBrowser/25.8.0.0 Safari/537.36`,
+      "Яндекс Браузер, Windows",
+    ],
+    [
+      `Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`,
+      "Chrome, Android",
+    ],
+    ["<b>Мой банк</b>", null],
+    [null, null],
+  ] as const)
+    assert.equal(deviceName(agent), name);
+});
+
 await test("the private chat identifies the contact change being confirmed", async () => {
   const { botReply } = await import("../packages/contracts/telegram.js");
   const { delivery } = await import("../apps/telegram/delivery.js");

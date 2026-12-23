@@ -24,6 +24,7 @@ async function internal(
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      "X-Telegram-Sign-In-Device": "1",
       ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
@@ -147,6 +148,10 @@ export function delivery(
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
             (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
+            (reply.device ? " Запрос из браузера: " + reply.device + "." : "") +
+            (reply.purpose === "login"
+              ? " Этот браузер получит доступ к твоему кабинету."
+              : "") +
             " Если это не ты, нажми «Отменить».",
           reply_markup: {
             inline_keyboard: [
@@ -164,7 +169,25 @@ export function delivery(
           chat_id: chat,
           text:
             reply.text +
-            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : ""),
+            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : "") +
+            ("revoke" in reply && reply.revoke
+              ? (reply.device ? " Браузер: " + reply.device + "." : "") +
+                " Если запрос начал не ты, нажми «Это не я»."
+              : ""),
+          ...("revoke" in reply && reply.revoke
+            ? {
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "Это не я",
+                        callback_data: "revoke:" + reply.revoke,
+                      },
+                    ],
+                  ],
+                },
+              }
+            : {}),
           ...("platform" in reply && cabinet
             ? {
                 reply_markup: {

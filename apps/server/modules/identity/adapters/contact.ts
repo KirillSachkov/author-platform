@@ -66,7 +66,7 @@ async function challenge(
     const proof = await beginTelegram(
       stage === "current" ? "change-current" : "change-next",
       row.account_id,
-      undefined,
+      {},
       db,
     );
     attempt = proof.attemptId;

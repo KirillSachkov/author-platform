@@ -8,6 +8,7 @@ import {
   type TelegramEvent,
   type TelegramProof,
 } from "../../../../../packages/contracts/telegram.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { database, identityConnection as connection } from "./database.js";
 
 export const botIdentity = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
@@ -80,7 +81,10 @@ export function contactBotDestination(id: string) {
 export async function beginTelegram(
   purpose: Attempt["purpose"],
   accountId: string | null,
-  email?: string,
+  {
+    email,
+    device,
+  }: { email?: string | undefined; device?: string | null } = {},
   db: Pick<typeof database, "query"> = database,
 ) {
   const attemptId = randomUUID(),
@@ -89,11 +93,13 @@ export async function beginTelegram(
       ? contactStartToken(attemptId)
       : randomBytes(24).toString("base64url");
   await db.query(
-    "DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'",
+    // «Это не я» must work for as long as a session lives, which is seven days.
+    `DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'
+     AND (state<>'consumed' OR expires < now() - interval '8 days')`,
   );
   await db.query(
-    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version,identify_by_bot)
-     SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0),$8
+    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version,identify_by_bot,device)
+     SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0),$8,$9
      FROM (VALUES (1)) AS request(n) LEFT JOIN identity."user" u
      ON u.id=$3 OR ($3 IS NULL AND u."emailVerified" AND u.email=$7)`,
     [
@@ -105,6 +111,7 @@ export async function beginTelegram(
       digest(token),
       email ?? null,
       purpose === "login" && email === undefined,
+      device ?? null,
     ],
   );
   return {
@@ -123,13 +130,119 @@ const welcome: BotReply = {
   text: "Здесь можно подтвердить вход в личный кабинет. Открой сайт, выбери «Войти через Telegram» и подтверди вход здесь, если начал его сам.",
 };
 
+const approval = "Подтверждено. Вернись в исходную вкладку.";
+
+export type CloseAgents = (
+  query: TransactionQuery,
+  account: string,
+  since: Date,
+) => Promise<void>;
+// Somebody talked the holder of this chat into confirming a stranger's request. Close every
+// session of the cabinet, and separate the chat from a cabinet that is not theirs.
+async function revokeApproval(
+  db: TelegramTransaction,
+  event: { attemptId: string; telegramId: string },
+  closeAgents?: CloseAgents,
+): Promise<BotReply> {
+  const found = await query<Attempt & { started: Date }>(
+    db,
+    `SELECT *, expires - interval '5 minutes' AS started FROM identity.telegram_attempt
+     WHERE id=$1 AND bot=$2 AND telegram_id=$3 AND purpose IN ('login','link')
+       AND state IN ('approved','consumed') FOR UPDATE`,
+    [event.attemptId, botIdentity(), event.telegramId],
+  );
+  const row = found.rows[0];
+  if (!row) return { kind: "message", text: "Эта кнопка уже не действует." };
+  await query(
+    db,
+    "UPDATE identity.telegram_attempt SET state='cancelled' WHERE id=$1",
+    [row.id],
+  );
+  const account = row.account_id;
+  if (row.state === "approved" || !account)
+    return {
+      kind: "message",
+      text: "Запрос отменён. Доступ никто не получил.",
+    };
+  const owner = await query<{ reachable: boolean }>(
+    db,
+    'SELECT "emailVerified" AS reachable FROM identity."user" WHERE id=$1 FOR UPDATE',
+    [account],
+  );
+  // The contact may have moved to another cabinet since then. That one is not touched.
+  if (!(await matchesLink(db, account, event.telegramId)))
+    return { kind: "message", text: "Эта кнопка уже не действует." };
+  // Never take the last way to sign in from a cabinet.
+  const unlink = row.purpose === "link" && owner.rows[0]?.reachable;
+  if (unlink) {
+    await query(
+      db,
+      `WITH unlinked AS (
+         DELETE FROM identity.telegram_link WHERE account_id=$1 AND bot=$2 RETURNING account_id,bot,telegram_id
+       )
+       INSERT INTO identity.membership_reconciliation(change_id,account_id,bot,previous_telegram)
+         SELECT gen_random_uuid(),account_id,bot,telegram_id FROM unlinked`,
+      [account, botIdentity()],
+    );
+    await query(
+      db,
+      'UPDATE identity."user" SET contact_version=contact_version+1 WHERE id=$1',
+      [account],
+    );
+  }
+  await query(db, 'DELETE FROM identity.session WHERE "userId"=$1', [account]);
+  if (row.purpose === "login")
+    await closeAgents?.(
+      async (sql, args) => (await query(db, sql, args)) as never,
+      account,
+      row.started,
+    );
+  return {
+    kind: "message",
+    text: unlink
+      ? "Готово. Telegram отвязан от этого кабинета."
+      : "Готово. Мы закрыли кабинет на всех устройствах. Чтобы открыть его, войди на сайт заново.",
+  };
+}
+
+// The stored answer keeps its first shape, so a bot of the previous release can repeat it.
+async function describe(
+  db: TelegramTransaction,
+  event: TelegramEvent,
+  reply: BotReply,
+): Promise<BotReply> {
+  const attemptId =
+    reply.kind === "prompt"
+      ? reply.attemptId
+      : event.action === "approve" &&
+          reply.kind === "message" &&
+          reply.text === approval
+        ? event.attemptId
+        : undefined;
+  if (!attemptId) return reply;
+  const found = await query<{ device: string | null; purpose: string }>(
+    db,
+    "SELECT device,purpose FROM identity.telegram_attempt WHERE id=$1",
+    [attemptId],
+  );
+  const row = found.rows[0];
+  if (!row) return reply;
+  const device = row.device ? { device: row.device } : {};
+  if (reply.kind === "prompt") return { ...reply, ...device };
+  return reply.kind !== "message" || row.purpose.startsWith("change-")
+    ? reply
+    : { ...reply, ...device, revoke: attemptId };
+}
+
 async function decide(
   db: TelegramTransaction,
   event: TelegramEvent,
   supportsChanges: boolean,
+  closeAgents?: CloseAgents,
 ): Promise<BotReply> {
   // Keep the existing private-chat event name for older bot processes.
   if (event.action === "material") return welcome;
+  if (event.action === "revoke") return revokeApproval(db, event, closeAgents);
   const lookup =
     event.action === "start"
       ? await query<Attempt>(
@@ -192,9 +305,7 @@ async function decide(
   ]);
   return {
     kind: "message",
-    text: approved
-      ? "Подтверждено. Вернись в исходную вкладку."
-      : "Запрос отменён.",
+    text: approved ? approval : "Запрос отменён.",
   };
 }
 const updateBot: BotReply = {
@@ -203,8 +314,11 @@ const updateBot: BotReply = {
 };
 export async function receiveTelegram(
   event: TelegramEvent,
-  supportsChanges: boolean,
+  supports: { changes: boolean; device: boolean },
+  closeAgents?: CloseAgents,
 ) {
+  const answer = (db: TelegramTransaction, reply: BotReply) =>
+    supports.device ? describe(db, event, reply) : reply;
   return connection.transaction().execute(async (db) => {
     await query(
       db,
@@ -238,19 +352,19 @@ export async function receiveTelegram(
         );
         return welcome;
       }
-      return !supportsChanges &&
+      return !supports.changes &&
         reply.kind === "prompt" &&
         reply.purpose.startsWith("change-")
         ? updateBot
-        : reply;
+        : answer(db, reply);
     }
-    const reply = await decide(db, event, supportsChanges);
+    const reply = await decide(db, event, supports.changes, closeAgents);
     await query(
       db,
       "UPDATE identity.telegram_receipt SET reply=$3 WHERE bot=$1 AND update_id=$2",
       [botIdentity(), event.updateId, JSON.stringify(reply)],
     );
-    return reply;
+    return answer(db, reply);
   });
 }
 async function matchesLink(

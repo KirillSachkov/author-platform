@@ -49,19 +49,28 @@ export const telegramEvent = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     ...updateFields,
-    action: z.enum(["approve", "deny"]),
+    // Revoke closes the access that this sender approved for somebody else.
+    action: z.enum(["approve", "deny", "revoke"]),
     attemptId: z.uuid(),
   }),
 ]);
 export type TelegramEvent = z.infer<typeof telegramEvent>;
+const device = z.string().min(1).max(60).optional();
 export const botReply = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("material") }),
   z.strictObject({
     kind: z.literal("prompt"),
     purpose: z.enum(["login", "link", "change-current", "change-next"]),
     attemptId: z.uuid(),
+    device,
   }),
-  z.strictObject({ kind: z.literal("message"), text: z.string() }),
+  z.strictObject({
+    kind: z.literal("message"),
+    text: z.string(),
+    device,
+    // Offer to take this approval back.
+    revoke: z.uuid().optional(),
+  }),
 ]);
 export type BotReply = z.infer<typeof botReply>;
 

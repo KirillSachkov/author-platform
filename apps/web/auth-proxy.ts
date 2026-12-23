@@ -197,6 +197,12 @@ export async function proxyAccountApi(
       }
       headers.set("Content-Type", "application/json");
     }
+    // The bot names this browser to the person who confirms the request.
+    if (
+      request.url === `${telegramPrefix}begin` &&
+      request.headers["user-agent"]
+    )
+      headers.set("User-Agent", request.headers["user-agent"].slice(0, 512));
 
     if (
       request.url === localRolePath &&

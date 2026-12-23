@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 
@@ -82,6 +83,22 @@ export async function revokeProfile(
     [account, endpoint.installation, endpoint.environment, connectionId],
   );
   return result.rowCount === 1;
+}
+// A stranger in the cabinet could have left an agent connection behind.
+export async function revokeProfilesSince(
+  query: TransactionQuery,
+  account: string,
+  since: Date,
+) {
+  await query(
+    `WITH revoked AS (
+     UPDATE delegation_profiles SET revoked_at=clock_timestamp()
+     WHERE account_id=$1 AND created_at>=$2 AND revoked_at IS NULL
+     RETURNING connection_id,installation,environment)
+     INSERT INTO delegation_history(account_id,connection_id,installation,environment,tool,action,status)
+     SELECT $1,connection_id,installation::text,environment,'settings','revoke',200 FROM revoked`,
+    [account, since],
+  );
 }
 export async function profileByFingerprint(
   endpoint: Installation,
