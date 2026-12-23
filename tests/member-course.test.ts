@@ -96,6 +96,23 @@ await test("the author can resume a course sale and choose lifetime purchase per
   assert.match(html, /Разрешить покупку навсегда/);
 });
 
+await test("offers identify one community regardless of UUID case", () => {
+  const id = "abc123de-3456-4567-89ab-cdef12345678";
+  const group = {
+    kind: "community",
+    title: "Группа",
+    id: id.toUpperCase(),
+    days: null,
+  };
+  const input = { title: "Группа", amount: 1000, parts: [group] };
+  assert.equal(offerInput.parse(input).parts[0]?.id, id);
+  assert.equal(
+    offerInput.safeParse({ ...input, parts: [group, { ...group, id }] })
+      .success,
+    false,
+  );
+});
+
 await test("new course offers default to lifetime and the group inherits the course term", () => {
   const course = { kind: "course", title: "Ритм", id: randomUUID() };
   const group = { kind: "community", title: "Группа", id: randomUUID() };

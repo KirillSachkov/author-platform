@@ -245,6 +245,44 @@ await test("payment return opens one issued course and keeps its order in purcha
   assert.equal((await load()).status, 200);
 });
 
+await test("historical orders and saved community links open the same target", async (t) => {
+  const id = randomUUID();
+  const group = "abc123de-3456-4567-89ab-cdef12345678";
+  const old = group.toUpperCase();
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/orders?enrollment=1")
+      return json(res, 200, [
+        {
+          id,
+          title: "Клуб рисунка",
+          amount: 100,
+          currency: "RUB",
+          parts: [{ kind: "community", id: old, title: "Группа", days: null }],
+          methods: [],
+          paid: true,
+          issued: true,
+          payments: 1,
+          state: "issued",
+        },
+      ]);
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/orders/" + id)).text();
+  assert.ok(html.includes('href="/communities/' + group + '"'));
+  for (const uuid of [group, old]) {
+    const response = await fetch(web.url + "/communities/" + uuid);
+    assert.equal(response.status, 200);
+    assert.ok(
+      (await response.text()).includes('data-community="target-' + group + '"'),
+    );
+  }
+  assert.equal(
+    (await fetch(web.url + "/communities/" + "-".repeat(36))).status,
+    404,
+  );
+});
+
 await test("a bank return without a session offers sign-in for the same order", async (t) => {
   const id = randomUUID();
   const web = await startWebFixture((_req, res) => json(res, 401, {}));

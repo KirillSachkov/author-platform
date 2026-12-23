@@ -1,3 +1,4 @@
+import { guideSource, lessonHref } from "./lesson-source.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   readerGuide,
@@ -49,7 +50,7 @@ export function stepRoute(
   if (step.kind === "collection") return "/club/collections/" + step.id;
   if (step.kind !== "material") return step.route;
   const route = course ? step.route : "/lessons/" + step.id;
-  return `${route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : fromKnowledge ? "&from=" + encodeURIComponent("/club/navigation?from=knowledge") : ""}`;
+  return lessonHref(route, guideSource(guide, course, fromKnowledge));
 }
 const marks: Record<TargetCard["kind"], string> = {
   material: `<span class="ic ic-mut">${icon("doc", 18)}</span>`,

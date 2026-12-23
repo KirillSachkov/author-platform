@@ -1,3 +1,4 @@
+import { listSource } from "./lesson-source.js";
 import { libraryTools, matchesMaterialType } from "./library-tools.js";
 import { cabinetPage, clock } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -156,7 +157,7 @@ export interface ProgrammeView {
   tab?: "programme" | "materials" | "lives";
   query?: string;
   topic?: string;
-  filters?: URLSearchParams;
+  url?: URL;
   lives?: { count: number; body: string; items?: LiveItem[] };
   guide?: boolean;
 }
@@ -178,7 +179,7 @@ export function courseMaterials(view: ProgrammeView) {
           t.toLocaleLowerCase("ru").includes(query.toLocaleLowerCase("ru")),
         )),
   );
-  const params = new URLSearchParams(view.filters);
+  const params = new URLSearchParams(view.url?.searchParams);
   const type = params.get("type");
   const state = params.get("state");
   const key = params.get("order");
@@ -203,17 +204,7 @@ export function courseMaterials(view: ProgrammeView) {
           : null;
   if (sortValue)
     found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
-  const source = new URLSearchParams(params);
-  for (const key of ["fragment", "demoStarted"]) source.delete(key);
-  const destination = (lesson: Lesson) => {
-    const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
-    const url = new URL(route, "http://localhost");
-    url.searchParams.set(
-      "from",
-      "/courses/" + course.id + "?" + source.toString(),
-    );
-    return url.pathname + url.search + url.hash;
-  };
+  const source = view.url ? listSource(view.url, course.id) : null;
   const cards = found
     .map((m) =>
       materialCard(
@@ -233,8 +224,7 @@ export function courseMaterials(view: ProgrammeView) {
           received: [],
           repeat: null,
         },
-        destination(m),
-        { bookmark: false },
+        { source, bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
         h(lessonPlace(course, m.id, false)),
