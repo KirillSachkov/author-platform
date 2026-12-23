@@ -25,6 +25,7 @@ import {
   resolveAccount,
   supportContacts,
 } from "../identity/index.js";
+import { revokeProfilesSince } from "./adapters/database.js";
 import {
   assignedAgent,
   localAgent,
@@ -142,4 +143,13 @@ export async function delegationActive(account: string, connectionId: string) {
   return (
     (await connectionActive(account, connectionId)) && (await isAuthor(account))
   );
+}
+
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+export function revokeAgentsSince(
+  query: TransactionQuery,
+  account: string,
+  since: Date,
+) {
+  return revokeProfilesSince(query, account, since);
 }

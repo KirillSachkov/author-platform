@@ -23,10 +23,12 @@ assert status["mailMode"] == "local"
 web = status["url"]
 bot = status["project"] + ("-api-1" if os.getenv("TEST_LIGHT_STAND") == "1" else "-telegram-1")
 db = status["project"] + "-postgres-1"
-def api(path, body=None, session=None):
+def api(path, body=None, session=None, agent=None):
     headers = {"Content-Type": "application/json", "Origin": web}
     if session:
         headers["Cookie"] = session
+    if agent:
+        headers["User-Agent"] = agent
     req = Request(web + "/api/v1/" + path, headers=headers,
                   data=json.dumps(body).encode() if body is not None else None)
     try:
@@ -36,8 +38,8 @@ def api(path, body=None, session=None):
     with response:
         return response.status, response.headers, json.load(response)
 
-def expect(code, path, body=None, session=None):
-    actual, headers, result = api(path, body, session)
+def expect(code, path, body=None, session=None, agent=None):
+    actual, headers, result = api(path, body, session, agent)
     assert actual == code, (path, actual, code, result.get("error"))
     return headers, result
 

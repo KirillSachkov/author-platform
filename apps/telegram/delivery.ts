@@ -11,6 +11,11 @@ import {
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
+class RefusedRequest extends Error {
+  constructor() {
+    super("Telegram application API refused the request");
+  }
+}
 async function internal(
   path: string,
   body: unknown,
@@ -24,6 +29,7 @@ async function internal(
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      "X-Telegram-Sign-In-Device": "1",
       ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
@@ -31,6 +37,7 @@ async function internal(
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
   });
+  if (response.status === 400) throw new RefusedRequest();
   if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
 }
@@ -84,7 +91,22 @@ export async function processUpdate(raw: unknown) {
     return { queued: true as const };
   }
   const identityPath = "/api/v1/auth/internal/telegram";
-  const response = await internal(identityPath, event);
+  let response: Response;
+  try {
+    response = await internal(identityPath, event);
+  } catch (error) {
+    // The previous release of the API does not know this button. Do not repeat it forever.
+    if (event.action !== "revoke" || !(error instanceof RefusedRequest))
+      throw error;
+    return {
+      chat: event.telegramId,
+      reply: {
+        kind: "message" as const,
+        text: "Сейчас не получилось. Открой кабинет на сайте и смени способ входа.",
+      },
+      acknowledge: () => Promise.resolve(),
+    };
+  }
   const reply = botReply.nullable().parse(await response.json());
 
   return reply
@@ -147,6 +169,10 @@ export function delivery(
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
             (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
+            (reply.device ? " Запрос из браузера: " + reply.device + "." : "") +
+            (reply.purpose === "login"
+              ? " Этот браузер получит доступ к твоему кабинету."
+              : "") +
             " Если это не ты, нажми «Отменить».",
           reply_markup: {
             inline_keyboard: [
@@ -164,7 +190,25 @@ export function delivery(
           chat_id: chat,
           text:
             reply.text +
-            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : ""),
+            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : "") +
+            ("revoke" in reply && reply.revoke
+              ? (reply.device ? " Браузер: " + reply.device + "." : "") +
+                " Если запрос начал не ты, нажми «Это не я»."
+              : ""),
+          ...("revoke" in reply && reply.revoke
+            ? {
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "Это не я",
+                        callback_data: "revoke:" + reply.revoke,
+                      },
+                    ],
+                  ],
+                },
+              }
+            : {}),
           ...("platform" in reply && cabinet
             ? {
                 reply_markup: {

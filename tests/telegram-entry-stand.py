@@ -105,6 +105,62 @@ for outcome in ("cancelled", "expired"):
     expect(409, prefix + "complete", proof)
 assert sql("SELECT count(*) FROM identity.telegram_link WHERE telegram_id=:'id'", id=other) == "0"
 
+# Somebody else began this request and talked the holder of the chat into confirming it.
+stolen, token = begin("login", agent="Mozilla/5.0 (Windows NT 10.0) Chrome/140.0.0.0 Safari/537.36")
+assert start(other+1, token)["device"] == "Chrome, Windows"
+reply = decide(other+1, stolen)
+assert reply["revoke"] == stolen["attemptId"] and reply["device"] == "Chrome, Windows"
+stranger = cookie(expect(200, prefix + "complete", stolen)[0])
+owner_id = expect(200, "account", session=stranger)[1]["accountId"]
+agent = """INSERT INTO delegation_profiles(account_id,installation,environment,fingerprint,permissions,created_at)
+           VALUES(:'id',gen_random_uuid(),'test',encode(sha256(:'mark'::bytea),'hex'),'{read}',now()+:'shift'::interval)"""
+sql(agent, id=owner_id, mark="old" + owner_id, shift="-1 hour")
+sql(agent, id=owner_id, mark="new" + owner_id, shift="0")
+decide(other, stolen, "revoke")
+expect(200, "account", session=stranger)
+decide(other+1, stolen, "revoke")
+for opened in (stranger, independent, reopened):
+    expect(401, "account", session=opened)
+assert sql("SELECT count(*) FILTER (WHERE revoked_at IS NULL), count(*) FROM delegation_profiles WHERE account_id=:'id'",
+           id=owner_id) == "1|2"
+assert sql("SELECT count(*) FROM identity.telegram_link WHERE account_id=:'id'", id=owner_id) == "1"
+returned, token = begin("login")
+start(other+1, token)
+decide(other+1, returned)
+session = cookie(expect(200, prefix + "complete", returned)[0])
+# The button works once, so an old message cannot close a later session.
+assert "не действует" in decide(other+1, stolen, "revoke")["text"]
+expect(200, "account", session=session)
+
+# The stranger holds two approvals and has used one. Taking back the other closes both.
+used, held = [begin("login") for _ in range(2)]
+for proof, token in (used, held):
+    start(other+1, token)
+    decide(other+1, proof)
+stranger = cookie(expect(200, prefix + "complete", used[0])[0])
+decide(other+1, held[0], "revoke")
+expect(401, "account", session=stranger)
+expect(409, prefix + "complete", held[0])
+used, held = [begin("login") for _ in range(2)]
+for proof, token in (used, held):
+    start(other+1, token)
+    decide(other+1, proof)
+stranger = cookie(expect(200, prefix + "complete", used[0])[0])
+decide(other+1, used[0], "revoke")
+expect(401, "account", session=stranger)
+expect(409, prefix + "complete", held[0])
+
+# A link opened in somebody's Telegram ties it to a cabinet that is not theirs.
+_, foreign = account()
+tied, token = begin("link", foreign)
+start(other+3, token)
+decide(other+3, tied)
+expect(200, prefix + "complete", tied, foreign)
+assert "отвязан" in decide(other+3, tied, "revoke")["text"]
+expect(401, "account", session=foreign)
+assert sql("SELECT count(*) FROM identity.telegram_link WHERE telegram_id=:'id'", id=other+3) == "0"
+assert sql("SELECT count(*) FROM identity.membership_reconciliation WHERE previous_telegram=:'id'", id=other+3) == "1"
+
 print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
                   "parallelSignIns": 2, "accounts": 1, "email": None,
                   "ordersWithoutContact": 0, "activeSession": "preserved", "deniedOrExpiredCreated": 0,
