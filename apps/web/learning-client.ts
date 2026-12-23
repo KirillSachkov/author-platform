@@ -159,8 +159,16 @@ async function mount(
         playsInline: true,
       },
       ui: { language: "ru" },
-      ...(Object.keys(item).length ? { playlist: [item] } : {}),
+      // The SDK encodes create options into the iframe URL.
+      ...(session.drm ? { playlist: [{ drm: session.drm }] } : {}),
     });
+    if (chapters.length || tracks.length) {
+      try {
+        await player.setPlaylistItemOptions(item);
+      } catch {
+        notify("Не удалось загрузить главы или субтитры плеера.");
+      }
+    }
     if (session.seconds > 0) await player.seekTo(session.seconds);
     const listeners = new AbortController();
     async function startPlayback() {
