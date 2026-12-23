@@ -1950,6 +1950,23 @@ test("studio library excludes demo recordings from the catalogue and search", as
   }
 });
 
+test("studio sessions keep their parts apart when nothing is planned", async t => {
+  const { page, state, go } = await openCourse(t, { lessonCards: true });
+  const recorded = { id: id(601), courseId: null, title: "Разбор", at: "2026-01-01T10:00:00Z",
+    link: "https://example.test/live", version: 1, announced: true, started: true,
+    materials: [id(401)], remind: false };
+  for (const lives of [[recorded], []]) {
+    state.lives = lives;
+    await go("/courses/live");
+    for (const width of [390, 1100]) {
+      await page.setViewportSize({ width, height: 800 });
+      const planned = await page.locator(".emptycard").boundingBox();
+      const next = await page.getByRole("heading", { name: "Записи" }).boundingBox();
+      assert.ok(next.y - planned.y - planned.height >= 24, `${lives.length} at ${width}`);
+    }
+  }
+});
+
 test("mobile studio shows recent courses and keeps author tools in the menu", async t => {
   const additionalCourses = [2, 4, 3].map(day => ({
     id: id(800 + day), title: "Курс " + day, cover: "first", modules: 1, lessons: 4,
