@@ -150,7 +150,8 @@ async function revokeApproval(
     db,
     `SELECT *, expires - interval '5 minutes' AS started FROM identity.telegram_attempt
      WHERE bot=$1 AND telegram_id=$2 AND purpose IN ('login','link')
-       AND state IN ('pending','approved','consumed','conflict') ORDER BY id FOR UPDATE`,
+       AND (state='consumed' OR state IN ('pending','approved','conflict') AND expires>clock_timestamp())
+     ORDER BY id FOR UPDATE`,
     [botIdentity(), event.telegramId],
   );
   const row = found.rows.find(
@@ -204,7 +205,7 @@ async function revokeApproval(
     // Requests of one deception come together. An earlier sign-in is the owner's own.
     const near = found.rows
       .map(({ started }) => started.getTime())
-      .filter((time) => Math.abs(time - row.started.getTime()) < 10 * 60000);
+      .filter((time) => Math.abs(time - row.started.getTime()) < 60 * 60000);
     await closeAgents?.(
       async (sql, args) => (await query(db, sql, args)) as never,
       account,
