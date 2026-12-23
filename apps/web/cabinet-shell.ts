@@ -1,5 +1,5 @@
 import { cover, ring } from "./course-art.js";
-import { rolePanel } from "./local-roles.js";
+import { currentRole, rolePanel } from "./local-roles.js";
 import {
   cabinetView,
   type Cabinet,
@@ -289,7 +289,7 @@ export function cabinetPage(page: CabinetPage) {
   const body =
     typeof page.body === "function" ? page.body(sectionTabs) : page.body;
   const topTabs = typeof page.body === "string" ? sectionTabs : "";
-  const role = !signedIn ? "guest" : cabinet.author ? "author" : "buyer";
+  const role = currentRole(signedIn ? cabinet : null);
   const header = solo
     ? ""
     : `<header class="ghead"><div class="gbrand"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a>${rolePanel(role, "header")}</div><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}${profile}</div></header>`;

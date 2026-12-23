@@ -129,6 +129,7 @@ jobs:
               python3 tests/contact-stand.py > "$out/contact.json"
               python3 tests/student-access-stand.py > "$out/student-access.json"
               python3 tests/local-roles-stand.py
+              python3 tests/local-states-stand.py
               ;;
             bot)
               ./stand up

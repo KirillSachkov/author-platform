@@ -369,7 +369,15 @@ export function materialStatistics(bot: string) {
   return publications.materialStatistics(bot);
 }
 
-import { grantStandLearner as persistStandLearner } from "./adapters/database.js";
+import {
+  grantStandLearner as persistStandLearner,
+  resetStandRights as persistStandRights,
+} from "./adapters/database.js";
+export function resetStandRights(
+  ...args: Parameters<typeof persistStandRights>
+) {
+  return persistStandRights(...args);
+}
 export function grantStandLearner(account: string, courses: string[]) {
   return persistStandLearner(account, courses);
 }

@@ -848,3 +848,13 @@ export function inspectTransferBilling(
 ) {
   return transferCommerce.inspectTransferBilling(...args);
 }
+
+import * as standRecords from "./adapters/stand.js";
+export function standOrder(account: string) {
+  return standRecords.standOrder(account);
+}
+export function resetStandPurchase(
+  ...args: Parameters<typeof standRecords.resetStandPurchase>
+) {
+  return standRecords.resetStandPurchase(...args);
+}
