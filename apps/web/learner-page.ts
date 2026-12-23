@@ -22,6 +22,7 @@ import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import type { LearnerProgramme } from "../../packages/contracts/learning.js";
 import { onboarding } from "./onboarding.js";
+import { materialKind, recordedLesson } from "./linked-recording.js";
 
 type Progress = NonNullable<LearnerProgramme["progress"]>;
 type Lesson = LearnerProgramme["materials"][number];
@@ -64,7 +65,9 @@ export function lessonPlace(
 function typeMark(lesson: Lesson) {
   const fact = lesson.fact;
   if (fact?.files.length) return icon("files", 15, { label: "Есть файлы" });
-  return lesson.video || fact?.kind === "video"
+  return lesson.video ||
+    materialKind(lesson.id, fact) === "video" ||
+    (!fact && recordedLesson(lesson.id))
     ? icon("play", 13, { label: "Видео" })
     : icon("text", 15, { label: "Текст", cls: "lesson-text" });
 }
@@ -198,7 +201,7 @@ export function courseMaterials(view: ProgrammeView) {
     key === "topic"
       ? topicOf
       : key === "type"
-        ? (m: Lesson) => m.fact?.kind ?? "text"
+        ? (m: Lesson) => materialKind(m.id, m.fact)
         : key === "title"
           ? (m: Lesson) => m.title
           : null;

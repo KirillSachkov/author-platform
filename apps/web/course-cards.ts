@@ -1,5 +1,5 @@
 import { lessonHref, type LessonSource } from "./lesson-source.js";
-import { recordingFor } from "./linked-recording.js";
+import { materialKind, recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -110,7 +110,10 @@ export function courseCard(course: CourseCard) {
   return `<a class="ccard" href="${courseRoute(course.id)}"><span class="cover">${artwork("cover-" + course.cover)}</span><span class="cbody"><span class="badges"></span><span class="ctitle">${h(course.title)}${course.updated ? asterisk("обновлён") : ""}</span><span class="mono mutc">${courseMeta(course)}${started ? "" : " · не начат"}</span>${started ? `<span class="prog2"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono${stopped ? " accm" : ""}">${stopped || text}</span></span>` : ""}</span></a>`;
 }
 
-export function kindLabel(fact?: PublicationFact) {
+export function kindLabel({ id, fact }: Pick<KnowledgeCard, "id" | "fact">) {
+  const linked = recordingFor(id, fact?.publishedAt);
+  if (linked && fact?.kind === "text")
+    return "Видео" + (linked.seconds ? " · " + clock(linked.seconds) : "");
   if (fact?.kind === "video")
     return "Видео" + (fact.seconds ? " · " + clock(fact.seconds) : "");
   if (fact?.kind === "file") {
@@ -168,7 +171,7 @@ export function materialCard(
 ) {
   const href = card.route && lessonHref(card.route, source);
   const { fact } = card;
-  const kind = fact?.kind ?? "text";
+  const kind = materialKind(card.id, fact);
   const showCourseLinks = !!href && card.courses.length > 1;
   const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
   const open = (cls: string, body: string) => {
@@ -184,7 +187,6 @@ export function materialCard(
     return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;
   };
   const cover = cardArt(card, !!href);
-  const linked = recordingFor(card.id, fact?.publishedAt);
   const progress =
     fact?.position && fact.seconds && kind === "video"
       ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
@@ -202,7 +204,7 @@ export function materialCard(
       cover,
       card.live
         ? "radio"
-        : kind === "video" || linked
+        : kind === "video"
           ? "video"
           : kind === "file"
             ? "clip"

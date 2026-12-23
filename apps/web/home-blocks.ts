@@ -22,7 +22,7 @@ import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { finishedCurrentProgramme, lessonPlace } from "./learner-page.js";
 import { renderSteps, onboarding } from "./onboarding.js";
-import { recordingFor } from "./linked-recording.js";
+import { materialKind } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
 type Courses = HomeData["cabinet"]["courses"];
@@ -118,8 +118,7 @@ function material(
   received: boolean,
 ) {
   const f = c.fact;
-  const linked = recordingFor(c.id, f?.publishedAt);
-  const video = linked || f?.kind === "video";
+  const video = materialKind(c.id, f) === "video";
   const label = cardLabel(c);
   const img = cardArt(c, !!c.route);
   // An excerpt that only repeats the title says nothing new.

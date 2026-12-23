@@ -1,4 +1,4 @@
-import { recordingIn } from "./linked-recording.js";
+import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
@@ -155,7 +155,7 @@ export function programmeEditor(
         : isDraft(m)
           ? '<span class="badge draft">Есть правки</span>'
           : "";
-    return `<div class="erow" draggable="true" data-id="${p.id}" data-material="${m.id}">${handle(m.title)}<span class="pl" style="width: 34px; height: 34px">${workIcon(m.video ? "video" : "text", 17)}</span><a class="rt" href="${route}"><span class="rtt" style="font-size: 14.5px">${h(m.title)}</span>${p.optional ? '<span class="rts">Дополнительный материал</span>' : ""}</a>${state}${menu(`Действия с уроком «${m.title}»`, `${order}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Вне модулей</option>${modules.join("")}</select></label><label><input type="checkbox" data-optional${p.optional ? " checked" : ""}> Дополнительный материал</label>${m.released === null ? "" : composeLink(courseRow.id, m.title, `${reader}/lessons/${m.id}`)}${remove}`)}</div>`;
+    return `<div class="erow" draggable="true" data-id="${p.id}" data-material="${m.id}">${handle(m.title)}<span class="pl" style="width: 34px; height: 34px">${workIcon(m.video || recordedLesson(m.id) ? "video" : "text", 17)}</span><a class="rt" href="${route}"><span class="rtt" style="font-size: 14.5px">${h(m.title)}</span>${p.optional ? '<span class="rts">Дополнительный материал</span>' : ""}</a>${state}${menu(`Действия с уроком «${m.title}»`, `${order}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Вне модулей</option>${modules.join("")}</select></label><label><input type="checkbox" data-optional${p.optional ? " checked" : ""}> Дополнительный материал</label>${m.released === null ? "" : composeLink(courseRow.id, m.title, `${reader}/lessons/${m.id}`)}${remove}`)}</div>`;
   };
   const cardStyle = 'class="card" style="padding: 10px 14px; margin-top: 10px"';
   let number = 0;

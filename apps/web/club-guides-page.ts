@@ -25,6 +25,7 @@ import {
 } from "./cabinet-shell.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { materialKind } from "./linked-recording.js";
 
 const path = "/api/v1/courses/club/guides";
 type Workspace = z.infer<typeof guideWorkspace>;
@@ -62,18 +63,14 @@ function looks(workspace: Workspace, cards: LibraryCard[]) {
       }
       const card = facts.get(t.id);
       const fact = card?.fact;
+      const kind = materialKind(t.id, fact);
       return [
         key,
         {
-          icon:
-            fact?.kind === "file"
-              ? "clip"
-              : fact?.kind === "video"
-                ? "video"
-                : "text",
+          icon: kind === "file" ? "clip" : kind === "video" ? "video" : "text",
           note: card?.live
             ? "Запись эфира"
-            : `Материал${fact?.kind === "text" && fact.minutes ? ` · ${fact.minutes} мин` : ""}`,
+            : `Материал${kind === "text" && fact?.minutes ? ` · ${fact.minutes} мин` : ""}`,
         },
       ];
     }),

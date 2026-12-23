@@ -235,7 +235,7 @@ export function collectionPage(
           const sub = closed
             ? "Доступ закрыт"
             : card?.fact
-              ? kindLabel(card.fact)
+              ? kindLabel(card)
               : kinds[step.kind];
           const description = `<span class="nstep" aria-hidden="true">${++number}</span><span class="set-copy"><span>${h(step.title)}</span><small>${h(sub)}</small>${step.note && !closed ? `<small>${h(step.note)}</small>` : ""}</span>`;
           const bookmark =

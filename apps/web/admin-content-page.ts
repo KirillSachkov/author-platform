@@ -14,6 +14,7 @@ import { lessonsCount } from "./course-cards.js";
 import { artwork, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { readOffers } from "./admin-sales-page.js";
+import { materialKind } from "./linked-recording.js";
 
 export interface ContentMatch {
   title: string;
@@ -72,7 +73,7 @@ function materialRow(
     ? `${authorCourse(course.id)}/lessons/${id}`
     : match.route;
   const courseNames = courses.map((p) => p.title).join(" · ");
-  const kind = card?.fact?.kind ?? "text";
+  const kind = materialKind(id, card?.fact);
   const symbol = { video: "video", text: "text", file: "clip" }[kind];
   const topic = card?.fact?.topic ?? "";
   const published = card?.fact?.publishedAt

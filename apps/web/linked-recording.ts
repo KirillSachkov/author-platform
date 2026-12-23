@@ -1,6 +1,7 @@
 import { moment } from "./video-time.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { escapeHtml as h } from "./html.js";
 import { icon } from "./graphics.js";
 
@@ -20,15 +21,31 @@ const links = z
   .record(z.uuid(), recording)
   .parse(JSON.parse(process.env.STAND_RECORDING_LINKS || "{}"));
 
-// A card has no block text. Only advertise recordings indexed for this publication.
+// A card has no block text. A link indexed for one publication counts only there,
+// a link without a date belongs to the material itself.
 export const recordingFor = (id: string, publishedAt?: string | null) =>
   publishedAt
     ? Object.values(links).find(
-        (link) => link.material === id && link.publishedAt === publishedAt,
+        (link) =>
+          link.material === id &&
+          (!link.publishedAt || link.publishedAt === publishedAt),
       )
     : undefined;
-export const hasRecordingLink = (id: string, publishedAt?: string | null) =>
+const hasRecordingLink = (id: string, publishedAt?: string | null) =>
   !!recordingFor(id, publishedAt);
+// A programme lists lessons without the date of their publication.
+export const recordedLesson = (id: string) =>
+  Object.values(links).some(
+    (link) => link.material === id && !link.publishedAt,
+  );
+// What a reader gets first: a text lesson with a linked recording is a video.
+export const materialKind = (
+  id: string,
+  fact?: Pick<PublicationFact, "kind" | "publishedAt">,
+) =>
+  fact?.kind !== "file" && hasRecordingLink(id, fact?.publishedAt)
+    ? "video"
+    : (fact?.kind ?? "text");
 export const recordingLesson = (block: string) => links[block]?.material;
 export function matchesRecording(
   material: string,
