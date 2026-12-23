@@ -9,7 +9,7 @@ from controlled_evidence import report_passed
 from club_pending import check_pending_form
 from club_sales_browser import check_sales
 from club_restoration import verify_restoration
-from support_bank_fixture import attempt, container, notify, setup
+from support_bank_fixture import attempt, container, notify, process_purchases, setup
 
 setup()
 email, author = account()
@@ -46,6 +46,26 @@ def order(buyer, offer, status=200):
         "1" if status == 200 else "0"
     )
     return oid
+
+
+def delayed_lifetime(offer):
+    _, buyer = account()
+    first, duplicate = order(buyer, offer), order(buyer, offer)
+    request = agree(buyer, dict(order=duplicate, connection="test"))
+    payment = attempt(buyer, first, 28300, "test")
+    sql("""UPDATE commerce_orders SET parts=parts||jsonb_build_object(
+        'kind','community','title','Группа','days',NULL,'id',gen_random_uuid()) WHERE id=:'o'""",o=first)
+    assert notify(payment)==(200, "OK")
+    sql("""UPDATE commerce_orders SET parts=parts-(-1) WHERE id=:'o';
+        UPDATE commerce_attempts SET recheck_order=false WHERE order_id=:'o'""",o=first)
+    assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'",o=first)=="t"
+    quote = expect(200, "commerce/offers/"+offer+"?plans=2", session=buyer)[1]["offers"][0]
+    assert quote["paymentOrder"] == first and not quote["methods"]
+    expect(409, "commerce/attempts", request, buyer)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=duplicate)=="0"
+    sql("UPDATE commerce_purchases SET issue_after='-infinity' WHERE order_id=:'o'",o=first)
+    process_purchases()
+    assert sql("SELECT issued FROM commerce_purchases WHERE order_id=:'o'",o=first)=="t"
 
 
 def in_club(buyer, offer):
@@ -95,6 +115,7 @@ try:
     )
     quote = expect(200, "commerce/offers/" + lifetime + "?plans=2", session=student)[1]["offers"][0]
     assert quote["methods"] and not {"nextDate", "nextAmount", "clubExpiry"}.intersection(quote)
+    delayed_lifetime(lifetime)
     lifetime_order = order(student, lifetime)
     expect(
         409,

@@ -127,7 +127,13 @@ await test("one knowledge card links to both permitted course placements", async
   assert.equal(html.split('<span class="kc-title">Свет и тень').length, 2);
   for (const course of courses) {
     assert.ok(
-      html.includes('href="/courses/' + course.id + "/lessons/" + id + '"'),
+      html.includes(
+        'href="/courses/' +
+          course.id +
+          "/lessons/" +
+          id +
+          '?from=%2Fcourses%2Flibrary"',
+      ),
     );
     assert.ok(html.includes(course.title));
   }

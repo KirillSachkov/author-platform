@@ -1071,23 +1071,34 @@ test("lesson context keeps the selected library topic after reload", async t => 
   await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
 });
 
-test("library keeps its filters and scroll position and scroll position when returning from a lesson", async (t) => {
+test("the filtered library survives a new tab, next lesson, reload and return", async (t) => {
   const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3500);
-  const url = "/courses/library?duration=unknown&state=unknown";
+  const url = "/courses/library?duration=unknown&state=unknown&q=audio%20recording";
   await go(url);
-  const target = page.locator(`.kc-grid a[href="${path(4)}"]`);
+  const target = page.locator(`.kc-grid a[href^="${path(4)}"]`);
   await page.evaluate(() => document.fonts.ready);
   await page.locator(".view").evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const before = await page.locator(".view").evaluate((el) => el.scrollTop);
   assert.ok(before > 0);
+  // A new tab has no click handler or history from the library.
+  const tab = await page.context().newPage();
+  tab.setDefaultTimeout(3500);
+  await tab.goto(await target.evaluate(a => a.href));
+  const back = ".acts .bk";
+  assert.equal(await tab.locator(back).getAttribute("href"), url);
+  await tab.close();
   await target.click();
   await page.waitForURL((u) => u.pathname === path(4));
   await checkLessonContext(page);
   await page.keyboard.press("Escape");
-  const back = page.locator(".acts .bk");
-  assert.ok((await back.getAttribute("href")).endsWith(url));
-  await back.click();
+  assert.equal(await page.locator(back).getAttribute("href"), url);
+  await page.locator(".acts:not(.end) [data-next]").click();
+  await page.waitForURL((u) => u.pathname === path(5));
+  await page.reload();
+  assert.equal(await page.locator(back).getAttribute("href"), url);
+  await page.locator(back).click();
+  await page.waitForURL(u => u.pathname + u.search === url);
   await target.waitFor();
   await page.waitForFunction((y) => Math.abs(document.querySelector(".view").scrollTop-y) < 2, before, { timeout: 3000 });
 });
@@ -2041,7 +2052,7 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   const before = await place();
   assert.ok(before.some(top => top > 0));
   await list.locator("button").nth(2).click();
-  await page.waitForTimeout(100);
+  await page.waitForFunction(() => document.querySelector(".linked-recording video").currentTime === 120);
   assert.deepEqual(await place(), before);
   // A time in the text plays from its second, also between the parts of the list.
   await page.locator('.prose a[href="#t=95"]').click();

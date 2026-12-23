@@ -12,7 +12,7 @@ from community_purchase import wait
 from pathlib import Path
 from uuid import uuid4
 from club_terms_fixture import configure_club
-from cabinet_fixture import account, accepted_purchase, expect, sql, output, publish_test_offer, revision, status, web
+from cabinet_fixture import publish_sample_course, account, accepted_purchase, expect, sql, output, publish_test_offer, revision, status, web
 
 container = status["project"] + "-api-1"
 profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
@@ -74,7 +74,7 @@ def confirm(url, order):
         with urlopen(Request(web+"/integrations/payments/test",data=body,headers={"X-Payment-Signature":signature,"Content-Type":"application/json"})) as response:
             assert response.read()==b"OK"
     if os.getenv("TEST_LIGHT_STAND")=="1":
-        node("import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()")
+        node("import {processPurchases} from './dist/apps/server/purchases.js'; await processPurchases()")
     wait(lambda:any(o["id"]==order and o["issued"] and o["payments"]==1 for o in expect(200,"commerce/orders",session=member)[1]))
 
 try:
@@ -185,7 +185,7 @@ try:
     assert not expect(200,"courses/club",session=member)[1]["expires"]
     assert expect(200, lesson, session=member)[1]["completed"]
     expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),member)
-    second=course("create",title="Тон")["id"]
+    second=publish_sample_course(author, "Тон")
     extra={**part,"id":second,"title":"Тон"}
     bundle=publish_test_offer(dict(title="Два курса",parts=[part,extra],amount=15000),author)["id"]
     bundle_offer="commerce/offers/"+bundle

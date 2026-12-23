@@ -1,6 +1,6 @@
 """Rebuild two purchases and one refund from the event feed on an owned controlled stand."""
 
-from cabinet_fixture import publish_test_offer
+from cabinet_fixture import publish_sample_course, publish_test_offer
 from datetime import datetime, timezone
 import json
 import os
@@ -825,7 +825,7 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     early_refund = verify_early_refund(owner, buyer, course, token, tail)
     replacement = verify_membership_replacement(other, other_email, other_id, course, token,
                                                 early_refund["cursor"])
-    delayed_course = author("courses", "create", title="Следующий курс")["id"]
+    delayed_course = publish_sample_course(owner, "Следующий курс")
     delayed_offer = publish_test_offer({"title":"Следующий курс", "amount":AMOUNT,
         "parts":[dict(kind="course",id=delayed_course,title="Следующий курс",days=None)]},owner)["id"]
     delayed = verify_delayed_entry(owner, other, other_id, delayed_offer, token)

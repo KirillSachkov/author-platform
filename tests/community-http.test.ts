@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { communitySettings } from "../packages/contracts/community.js";
 import { handleCommunity } from "../apps/server/modules/community/index.js";
 
 await test("only the bot can submit a membership request, and guests cannot read personal steps", async () => {
@@ -80,4 +81,35 @@ await test("the onboarding block names the current step and opens it first", asy
   );
   assert.match(done, /О клубе · ещё 2/);
   assert.match(done, /data-about="closed"/);
+});
+
+await test("configured community IDs match the lower-case UUIDs in buyer rights", () => {
+  const id = "abc123de-3456-4567-89ab-cdef12345678";
+  const config = communitySettings.parse({
+    targets: [
+      {
+        id: id.toUpperCase(),
+        scope: "course",
+        title: "Группа",
+        kind: "group",
+        chat: "-123",
+      },
+    ],
+  });
+  const target = config.targets[0]!;
+  assert.equal(target.id, id);
+  const accepts = (other: string) =>
+    communitySettings.safeParse({
+      targets: [target, { ...target, id: other, chat: "-234", scope: "club" }],
+    }).success;
+  assert.equal(accepts(id.toUpperCase()), false);
+  assert.equal(
+    communitySettings.safeParse({
+      targets: [
+        target,
+        { ...target, id: "abc123de-3456-4567-89ab-cdef12345679" },
+      ],
+    }).success,
+    true,
+  );
 });

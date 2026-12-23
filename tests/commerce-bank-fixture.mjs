@@ -14,6 +14,7 @@ function fiscalDestination(order, action, receipt) {
   );
 }
 const payments = new Map();
+const bindings = new Map();
 const initiators = new Map();
 function observe(id, action) {
   appendFileSync(
@@ -133,6 +134,10 @@ createServer(async (req, res) => {
     if (method === "tbank") {
       const type = b.DATA.OperationInitiatorType;
       initiators.set(reference, type);
+      if (type === "1" && amount === 41061) {
+        fact.Status = "CONFIRMED";
+        bindings.set(b.CustomerKey, {CardId:"6141", Status:"A", RebillId:reference, Pan:"555555******6141"});
+      }
       if (type !== "0") observe(id, { action: "init", type, amount });
       if (type === "R" && amount === 41037) {
         fact.Status = "REJECTED";
@@ -321,6 +326,11 @@ createServer(async (req, res) => {
           )
         : [],
     });
+    return;
+  }
+  if (req.url === "/v2/GetCardList") {
+    const card = bindings.get(b.CustomerKey);
+    reply(card ? [card] : []);
     return;
   }
   if (req.url === "/v2/GetState") {

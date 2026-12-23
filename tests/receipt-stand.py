@@ -45,7 +45,7 @@ def process():
         "node",
         "--input-type=module",
         "-e",
-        """import {processPurchases} from './dist/apps/server/modules/commerce/index.js';
+        """import {processPurchases} from './dist/apps/server/purchases.js';
          for (let step=0; step<4; step++) await processPurchases()""",
     )
 

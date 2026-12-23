@@ -80,7 +80,7 @@ import {
 } from "../../packages/contracts/programmes.js";
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
-import { lessonSource } from "./lesson-source.js";
+import { guideSource, lessonSource } from "./lesson-source.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
 export const summaries = z.array(courseSummary);
@@ -534,7 +534,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       knowledgePage({
         cabinet,
         view: null,
-        params: url.searchParams,
+        url,
         files: [],
         history: [],
         guides: [],
@@ -652,7 +652,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       knowledgePage({
         cabinet,
         view: response?.ok ? await response.json().catch(() => null) : null,
-        params: url.searchParams,
+        url,
         files,
         history: result.materials,
         guides,
@@ -740,20 +740,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       standalone && recording
         ? [recording, ...material.blocks.filter((b) => b !== recording)]
         : material.blocks;
-    const knowledgeNavigator =
-      guide?.kind === "navigation" &&
-      !guideCourse.success &&
-      source?.route === "/club/navigation?from=knowledge";
-    const sourceQuery = guide
-      ? "?" +
-        new URLSearchParams({
-          fromGuide: guide.id,
-          ...(knowledgeNavigator ? { from: source.route } : {}),
-          ...(guideCourse.success ? { guideCourse: guideCourse.data } : {}),
-        }).toString()
-      : source
-        ? "?" + new URLSearchParams({ from: source.route }).toString()
-        : "";
     res.end(
       lessonPage({
         title: material.title,
@@ -779,27 +765,17 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         club: reply.club,
         received: reply.received[0],
         live: card?.live ?? false,
-        source,
-        sourceQuery,
+        source: guide
+          ? guideSource(
+              guide,
+              guideCourse.data,
+              source?.route === "/club/navigation?from=knowledge",
+            )
+          : source,
         courses: card?.courses ?? [],
         discuss: group
           ? `<a class="discuss" href="${h(group.url ?? `/courses/${id}?published=1#community`)}"${group.url ? ' rel="noreferrer"' : ""}>${icon("discuss", 18)}Обсудить урок в группе курса</a>`
           : "",
-        ...(guide
-          ? {
-              guide: {
-                title: guide.title,
-                route:
-                  guide.kind === "collection"
-                    ? "/club/collections/" + guide.id
-                    : guideCourse.success
-                      ? `/courses/${guideCourse.data}/navigation`
-                      : knowledgeNavigator
-                        ? source.route
-                        : "/club/navigation",
-              },
-            }
-          : {}),
       }),
     );
     return;
@@ -828,7 +804,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const search = {
     query: url.searchParams.get("q")?.trim() ?? "",
     topic: url.searchParams.get("topic") ?? "",
-    filters: url.searchParams,
+    url,
   };
   if (tab === "materials" && url.searchParams.get("fragment") === "results") {
     res.end(courseMaterials({ course: result, cabinet, ...search }));

@@ -41,6 +41,13 @@ def expect(code, path, body=None, session=None):
     assert actual == code, (path, actual, code, result.get("error"))
     return headers, result
 
+def publish_sample_course(author, title):
+    course = expect(200, "courses", dict(action="create", title=title), author)[1]["id"]
+    expect(200, "courses", dict(action="addLesson", courseId=course, version=1,
+                                title="Упражнение", text="Тест", publish=True), author)
+    expect(200, "courses", dict(action="publishProgramme", courseId=course, version=2), author)
+    return course
+
 def publish_test_offer(body, author):
     offer = expect(200, "commerce/offers", body, author)[1]
     if any(p["kind"] == "course" for p in body["parts"]):

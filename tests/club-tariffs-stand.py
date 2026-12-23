@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from offer_admission import check_delivery, check_tariff
 from club_terms_fixture import configure_club, agree, agreed_change
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from support_bank_fixture import checkout as course_checkout, container, setup, notify, wait, attempt as start_payment
@@ -146,7 +147,7 @@ def checkout(buyer, tariff, next_amount, alternative=None):
 
 
 def workers():
-    script = """const {processPurchases} = await import('./dist/apps/server/modules/commerce/index.js');
+    script = """const {processPurchases} = await import('./dist/apps/server/purchases.js');
       await Promise.all([processPurchases(),processPurchases()]);
       await processPurchases();"""
     output("docker", "exec", container, "node", "--input-type=module", "-e", script)
@@ -172,6 +173,36 @@ def renew(parent, amount, due="now", *, paid=True):
     actual = charges(row)
     assert actual == [amount], actual
     return row
+
+
+def verify_missing_group(tariff):
+    _, buyer = account()
+    order = str(uuid4())
+    call("orders", buyer, dict(id=order, offer=tariff["id"]))
+    date = call("offers/"+tariff["id"], buyer)["offers"][0]["nextDate"]
+    consent = dict(mode="recurring-card", offer=tariff["id"], amount=tariff["amount"], nextDate=date)
+    parent, ref = call("attempts", buyer, agree(buyer, dict(order=order, connection="tbank", consent=consent)))["url"].split("/")[-2:]
+    def unavailable():
+        group = dict(kind="community", title="Мастерская", days=None, id=str(uuid4()))
+        sql("UPDATE commerce_orders SET parts=parts||:'group'::jsonb WHERE id=:'o'", o=order, group=json.dumps([group]))
+    unavailable()
+    payment = dict(attempt=parent, reference=ref, amount=tariff["amount"], connection="tbank")
+    assert notify(payment, RebillId=ref) == (200,"OK")
+    assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t"
+    assert sql("SELECT state FROM commerce_club_consents WHERE parent_attempt=:'p'",p=parent)=="pending"
+    assert call("subscription",buyer)["state"]=="issuing"
+    with urlopen(Request(web+"/club",headers={"Cookie":buyer})) as page:
+        html=page.read().decode()
+        assert "Готовим доступ в клуб" in html and "Банк пока не подтвердил привязку карты" not in html
+    sql("""UPDATE commerce_orders SET parts=parts-(-1) WHERE id=:'o';
+        UPDATE commerce_purchases SET issue_after='epoch' WHERE order_id=:'o'""",o=order)
+    workers()
+    assert call("subscription",buyer)["state"]=="active"
+    unavailable()
+    sql("UPDATE commerce_club_consents SET next_due=now(),current_tariff=NULL WHERE parent_attempt=:'p'",p=parent)
+    workers()
+    assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'",p=parent)=="0"
+    call("subscription/cancel", buyer, dict(id=parent))
 
 
 def verify_authorizing(year):
@@ -280,12 +311,17 @@ output(*role, "grant", data=email)
 try:
     configure_club(author)
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
+    _, visitor = account()
+    check_delivery(author, visitor)
+    check_tariff(author, visitor)
+    checks.append("Курс без опубликованного урока и неизвестная группа не дошли до банка. Обе команды смены тарифа закрыли старую ссылку.")
     buyer_email, buyer = account()
     half = plan(6, 47000, 2)
     expect(403, path, half, buyer)
     assert agent(half) == {"id": half["id"]}
     assert agent(half) == {"id": half["id"]}
     expect(409, path, dict(half, amount=40000), author)
+    verify_missing_group(half)
     alternative = plan(12, 48000, None)
     agent(alternative)
     _, interrupted = account()

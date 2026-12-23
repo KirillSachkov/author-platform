@@ -145,7 +145,7 @@ async function preparePurchase(cookie, offer) {
     );
     if (!notice.ok) throw Error("Controlled payment was rejected");
     const { processPurchases } =
-      await import("../../dist/apps/server/modules/commerce/index.js");
+      await import("../../dist/apps/server/purchases.js");
     await processPurchases();
     await processPurchases();
     const orders = await (

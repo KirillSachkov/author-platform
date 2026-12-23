@@ -1,7 +1,7 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
 from club_terms_fixture import configure_club
 from controlled_evidence import report_passed
-from cabinet_fixture import publish_test_offer, support_message
+from cabinet_fixture import publish_sample_course, publish_test_offer, support_message
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,7 +19,7 @@ api = status["project"] + "-api-1"
 owner_email, owner = account()
 buyer_email, buyer = account()
 role = ["docker", "exec", "-i", api, "node", "dist/apps/server/author.js"]
-group = str(uuid4())
+group = "00000000-0000-4000-8000-000000000039"
 folder = Path(".evidence") / ("stand-" + revision) / "student-support"
 folder.mkdir(parents=True, exist_ok=True)
 browser_args = browser_command("support68")
@@ -54,7 +54,7 @@ output(*role,"grant",data=owner_email)
 try:
     configure_club(owner)
     support("preferences",update={"sales":True,"renewals":True})
-    course=expect(200,"courses",dict(action="create",title="Практика рисунка"),owner)[1]["id"]
+    course=publish_sample_course(owner, "Практика рисунка")
     product=offer("Практика рисунка",[dict(id=course,kind="course",title="Практика рисунка",days=None),
                                     dict(id=group,kind="community",title="Группа рисунка",days=30)])
     duplicate=offer("Практика рисунка",[dict(id=course,kind="course",title="Другая версия",days=5)])
@@ -80,7 +80,7 @@ try:
       }
       return original(url,options);
     };
-    const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');
+    const {processPurchases}=await import('./dist/apps/server/purchases.js');
     await processPurchases();
     console.log(JSON.stringify(messages));"""
     msg,=json.loads(run_node(telegram_script))
@@ -210,8 +210,7 @@ try:
             assert ("Покупка клуба" if number==0 else "Продление клуба") in messages[0]["text"]
     # Keep the club targets of the synthetic profile alongside the course group.
     config=json.loads(profile.get("COMMUNITY_SETTINGS","{}").strip("'"))
-    targets=config.setdefault("targets",[])
-    targets.append(dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345"))
+    targets=config["targets"]
     expected=[dict(id=t["id"],title=t["title"],state="outside")
               for t in targets if t["scope"]=="club" or t["id"]==group]
     group_result=run_node("""

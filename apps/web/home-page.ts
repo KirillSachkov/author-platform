@@ -1,3 +1,4 @@
+import { lessonSource } from "./lesson-source.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { cover, ring } from "./course-art.js";
 import { posterTile, recordedOf, recordingTile, tiles } from "./event-tile.js";
@@ -37,6 +38,7 @@ const failed = (text: string, route = "/") =>
   `<div class="errcard" role="status"><div class="bt">${text}</div><a class="btn btn-pri" href="${h(route)}">Повторить</a></div>`;
 
 function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
+  const source = lessonSource("/?tab=materials", null);
   const own = (data.cards ?? [])
     .filter((c) => c.saved || c.received.length)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
@@ -45,7 +47,7 @@ function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
       (f) =>
         `<a class="kc" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
     ),
-    ...own.map((c) => materialCard(c)),
+    ...own.map((c) => materialCard(c, { source })),
   ];
 }
 function communityLinks(community: HomeData["community"]) {

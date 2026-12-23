@@ -1,3 +1,4 @@
+import { lessonHref, type LessonSource } from "./lesson-source.js";
 import { recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
@@ -159,13 +160,15 @@ export function previewTile(
 }
 export function materialCard(
   card: KnowledgeCard,
-  href: string | null = card.route,
-  { bookmark = true } = {},
+  {
+    source,
+    bookmark = true,
+  }: { source?: LessonSource | null; bookmark?: boolean } = {},
 ) {
+  const href = card.route && lessonHref(card.route, source);
   const { fact } = card;
   const kind = fact?.kind ?? "text";
-  const showCourseLinks =
-    !!href && href === card.route && card.courses.length > 1;
+  const showCourseLinks = !!href && card.courses.length > 1;
   const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
   const open = (cls: string, body: string) => {
     if (!href) return `<div class="${cls}">${body}</div>`;
@@ -174,7 +177,7 @@ export function materialCard(
     const links = card.courses
       .map(
         (course) =>
-          `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
+          `<li><a href="${h(lessonHref(`/courses/${course.id}/lessons/${card.id}`, source))}">${h(course.title)}</a></li>`,
       )
       .join("");
     return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;

@@ -3,7 +3,7 @@ import {
   processManagedMembership,
   processCommunityRequest,
 } from "./modules/community/index.js";
-import { processPurchases } from "./modules/commerce/index.js";
+import { processPurchases } from "./purchases.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import { deliverContactNotification } from "./modules/identity/index.js";
 

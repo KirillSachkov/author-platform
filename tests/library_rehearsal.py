@@ -58,11 +58,15 @@ def expected_cards(library, active):
     return [lesson, supplement] if active else [lesson]
 
 
-def check_cards(html, expected):
+def check_cards(html, expected, source):
     feed = Feed()
     feed.feed(html)
     assert feed.found
-    assert Counter(feed.cards) == Counter(expected), (feed.cards, expected)
+    path = urlparse(source)
+    assert path.path == "/courses/library" and path.query
+    back = urlencode({"from": path.path + "?" + path.query})
+    destinations = [(title, route + "?" + back) for title, route in expected]
+    assert Counter(feed.cards) == Counter(destinations), (feed.cards, destinations)
     return len(feed.cards)
 
 
@@ -78,7 +82,7 @@ def check_library(get, library, active):
         return body.decode()
 
     def count(path, expected):
-        return check_cards(read(path), expected)
+        return check_cards(read(path), expected, path)
 
     both = expected_cards(library, active)
     lesson = both[0]
@@ -123,7 +127,7 @@ def record_library(page, base, library, directory, active):
     page.wait_for_url(lambda url: parse_qs(urlparse(url).query).get("q") == ["СВЕТ"])
     cards = page.locator("#materials .kc")
     expect(cards).to_have_count(library["searchResults"])
-    check_cards(page.content(), expected_cards(library, active))
+    check_cards(page.content(), expected_cards(library, active), page.url)
 
     def settled(count, **query):
         # The address changes only after the results of the last choice have replaced the list.
@@ -147,10 +151,10 @@ def record_library(page, base, library, directory, active):
     access.get_by_role("button", name="Доступные мне", exact=True).click()
     expect(access.get_by_role("button", name="Доступные мне", exact=True)).to_have_attribute("aria-pressed", "true")
     settled(1)
-    check_cards(page.content(), expected_cards(library, False))
+    check_cards(page.content(), expected_cards(library, False), page.url)
     page.screenshot(path=directory / "library.png")
     access.get_by_role("button", name="Бесплатные", exact=True).click()
     settled(0, access="open")
     expect(page.locator("#materials").get_by_text("Ничего не нашлось")).to_be_visible()
-    check_cards(page.content(), [])
+    check_cards(page.content(), [], page.url)
     library["browser"] = "Скачаны оба файла, декодирован WebM, проверены поиск и фильтры"

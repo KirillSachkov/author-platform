@@ -1,22 +1,24 @@
+import { configuredCommunityIds } from "../../community/index.js";
+import { reconcileAttempt } from "./reconciliation.js";
+import { membershipDate } from "../../../../../packages/contracts/club-agreement.js";
+import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
+import { withSupportContacts } from "../../identity/index.js";
 import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
-  subscriptionState,
+  displayedSubscriptionState,
   chargePending,
   blockingStates,
   noUnsettledPrepayment,
 } from "./renewal-state.js";
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights, tryLockClub } from "../../access/index.js";
-import { initialize, reconcile } from "./bank.js";
+import { initialize } from "./bank.js";
 import type { FiscalOrder } from "../receipt.js";
 import { randomUUID } from "node:crypto";
 import {
   availableReference,
-  observeAttempt,
   tryBankLock,
-  recordReconciliation,
-  rememberReferences,
   db,
   transaction,
   type Attempt,
@@ -32,7 +34,7 @@ export async function subscription(account: string, agreements = false) {
         reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+        `SELECT parent_attempt AS id,${displayedSubscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        ${
          agreements
            ? `commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
@@ -78,6 +80,12 @@ async function stopLifetimeRenewal(
 // Check the locked mandate itself and the reserved date at every stage.
 const dueAttempt = `commerce_renewal_due(s) AND s.next_due=r.due`;
 
+// Skip unavailable bundles in the queue, including after a configuration
+// change between reservation, Init and dispatch. Other buyers can proceed.
+function availableBundle(parts: "coalesce(t.parts,o.parts)" | "o.parts") {
+  return `NOT EXISTS(SELECT FROM jsonb_array_elements(${parts}) component
+ WHERE component->>'kind'='community' AND NOT (lower(component->>'id')=ANY($3::text[])))`;
+}
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
     const s = (
@@ -90,11 +98,13 @@ export async function reserveRenewal(terminal: string) {
         `
       SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals due
       JOIN commerce_club_consents s USING(parent_attempt)
-      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
+      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
+      LEFT JOIN commerce_offers t ON t.id=s.current_tariff
+      WHERE s.terminal=$1 AND ${availableBundle("coalesce(t.parts,o.parts)")}
       AND commerce_renewal_due(s) AND s.next_due=due.next_due
       AND ${noUnsettledPrepayment("o.account_id")}
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
-        [terminal, blockingStates],
+        [terminal, blockingStates, configuredCommunityIds()],
       )
     ).rows[0];
     if (!s || (await stopLifetimeRenewal(c, s.account_id, s.parent_attempt)))
@@ -189,28 +199,17 @@ export async function prepareRenewal(terminal: string) {
     await db.query<Attempt & FiscalOrder>(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
-       WHERE ${dueAttempt} AND s.terminal=$1 AND a.terminal=$1
+       JOIN commerce_orders o ON o.id=a.order_id WHERE ${availableBundle("o.parts")} AND ${dueAttempt} AND s.terminal=$1 AND a.terminal=$1
        AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
        AND ${noUnsettledPrepayment("s.account_id")}
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
        UPDATE commerce_club_renewals r SET prepare_after=now()+interval '15 seconds'
        FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email`,
-      [terminal, blockingStates],
+      [terminal, blockingStates, configuredCommunityIds()],
     )
   ).rows[0];
   if (!job) return;
-  await observeAttempt(job.id, async (a) => {
-    const found = await reconcile(a, rememberReferences);
-    if (!found) return;
-    if (found !== "missing") {
-      await recordReconciliation(
-        a,
-        found.states,
-        found.retry,
-        found.unavailable,
-      );
-      return;
-    }
+  await reconcileAttempt(job.id, async (a) => {
     await transaction(async (c) => {
       const eligible = await c.query(
         `SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
@@ -262,17 +261,18 @@ export async function dispatchCharge(
       SELECT r.attempt_id,a.external_id,s.rebill_id,s.parent_attempt,s.account_id FROM commerce_club_renewals r
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=r.attempt_id
+      JOIN commerce_orders o ON o.id=a.order_id
       JOIN commerce_attempts parent ON parent.id=s.parent_attempt
       JOIN commerce_purchases p ON p.order_id=parent.order_id AND p.revoked_at IS NULL
       JOIN commerce_payments m ON m.attempt_id=parent.id AND m.connection=parent.connection AND m.external_id=s.parent_payment
-      WHERE r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
+      WHERE ${availableBundle("o.parts")} AND r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
         AND NOT EXISTS(SELECT FROM commerce_payments paid WHERE paid.attempt_id=a.id)
         AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
         AND ${dueAttempt} AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
         AND ${noUnsettledPrepayment("s.account_id")}
       ORDER BY r.due LIMIT 1 FOR NO KEY UPDATE OF s,a SKIP LOCKED`,
-        [terminal, blockingStates],
+        [terminal, blockingStates, configuredCommunityIds()],
       )
     ).rows[0];
     if (!target || !(await tryBankLock(c, target.attempt_id))) return false;
@@ -299,6 +299,21 @@ export async function dispatchCharge(
     return true;
   });
 }
+
+type ClubAlert = {
+  id: string;
+  account_id: string;
+  kind: "decline" | "expiry";
+  due: Date;
+};
+const alerts = `SELECT parent_attempt AS id,account_id,'decline' AS kind,stopped_at AS due,decline_after AS available
+ FROM commerce_pending_decline_mail WHERE decline_after<=now()
+ UNION ALL
+ SELECT r.order_id,o.account_id,'expiry',r.expires_at,r.retry_after
+ FROM commerce_eligible_club_reminders e JOIN commerce_club_reminders r USING(order_id)
+ JOIN commerce_orders o ON o.id=r.order_id
+ WHERE r.retry_after<=now() AND r.expires_at<=now()+interval '3 days'`;
+
 export async function mailClub(
   send: (email: string, subject: string, text: string) => Promise<unknown>,
 ) {
@@ -317,55 +332,60 @@ export async function mailClub(
         [historical.order_id, expires],
       );
     }
-    const failure = (
-      await c.query<{
-        parent_attempt: string;
-        account_id: string;
-        email: string;
-      }>(`SELECT s.parent_attempt,o.email,o.account_id FROM commerce_pending_decline_mail s
-      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
-      ORDER BY stopped_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
-    ).rows[0];
-    if (failure) {
-      if (!(await tryLockClub(c, failure.account_id))) return;
-      if (!(await clubRights(failure.account_id, c)).lifetime)
-        await send(
-          failure.email,
-          "Банк отклонил оплату клуба",
-          "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
-        );
-      await c.query(
-        "UPDATE commerce_club_consents SET declined_notified=true WHERE parent_attempt=$1",
-        [failure.parent_attempt],
-      );
-      return;
-    }
-    const reminder = (
-      await c.query<{
-        order_id: string;
-        email: string;
-        expires_at: Date;
-        account_id: string;
-      }>(`SELECT r.order_id,r.expires_at,o.email,o.account_id FROM commerce_eligible_club_reminders r
-      JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at<=now()+interval '3 days'
-      ORDER BY expires_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
-    ).rows[0];
-    if (reminder) {
-      if (!(await tryLockClub(c, reminder.account_id))) return;
-      if (!(await clubRights(reminder.account_id, c)).lifetime)
-        await send(
-          reminder.email,
-          "Скоро заканчивается доступ в клуб",
-          "Клуб оплачен до " +
-            reminder.expires_at.toLocaleDateString("ru-RU", {
-              timeZone: "UTC",
-            }) +
-            ". Следующий период можно оплатить в кабинете.",
-        );
-      await c.query(
-        "UPDATE commerce_club_reminders SET sent=true WHERE order_id=$1",
-        [reminder.order_id],
-      );
-    }
   });
+  const candidate = (
+    await db.query<ClubAlert>(`${alerts} ORDER BY available,due,id LIMIT 1`)
+  ).rows[0];
+  if (!candidate) return;
+  const { account_id: account, id, kind } = candidate;
+  // Recovery, a new payment or a concurrent worker may have changed both
+  // eligibility and recipient since selection. Lock identity before membership.
+  await withSupportContacts(account, (contacts) =>
+    transaction(async (c) => {
+      if (!(await tryLockClub(c, account))) return;
+      const alert = (
+        await c.query<ClubAlert>(
+          `SELECT * FROM (${alerts}) queue WHERE id=$1 AND account_id=$2 AND kind=$3`,
+          [id, account, kind],
+        )
+      ).rows[0];
+      if (!alert) return;
+      const [subject, text]: [string, string] =
+        kind === "decline"
+          ? [
+              "Банк отклонил оплату клуба",
+              "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
+            ]
+          : [
+              "Скоро заканчивается доступ в клуб",
+              `Клуб оплачен до ${membershipDate(alert.due.toISOString())} (мск). Следующий период можно оплатить в кабинете.`,
+            ];
+      let retry = false;
+      if (!(await clubRights(account, c)).lifetime) {
+        if (contacts.email) {
+          try {
+            await send(contacts.email, subject, text);
+          } catch {
+            retry = true;
+          }
+        } else if (contacts.telegram) {
+          // A lost response can mean Telegram already delivered this notice.
+          retry =
+            (await sendSupportTelegram(
+              randomUUID(),
+              contacts.telegram,
+              subject + "\n" + text,
+            )) === "rejected";
+        } else retry = true;
+      }
+      await c.query(
+        kind === "decline"
+          ? `UPDATE commerce_club_consents SET declined_notified=NOT $2,
+          decline_after=CASE WHEN $2 THEN clock_timestamp()+interval '5 minutes' ELSE decline_after END WHERE parent_attempt=$1`
+          : `UPDATE commerce_club_reminders SET sent=NOT $2,
+          retry_after=CASE WHEN $2 THEN clock_timestamp()+interval '5 minutes' ELSE retry_after END WHERE order_id=$1`,
+        [id, retry],
+      );
+    }),
+  );
 }

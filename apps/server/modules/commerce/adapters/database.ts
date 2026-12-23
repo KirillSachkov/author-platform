@@ -1,8 +1,10 @@
 import {
-  attachBinding,
-  type BoundCard,
-  orderControls,
-} from "./card-refusals.js";
+  activateParent,
+  refreshClubSchedule,
+  schedulePurchase,
+} from "./club-schedule.js";
+import { matchesAmount, type Result, type Review } from "./payment-event.js";
+import { attachBinding, orderControls } from "./card-refusals.js";
 import {
   applicable,
   acceptedProof,
@@ -14,11 +16,15 @@ import {
   renewalSchedule,
 } from "../../../../../packages/contracts/club-agreement.js";
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
-import { lockCurrentAccount } from "../../identity/index.js";
+import {
+  lockCurrentAccount,
+  withSupportContacts,
+} from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
-import { sellingOffer, admitClubCheckout } from "./offer-sale.js";
+import { sellingOffer, sellingOrder, admitClubCheckout } from "./offer-sale.js";
 import {
   clubPaymentBlock,
+  waitingForClubIssue,
   renewalBlock,
   blockingStates,
 } from "./renewal-state.js";
@@ -43,6 +49,7 @@ import {
   grantPurchase,
   setPurchaseRevocation,
 } from "../../access/index.js";
+import { configuredCommunityIds } from "../../community/index.js";
 import { enabledMethods } from "./methods.js";
 import {
   receiptDestination,
@@ -73,6 +80,8 @@ interface Order extends FiscalOrder {
   parts: Part[];
 }
 export interface Attempt {
+  needs_binding?: boolean;
+  binding_customer?: string | null;
   discovered?: string[];
   acceptance_id?: string | null;
   terminal?: string | null;
@@ -252,7 +261,11 @@ export async function addEdition(
     );
   });
 }
-export async function publishOffer(input: z.infer<typeof offerInput>) {
+export async function publishStandaloneOffer(
+  input: z.infer<typeof offerInput>,
+) {
+  if (input.parts.some((p) => p.kind === "club"))
+    throw new Error("Club offers require tariff publication");
   return (
     await db.query<{ id: string }>(
       "INSERT INTO commerce_offers(title,amount,parts) VALUES($1,$2,$3) RETURNING id",
@@ -378,7 +391,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
+      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -402,14 +415,46 @@ export async function orders(account: string, order?: string) {
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
-async function courseCheckout(
+export type CheckCourses = (
+  query: TransactionQuery,
+  ids: string[],
+) => Promise<boolean>;
+
+function groupsAvailable(parts: Part[]) {
+  const targets = new Set(configuredCommunityIds());
+  return parts.every(
+    (p) => p.kind !== "community" || targets.has(p.id.toLowerCase()),
+  );
+}
+// Keep a paid order pending if a course or group disappears while the buyer
+// is at the bank. Pricing and enrollment rules only apply before the sale.
+async function coursesIfDeliverable(
+  client: PoolClient,
+  order: Order,
+  checkCourses: CheckCourses,
+) {
+  if (!order.parts.length || !groupsAvailable(order.parts)) return null;
+  const courses = order.parts
+    .filter((p) => p.kind === "course")
+    .map((p) => p.id.toLowerCase());
+  if (
+    courses.length &&
+    !(await checkCourses(client.query.bind(client), courses))
+  )
+    return null;
+  return courses;
+}
+
+// Re-evaluate the exact order snapshot both when reserving an attempt and
+// under the same locks as the bank request. A bundle must be deliverable in full.
+async function checkoutAccess(
   client: PoolClient,
   order: Order,
   lifetimePurchase: boolean,
+  checkCourses: CheckCourses,
 ) {
-  const courses = order.parts
-    .filter((part) => part.kind === "course")
-    .map((part) => part.id.toLowerCase());
+  const courses = await coursesIfDeliverable(client, order, checkCourses);
+  if (!courses) return "closed";
   if (!courses.length) return "pay";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
@@ -418,7 +463,7 @@ async function courseCheckout(
     await client.query<{ members: boolean }>(
       `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
     LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
-    WHERE o.id=$1 AND commerce_selling(o.parts)`,
+    WHERE o.id=$1 AND ${sellingOrder}`,
       [order.id],
     )
   ).rows[0];
@@ -476,6 +521,7 @@ export async function startAttempt(
   order: string,
   account: string,
   connection: Method,
+  checkCourses: CheckCourses,
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
   lifetimePurchase = false,
@@ -495,7 +541,7 @@ export async function startAttempt(
       expectedContact !== receiptDestination(o)
     )
       return { receiptChanged: true } as const;
-    const checkout = await courseCheckout(c, o, lifetimePurchase);
+    const checkout = await checkoutAccess(c, o, lifetimePurchase, checkCourses);
     if (checkout === "owned") return { existingAccess: true } as const;
     if (checkout !== "pay") return null;
     if (
@@ -593,7 +639,7 @@ export async function startAttempt(
       return null;
     const a = (
       await c.query<Attempt>(
-        "INSERT INTO commerce_attempts(order_id,connection,method,terminal,receipt_contact) VALUES($1,$2,$3,$4,$5) RETURNING *",
+        "INSERT INTO commerce_attempts(order_id,connection,method,terminal,receipt_contact,binding_customer) VALUES($1,$2,$3,$4,$5,CASE WHEN $3='card-parent' THEN gen_random_uuid() END) RETURNING *",
         [
           order,
           connection,
@@ -653,6 +699,7 @@ export async function startAttempt(
 export async function initializeCheckout(
   attempt: Attempt,
   init: () => Promise<{ external: string; url: string }>,
+  checkCourses: CheckCourses,
   lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
@@ -667,7 +714,12 @@ export async function initializeCheckout(
       [attempt.id],
     );
     if (!ready.rowCount || !order) return;
-    const checkout = await courseCheckout(c, order, lifetimePurchase);
+    const checkout = await checkoutAccess(
+      c,
+      order,
+      lifetimePurchase,
+      checkCourses,
+    );
     const club = order.parts.find((part) => part.kind === "club");
     if (club) {
       const term = await clubTerm(
@@ -675,7 +727,10 @@ export async function initializeCheckout(
         order.account_id,
         club.months ?? undefined,
       );
-      if (!(await admitOrder(c, order, term, club))) {
+      if (
+        (await waitingForClubIssue(c, order.account_id)) ||
+        !(await admitOrder(c, order, term, club))
+      ) {
         await failUnsent(c, attempt.id);
         return { enrollmentChanged: true } as const;
       }
@@ -702,70 +757,46 @@ export async function initializeCheckout(
     if (
       await recordPayment(
         c,
-        attempt.id,
         attempt.connection,
-        result.external,
-        attempt.amount,
-        "pending",
-        result.url,
+        {
+          id: attempt.id,
+          external: result.external,
+          amount: attempt.amount,
+          status: "pending",
+        },
+        { url: result.url },
       )
     )
       return { url: result.url };
     return undefined;
   });
 }
+interface Recording {
+  url?: string;
+  additionalConfirmed?: boolean;
+  adoptReference?: boolean;
+}
 export async function record(
-  aid: string,
   connection: Method,
-  external: string,
-  amount: number,
-  status: "pending" | "authorized" | "paid" | "failed" | "refunded",
-  url?: string,
-  additionalConfirmed = false,
-  rebill?: string,
-  observedRefund = false,
-  card?: BoundCard,
+  event: Result,
+  options: Recording & { observedRefund?: boolean } = {},
 ) {
   return transaction(async (c) => {
-    const accepted = await recordPayment(
-      c,
-      aid,
-      connection,
-      external,
-      amount,
-      status,
-      url,
-      additionalConfirmed,
-      rebill,
-      true,
-      card,
-    );
-    if (accepted && observedRefund && status !== "refunded")
+    const accepted = await recordPayment(c, connection, event, options);
+    if (accepted && options.observedRefund && event.status !== "refunded")
       await recordPayment(
         c,
-        aid,
         connection,
-        external,
-        amount,
-        "refunded",
-        undefined,
-        additionalConfirmed,
+        { ...event, status: "refunded" },
+        options,
       );
     return accepted;
   });
 }
 
-type PaymentState = "pending" | "authorized" | "paid" | "failed" | "refunded";
 export async function recordReconciliation(
   attempt: Attempt,
-  states: {
-    id: string;
-    external: string;
-    amount: number;
-    status: PaymentState;
-    rebill?: string;
-    card?: BoundCard;
-  }[],
+  states: Result[],
   retry: boolean,
   unavailable: string[] = [],
 ) {
@@ -818,24 +849,13 @@ export async function recordReconciliation(
         continue;
       if (
         state.id !== attempt.id ||
-        !(await recordPayment(
-          c,
-          attempt.id,
-          attempt.connection,
-          state.external,
-          state.amount,
-          state.status,
-          undefined,
-          true,
-          state.external === attempt.external_id ||
-            (!retry && !attempt.external_id && states.length === 1)
-            ? state.rebill
-            : undefined,
-          !stale &&
+        !(await recordPayment(c, attempt.connection, state, {
+          additionalConfirmed: true,
+          adoptReference:
+            !stale &&
             (state.external === current.external_id ||
               (!current.external_id && !retry && states.length === 1)),
-          state.card,
-        ))
+        }))
       )
         retry = true;
     }
@@ -928,7 +948,9 @@ export async function observeAttempt<T>(
     if (waitForObservation || (await tryBankLock(client, id))) {
       const a = (
         await db.query<Attempt>(
-          "SELECT a.*,o.amount FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1",
+          `SELECT a.*,o.amount,EXISTS(SELECT FROM commerce_club_consents s WHERE s.parent_attempt=a.id
+          AND s.state='pending' AND s.rebill_id IS NULL AND s.terminal=a.terminal AND NOT s.checkout_aborted) AS needs_binding
+          FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1`,
           [id],
         )
       ).rows[0];
@@ -955,19 +977,13 @@ export async function rememberReferences(id: string, refs: string[]) {
 export async function registerNotice(
   a: Attempt,
   connection: Method,
-  external: string,
-  amount: number,
-  status: PaymentState,
+  event: Result | Review,
 ) {
+  const { external, status } = event;
   if (
     a.connection !== connection ||
     (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
-    (a.amount !== amount &&
-      !(
-        connection === "tbank" &&
-        (status === "failed" || status === "refunded") &&
-        amount === 0
-      ))
+    !matchesAmount(connection, a.amount, event)
   )
     return;
   return transaction(async (c) => {
@@ -986,7 +1002,7 @@ export async function registerNotice(
       return undefined;
     if (
       external !== current.external_id ||
-      (connection === "tbank" && status === "failed")
+      (connection === "tbank" && (status === "failed" || status === "review"))
     )
       await c.query(
         "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true,checked_at='epoch' WHERE id=$1",
@@ -1020,17 +1036,11 @@ export async function availableReference(
 
 async function recordPayment(
   c: PoolClient,
-  aid: string,
   connection: Method,
-  external: string,
-  amount: number,
-  status: "pending" | "authorized" | "paid" | "failed" | "refunded",
-  url?: string,
-  additionalConfirmed = false,
-  rebill?: string,
-  adoptReference = true,
-  card?: BoundCard,
+  event: Result,
+  { url, additionalConfirmed = false, adoptReference = true }: Recording = {},
 ) {
+  const { id: aid, external, status, rebill, card } = event;
   const a = (
     await c.query<
       Attempt & { account_id: string; offer_id: string; parts: Part[] }
@@ -1042,12 +1052,7 @@ async function recordPayment(
   if (
     !a ||
     (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
-    (a.amount !== amount &&
-      !(
-        connection === "tbank" &&
-        (status === "refunded" || status === "failed") &&
-        amount === 0
-      ))
+    !matchesAmount(connection, a.amount, event)
   )
     return false;
   if (
@@ -1081,7 +1086,7 @@ async function recordPayment(
   if (club) await clubTerm(c, a.account_id);
   if (
     primary &&
-    rebill &&
+    (rebill || card) &&
     a.method === "card-parent" &&
     (!a.external_id || a.external_id === external) &&
     (status === "paid" || status === "authorized")
@@ -1113,73 +1118,14 @@ async function recordPayment(
           [a.order_id],
         )
       ).rows[0]!;
-      if (!purchase.revoked_at) {
-        if (!purchase.issued) {
-          await grantPurchase(
-            a.order_id,
-            a.account_id,
-            purchase.paid,
-            a.parts,
-            c,
-          );
-          await c.query(
-            "DELETE FROM commerce_club_waitlist WHERE account_id=$1",
-            [a.account_id],
-          );
-          await c.query(
-            "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
-            [a.order_id],
-          );
-        }
-        const { expires } = await clubTerm(c, a.account_id);
-        const recurring = recurringClub(a.parts);
-        if (recurring) {
-          if (!purchase.issued && a.method === "card-renewal") {
-            // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
-            await c.query(
-              `UPDATE commerce_club_consents s SET
-              amount=CASE WHEN discounted_remaining=1 THEN regular_amount ELSE amount END,
-              discounted_remaining=discounted_remaining-1
-              FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
-              AND r.attempt_id=$1 AND discounted_remaining>0`,
-              [aid],
-            );
-          }
-          if (!purchase.issued)
-            await rescheduleActive(c, a.account_id, expires);
-        } else if (!purchase.issued) {
-          await c.query(
-            "UPDATE commerce_club_consents SET state='prepaid',stopped_at=now() WHERE account_id=$1 AND state IN ('active','pending')",
-            [a.account_id],
-          );
-        }
-        if (!purchase.issued && club.months !== null && (!recurring || expires))
-          await c.query(
-            "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
-            [a.order_id, expires],
-          );
+      if (!purchase.revoked_at && !purchase.issued) {
+        if (groupsAvailable(a.parts)) await issuePurchase(c, a, purchase.paid);
+        else await postponeIssue(c, a.order_id);
       }
     }
   }
-  if (
-    club &&
-    recurringClub(a.parts) &&
-    a.method === "card-parent" &&
-    (status === "paid" || (status === "authorized" && rebill))
-  ) {
-    const { expires } = await clubTerm(c, a.account_id);
-    if (expires)
-      await c.query(
-        `UPDATE commerce_club_consents SET state=CASE WHEN agreed_date=(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN 'active' ELSE 'cancelled' END,
-            stopped_at=CASE WHEN agreed_date<>(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN now() END,next_due=$3
-            WHERE parent_attempt=$1 AND EXISTS(SELECT FROM commerce_payments m
-              JOIN commerce_purchases p ON p.order_id=$4 AND p.revoked_at IS NULL
-              WHERE m.attempt_id=$1 AND m.external_id=$2 AND m.connection='tbank'
-              AND NOT EXISTS (SELECT FROM commerce_refunds f WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed'))
-              AND state='pending' AND parent_payment=$2 AND rebill_id IS NOT NULL`,
-        [aid, external, expires, a.order_id],
-      );
-  }
+  if (club && (status === "paid" || (status === "authorized" && rebill)))
+    await activateParent(c, a, external);
   if (status === "refunded") {
     await c.query(
       `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at)
@@ -1227,54 +1173,8 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
         [order],
       )
     ).rows[0];
-    if (club) {
-      const { expires } = await clubTerm(client, club.account_id);
-      if (expires) {
-        // A refund of an earlier prepaid period changes the surviving expiry.
-        await refreshReminder(client, club.account_id, expires);
-        await rescheduleActive(client, club.account_id, expires);
-      }
-    }
+    if (club) await refreshClubSchedule(client, club.account_id);
   }
-}
-
-export async function refreshSupportClubPeriod(
-  client: PoolClient,
-  account: string,
-) {
-  const { expires } = await clubTerm(client, account);
-  if (expires) {
-    await refreshReminder(client, account, expires);
-    await rescheduleActive(client, account, expires);
-  }
-}
-async function rescheduleActive(
-  client: PoolClient,
-  account: string,
-  expires: string | null,
-) {
-  await client.query(
-    "UPDATE commerce_club_consents SET next_due=$2 WHERE account_id=$1 AND state='active'",
-    [account, expires],
-  );
-  await client.query(
-    `UPDATE commerce_club_renewals r SET stage='deferred' FROM commerce_club_consents s WHERE s.parent_attempt=r.parent_attempt AND s.account_id=$1 AND s.state='active' AND r.stage IN ('created','initializing') AND r.due<>$2`,
-    [account, expires],
-  );
-}
-
-async function refreshReminder(
-  client: PoolClient,
-  account: string,
-  expires: string,
-) {
-  await client.query(
-    `UPDATE commerce_club_reminders SET expires_at=$2,sent=false
-    WHERE expires_at<>$2 AND order_id=(SELECT r.order_id FROM commerce_club_reminders r
-       JOIN commerce_orders o ON o.id=r.order_id JOIN commerce_purchases p ON p.order_id=r.order_id AND p.revoked_at IS NULL
-       WHERE o.account_id=$1 ORDER BY p.paid_at DESC,r.order_id DESC LIMIT 1)`,
-    [account, expires],
-  );
 }
 
 export async function recordReceipt(
@@ -1452,59 +1352,107 @@ export async function nextRecheck(queue: "active" | "history") {
       : `connection='tbank' AND NOT commerce_needs_recheck(status,recheck_order)
         AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
           OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
-        AND checked_at<now()-interval '6 hours'`;
+        AND (checked_at<now()-interval '6 hours' OR (
+          status='paid' AND binding_customer IS NOT NULL AND checked_at<now()-interval '1 minute'
+          AND EXISTS (SELECT FROM commerce_club_consents s JOIN commerce_payments m ON m.attempt_id=s.parent_attempt
+            WHERE s.parent_attempt=commerce_attempts.id AND s.state='pending' AND s.rebill_id IS NULL
+              AND m.confirmed_at>now()-interval '15 minutes')))`;
   return (
     await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE ${due} ORDER BY checked_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
     UPDATE commerce_attempts a SET checked_at=now() FROM chosen,commerce_orders o WHERE a.id=chosen.id AND o.id=a.order_id RETURNING a.*,o.amount`)
   ).rows[0];
 }
-export async function issueNext(
-  grant: (
-    id: string,
-    account: string,
-    paid: string,
-    parts: Part[],
-    transaction: PoolClient,
-  ) => Promise<void>,
-) {
-  return transaction(async (c) => {
-    const o = (
-      await c.query<Order & { paid_at: string }>(
-        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
-      )
-    ).rows[0];
-    if (o) {
-      await grant(o.id, o.account_id, o.paid_at, o.parts, c);
-      await c.query(
-        "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
-        [o.id],
-      );
-    }
-  });
+async function postponeIssue(c: PoolClient, order: string) {
+  await c.query(
+    "UPDATE commerce_purchases SET issue_after=clock_timestamp()+interval '1 minute' WHERE order_id=$1",
+    [order],
+  );
 }
-type MailOrder = Order & { email: string };
-export async function mailNext(send: (o: MailOrder) => Promise<void>) {
+async function issuePurchase(
+  c: PoolClient,
+  sale: Parameters<typeof schedulePurchase>[1],
+  paid: string,
+) {
+  await grantPurchase(sale.order_id, sale.account_id, paid, sale.parts, c);
+  await c.query("UPDATE commerce_purchases SET issued=true WHERE order_id=$1", [
+    sale.order_id,
+  ]);
+  if (sale.parts.some((p) => p.kind === "club")) {
+    await c.query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [
+      sale.account_id,
+    ]);
+    await schedulePurchase(c, sale);
+  }
+}
+export async function issueNext(checkCourses: CheckCourses) {
   return transaction(async (c) => {
     const o = (
-      await c.query<MailOrder>(
-        `SELECT o.* FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL AND p.mail_state='pending' AND p.mail_after<=now() ORDER BY p.mail_after LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+      await c.query<
+        Order & {
+          paid_at: string;
+          paid_attempt: string | null;
+          method: string | null;
+          external_id: string | null;
+        }
+      >(
+        `SELECT o.*,p.paid_at::text AS paid_at,p.paid_attempt,a.method,a.external_id
+        FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
+        LEFT JOIN commerce_attempts a ON a.id=p.paid_attempt
+        WHERE NOT p.issued AND p.revoked_at IS NULL AND p.issue_after<=now()
+        ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF o,p SKIP LOCKED`,
       )
     ).rows[0];
     if (!o) return;
-    try {
-      await send(o);
-    } catch {
-      await c.query(
-        "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",
-        [o.id],
-      );
-      return;
-    }
-    await c.query(
-      "UPDATE commerce_purchases SET mail_state='sent' WHERE order_id=$1",
-      [o.id],
-    );
+    if (!(await coursesIfDeliverable(c, o, checkCourses)))
+      return postponeIssue(c, o.id);
+    const sale = {
+      ...o,
+      id: o.paid_attempt ?? "",
+      order_id: o.id,
+      method: o.method ?? "",
+    };
+    await issuePurchase(c, sale, o.paid_at);
+    if (o.external_id) await activateParent(c, sale, o.external_id);
   });
+}
+const pendingMail = `FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
+  WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL
+  AND p.mail_state='pending' AND p.mail_after<=now()`;
+export async function mailNext(
+  send: (order: { id: string; title: string; email: string }) => Promise<void>,
+) {
+  const candidate = (
+    await db.query<{ id: string; account_id: string }>(
+      `SELECT o.id,o.account_id ${pendingMail} ORDER BY p.mail_after,o.id LIMIT 1`,
+    )
+  ).rows[0];
+  if (!candidate) return;
+  // Recovery and merges lock identity first. Recheck ownership and eligibility
+  // under the same lock, without changing the order's fiscal destination.
+  return withSupportContacts(candidate.account_id, ({ email }) =>
+    transaction(async (c) => {
+      const o = (
+        await c.query<{ id: string; title: string }>(
+          `SELECT o.id,o.title ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+          [candidate.id, candidate.account_id],
+        )
+      ).rows[0];
+      if (!o) return;
+      try {
+        if (email) await send({ ...o, email });
+      } catch {
+        await c.query(
+          "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",
+          [o.id],
+        );
+        return;
+      }
+      await c.query(
+        "UPDATE commerce_purchases SET mail_state=$2 WHERE order_id=$1",
+        [o.id, email ? "sent" : "skipped"],
+      );
+    }),
+  );
 }
 export async function paymentFacts() {
   return (
@@ -1525,8 +1473,9 @@ export async function recordMissing(
       `SELECT FROM commerce_attempts a
       WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
         SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
-        WHERE r.attempt_id=a.id AND (r.superseded_due IS NOT NULL OR
-          (r.stage IN ('created','initializing','deferred') AND s.state='cancelled'))))
+        WHERE r.attempt_id=a.id AND (
+          (r.stage='closed' AND r.superseded_due IS NOT NULL) OR
+          (r.stage IN ('created','initializing','deferred') AND s.state NOT IN ('active','pending')))))
       AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
       AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],

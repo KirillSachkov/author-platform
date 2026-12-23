@@ -66,12 +66,16 @@ export const communitySettings = z.object({
   targets: z
     .array(
       z.object({
-        id: z.uuid(),
+        id: z.uuid().toLowerCase(),
         scope: z.union([z.uuid(), z.enum(["club", "course"])]),
         chat,
         title: z.string().min(1),
         kind: z.enum(["channel", "group"]),
       }),
+    )
+    .refine(
+      (targets) =>
+        new Set(targets.map((target) => target.id)).size === targets.length,
     )
     .default([]),
 });

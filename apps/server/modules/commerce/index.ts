@@ -1,3 +1,5 @@
+import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
+import { randomUUID } from "node:crypto";
 import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
@@ -45,6 +47,7 @@ import { z } from "zod";
 import {
   methods,
   recurringClub,
+  renewsAutomatically,
   paymentStatus,
   subscriptionView,
   offerInput,
@@ -55,7 +58,7 @@ import {
   memberSale,
   editionInput,
 } from "../../../../packages/contracts/commerce.js";
-import { grantPurchase, offerRights, clubRights } from "../access/index.js";
+import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
 import * as subscriptions from "./adapters/renewals.js";
@@ -65,10 +68,8 @@ import { enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
-  verifiedNotice,
   initialize,
   notice,
-  reconcile,
   refundedState,
 } from "./adapters/bank.js";
 
@@ -96,31 +97,14 @@ async function submitRefund(payment: db.RefundRequest) {
 }
 
 function confirmRefund(payment: db.RefundPayment) {
-  return db.record(
-    payment.attempt_id,
-    payment.connection,
-    payment.external_id,
-    payment.amount,
-    "refunded",
-  );
-}
-
-async function reconcileNext(queue: "active" | "history") {
-  const a = await db.nextRecheck(queue);
-  if (!a) return;
-  await db.observeAttempt(a.id, async (a) => {
-    const result = await reconcile(a, db.rememberReferences);
-    if (result === "missing")
-      await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
-    else if (result)
-      await db.recordReconciliation(
-        a,
-        result.states,
-        result.retry,
-        result.unavailable,
-      );
+  return db.record(payment.connection, {
+    id: payment.attempt_id,
+    external: payment.external_id,
+    amount: payment.amount,
+    status: "refunded",
   });
 }
+
 export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
   if (!terminal || !process.env.TBANK_PASSWORD || !salesAuthorized()) return;
@@ -131,13 +115,13 @@ export async function processRenewal() {
 export function processRenewalNotice() {
   return remindBeforeCharge();
 }
-export async function processPurchases() {
+export async function processPurchases(checkCourses: db.CheckCourses) {
   await Promise.allSettled([
     processSupportMessage(),
     processRenewal(),
     processRenewalNotice(),
     subscriptions.mailClub(sendTransactionalMail),
-    db.issueNext(grantPurchase),
+    db.issueNext(checkCourses),
     db.markUnavailableReceipts(),
     (async () => {
       const payment = await db.nextRefundRecheck();
@@ -165,9 +149,44 @@ const fail = (status: number) =>
     { error: status === 401 ? "sign_in_required" : "request_rejected" },
     { status },
   );
+async function publishClubOffer(
+  author: string,
+  command: z.infer<typeof tariffCommand>,
+  names?: { title: string; membership: string },
+) {
+  const { id, months, amount, recurring, discount } = command;
+  const input = offerInput.safeParse({
+    title:
+      names?.title ??
+      (months === null
+        ? "Бессрочное членство в клубе"
+        : months === 1
+          ? "Клуб на месяц"
+          : `Клуб на ${months} месяцев`),
+    amount,
+    parts: [
+      {
+        kind: "club",
+        id: clubId,
+        title: names?.membership ?? "Членство в клубе",
+        days: null,
+        months,
+        recurring,
+        discount,
+      },
+      ...clubCommunityParts(),
+    ],
+  });
+  if (!input.success) return fail(400);
+  return (await publishTariff(author, command, input.data))
+    ? Response.json({ id })
+    : fail(409);
+}
+
 export async function handleCommerce(
   req: Request,
   resolveSource: (tag: string) => Promise<string | null>,
+  checkCourses: db.CheckCourses,
 ) {
   const path = new URL(req.url).pathname;
   const callback =
@@ -191,39 +210,7 @@ export async function handleCommerce(
         ? new Response("OK")
         : fail(400);
     }
-    const accepted = await db.observeAttempt(
-      r.id,
-      async (a) => {
-        const reference = await db.registerNotice(
-          a,
-          method,
-          r.external,
-          r.amount,
-          r.status,
-        );
-        if (!reference) return false;
-        const observed =
-          reference === "check" ? await verifiedNotice(r) : undefined;
-        if (reference === "check" && !observed) return false;
-        // A refusal settles one PaymentId. CheckOrder may still discover a second open form.
-        if (method === "tbank" && r.status === "failed") return true;
-        const rebill =
-          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined;
-        return db.record(
-          r.id,
-          method,
-          r.external,
-          r.amount,
-          r.status,
-          undefined,
-          reference !== "original",
-          rebill,
-          observed?.status === "refunded",
-          "card" in r ? r.card : undefined,
-        );
-      },
-      true,
-    );
+    const accepted = await acceptNotice(method, r);
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
@@ -282,32 +269,7 @@ export async function handleCommerce(
     if (actor instanceof Response) return actor;
     const parsed = tariffCommand.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
-    const { id, months, amount, recurring, discount } = parsed.data;
-    const input = offerInput.safeParse({
-      title:
-        months === null
-          ? "Бессрочное членство в клубе"
-          : months === 1
-            ? "Клуб на месяц"
-            : `Клуб на ${months} месяцев`,
-      amount,
-      parts: [
-        {
-          kind: "club",
-          id: clubId,
-          title: "Членство в клубе",
-          days: null,
-          months,
-          recurring,
-          discount,
-        },
-        ...clubCommunityParts(),
-      ],
-    });
-    if (!input.success) return fail(400);
-    return (await publishTariff(actor.accountId, parsed.data, input.data))
-      ? Response.json({ id })
-      : fail(409);
+    return publishClubOffer(actor.accountId, parsed.data);
   }
   if (route === "course-sales") {
     const auth = await authorizeAuthor(req.headers);
@@ -701,10 +663,19 @@ export async function handleCommerce(
     const b = offerInput.safeParse(body);
     if (!b.success) return fail(400);
     const club = b.data.parts.find((p) => p.kind === "club");
-    if (club) b.data.parts = [club, ...clubCommunityParts()];
-    return offerInput.safeParse(b.data).success
-      ? Response.json(await db.publishOffer(b.data))
-      : fail(400);
+    if (!club) return Response.json(await db.publishStandaloneOffer(b.data));
+    return publishClubOffer(
+      account.accountId,
+      {
+        id: randomUUID(),
+        months: club.months,
+        amount: b.data.amount,
+        recurring: renewsAutomatically(club),
+        discount: club.discount,
+        notify: false,
+      },
+      { title: b.data.title, membership: club.title },
+    );
   }
   if (route === "orders") {
     const b = z
@@ -764,6 +735,7 @@ export async function handleCommerce(
       b.data.order,
       account.accountId,
       b.data.connection,
+      checkCourses,
       b.data.consent,
       b.data.purchaseAcceptance,
       b.data.lifetimePurchase,
@@ -784,7 +756,8 @@ export async function handleCommerce(
         : fail(409);
     const result = await db.initializeCheckout(
       start.attempt,
-      () => initialize(start.attempt, account.accountId),
+      () => initialize(start.attempt),
+      checkCourses,
       b.data.lifetimePurchase,
     );
     return result

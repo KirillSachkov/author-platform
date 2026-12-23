@@ -15,6 +15,7 @@ def check_sales(author, settings, change):
             )
             == "true"
         )
+        browser("eval", """document.querySelector('a[href="#tariff"]').scrollIntoView({block:'center',behavior:'instant'})""")
         browser("click", 'a[href="#tariff"]')
         browser("wait", "--fn", "document.querySelector('[data-club-sales]').offsetHeight>0")
         browser("select", '[name="recurring"]', "auto")

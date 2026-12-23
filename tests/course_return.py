@@ -1,7 +1,6 @@
 """The marked buyer returns via the same private bot in a separate browser."""
 
 import json
-from urllib.parse import urlencode
 
 from cabinet_fixture import sql, web
 from identity_fixture import decide, update
@@ -34,8 +33,9 @@ def programme_lesson_link(lesson):
 def open_from_programme(page, lesson):
     course = lesson.split("/lessons/")[0] + "?published=1"
     assert page("get", "url") == web + course
-    target = lesson + "?" + urlencode({"from": course})
-    follow(page, programme_lesson_link(lesson), target)
+    follow(page, programme_lesson_link(lesson), lesson)
+    page("wait", "--fn", "Boolean(document.querySelector(" +
+         json.dumps(f'a[data-return][href="{course}"][title="К программе"]') + "))")
 
 
 def complete_on_phone(page, lesson, evidence):

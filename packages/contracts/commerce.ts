@@ -69,7 +69,12 @@ export const offerInput = offerSnapshot
     parts: z
       .array(z.union([regularPart.partial({ days: true }), part]))
       .max(50)
-      .transform((parts) => {
+      .transform((items) => {
+        const parts = items.map((item) =>
+          item.kind === "community"
+            ? { ...item, id: item.id.toLowerCase() }
+            : item,
+        );
         const courses = parts.filter((p) => p.kind === "course");
         if (courses.length !== 1) return parts;
         const days = courses[0]?.days ?? null;
@@ -239,6 +244,7 @@ export const subscriptionView = z
     state: z.enum([
       "pending",
       "binding_missing",
+      "issuing",
       "active",
       "cancelled",
       "declined",

@@ -31,6 +31,7 @@ import {
   programmeCommand,
   placements,
 } from "../../../../packages/contracts/programmes.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
   sessionTickets,
@@ -63,6 +64,20 @@ import {
   getCourse,
 } from "./adapters/database.js";
 import { courseUsages as findUsages } from "./adapters/database.js";
+export async function coursesReady(query: TransactionQuery, ids: string[]) {
+  const programmes = await lockedCourses(query, ids);
+  if (programmes.length !== ids.length) return false;
+  const lessons = await publishedLessonSummaries(
+    programmes.flatMap((c) =>
+      placements(c.published ?? []).map((p) => p.materialId),
+    ),
+    query,
+  );
+  return programmes.every(
+    (c) => publishedComposition(c, lessons).materials.length > 0,
+  );
+}
+
 export function courseUsages(materialId: string) {
   return findUsages(materialId);
 }

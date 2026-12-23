@@ -18,7 +18,7 @@ from reliability_fixture import controlled_telegram
 from reliability_diagnostics import diagnostic_views
 from unittest.mock import patch
 import subprocess
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import publish_sample_course, account, expect, output, revision, sql, status, web
 from support_bank_fixture import checkout, notify, setup
 
 assert status["project"].startswith("lp-") and os.environ["TEST_LIGHT_STAND"] == "1"
@@ -41,7 +41,7 @@ asset = command(
     data=base64.b64encode(b"Workbook 112").decode(),
 )["assetId"]
 command("materials", "append", materialId=material, body=dict(kind="file", text="Тетрадь", assetId=asset))
-course = command("courses", "create", title="Курс света")["id"]
+course = publish_sample_course(author, "Курс света")
 setup()
 order = checkout(author, buyer, course, 36000)
 assert notify(order) == (200, "OK")
@@ -52,7 +52,7 @@ output(
     "node",
     "--input-type=module",
     "-e",
-    "const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases();process.exit(0)",
+    "const {processPurchases}=await import('./dist/apps/server/purchases.js');await processPurchases();process.exit(0)",
 )
 assert (
     sql(

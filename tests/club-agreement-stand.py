@@ -9,6 +9,7 @@ from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
 from club_renewal_notices import reminders
+from club_alerts import purchase_recipient, telegram_alerts, independent_delivery
 from club_restoration import settled as reconcile_attempt
 from club_terms_fixture import edition, show, acknowledge, agreement
 
@@ -356,6 +357,9 @@ try:
     midnight()
     protections(author, checks)
     reminders(author, checks)
+    purchase_recipient(author, checks)
+    telegram_alerts(author, checks)
+    independent_delivery(author, checks)
     if "--browser" in sys.argv:
         checkout(author, checks)
     report_passed(159, "club-agreement.json", checks)

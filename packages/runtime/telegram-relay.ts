@@ -21,7 +21,10 @@ export async function relayDelivery(
       signal: AbortSignal.any([admission.signal, AbortSignal.timeout(38000)]),
       redirect: "error",
     });
-    if (response.ok && response.headers.get(funnelRelayStarted) === "started")
+    const dispatch = response.headers.get(funnelRelayStarted);
+    if (response.status === 503 && dispatch === "rejected")
+      return { outcome: Promise.resolve("rejected") };
+    if (response.ok && dispatch === "started")
       return {
         outcome: response
           .json()

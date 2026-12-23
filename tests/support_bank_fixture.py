@@ -82,7 +82,7 @@ def process_purchases():
         "node",
         "--input-type=module",
         "-e",
-        "import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()",
+        "import {processPurchases} from './dist/apps/server/purchases.js'; await processPurchases()",
     )
 
 
