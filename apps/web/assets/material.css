@@ -342,15 +342,21 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
       local,
     linear-gradient(transparent, var(--card) 60%) bottom / 100% 48px no-repeat
       local,
-    linear-gradient(color-mix(in srgb, var(--fg) 9%, transparent), transparent)
+    radial-gradient(
+        farthest-side at 50% 0,
+        color-mix(in srgb, var(--fg) 14%, transparent),
+        transparent
+      )
       top / 100% 14px no-repeat scroll,
-    linear-gradient(transparent, color-mix(in srgb, var(--fg) 9%, transparent))
+    radial-gradient(
+        farthest-side at 50% 100%,
+        color-mix(in srgb, var(--fg) 14%, transparent),
+        transparent
+      )
       bottom / 100% 14px no-repeat scroll,
     var(--card);
   box-shadow: var(--lift);
   font-size: 15px;
-  scrollbar-color: var(--bd) transparent;
-  scrollbar-width: thin;
 }
 .app .lpad .prose .linked-recording nav > :is(a, button),
 .app .lpad .prose .timecodes button {
@@ -399,6 +405,68 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
   > :is(:hover, [aria-current])
   time {
   color: var(--acct);
+}
+
+/* A prompt or code: graphite in both themes, one quiet button takes the text. */
+.app .prose .reading-code {
+  --bd: #55594f;
+  position: relative;
+  margin: 28px 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #262923;
+  color: #ede4d3;
+}
+.app .prose .reading-code > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 4px 8px 0 20px;
+  color: #a9a59a;
+  font:
+    12px/1.4 "JetBrains Mono",
+    ui-monospace,
+    monospace;
+}
+.app .prose .reading-code button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: #bdb9ae;
+  cursor: pointer;
+}
+.app .prose .reading-code button:hover {
+  background: #ffffff14;
+  color: #fff;
+}
+.app .prose .reading-code button:focus-visible {
+  outline: 2px solid #f08a5d;
+  outline-offset: -4px;
+}
+.app .prose .reading-code pre {
+  margin: 0;
+  padding: 0 20px 20px;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  font-variant-ligatures: none;
+}
+.app .prose .reading-code code {
+  font: inherit;
+}
+.app .prose .reading-code.prompt pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 /* A session ahead stands where its recording will be. */

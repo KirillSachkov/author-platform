@@ -1772,7 +1772,12 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   await page.locator("dialog[open]").waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("dialog[open]").count(),0);
-  assert.ok(await content.getByText("Копировать").isVisible());
+  // The dark block gives its whole text with one button and says so.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const code = content.locator(".reading-code").first();
+  await code.getByRole("button", {name: "Скопировать"}).click();
+  await code.getByRole("status").getByText("Скопировано").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await code.locator("pre").textContent());
   assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 });
 

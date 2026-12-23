@@ -717,6 +717,65 @@ body:is(.app, .work) {
     font-size: 13px;
   }
 }
+/* A field of one or two lines still needs room for the bar. */
+textarea {
+  --track: 6px;
+}
+/* The bar of a rounded box stops before its corners. A browser that cannot shape
+   the bar gets the thin one. */
+:is(
+  .side,
+  .nc-tree,
+  .edlg,
+  .picker [data-choices],
+  .kc-courses ul,
+  .linked-recording nav,
+  .timecodes,
+  .reading-code pre,
+  .reading-zoom,
+  .kf-menu,
+  [role="textbox"],
+  textarea
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb, var(--bd)) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  :is(
+    .side,
+    .nc-tree,
+    .edlg,
+    .picker [data-choices],
+    .kc-courses ul,
+    .linked-recording nav,
+    .timecodes,
+    .reading-code pre,
+    .reading-zoom,
+    .kf-menu,
+    [role="textbox"],
+    textarea
+  ) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+
+    &::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    &::-webkit-scrollbar-track {
+      margin: var(--track, 14px);
+      background: none;
+    }
+    &::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 99px;
+      background: var(--thumb, var(--bd)) content-box;
+    }
+    &::-webkit-scrollbar-corner {
+      background: none;
+    }
+  }
+}
 /* Keep the checkout action's label and spinner aligned with the payment form. */
 .app .pform .v4 {
   font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
