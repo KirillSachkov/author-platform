@@ -492,16 +492,6 @@ await test("the browser can load the shared contact contract and the proxy valid
   );
   t.after(() => web.close());
 
-  const accountScript = await fetch(web.url + "/account.js");
-  const source = await accountScript.text();
-  const importPath = /from "([^"]*\/contact-result\.js)"/.exec(source)?.[1];
-  assert.ok(importPath);
-  const contractUrl = new URL(importPath, accountScript.url);
-  const contract = await fetch(contractUrl);
-  assert.equal(contract.status, 200);
-  assert.match(contract.headers.get("content-type") ?? "", /javascript/);
-  assert.match(await contract.text(), /export function parseContactResponse/);
-
   const status = () =>
     fetch(web.url + "/api/v1/account/contact/status", {
       method: "POST",

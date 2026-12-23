@@ -1,0 +1,181 @@
+// Runs once at the end of `npm run build` and prepares everything a browser downloads:
+// small modules, joined styles, fonts and their compressed copies.
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { build, transformSync } from "esbuild";
+import type { Asset } from "./assets.js";
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const target = here("../../browser/");
+rmSync(target, { recursive: true, force: true });
+mkdirSync(target, { recursive: true });
+
+const manifest: Record<string, Asset> = {};
+const digest = (bytes: Buffer) =>
+  createHash("sha256").update(bytes).digest("base64url");
+function store(
+  route: string,
+  type: string,
+  bytes: Buffer,
+  extra: Partial<Asset> = {},
+) {
+  const file = route.slice(1).replaceAll("/", "-");
+  writeFileSync(target + file, bytes);
+  // A font is compressed already.
+  const packed = !type.startsWith("font/");
+  if (packed) {
+    writeFileSync(
+      target + file + ".br",
+      brotliCompressSync(bytes, {
+        params: { [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length },
+      }),
+    );
+    writeFileSync(target + file + ".gz", gzipSync(bytes, { level: 9 }));
+  }
+  manifest[route] = { file, type, packed, version: digest(bytes), ...extra };
+}
+const version = (route: string) => route + "?v=" + manifest[route]!.version;
+
+const entries = {
+  "local-roles": "local-roles-client",
+  "telegram-stats": "telegram-stats-client",
+  views: "views-client",
+  support: "support-client",
+  community: "community-client",
+  workshop: "workshop-client",
+  funnels: "funnels-client",
+  "club-guides": "club-guides-client",
+  club: "club-client",
+  commerce: "commerce-client",
+  live: "live-client",
+  home: "home-client",
+  edit: "edit-client",
+  programmes: "programmes-client",
+  "video-client": "video-client",
+  materials: "materials-client",
+  delivery: "delivery-client",
+  knowledge: "knowledge-client",
+  learning: "learning-client",
+  "learning-sign-in": "learning-sign-in",
+  "navigation-prototype": "navigation-prototype",
+  cabinet: "cabinet-client",
+  account: "account-client",
+  delegation: "delegation-client",
+  "mobile-prototype": "mobile-prototype-client",
+};
+// Validation messages in fifty languages were most of the script of a lesson.
+// Zod itself loads English; nothing here asks for another one.
+const oneLanguage = {
+  name: "one-language",
+  setup(bundler: import("esbuild").PluginBuild) {
+    bundler.onLoad({ filter: /zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, () => ({
+      contents: 'export { default as en } from "./en.js";',
+    }));
+  },
+};
+// Splitting keeps one copy of a shared module on a page. Several of them hold state or
+// listen to the document, so a second copy would act twice.
+const { outputFiles, metafile } = await build({
+  entryPoints: Object.fromEntries(
+    Object.entries(entries).map(([name, file]) => [name, here(`${file}.js`)]),
+  ),
+  bundle: true,
+  splitting: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  minify: true,
+  write: false,
+  metafile: true,
+  outdir: target,
+  chunkNames: "chunk-[hash]",
+  plugins: [oneLanguage],
+});
+const parts = new Map(
+  Object.entries(metafile.outputs).map(([path, output]) => [
+    "/" + basename(path),
+    output.imports
+      .filter((part) => part.kind === "import-statement" && !part.external)
+      .map((part) => "/" + basename(part.path)),
+  ]),
+);
+const needs = (route: string, seen = new Set<string>()) => {
+  for (const part of parts.get(route) ?? [])
+    if (!seen.has(part)) needs(part, seen.add(part));
+  return [...seen];
+};
+const script = "text/javascript; charset=utf-8";
+for (const { path, contents } of outputFiles) {
+  const route = "/" + basename(path);
+  store(route, script, Buffer.from(contents), { parts: needs(route) });
+}
+// It runs before the first paint and therefore cannot be a module.
+store(
+  "/cabinet-theme.js",
+  script,
+  Buffer.from(
+    transformSync(readFileSync(here("cabinet-theme.js"), "utf8"), {
+      format: "iife",
+      minify: true,
+    }).code,
+  ),
+);
+
+const asset = (name: string) => readFileSync(here("assets/" + name));
+for (const name of [
+  "manrope",
+  "manrope-rest",
+  "jetbrains-mono",
+  "jetbrains-mono-rest",
+])
+  store(`/fonts/${name}.woff2`, "font/woff2", asset(name + ".woff2"));
+function style(route: string, ...names: string[]) {
+  const text = Buffer.concat(names.map(asset))
+    .toString("utf8")
+    .replace(/\/fonts\/[a-z-]+\.woff2/g, version);
+  // Only the spaces and comments go: rules keep their order and wording.
+  const { code } = transformSync(text, {
+    loader: "css",
+    minifyWhitespace: true,
+  });
+  store(route, "text/css; charset=utf-8", Buffer.from(code));
+}
+style(
+  "/cabinet.css",
+  "fonts.css",
+  "scale.css",
+  "design/learner.css",
+  "cabinet.css",
+  "buyer.css",
+  "edit-preview.css",
+  "top.css",
+  "local-roles.css",
+  "mist.css",
+  "navigation-prototype.css",
+  "overview.css",
+  "shell.css",
+  "frame.css",
+  "course.css",
+  "cards.css",
+  "sessions.css",
+  "home.css",
+  "material.css",
+);
+style(
+  "/author.css",
+  "fonts.css",
+  "scale.css",
+  "design/author.css",
+  "author.css",
+  "edit.css",
+  "admin.css",
+  "local-roles.css",
+  "mist.css",
+);
+writeFileSync(
+  dirname(target + "x") + "/manifest.json",
+  JSON.stringify(manifest),
+);

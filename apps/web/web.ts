@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { serveAsset } from "./assets.js";
 import { serveRecording } from "./recording-stream.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
@@ -41,12 +41,7 @@ import { serveSettings, settingsRoute } from "./admin-settings-page.js";
 import { isAuthorClient, proxyAuthorClient } from "./author-client-proxy.js";
 import { serveDelegation } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
-import {
-  createServer,
-  type RequestListener,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
@@ -62,162 +57,8 @@ import {
 } from "./feature-check-page.js";
 import {
   mobilePrototypeRoute,
-  mobilePrototypeScript,
   serveMobilePrototype,
 } from "./mobile-prototype-page.js";
-
-const scripts = new Map(
-  Object.entries({
-    ...(verificationEnabled
-      ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
-      : {}),
-    "/local-roles.js": "./local-roles-client.js",
-    "/telegram-stats.js": "./telegram-stats-client.js",
-    "/views.js": "./views-client.js",
-    "/support.js": "./support-client.js",
-    "/community.js": "./community-client.js",
-    "/packages/contracts/funnels.js": "../../browser/funnels.js",
-    "/workshop.js": "./workshop-client.js",
-    "/workshop-content.js": "./workshop-content.js",
-    "/html.js": "./html.js",
-    "/funnels.js": "../../browser/funnels-client.js",
-    "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
-    "/club-guides.js": "./club-guides-client.js",
-    "/club.js": "./club-client.js",
-    "/club-agreement-client.js": "./club-agreement-client.js",
-    "/enrollment-client.js": "./enrollment-client.js",
-    "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
-    "/commerce.js": "./commerce-client.js",
-    "/packages/contracts/receipt-contact.js":
-      "../../browser/receipt-contact.js",
-    "/live.js": "./live-client.js",
-    "/reorder.js": "./reorder.js",
-    "/home.js": "./home-client.js",
-    "/edit.js": "./edit-client.js",
-    "/programmes.js": "./programmes-client.js",
-    "/video-client.js": "./video-client.js",
-    "/annotation-editor.js": "./annotation-editor.js",
-    "/packages/contracts/video-annotations.js":
-      "../../browser/video-annotations.js",
-    "/kinescope-player.js": "./kinescope-player.js",
-    "/lesson-draft.js": "./lesson-draft.js",
-    "/video-time.js": "./video-time.js",
-    "/video-transfer.js": "./video-transfer.js",
-    "/materials.js": "./materials-client.js",
-    "/delivery.js": "./delivery-client.js",
-    "/knowledge.js": "./knowledge-client.js",
-    "/learning.js": "./learning-client.js",
-    "/entry-route.js": "./entry-route.js",
-    "/sign-in-lock.js": "./sign-in-lock.js",
-    "/learning-sign-in.js": "./learning-sign-in.js",
-    "/cabinet-theme.js": "./cabinet-theme.js",
-    "/lesson-source.js": "./lesson-source.js",
-    "/cabinet-navigation.js": "./cabinet-navigation.js",
-    "/navigation-prototype.js": "./navigation-prototype.js",
-    "/cabinet.js": "./cabinet-client.js",
-    "/account.js": "./account-client.js",
-    "/delegation.js": "../../browser/delegation-client.js",
-    "/packages/contracts/learning.js": "../../browser/learning.js",
-    "/packages/contracts/command-reply.js": "../../browser/command-reply.js",
-    "/packages/contracts/video-result.js":
-      "../../packages/contracts/video-result.js",
-    "/packages/contracts/contact-result.js":
-      "../../packages/contracts/contact-result.js",
-  }).map(([route, file]) => [
-    route,
-    // A blocking script runs before the first paint and cannot be a module.
-    route === "/cabinet-theme.js"
-      ? Buffer.from(
-          readFileSync(new URL(file, import.meta.url), "utf8").replace(
-            /\nexport \{\};\s*$/,
-            "\n",
-          ),
-        )
-      : readFileSync(new URL(file, import.meta.url)),
-  ]),
-);
-const asset = (name: string) =>
-  readFileSync(new URL("./assets/" + name, import.meta.url));
-const style = (...names: string[]) => ({
-  type: "text/css; charset=utf-8",
-  bytes: Buffer.concat(names.map(asset)),
-});
-const assets = new Map([
-  ...["manrope.ttf", "jetbrains-mono.ttf"].map(
-    (name) =>
-      ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
-  ),
-  [
-    "/cabinet.css",
-    style(
-      "fonts.css",
-      "scale.css",
-      "design/learner.css",
-      "cabinet.css",
-      "buyer.css",
-      "edit-preview.css",
-      "top.css",
-      "local-roles.css",
-      "mist.css",
-      "navigation-prototype.css",
-      "overview.css",
-      "shell.css",
-      "frame.css",
-      "course.css",
-      "cards.css",
-      "sessions.css",
-      "home.css",
-      "material.css",
-    ),
-  ],
-  [
-    "/author.css",
-    style(
-      "fonts.css",
-      "scale.css",
-      "design/author.css",
-      "author.css",
-      "edit.css",
-      "admin.css",
-      "local-roles.css",
-      "mist.css",
-    ),
-  ],
-]);
-
-// Only immutable in-process asset buffers get validators. HTML remains private.
-const validators = new WeakMap<Buffer, string>();
-function sendStatic(
-  req: IncomingMessage,
-  res: ServerResponse,
-  bytes: Buffer,
-  type: string,
-) {
-  let tag = validators.get(bytes);
-  if (!tag) {
-    tag = `"${createHash("sha256").update(bytes).digest("base64url")}"`;
-    validators.set(bytes, tag);
-  }
-  res.setHeader("ETag", tag);
-  res.setHeader("Cache-Control", "no-cache");
-  if (
-    req.headers["if-none-match"]
-      ?.split(",")
-      .some(
-        (value) =>
-          value.trim().replace(/^W\//, "") === tag || value.trim() === "*",
-      )
-  ) {
-    res.writeHead(304).end();
-    return;
-  }
-  res
-    .writeHead(200, {
-      "Content-Type": type,
-      "X-Content-Type-Options": "nosniff",
-    })
-    .end(bytes);
-}
 
 const handleRequest: RequestListener = (req, res) => {
   localRequest.run(allowLocalRoles(req), () => serve(req, res));
@@ -227,34 +68,8 @@ const serve: RequestListener = (req, res) => {
     serveReports(req, res).catch(() => unavailable(res));
     return;
   }
-  const asset = req.method === "GET" && assets.get(req.url ?? "");
-  if (asset) {
-    if (asset.type === "video/mp4") {
-      const size = asset.bytes.length;
-      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
-      res.setHeader("Accept-Ranges", "bytes");
-      if (range) {
-        const start = Number(range[1]);
-        const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-        if (start > end)
-          res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
-        else
-          res
-            .writeHead(206, {
-              "Content-Type": asset.type,
-              "Content-Range": `bytes ${start}-${end}/${size}`,
-              "Content-Length": end - start + 1,
-            })
-            .end(asset.bytes.subarray(start, end + 1));
-        return;
-      }
-      res.setHeader("Content-Length", size);
-    }
-    if (asset.type === "video/mp4")
-      res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
-    else sendStatic(req, res, asset.bytes, asset.type);
-    return;
-  }
+  const role = req.url?.split("?")[0] === "/local-roles.js";
+  if (!role && serveAsset(req, res)) return;
   if (
     runHost.test(req.headers.host ?? "") ||
     req.url === scenarioApi ||
@@ -436,13 +251,9 @@ const serve: RequestListener = (req, res) => {
     serveAccount(req, res).catch(() => res.destroy());
     return;
   }
-  if (req.url === "/local-roles.js" && !localRequest.getStore()) {
-    res.writeHead(404).end();
-    return;
-  }
-  const script = req.method === "GET" && scripts.get(req.url ?? "");
-  if (script) {
-    sendStatic(req, res, script, "text/javascript; charset=utf-8");
+  if (role) {
+    if (!localRequest.getStore() || !serveAsset(req, res))
+      res.writeHead(404).end();
     return;
   }
   if (isAccountApiRoute(req)) {

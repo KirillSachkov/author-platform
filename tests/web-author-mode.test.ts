@@ -93,7 +93,7 @@ await test("author edits and previews an unpublished lesson in its programme; th
         html.includes('href="/author/courses/' + course + '?preview=1"'),
       );
       assert.ok(html.includes('href="' + editor + '?preview=1"'));
-      assert.ok(!html.includes('src="/learning.js"'));
+      assert.ok(!html.includes('src="/learning.js'));
     }
     for (const [cookie, status] of [
       ["", 401],

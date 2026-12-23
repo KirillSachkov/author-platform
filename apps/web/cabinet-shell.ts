@@ -1,3 +1,4 @@
+import { moduleParts, moduleScript, styleLink, themeScript } from "./assets.js";
 import { cover, ring } from "./course-art.js";
 import { currentRole, rolePanel } from "./local-roles.js";
 import {
@@ -8,9 +9,11 @@ import {
 import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
+const cabinetScripts = ["/navigation-prototype.js", "/cabinet.js"];
 export const cabinetHead =
-  '<script type="module" src="/navigation-prototype.js"></script>' +
-  '<link rel="stylesheet" href="/cabinet.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
+  styleLink("/cabinet.css") +
+  themeScript() +
+  cabinetScripts.map(moduleScript).join("");
 const policy = (script: string, frames: string) =>
   `default-src 'none'; script-src 'self'${script}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none';${frames} frame-ancestors 'none'`;
 export const pagePolicy = policy("", " media-src 'self';");
@@ -385,10 +388,8 @@ export function cabinetPage(page: CabinetPage) {
   const bottom = solo
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}${profileTab}</nav>`;
-  const scripts = (page.scripts ?? [])
-    .map((src) => `<script type="module" src="${src}"></script>`)
-    .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  const scripts = (page.scripts ?? []).map(moduleScript).join("");
+  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}${moduleParts([...cabinetScripts, ...(page.scripts ?? [])])}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

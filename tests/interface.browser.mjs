@@ -95,7 +95,7 @@ await test("desktop entry opens the bot with one press and signs in only on appr
   );
   const page = await context.newPage();
   const scripts = Promise.withResolvers();
-  await page.route("**/account.js", async (route) => {
+  await page.route("**/account.js?v=*", async (route) => {
     await scripts.promise;
     await route.continue();
   });
@@ -871,7 +871,7 @@ await test("the author previews unsaved navigation and returns to the same draft
 await test("a name typed before the page script arrives can still be saved", async (t) => {
   const { web, page } = await open(t);
   const script = Promise.withResolvers();
-  await page.route("**/edit.js", async (route) => {
+  await page.route("**/edit.js?v=*", async (route) => {
     await script.promise;
     await route.continue();
   });
