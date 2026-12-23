@@ -1,11 +1,15 @@
 x-postgres-image: &postgres-image postgres:18.6-alpine3.24@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
 x-stand-labels: &stand-labels
   org.author-platform.stand: ${STAND_MODE:-full}
-x-postgres-env: &database
+x-postgres-env: &owner
   PGHOST: postgres
   PGUSER: platform
   PGDATABASE: platform
   PGPASSWORD: ${STAND_PASSWORD:?}
+# The application changes rows and cannot change tables, roles or files of the database.
+x-application-database: &database
+  <<: *owner
+  PGUSER: platform_app
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME}-application
   build:
@@ -16,9 +20,12 @@ x-app: &app
     API_URL: http://api:8080
   healthcheck:
     test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-    interval: 3s
+    # A check starts a separate Node process, so it is frequent only while the service starts.
+    interval: 30s
+    start_period: 60s
+    start_interval: 2s
     timeout: 5s
-    retries: 10
+    retries: 3
 services:
   mailpit:
     labels: *stand-labels
@@ -47,7 +54,9 @@ services:
   migrate:
     labels: *stand-labels
     image: *postgres-image
-    environment: *database
+    environment:
+      <<: *owner
+      APP_PASSWORD: ${STAND_PASSWORD:?}
     volumes: ["./apps/server/modules:/source/apps/server/modules:ro", "./tools/migrate.sh:/migrate.sh:ro"]
     entrypoint: ["/bin/sh", "/migrate.sh"]
     depends_on:
@@ -63,6 +72,8 @@ services:
       AUTHOR_AGENT_INSTALLATION: ${AUTHOR_AGENT_INSTALLATION:-}
       RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
       PLATFORM_SCENARIOS: local
+      # Local scenarios create a database and a role of their own.
+      SCENARIO_ADMIN: platform
       PLATFORM_VERIFICATION: local
       STAND_ROLE_KEY: ${STAND_ROLE_KEY:-}
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}

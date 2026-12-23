@@ -48,7 +48,6 @@ def restored_transfer(command, source, before):
                     replica,
                     "--single-transaction",
                     "--no-owner",
-                    "--no-acl",
                 ],
                 stdin=dump.stdout,
                 check=True,

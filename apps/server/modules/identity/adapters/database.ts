@@ -178,6 +178,12 @@ export async function sessionActive(account: string, session: string) {
   return result.rowCount === 1;
 }
 
+export async function removeExpiredSessions() {
+  await database.query(
+    'DELETE FROM identity.session WHERE "expiresAt" < now()',
+  );
+}
+
 // Something that outlives a session must not appear after that session was closed. Closing
 // takes the same row for itself, so it either waits for this work or refuses it.
 export async function duringSession<T>(

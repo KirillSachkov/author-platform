@@ -441,6 +441,11 @@ export function transferBot(
   return transferIdentity.transferBot(...args);
 }
 
+import { removeExpiredSessions as removeSessions } from "./adapters/database.js";
+export function removeExpiredSessions() {
+  return removeSessions();
+}
+
 import { duringSession } from "./adapters/database.js";
 export async function whileSignedIn<T>(
   headers: Headers,

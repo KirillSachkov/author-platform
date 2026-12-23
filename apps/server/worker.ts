@@ -5,7 +5,10 @@ import {
 } from "./modules/community/index.js";
 import { processPurchases } from "./purchases.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
-import { deliverContactNotification } from "./modules/identity/index.js";
+import {
+  deliverContactNotification,
+  removeExpiredSessions,
+} from "./modules/identity/index.js";
 
 serveReadiness();
 
@@ -19,6 +22,15 @@ function scheduleMail() {
   setTimeout(deliverPendingMail, 5000).unref();
 }
 deliverPendingMail();
+
+// An expired session opens nothing. Its row only holds a person's trace and slows the table.
+function forgetSessions() {
+  removeExpiredSessions().catch(() =>
+    console.error("Expired sessions were not removed"),
+  );
+}
+forgetSessions();
+setInterval(forgetSessions, 60 * 60 * 1000).unref();
 
 function pollPurchases() {
   processPurchases().then(schedulePurchases, schedulePurchases);
