@@ -31,7 +31,7 @@ export function coursePanel(
     pct,
     text: course.progress ? text : "",
     cover: course.cover ?? "first",
-    // The page of a course shows its chapters itself.
+    // Only a lesson needs its chapter here, the page of the course shows them all.
     ...(tree ? { tree: courseTree(course, tree) } : {}),
   };
 }
