@@ -91,23 +91,23 @@ async function make(material: string, id: string, width: ImageWidth) {
   const ready = await stat(path).catch(() => null);
   // An empty copy remembers that the original is the best one there is.
   if (ready) return ready.size ? { path, size: ready.size } : null;
-  if (Date.now() < pausedUntil) throw new Error("Conversions are paused");
   return turn(async () => {
-    const small = await convert(
-      await readFile(objectPath(material, id)),
-      width,
-    );
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+    if (Date.now() < pausedUntil) throw new Error("Conversions are paused");
     const draft = `${path}.${randomUUID()}`;
     try {
+      const small = await convert(
+        await readFile(objectPath(material, id)),
+        width,
+      );
+      await mkdir(folder, { recursive: true, mode: 0o700 });
       await writeFile(draft, small ?? "", { mode: 0o600 });
       await rename(draft, path);
+      return small && { path, size: small.length };
     } catch (error) {
       pausedUntil = Date.now() + pause;
       await rm(draft, { force: true });
       throw error;
     }
-    return small && { path, size: small.length };
   });
 }
 
