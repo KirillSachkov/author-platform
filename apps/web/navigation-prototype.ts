@@ -573,7 +573,7 @@ function mountCode(pre: HTMLPreElement) {
   if (pre.parentElement?.classList.contains("reading-code")) return;
   const code = pre.querySelector("code");
   const language = /(?:^|\s)language-(\S+)/.exec(code?.className ?? "")?.[1];
-  // A prompt is prose and wraps. Code and drawings keep their lines.
+  // A paragraph of a prompt wraps at a set width. Code and drawings keep their lines.
   const prompt = !!code && (!language || /^(?:text|txt|plain)$/.test(language));
   const wrap = document.createElement("div");
   wrap.className = "reading-code" + (prompt ? " prompt" : "");
@@ -609,6 +609,18 @@ function mountCode(pre: HTMLPreElement) {
   head.append(label, copy);
   pre.replaceWith(wrap);
   wrap.append(head, pre, status);
+  // Safari gives the keyboard no way into a scrolling block by itself.
+  new ResizeObserver(() => {
+    const scrolls =
+      pre.scrollWidth > pre.clientWidth || pre.scrollHeight > pre.clientHeight;
+    if (scrolls) {
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "group");
+      pre.setAttribute("aria-label", prompt ? "Промпт" : "Код");
+    } else
+      for (const name of ["tabindex", "role", "aria-label"])
+        pre.removeAttribute(name);
+  }).observe(pre);
 }
 function mountReadingTools() {
   const prose = document.querySelector(".prose");

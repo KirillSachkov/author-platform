@@ -109,7 +109,7 @@ def verify():
     member_order = pay_club(offer, member)
     dual_order = pay_club(offer, independent)
     checked("Вступление", "Подписанное подтверждение тестового банка выдало оплаченный период.", "controlled")
-    assert cid.encode() in get_page("/club", member)
+    assert cid.encode() in get_page("/courses", member)
     assert recording.encode() in get_page("/"+route(previous), member)
     assert get_page("/api/v1/"+asset_route, member) == data
     assert any(item["id"] == recording for item in call("courses/knowledge", member)["cards"])

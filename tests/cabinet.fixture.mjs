@@ -244,7 +244,7 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
     const lesson = Number(
       /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
     );
-    if (community && url === "/api/v1/community/club")
+    if (community && ["/api/v1/community/club", "/api/v1/community/mine"].includes(url))
       return json(res, 200, community);
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
@@ -296,6 +296,7 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
         open:true,recent:null,repeat:null,funnel:funnel && !i,
         received:funnel && !i ? [{source:"sample",active:true,expires:null,renewable:false}] : [],
       })) : [] });
+    if (state.news && url === "/api/v1/courses/announcements") return json(res, 200, { items: state.news });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: state.lives });
     if (url.endsWith("/progress")) {
       const body = await readJson(req);

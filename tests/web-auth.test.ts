@@ -698,6 +698,48 @@ await test("the reminder switch stays only while a chosen reminder is still to c
   assert.match(await account(), /id="reminders-preference"/);
 });
 
+await test("the profile keeps the way to a limited subscription and shows none for unlimited access", async (t) => {
+  let club: object = {};
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, {
+          accountId: "reader",
+          role: "buyer",
+          email: "reader@example.test",
+        });
+      case "/api/v1/courses/cabinet":
+        return json(res, 200, { ...cabinet, club });
+      case "/api/v1/commerce/orders":
+        return json(res, 200, []);
+      default:
+        return json(res, 503, {});
+    }
+  });
+  t.after(web.close);
+  const date = "2099-03-10T10:00:00.000Z";
+  for (const [state, subscription] of [
+    [
+      { expires: date, previous: null },
+      /class="row" href="\/club">.*?Подписка<.*?>До 10 марта 2099/,
+    ],
+    [
+      { expires: null, previous: "2025-03-10T10:00:00.000Z" },
+      /class="row" href="\/club">.*?Подписка<.*?>Закончилась 10 марта 2025/,
+    ],
+    [{ lifetime: true, expires: null, previous: null }, null],
+  ] as const) {
+    club = state;
+    const html = await (
+      await fetch(web.url + "/account", {
+        headers: { cookie: "session=reader" },
+      })
+    ).text();
+    if (subscription) assert.match(html, subscription);
+    else assert.doesNotMatch(html, /href="\/club"/);
+  }
+});
+
 await test("a signed-in visitor of the entry page returns to the wanted place", async (t) => {
   const web = await startWebFixture((_req, res) =>
     json(res, 200, {

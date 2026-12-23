@@ -103,9 +103,9 @@ export function personalHomePage(
     body: `<div class="page personal-home${materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
-const block = (title: string, route: string, body: string, more = "Все") =>
+const block = (title: string, route: string | null, body: string) =>
   body
-    ? `<section class="nh-block"><div class="nh-head"><h2>${title}</h2><a class="ilink" href="${route}">${more} ${icon("chevron", 16)}</a></div>${body}</section>`
+    ? `<section class="nh-block"><div class="nh-head"><h2>${title}</h2>${route ? `<a class="ilink" href="${route}">Все ${icon("chevron", 16)}</a>` : ""}</div>${body}</section>`
     : "";
 // The lesson, the news, sessions and materials on the left. What changes rarely,
 // the other courses and the club, stays on the right.
@@ -141,12 +141,7 @@ function columns(data: HomeData, errors: string, chats: string) {
       "/?tab=courses",
       others.length ? `<div class="nh-rows">${others.join("")}</div>` : "",
     ),
-    block(
-      settled ? "Клуб" : "С чего начать",
-      "/club",
-      club(data),
-      "Открыть клуб",
-    ),
+    block(settled ? "Клуб" : "С чего начать", null, club(data)),
     chats,
   ].join("");
   const main = [

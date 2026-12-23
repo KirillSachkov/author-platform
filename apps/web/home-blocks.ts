@@ -84,13 +84,18 @@ export function club(data: HomeData) {
   const info = cabinet.club.expires
     ? "Доступ до " + longDate(cabinet.club.expires, true)
     : "Бессрочный доступ";
+  const crown = `<span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}`;
+  // Unlimited access has no term to manage.
+  const subscription = cabinet.club.expires
+    ? `<a class="irow" href="/club">${crown}${icon("chevron", 18)}</a>`
+    : `<div class="irow">${crown}</div>`;
   const navigation = data.guides.some((g) => g.kind === "navigation")
     ? "/club/navigation"
     : null;
   return `<aside class="clubPanel" aria-label="С чего начать">
  <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: canPreviewClub(cabinet) }) : undefined)}</div>
  ${navigation ? `<a class="irow" href="/club/navigation"><span class="istamp t3">${icon("compass", 19)}</span>${copy("Маршруты", "С чего начать и куда идти дальше")}${icon("chevron", 18)}</a>` : ""}
- ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 18)}</a>` : ""}</aside>`;
+ ${member ? subscription : ""}</aside>`;
 }
 // Announcements as short stories: a ring marks those not opened yet.
 export function stories(

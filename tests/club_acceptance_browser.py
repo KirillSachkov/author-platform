@@ -47,8 +47,7 @@ def member_journey(cookie, folder, event, recording, course, lesson, data):
     with TemporaryDirectory() as temp:
         with session(cookie, viewport=viewport, record_video_dir=temp, record_video_size=viewport) as page:
             page.goto(web+"/")
-            page.goto(web+"/club")
-            assert page.get_by_text("Курсы клуба", exact=True).first.is_visible()
+            page.goto(web+"/courses")
             page.locator(f'a[href="/courses/{course}?published=1"]').first.click()
             page.locator(f'a[href*="/lessons/{lesson}"]:visible').first.click()
             page.locator('.acts:not(.end) [data-completed="true"]').wait_for(state="visible")
