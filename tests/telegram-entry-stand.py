@@ -132,12 +132,23 @@ session = cookie(expect(200, prefix + "complete", returned)[0])
 assert "не действует" in decide(other+1, stolen, "revoke")["text"]
 expect(200, "account", session=session)
 
-early, token = begin("login")
-start(other+1, token)
-decide(other+1, early)
-decide(other+1, early, "revoke")
-expect(409, prefix + "complete", early)
-expect(200, "account", session=session)
+# The stranger holds two approvals and has used one. Taking back the other closes both.
+used, held = [begin("login") for _ in range(2)]
+for proof, token in (used, held):
+    start(other+1, token)
+    decide(other+1, proof)
+stranger = cookie(expect(200, prefix + "complete", used[0])[0])
+decide(other+1, held[0], "revoke")
+expect(401, "account", session=stranger)
+expect(409, prefix + "complete", held[0])
+used, held = [begin("login") for _ in range(2)]
+for proof, token in (used, held):
+    start(other+1, token)
+    decide(other+1, proof)
+stranger = cookie(expect(200, prefix + "complete", used[0])[0])
+decide(other+1, used[0], "revoke")
+expect(401, "account", session=stranger)
+expect(409, prefix + "complete", held[0])
 
 # A link opened in somebody's Telegram ties it to a cabinet that is not theirs.
 _, foreign = account()

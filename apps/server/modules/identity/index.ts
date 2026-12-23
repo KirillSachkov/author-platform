@@ -440,3 +440,14 @@ export function transferBot(
 ) {
   return transferIdentity.transferBot(...args);
 }
+
+import { duringSession } from "./adapters/database.js";
+export async function whileSignedIn<T>(
+  headers: Headers,
+  work: (query: TransactionQuery) => Promise<T>,
+) {
+  const session = await currentSession(headers);
+  return session
+    ? duringSession(session.account.accountId, session.sessionId, work)
+    : null;
+}

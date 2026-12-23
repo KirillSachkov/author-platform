@@ -11,6 +11,11 @@ import {
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
+class RefusedRequest extends Error {
+  constructor() {
+    super("Telegram application API refused the request");
+  }
+}
 async function internal(
   path: string,
   body: unknown,
@@ -32,6 +37,7 @@ async function internal(
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
   });
+  if (response.status === 400) throw new RefusedRequest();
   if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
 }
@@ -85,7 +91,22 @@ export async function processUpdate(raw: unknown) {
     return { queued: true as const };
   }
   const identityPath = "/api/v1/auth/internal/telegram";
-  const response = await internal(identityPath, event);
+  let response: Response;
+  try {
+    response = await internal(identityPath, event);
+  } catch (error) {
+    // The previous release of the API does not know this button. Do not repeat it forever.
+    if (event.action !== "revoke" || !(error instanceof RefusedRequest))
+      throw error;
+    return {
+      chat: event.telegramId,
+      reply: {
+        kind: "message" as const,
+        text: "Сейчас не получилось. Открой кабинет на сайте и смени способ входа.",
+      },
+      acknowledge: () => Promise.resolve(),
+    };
+  }
   const reply = botReply.nullable().parse(await response.json());
 
   return reply

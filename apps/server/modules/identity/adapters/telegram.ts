@@ -137,41 +137,50 @@ export type CloseAgents = (
   account: string,
   since: Date,
 ) => Promise<void>;
-// Somebody talked the holder of this chat into confirming a stranger's request. Close every
-// session of the cabinet, and separate the chat from a cabinet that is not theirs.
+// Somebody talked the holder of this chat into confirming a stranger's request. The stranger
+// may hold several of them, so every open one is cancelled and every session is closed. A
+// chat tied to a cabinet that is not theirs is separated from it.
 async function revokeApproval(
   db: TelegramTransaction,
   event: { attemptId: string; telegramId: string },
   closeAgents?: CloseAgents,
 ): Promise<BotReply> {
+  const message = (text: string): BotReply => ({ kind: "message", text });
   const found = await query<Attempt & { started: Date }>(
     db,
     `SELECT *, expires - interval '5 minutes' AS started FROM identity.telegram_attempt
-     WHERE id=$1 AND bot=$2 AND telegram_id=$3 AND purpose IN ('login','link')
-       AND state IN ('approved','consumed') FOR UPDATE`,
-    [event.attemptId, botIdentity(), event.telegramId],
+     WHERE bot=$1 AND telegram_id=$2 AND purpose IN ('login','link')
+       AND state IN ('pending','approved','consumed','conflict') ORDER BY id FOR UPDATE`,
+    [botIdentity(), event.telegramId],
   );
-  const row = found.rows[0];
-  if (!row) return { kind: "message", text: "Эта кнопка уже не действует." };
+  const row = found.rows.find(
+    (attempt) => attempt.id === event.attemptId && attempt.state !== "pending",
+  );
+  const outdated = message("Эта кнопка уже не действует.");
+  if (!row) return outdated;
   await query(
     db,
-    "UPDATE identity.telegram_attempt SET state='cancelled' WHERE id=$1",
-    [row.id],
+    `UPDATE identity.telegram_attempt SET state='cancelled'
+     WHERE id=ANY($1::uuid[]) AND (state<>'consumed' OR id=$2)`,
+    [found.rows.map(({ id }) => id), row.id],
   );
-  const account = row.account_id;
-  if (row.state === "approved" || !account)
-    return {
-      kind: "message",
-      text: "Запрос отменён. Доступ никто не получил.",
-    };
+  const cancelled = message("Запрос отменён. Доступ по нему закрыт.");
+  if (row.purpose === "link" && row.state !== "consumed") return cancelled;
+  const linked = await query<{ account_id: string }>(
+    db,
+    "SELECT account_id FROM identity.telegram_link WHERE bot=$1 AND telegram_id=$2",
+    [botIdentity(), event.telegramId],
+  );
+  const account = linked.rows[0]?.account_id;
+  if (!account) return cancelled;
+  // The contact may have moved to another cabinet since then. That one is not touched.
+  if (row.state === "consumed" && row.account_id !== account) return outdated;
   const owner = await query<{ reachable: boolean }>(
     db,
     'SELECT "emailVerified" AS reachable FROM identity."user" WHERE id=$1 FOR UPDATE',
     [account],
   );
-  // The contact may have moved to another cabinet since then. That one is not touched.
-  if (!(await matchesLink(db, account, event.telegramId)))
-    return { kind: "message", text: "Эта кнопка уже не действует." };
+  if (!(await matchesLink(db, account, event.telegramId))) return outdated;
   // Never take the last way to sign in from a cabinet.
   const unlink = row.purpose === "link" && owner.rows[0]?.reachable;
   if (unlink) {
@@ -191,18 +200,22 @@ async function revokeApproval(
     );
   }
   await query(db, 'DELETE FROM identity.session WHERE "userId"=$1', [account]);
-  if (row.purpose === "login")
+  if (row.purpose === "login") {
+    // Requests of one deception come together. An earlier sign-in is the owner's own.
+    const near = found.rows
+      .map(({ started }) => started.getTime())
+      .filter((time) => Math.abs(time - row.started.getTime()) < 10 * 60000);
     await closeAgents?.(
       async (sql, args) => (await query(db, sql, args)) as never,
       account,
-      row.started,
+      new Date(Math.min(...near)),
     );
-  return {
-    kind: "message",
-    text: unlink
+  }
+  return message(
+    unlink
       ? "Готово. Telegram отвязан от этого кабинета."
       : "Готово. Мы закрыли кабинет на всех устройствах. Чтобы открыть его, войди на сайт заново.",
-  };
+  );
 }
 
 // The stored answer keeps its first shape, so a bot of the previous release can repeat it.
