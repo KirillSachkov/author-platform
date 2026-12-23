@@ -4,7 +4,8 @@ import {
   type GrantOffer,
 } from "./grant-offer.js";
 import { Pool } from "pg";
-import { transaction, refreshSupportClubPeriod } from "./database.js";
+import { transaction } from "./database.js";
+import { refreshClubSchedule } from "./club-schedule.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
 import { setPurchaseRevocation } from "../../access/index.js";
 
@@ -90,7 +91,7 @@ export function changeBasis(
     if (!manual.rows[0]) return null;
     if (!manual.rows[0].revoked_at) {
       await setPurchaseRevocation(client, c.basis, true);
-      if (manual.rows[0].club) await refreshSupportClubPeriod(client, account);
+      if (manual.rows[0].club) await refreshClubSchedule(client, account);
       await client.query(
         "UPDATE commerce_manual_bases SET revoked_at=now(),revoked_by=$2 WHERE id=$1",
         [c.basis, actor],

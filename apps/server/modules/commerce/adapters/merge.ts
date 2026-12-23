@@ -45,13 +45,16 @@ export async function planMerge(
     if ((await renewalBlock({ query }, id))?.reason === "reconciling")
       return null;
   }
-  const { rows: purchases } = await query<{ issued: boolean }>(
+  const { rows: purchases } = await query<{
+    issued: boolean;
+    revoked_at: Date | null;
+  }>(
     `
     SELECT p.order_id,p.issued,p.revoked_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
     WHERE o.account_id IN ($1,$2) ORDER BY p.order_id FOR UPDATE OF p`,
     ids,
   );
-  if (purchases.some((p) => !p.issued)) return null;
+  if (purchases.some((p) => !p.issued && !p.revoked_at)) return null;
   const { rows: payments } = await query(
     `
     SELECT m.attempt_id,m.amount,m.connection,m.external_id FROM commerce_payments m

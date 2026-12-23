@@ -405,6 +405,43 @@ try:
     output("docker","start",status["project"]+"-worker-1")
     checks["init_reference_owned_by_another_payment"]=True
 
+    # No signed notification arrives. An isolated bank customer links the
+    # only confirmed payment to the card for this agreement.
+    buyer,original,ref,order=parent(41061,settle=False)
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=original)
+    wait(lambda:call("subscription",buyer)["state"]=="active")
+    assert sql("""SELECT s.rebill_id=:'ref' AND s.last_four='6141'
+      AND a.binding_customer IS NOT NULL AND a.binding_customer::text<>s.account_id
+      FROM commerce_attempts a JOIN commerce_club_consents s ON s.parent_attempt=a.id WHERE a.id=:'a'""",a=original,ref=ref)=="t"
+    due(original)
+    wait(lambda:bool(child(original)) and charged(child(original)))
+    renewed=child(original)
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=renewed)
+    wait(lambda:sql("SELECT stage FROM commerce_club_renewals WHERE attempt_id=:'a'",a=renewed)=="closed")
+    worker_pass(2)
+    assert sum(e["action"]=="charge" for e in log(renewed))==1
+    assert_period(renewed,order)
+    checks["binding_recovered_without_callback"]=True
+
+    # A payment or a refund can commit after reservation but before Init.
+    for cause in ("prepaid", "refunded"):
+        buyer,original,ref,_=parent(41062)
+        if cause=="prepaid": _,settle=prepay(buyer)
+        output("docker","stop","--time","1",status["project"]+"-worker-1")
+        due(original)
+        isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL)")
+        reserved=child(original)
+        assert reserved and not log(reserved)
+        if cause=="prepaid": settle("paid")
+        else: expect(200,"support",dict(action="refund",connection="tbank",external_id=ref),author)
+        assert call("subscription",buyer)["state"]==cause
+        sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at='-infinity' WHERE id=:'a'",a=reserved)
+        output("docker","start",status["project"]+"-worker-1")
+        wait(lambda:sql("""SELECT a.status='failed' AND r.stage='closed' AND a.external_id IS NULL
+          FROM commerce_attempts a JOIN commerce_club_renewals r ON r.attempt_id=a.id WHERE a.id=:'a'""",a=reserved)=="t")
+        assert not log(reserved)
+        checks[cause+"_before_renewal_init"]=True
+
     # Approved parent refund on either side of the dispatch marker.
     for already_sent in (False,True):
         buyer,parent_refund,parent_payment,parent_order=parent(41039)

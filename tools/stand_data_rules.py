@@ -95,7 +95,7 @@ KEPT = {
     "catalogue_programmes": {"title": CONTENT, "entries": KEEP, "published": CONTENT, "draft_title": CONTENT,
                              "cover": KEEP, "draft_cover": KEEP},
     "commerce_attempts": {"connection": KEEP, "method": KEEP, "external_id": PAYMENT, "status": KEEP,
-                          "payment_url": Sql("NULL"), "terminal": Sql("CASE WHEN terminal IS NOT NULL THEN 'copy' END"),
+                          "binding_customer": Sql("NULL"), "payment_url": Sql("NULL"), "terminal": Sql("CASE WHEN terminal IS NOT NULL THEN 'copy' END"),
                           "discovered": Sql("'{}'"), "receipt_contact": EMAIL},
     "commerce_card_refusals": {"source": KEEP, "author_id": KEEP},
     "commerce_club_agreements": {"action": KEEP, "consent": KEEP},

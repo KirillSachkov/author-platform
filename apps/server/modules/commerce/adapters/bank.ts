@@ -1,19 +1,24 @@
+import {
+  matchesAmount,
+  type Status,
+  type Result,
+  type BankEvent,
+} from "./payment-event.js";
 import type { BoundCard } from "./card-refusals.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
-import {
-  receiptDestination,
-  type FiscalOrder,
-  type Receipt,
-} from "../receipt.js";
+import { receiptDestination, type FiscalOrder } from "../receipt.js";
 
 const external = z
   .union([z.string().min(1).max(100), z.int().nonnegative()])
   .transform(String);
 const paymentUrl = z.url({ protocol: /^https$/ });
+const bankId = z
+  .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
+  .transform(String);
 const bankNotice = z.object({
   OrderId: z.uuid(),
   PaymentId: external,
@@ -21,17 +26,9 @@ const bankNotice = z.object({
   Status: z.string(),
   TerminalKey: z.string(),
   ErrorCode: external.optional(),
-  CardId: z
-    .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
-    .transform(String)
-    .optional()
-    .catch(undefined),
+  CardId: bankId.optional().catch(undefined),
   Pan: z.string().optional().catch(undefined),
-  RebillId: z
-    .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
-    .transform(String)
-    .optional()
-    .catch(undefined),
+  RebillId: bankId.optional().catch(undefined),
   Success: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((v) => v === true || v === "true"),
@@ -39,19 +36,6 @@ const bankNotice = z.object({
     .union([z.literal("RUB"), z.literal("643"), z.literal(643)])
     .optional(),
 });
-type Status = "paid" | "pending" | "authorized" | "failed" | "refunded";
-interface PaymentReference {
-  id: string;
-  external: string;
-  amount: number;
-}
-interface Result extends PaymentReference {
-  status: Status;
-  rebill?: string;
-  card?: BoundCard;
-}
-type BankEvent =
-  Result | (PaymentReference & { status: "receipt"; receipt: Receipt });
 const fiscalNotice = z.object({
   Type: external.transform((type) => type.toLowerCase()),
   FiscalDocumentNumber: external.nullish(),
@@ -121,6 +105,12 @@ function bankEvent(value: unknown): BankEvent | undefined {
       },
     };
   }
+  if (
+    ["AUTH_FAIL", "REFUNDING", "PARTIAL_REFUNDED", "PARTIAL_REVERSED"].includes(
+      b.Status,
+    )
+  )
+    return { ...reference, status: "review" };
   const status = normal(b.Status);
   if (
     status &&
@@ -152,7 +142,9 @@ function result(value: unknown) {
       delete event.card;
     }
   }
-  return event?.status === "receipt" ? undefined : event;
+  return event?.status === "receipt" || event?.status === "review"
+    ? undefined
+    : event;
 }
 function token(fields: Record<string, unknown>, password: string) {
   const signed = { ...fields, Password: password };
@@ -292,6 +284,7 @@ function receiptPayload(sale: FiscalOrder) {
           Name: [...sale.title].slice(0, 128).join(""),
           Price: sale.amount,
           Quantity: 1,
+          MeasurementUnit: "шт",
           Amount: sale.amount,
           Tax: fiscal.tax,
           PaymentMethod: "full_payment",
@@ -302,7 +295,7 @@ function receiptPayload(sale: FiscalOrder) {
   };
 }
 
-export async function initialize(a: Attempt & FiscalOrder, customer?: string) {
+export async function initialize(a: Attempt & FiscalOrder) {
   if (a.connection === "test") {
     const r = z.object({ reference: external, url: paymentUrl }).parse(
       await testBank("create", {
@@ -337,7 +330,7 @@ export async function initialize(a: Attempt & FiscalOrder, customer?: string) {
                 : "0",
         },
         ...(a.method === "card-parent"
-          ? { Recurrent: "Y", CustomerKey: customer }
+          ? { Recurrent: "Y", CustomerKey: z.uuid().parse(a.binding_customer) }
           : {}),
         ...receiptPayload(a),
         ...(origin
@@ -371,6 +364,52 @@ function absentOrder(value: unknown, order: string) {
     })
     .safeParse(value).success;
 }
+// Only a fresh per-attempt namespace can establish a binding without a
+// signed notice. Never infer one from a shared customer or a masked PAN.
+async function recoverBinding(a: Attempt, raw: unknown, payment: Result) {
+  const customer = a.binding_customer;
+  if (
+    !customer ||
+    !a.terminal ||
+    !a.needs_binding ||
+    a.method !== "card-parent" ||
+    a.terminal !== process.env.TBANK_TERMINAL ||
+    payment.status !== "paid" ||
+    payment.rebill
+  )
+    return;
+  const source = z
+    .object({
+      CardId: bankId.optional(),
+      CustomerKey: z.literal(customer).optional(),
+      RebillId: z.undefined().optional(),
+      Token: z.undefined().optional(),
+    })
+    .safeParse(raw);
+  if (!source.success) return;
+  const cards = z
+    .tuple([
+      z.object({
+        Status: z.literal("A"),
+        CardId: bankId,
+        RebillId: bankId,
+        Pan: z.string().optional(),
+        CustomerKey: z.literal(customer).optional(),
+        TerminalKey: z.literal(a.terminal).optional(),
+      }),
+    ])
+    .safeParse(
+      await bank("GetCardList", { CustomerKey: customer }).catch(
+        () => undefined,
+      ),
+    );
+  if (!cards.success) return;
+  const [card] = cards.data;
+  if (source.data.CardId && card.CardId !== source.data.CardId) return;
+  payment.rebill = card.RebillId;
+  payment.card = cardKey(a.terminal, card.CardId, card.Pan);
+}
+
 export async function reconcile(
   a: Attempt,
   remember?: (id: string, refs: string[]) => Promise<void>,
@@ -429,11 +468,17 @@ export async function reconcile(
     if (
       state?.external === id &&
       state.id === a.id &&
-      (state.amount === a.amount ||
-        (state.amount === 0 && ["failed", "refunded"].includes(state.status)))
-    )
+      matchesAmount(a.connection, a.amount, state)
+    ) {
+      if (
+        !retry &&
+        ids.size === 1 &&
+        found.success &&
+        found.data.Payments.length === 1
+      )
+        await recoverBinding(a, raw, state);
       states.push(state);
-    else {
+    } else {
       unavailable.push(id);
       retry = true;
     }
@@ -458,8 +503,7 @@ export async function verifiedNotice(r: Result) {
     !!state &&
     state.id === r.id &&
     state.external === r.external &&
-    (state.amount === r.amount ||
-      (state.status === "refunded" && state.amount === 0)) &&
+    matchesAmount("tbank", r.amount, state) &&
     (state.status === r.status ||
       (r.status === "paid" && state.status === "refunded"))
   )
@@ -558,7 +602,6 @@ export async function refundedState(payment: RefundPayment) {
     state?.status === "refunded" &&
     state.id === payment.attempt_id &&
     state.external === payment.external_id &&
-    (state.amount === payment.amount ||
-      (payment.connection === "tbank" && state.amount === 0))
+    matchesAmount(payment.connection, payment.amount, state)
   );
 }

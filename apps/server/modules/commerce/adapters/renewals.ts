@@ -1,3 +1,4 @@
+import { reconcileAttempt } from "./reconciliation.js";
 import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
@@ -8,15 +9,12 @@ import {
 } from "./renewal-state.js";
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights, tryLockClub } from "../../access/index.js";
-import { initialize, reconcile } from "./bank.js";
+import { initialize } from "./bank.js";
 import type { FiscalOrder } from "../receipt.js";
 import { randomUUID } from "node:crypto";
 import {
   availableReference,
-  observeAttempt,
   tryBankLock,
-  recordReconciliation,
-  rememberReferences,
   db,
   transaction,
   type Attempt,
@@ -199,18 +197,7 @@ export async function prepareRenewal(terminal: string) {
     )
   ).rows[0];
   if (!job) return;
-  await observeAttempt(job.id, async (a) => {
-    const found = await reconcile(a, rememberReferences);
-    if (!found) return;
-    if (found !== "missing") {
-      await recordReconciliation(
-        a,
-        found.states,
-        found.retry,
-        found.unavailable,
-      );
-      return;
-    }
+  await reconcileAttempt(job.id, async (a) => {
     await transaction(async (c) => {
       const eligible = await c.query(
         `SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)

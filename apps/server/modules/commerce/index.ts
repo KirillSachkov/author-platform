@@ -1,3 +1,4 @@
+import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
 import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
@@ -65,10 +66,8 @@ import { enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
-  verifiedNotice,
   initialize,
   notice,
-  reconcile,
   refundedState,
 } from "./adapters/bank.js";
 
@@ -96,31 +95,14 @@ async function submitRefund(payment: db.RefundRequest) {
 }
 
 function confirmRefund(payment: db.RefundPayment) {
-  return db.record(
-    payment.attempt_id,
-    payment.connection,
-    payment.external_id,
-    payment.amount,
-    "refunded",
-  );
-}
-
-async function reconcileNext(queue: "active" | "history") {
-  const a = await db.nextRecheck(queue);
-  if (!a) return;
-  await db.observeAttempt(a.id, async (a) => {
-    const result = await reconcile(a, db.rememberReferences);
-    if (result === "missing")
-      await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
-    else if (result)
-      await db.recordReconciliation(
-        a,
-        result.states,
-        result.retry,
-        result.unavailable,
-      );
+  return db.record(payment.connection, {
+    id: payment.attempt_id,
+    external: payment.external_id,
+    amount: payment.amount,
+    status: "refunded",
   });
 }
+
 export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
   if (!terminal || !process.env.TBANK_PASSWORD || !salesAuthorized()) return;
@@ -191,39 +173,7 @@ export async function handleCommerce(
         ? new Response("OK")
         : fail(400);
     }
-    const accepted = await db.observeAttempt(
-      r.id,
-      async (a) => {
-        const reference = await db.registerNotice(
-          a,
-          method,
-          r.external,
-          r.amount,
-          r.status,
-        );
-        if (!reference) return false;
-        const observed =
-          reference === "check" ? await verifiedNotice(r) : undefined;
-        if (reference === "check" && !observed) return false;
-        // A refusal settles one PaymentId. CheckOrder may still discover a second open form.
-        if (method === "tbank" && r.status === "failed") return true;
-        const rebill =
-          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined;
-        return db.record(
-          r.id,
-          method,
-          r.external,
-          r.amount,
-          r.status,
-          undefined,
-          reference !== "original",
-          rebill,
-          observed?.status === "refunded",
-          "card" in r ? r.card : undefined,
-        );
-      },
-      true,
-    );
+    const accepted = await acceptNotice(method, r);
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
@@ -784,7 +734,7 @@ export async function handleCommerce(
         : fail(409);
     const result = await db.initializeCheckout(
       start.attempt,
-      () => initialize(start.attempt, account.accountId),
+      () => initialize(start.attempt),
       b.data.lifetimePurchase,
     );
     return result

@@ -314,6 +314,34 @@ combine_empty(user + 3, True)
 combine_empty(user + 4, False)
 
 
+def refunded_before_issue(person):
+    email, mail = account()
+    chat = telegram(person)
+    source = buyer(mail)["accountId"]
+    dest = buyer(chat)["accountId"]
+    order = sql("""
+      WITH o AS (INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+        VALUES(gen_random_uuid(),:'id',:'email',gen_random_uuid(),'Курс',12500,'RUB','[]') RETURNING id),
+      a AS (INSERT INTO commerce_attempts(order_id,connection,method,status,external_id)
+        SELECT id,'test','test-once','refunded',id::text FROM o RETURNING id,order_id,external_id),
+      m AS (INSERT INTO commerce_payments(connection,external_id,attempt_id,amount)
+        SELECT 'test',external_id,id,12500 FROM a),
+      f AS (INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,requested_at,confirmed_at)
+        SELECT 'test',external_id,id,'confirmed',now(),now() FROM a),
+      p AS (INSERT INTO commerce_purchases(order_id,paid_attempt,issued,revoked_at,mail_state)
+        SELECT order_id,id,false,now(),'skipped' FROM a RETURNING order_id)
+      SELECT order_id FROM p""", id=source, email=email)
+    command = review(add_address(chat, person, email), email, person)
+    expect(200, contact + "merge", command, chat)
+    assert sql("""SELECT o.account_id=:'dest' AND NOT p.issued AND p.revoked_at IS NOT NULL
+      AND NOT EXISTS(SELECT FROM access_purchase_rights WHERE purchase_id=o.id)
+      FROM commerce_orders o JOIN commerce_purchases p ON p.order_id=o.id WHERE o.id=:'key'""",
+      dest=dest, key=order) == "t"
+
+
+refunded_before_issue(user + 23)
+
+
 def late_start(person):
     email, mail = account()
     chat = telegram(person)

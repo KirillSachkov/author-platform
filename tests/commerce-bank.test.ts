@@ -450,6 +450,7 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
     });
   });
   const sale = {
+    binding_customer: crypto.randomUUID(),
     id,
     amount,
     order_id: crypto.randomUUID(),
@@ -463,7 +464,7 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
     email: "login@example.test",
     receipt_contact: "+12025550129",
   };
-  await initialize(sale, "customer");
+  await initialize(sale);
   await initialize({ ...sale, method: "card-renewal" });
   assert.equal(
     await cancelPayment({
@@ -482,6 +483,12 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
     assert.equal(receipt.Phone, sale.receipt_contact);
     assert.ok(!("Email" in receipt));
     assert.equal(receipt.Taxation, "usn_income");
+    assert.deepEqual(
+      (receipt.Items as { MeasurementUnit: string }[]).map(
+        (item) => item.MeasurementUnit,
+      ),
+      ["шт"],
+    );
   }
   const corrected = {
     ...sale,
@@ -530,4 +537,146 @@ await test("only a signed card identity can join mandates and only a masked suff
   const unmasked = parse(signedBankReply({ ...values, Pan: "unmasked" }));
   assert.ok(unmasked && "card" in unmasked);
   assert.deepEqual(unmasked.card, { key: details?.key });
+});
+
+await test("only the paid parent can recover its isolated bank binding after a lost callback", async (t) => {
+  const { initialize, reconcile } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  process.env.TBANK_TERMINAL = "demo";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const a = {
+    id: crypto.randomUUID(),
+    needs_binding: true,
+    binding_customer: crypto.randomUUID(),
+    order_id: crypto.randomUUID(),
+    method: "card-parent",
+    terminal: "demo",
+    connection: "tbank" as const,
+    amount: 12500,
+    status: "pending",
+    payment_url: null,
+    external_id: "41",
+    email: "student@example.test",
+    title: "Клуб",
+    receipt_contact: null,
+  };
+  const payment = {
+    TerminalKey: a.terminal,
+    Success: true,
+    OrderId: a.id,
+    Amount: a.amount,
+    PaymentId: "41",
+    Status: "CONFIRMED",
+  };
+  const card = {
+    CardId: "33",
+    RebillId: "678",
+    Status: "A",
+    Pan: "555555******1234",
+  };
+  let cards: unknown = [card];
+  let ids = ["41"];
+  let calls = 0;
+  let customer: unknown;
+  let state: Record<string, unknown> = payment;
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    const req = JSON.parse(String(init.body));
+    if (url.endsWith("/Init")) {
+      customer = req.CustomerKey;
+      return Response.json({
+        ...payment,
+        PaymentURL: "https://bank.example.test/",
+      });
+    }
+    if (url.endsWith("/CheckOrder"))
+      return Response.json({
+        ...payment,
+        Payments: ids.map((PaymentId) => ({ PaymentId })),
+      });
+    if (url.endsWith("/GetCardList")) {
+      assert.equal(req.CustomerKey, a.binding_customer);
+      calls++;
+      return Response.json(cards);
+    }
+    return Response.json({ ...state, PaymentId: req.PaymentId });
+  });
+  await initialize(a);
+  assert.equal(customer, a.binding_customer);
+  async function recovered(
+    attempt: Omit<typeof a, "binding_customer"> & {
+      binding_customer?: string | null;
+    } = a,
+  ) {
+    const result = await reconcile(attempt);
+    assert.ok(result && result !== "missing");
+    assert.equal(result.states[0]?.status, "paid");
+    return result.states[0]!;
+  }
+  const ok = await recovered();
+  assert.equal(ok.rebill, "678");
+  assert.equal(ok.card?.last4, "1234");
+  assert.ok(ok.card?.key && !JSON.stringify(ok).includes(card.Pan));
+  for (cards of [
+    [],
+    [card, card],
+    [{ ...card, Status: "D" }],
+    [{ ...card, RebillId: 0 }],
+    [{ ...card, CardId: null }],
+    { Success: false },
+  ]) {
+    assert.equal((await recovered()).rebill, undefined);
+  }
+  cards = [card];
+  state = { ...payment, CardId: "42" };
+  assert.equal((await recovered()).rebill, undefined);
+  state = { ...payment, CustomerKey: "other" };
+  assert.equal((await recovered()).rebill, undefined);
+  state = payment;
+  const before = calls;
+  assert.equal(
+    (await recovered({ ...a, binding_customer: null })).rebill,
+    undefined,
+  );
+  assert.equal((await recovered({ ...a, method: "card" })).rebill, undefined);
+  ids = ["41", "42"];
+  assert.equal((await recovered()).rebill, undefined);
+  assert.equal(calls, before);
+});
+
+await test("intermediate failures and incomplete refunds request reconciliation, never payment or binding", () => {
+  process.env.TBANK_TERMINAL = "demo";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const id = crypto.randomUUID();
+  for (const Status of [
+    "AUTH_FAIL",
+    "REFUNDING",
+    "PARTIAL_REFUNDED",
+    "PARTIAL_REVERSED",
+  ]) {
+    const fields = {
+      TerminalKey: "demo",
+      Status,
+      OrderId: id,
+      Amount: 500,
+      PaymentId: "41",
+      Success: Status !== "AUTH_FAIL",
+      ErrorCode: Status === "AUTH_FAIL" ? "1051" : "0",
+      RebillId: "678",
+    };
+    const signed = signedBankReply(fields);
+    assert.deepEqual(notice("tbank", JSON.stringify(signed), new Headers()), {
+      id,
+      external: "41",
+      amount: 500,
+      status: "review",
+    });
+    assert.equal(
+      notice(
+        "tbank",
+        JSON.stringify({ ...signed, Amount: 700 }),
+        new Headers(),
+      ),
+      undefined,
+    );
+  }
 });

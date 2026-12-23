@@ -6,7 +6,8 @@ import {
   type GrantOffer,
 } from "./grant-offer.js";
 import { createHash, randomUUID } from "node:crypto";
-import { transaction, refreshSupportClubPeriod } from "./database.js";
+import { transaction } from "./database.js";
+import { refreshClubSchedule } from "./club-schedule.js";
 import { grantRecipients } from "../../identity/index.js";
 import { manualTerms, issueManual, extendManual } from "../../access/index.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
@@ -164,7 +165,7 @@ export function manualGrant(c: Grant, actor: string) {
               c.days,
             );
       if (club && c.days !== null && (!c.basis || extendable))
-        await refreshSupportClubPeriod(client, accountId);
+        await refreshClubSchedule(client, accountId);
       const nextDue = consent
         ? (
             await client.query<{ due: Date | null }>(
