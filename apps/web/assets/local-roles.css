@@ -55,12 +55,15 @@
     bottom: calc(92px + env(safe-area-inset-bottom));
     box-shadow: 0 6px 20px -6px #0005;
   }
-  .app:not(.solo) > .local-roles.in-corner > [data-local-role] {
+  .app > .local-roles.in-corner > [data-local-role] {
     display: none;
   }
-  .app:not(.solo) > .local-roles.in-corner > .local-more {
+  .app > .local-roles.in-corner > .local-more {
     min-height: 40px;
     padding: 0 14px;
+  }
+  .app.app.solo.solo:has(> .local-roles) .cbar {
+    padding-right: 104px;
   }
 }
 .work .local-roles.in-footer {
@@ -101,8 +104,8 @@
   overflow: auto;
   border: 0;
   border-radius: 22px;
-  background: #fff;
-  color: #20211f;
+  background: var(--card);
+  color: var(--fg);
   box-shadow: 0 24px 70px -14px #0007;
   font:
     500 14px/1.35 Manrope,
@@ -113,7 +116,7 @@
 }
 .local-states > p {
   margin: 4px 12px 8px;
-  color: #5d5f5a;
+  color: var(--mfg);
 }
 .local-states > button {
   display: block;
@@ -135,14 +138,15 @@
   font-weight: 700;
 }
 .local-states > button small {
-  color: #5d5f5a;
+  color: var(--mfg);
   font-size: 12.5px;
 }
 .local-states > button:is(:hover, :focus-visible) {
-  background: #f1f1ef;
+  background: var(--mut);
 }
 .local-states > button[aria-pressed="true"] {
-  background: #ffecda;
+  background: var(--sec);
+  color: var(--acct);
 }
 [data-role-path][aria-busy] button {
   cursor: wait;

@@ -20,22 +20,30 @@ function recordId(account: string, name: string) {
 }
 export const standOrder = (account: string) => recordId(account, "order");
 
-// Puts the purchase of a stand situation back to its start. The bank named
-// here does not exist, so no worker charges, checks or refunds these payments.
-// False means the account has bought something else and shows another situation.
+// Puts the purchase of a stand situation back to its start. The terminal named
+// here does not exist and no card is saved, so no worker charges these payments.
+// False means that checking a page left something else on the account:
+// another order, a refund, a refused card, new terms or a place in the waiting list.
 export async function resetStandPurchase(
   account: string,
   email: string | null,
   purchase?: StandPurchase,
 ) {
   const id = (name: string) => recordId(account, name);
-  const own = [standOrder(account), id("renewal order")];
+  const first = standOrder(account);
+  const renewal = id("renewal order");
+  const paid = id("attempt");
+  const own = [first, renewal];
   return transaction(async (c) => {
-    const other = await c.query(
-      "SELECT FROM commerce_orders WHERE account_id=$1 AND id<>ALL($2::uuid[]) LIMIT 1",
-      [account, own],
+    const { rows } = await c.query<{ used: boolean }>(
+      `SELECT EXISTS(SELECT FROM commerce_orders WHERE account_id=$1 AND id<>ALL($2::uuid[]))
+        OR EXISTS(SELECT FROM commerce_club_waitlist WHERE account_id=$1)
+        OR EXISTS(SELECT FROM commerce_card_refusals WHERE parent_attempt=$3)
+        OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=$3)
+        OR EXISTS(SELECT FROM commerce_club_consents WHERE account_id=$1 AND current_tariff IS NOT NULL) AS used`,
+      [account, own, paid],
     );
-    if (other.rowCount) return false;
+    if (rows[0]!.used) return false;
     if (!purchase) return true;
     const { part, amount, paidAt, subscription } = purchase;
     const order = (key: string, at: Date) =>
@@ -67,8 +75,6 @@ export async function resetStandPurchase(
          ON CONFLICT(id) DO UPDATE SET status=excluded.status,recheck_order=false,created_at=excluded.created_at`,
         [key, of, method, status, at],
       );
-    const [first, renewal] = own as [string, string];
-    const paid = id("attempt");
     await order(first, paidAt);
     await attempt(
       paid,
@@ -97,8 +103,8 @@ export async function resetStandPurchase(
             ? subscription.due
             : paidAt;
       await c.query(
-        `INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_on,agreed_date,state,stopped_at,next_due,mode,months,last_four)
-         VALUES ($1,$2,'stand',$3,$4,$4::timestamptz::date,$5,$6,$7,'recurring-card',1,'4242')
+        `INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_on,agreed_date,state,stopped_at,next_due,mode,months,last_four,declined_notified)
+         VALUES ($1,$2,'stand',$3,$4,$4::timestamptz::date,$5,$6,$7,'recurring-card',1,'4242',true)
          ON CONFLICT(parent_attempt) DO UPDATE SET agreed_on=excluded.agreed_on,agreed_date=excluded.agreed_date,
            state=excluded.state,stopped_at=excluded.stopped_at,next_due=excluded.next_due`,
         [

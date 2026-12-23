@@ -24,6 +24,8 @@ export async function handleLocalRole(request: Request) {
   const account = await (role === "buyer" || role === "author"
     ? localAccount(role)
     : prepareLocalState(role));
+  if (account === "no_course")
+    return Response.json({ error: "no_published_course" }, { status: 409 });
   if (!account)
     return Response.json(
       { error: "demo_account_unavailable" },

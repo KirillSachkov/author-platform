@@ -6,10 +6,12 @@ const toast = (text: string) => {
 };
 export {};
 let switching = false;
-// The same page shows the chosen situation, unless it is closed to that person.
+// The same page shows the chosen situation, a refusal of access included.
+// The author cabinet and a page that this person does not have lead to the main page.
 async function stay() {
   const page = await fetch(location.href).catch(() => undefined);
-  if (page?.ok) location.reload();
+  const shown = page && (page.ok || page.status === 401 || page.status === 403);
+  if (shown && !/^\/author(\/|$)/.test(location.pathname)) location.reload();
   else location.replace("/");
 }
 document.addEventListener("click", (event) => {
@@ -40,9 +42,11 @@ document.addEventListener("click", (event) => {
         return role === "author" ? location.replace("/author") : stay();
       }
       failed(
-        response.status === 409
-          ? "Проверь назначение ролей на стенде"
-          : "Не удалось сменить роль",
+        response.status !== 409
+          ? "Не удалось сменить роль"
+          : role === "course"
+            ? "Сначала опубликуй на стенде хотя бы один курс"
+            : "Проверь назначение ролей на стенде",
       );
     })
     .catch(() => failed("Не удалось сменить роль"));

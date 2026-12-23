@@ -28,6 +28,8 @@ const plans: Record<LocalState, Plan> = {
   declined: { contacts: "both", left: -0.25, renewal: "declined" },
 };
 const day = 24 * 60 * 60 * 1000;
+// The end is counted in days: a calendar month from a paid date would move it
+// at the end of long months, and "two days left" could already be over.
 const period = 30;
 const copies = 100;
 
@@ -55,7 +57,7 @@ export async function prepareLocalState(state: LocalState) {
   if (left !== undefined) purchase = clubPurchase(left, renewal);
   if (course) {
     const [id] = await publishedProgrammeIds();
-    if (!id) return undefined;
+    if (!id) return "no_course" as const;
     const part: Part = { kind: "course", id, title: "Курс", days: null };
     purchase = { part, amount: 990000, paidAt: new Date(Date.now() - day) };
   }

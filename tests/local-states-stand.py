@@ -36,8 +36,11 @@ expected = {
     "ended": situation(former=True, telegram=True, paid=1),
     "declined": situation(former=True, renewal="declined", telegram=True, paid=1),
 }
-if sql("SELECT count(*) FROM catalogue_programmes WHERE published IS NOT NULL") != "0":
+courses = sql("SELECT count(*) FROM catalogue_programmes WHERE published IS NOT NULL") != "0"
+if courses:
     expected["course"] = situation(paid=1)
+else:
+    assert expect(409, "auth/local-role", {"role": "course"})[1]["error"] == "no_published_course"
 
 accounts = {}
 for state, wanted in expected.items():
@@ -65,7 +68,33 @@ try:
 finally:
     sql("DELETE FROM identity.telegram_link WHERE account_id=:'id'", id=accounts["new"])
 
+# The same goes for money: a refused card, a refund or another order stay with the old copy.
+renewing = accounts["renewing"]
+attempt = "SELECT a.id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE o.account_id=:'id' AND a.status='paid'"
+left_behind = [
+    (f"INSERT INTO commerce_card_refusals(parent_attempt,source) SELECT id,'cabinet' FROM ({attempt}) a",
+     f"DELETE FROM commerce_card_refusals WHERE parent_attempt IN ({attempt})"),
+    (f"INSERT INTO commerce_refunds(connection,external_id,attempt_id,status) SELECT 'test','stand-check',id,'pending' FROM ({attempt}) a",
+     f"DELETE FROM commerce_refunds WHERE attempt_id IN ({attempt})"),
+    ("""INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+     SELECT gen_random_uuid(),account_id,email,offer_id,'Проверка стенда',amount,currency,parts FROM commerce_orders WHERE account_id=:'id'""",
+     "DELETE FROM commerce_orders WHERE account_id=:'id' AND title='Проверка стенда'"),
+]
+for leave, clear in left_behind:
+    sql(leave, id=renewing)
+    try:
+        session, account = choose("renewing")
+        assert account["accountId"] != renewing and read(session) == expected["renewing"], leave
+    finally:
+        sql(clear, id=renewing)
+    assert choose("renewing")[1]["accountId"] == renewing
+
+# No worker may take these payments: the terminal is unknown and no card is saved.
+assert sql("""SELECT count(*) FROM commerce_club_consents WHERE account_id LIKE 'local-%'
+AND (terminal<>'stand' OR rebill_id IS NOT NULL OR NOT declined_notified)""") == "0"
+
 own = json.dumps(list(accounts.values()))
 assert sql("""SELECT count(*) FROM commerce_support_messages m JOIN commerce_orders o ON o.id=m.order_id
 WHERE o.account_id IN (SELECT jsonb_array_elements_text(:'own'::jsonb))""", own=own) == "0"
-print("PASS: buyer situations, repeated choice, changed account and silent sales")
+print("PASS: buyer situations, repeated choice, changed account, left payments and silent sales" +
+      ("" if courses else ". One course skipped: nothing is published"))

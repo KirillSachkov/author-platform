@@ -18,6 +18,7 @@ export const localRole = z.strictObject({
 });
 export type LocalRole = z.infer<typeof localRole>["role"];
 
+export const localLearner = "learner@example.test";
 const mailbox = "@state.example.test";
 // A copy replaces an account that was changed by hand while checking a page.
 export const localStateEmail = (state: LocalState, copy: number) =>

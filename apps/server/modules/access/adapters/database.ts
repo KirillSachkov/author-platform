@@ -257,6 +257,20 @@ export async function extendManual(
   ).rows[0]!.expires;
 }
 
+async function transaction(work: (client: PoolClient) => Promise<void>) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await work(client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 // A situation of the stand panel starts from the same rights at every choice.
 export async function resetStandRights(
   account: string,
@@ -267,9 +281,7 @@ export async function resetStandRights(
     days: number | null;
   },
 ) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  await transaction(async (client) => {
     await lockClub(client, account);
     await client.query("DELETE FROM access_club_periods WHERE account_id=$1", [
       account,
@@ -287,22 +299,14 @@ export async function resetStandRights(
         grant.start.toISOString(),
         grant.days,
       );
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 // The local stand learner holds a lifetime manual grant for every published
 // course and the club. Only missing parts are issued, so repeated switches
 // keep earlier grants and progress.
 export async function grantStandLearner(account: string, courses: string[]) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  await transaction(async (client) => {
     await lockClub(client, account);
     const held = new Set(
       (
@@ -336,11 +340,5 @@ export async function grantStandLearner(account: string, courses: string[]) {
         new Date().toISOString(),
         null,
       );
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }

@@ -1,4 +1,5 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { localLearner } from "../../../../../packages/contracts/local-roles.js";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -317,12 +318,16 @@ export async function demoAccount(role: "author" | "buyer") {
     );
     return result.rows[0]?.id;
   }
-  await database.query(`INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
-    VALUES ('local-learner','Ученик','learner@example.test',true,now(),now())
-    ON CONFLICT DO NOTHING`);
+  await database.query(
+    `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+    VALUES ('local-learner','Ученик',$1,true,now(),now())
+    ON CONFLICT DO NOTHING`,
+    [localLearner],
+  );
   const result = await database.query<{ id: string }>(
-    `SELECT id FROM identity."user" WHERE id='local-learner' AND email='learner@example.test'
+    `SELECT id FROM identity."user" WHERE id='local-learner' AND email=$1
       AND "emailVerified" AND NOT EXISTS (SELECT FROM identity.author WHERE user_id=id)`,
+    [localLearner],
   );
   return result.rows[0]?.id;
 }
