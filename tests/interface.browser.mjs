@@ -386,7 +386,30 @@ await test("blocked popup leaves the same login available by link", async (t) =>
   assert.equal(await page.locator("#telegram-step").isVisible(), true);
 });
 
-await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
+const phone = { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } };
+
+await test("mobile sign-in launches the app without a blank tab and keeps the web link", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) =>
+    req.url === "/api/v1/auth/telegram/status"
+      ? json(res, 200, { state: "pending", telegramId: null })
+      : json(res, 404, {}), phone);
+  const page = await tabs.context.newPage();
+  const cdp = await tabs.context.newCDPSession(page);
+  await cdp.send("Page.enable");
+
+  await page.goto(tabs.url + "/account");
+  const launch = Promise.withResolvers();
+  cdp.once("Page.frameRequestedNavigation", ({ url }) => launch.resolve(url));
+  await page.getByRole("button", { name: "Войти через Telegram" }).tap();
+  await page.locator("#telegram-bot").waitFor();
+  assert.deepEqual(tabs.context.pages().map(p => p.url()), [tabs.url + "/account"]);
+  const url = await Promise.race([launch.promise, new Promise(resolve => setTimeout(resolve, 3000))]);
+  assert.equal(url, "tg://resolve?domain=synthetic_example_bot&start=" + "1".repeat(32));
+  await page.locator("#telegram-bot").tap();
+  await expectBot(tabs);
+});
+
+await test("mobile sign-in retries only cancellation after a lost response", async (t) => {
   let cancel = 0;
   let completed = 0;
   const tabs = await telegramTabs(
@@ -412,20 +435,9 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
           return json(res, 404, {});
       }
     },
-    { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } },
+    phone,
   );
-  const page = await tabs.context.newPage();
-  const cdp = await tabs.context.newCDPSession(page);
-  await cdp.send("Page.enable");
-  const launches = [];
-  cdp.on("Page.frameRequestedNavigation", ({ url }) => launches.push(url));
-  await page.goto(tabs.url + "/account");
-  await page.getByRole("button", { name: "Войти через Telegram" }).tap();
-  await page.locator("#telegram-bot").waitFor();
-  assert.deepEqual(tabs.context.pages().map(p => p.url()), [tabs.url + "/account"]);
-  assert.deepEqual(launches, ["tg://resolve?domain=synthetic_example_bot&start=" + "1".repeat(32)]);
-  await page.locator("#telegram-bot").tap();
-  await expectBot(tabs);
+  const page = await tabs.login();
   await page.locator("#telegram-cancel").tap();
   await page.locator("#retry").waitFor({ timeout: 3000 });
   await page.evaluate(() =>
@@ -450,7 +462,7 @@ for (const event of ["focus", "visibilitychange", "pageshow", "online", "timeout
         return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
       }
       return json(res, 404, {});
-    }, { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+    }, phone);
     const first = Promise.withResolvers();
     await tabs.context.route("**/auth/telegram/status", (route) => {
       first.resolve(route);

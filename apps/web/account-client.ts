@@ -491,9 +491,7 @@ function postAuth(
   const send = async () => {
     // Don't leave a cookie-setting request running beyond the fallback lock.
     const controller =
-      operation === "sign-in" || operation === "telegram/complete"
-        ? new AbortController()
-        : undefined;
+      operation === "sign-in" ? new AbortController() : undefined;
     const timeout = controller
       ? window.setTimeout(() => controller.abort(), 25000)
       : undefined;
@@ -572,9 +570,13 @@ async function submit(
   }
 }
 
-function clearTelegramAttempt() {
+function stopTelegramPoll(attempt: TelegramAttempt) {
   window.clearTimeout(telegramPoll);
-  telegramAttempt?.statusRequest?.abort();
+  attempt.statusRequest?.abort();
+  delete attempt.statusRequest;
+}
+function clearTelegramAttempt() {
+  if (telegramAttempt) stopTelegramPoll(telegramAttempt);
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
   showStandNote("telegram-controlled");
@@ -785,15 +787,19 @@ async function finishTelegram(operation: "cancel" | "complete") {
   )
     return;
   if (operation === "cancel") attempt.cancelling = true;
-  window.clearTimeout(telegramPoll);
-  attempt.statusRequest?.abort();
-  delete attempt.statusRequest;
+  stopTelegramPoll(attempt);
   lockActions(true);
+  // Cover both headers and body while the sign-in lock is held.
+  const request = new AbortController();
+  const timeout = window.setTimeout(
+    () => request.abort(),
+    operation === "cancel" ? 10000 : 25000,
+  );
   try {
     const response = await postAuth(
       `telegram/${operation}`,
       attempt.proof,
-      operation === "cancel" ? AbortSignal.timeout(10000) : undefined,
+      request.signal,
     );
     if (attempt !== telegramAttempt) return;
     if (response.status === 403) {
@@ -840,6 +846,7 @@ async function finishTelegram(operation: "cancel" | "complete") {
     });
     return;
   } finally {
+    window.clearTimeout(timeout);
     lockActions(false);
   }
 }
@@ -915,9 +922,7 @@ function resumeTelegram() {
   const attempt = pendingTelegram();
   if (!attempt) return;
   // A pre-suspension request can hang or return an obsolete pending response.
-  attempt.statusRequest?.abort();
-  delete attempt.statusRequest;
-  window.clearTimeout(telegramPoll);
+  stopTelegramPoll(attempt);
   // Coalesce focus, visibility and pageshow from the same app switch.
   telegramPoll = window.setTimeout(() => {
     checkTelegramStatus().catch(connectionError);
