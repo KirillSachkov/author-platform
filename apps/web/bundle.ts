@@ -117,10 +117,15 @@ store(
   "/cabinet-theme.js",
   script,
   Buffer.from(
-    transformSync(readFileSync(here("cabinet-theme.js"), "utf8"), {
-      format: "iife",
-      minify: true,
-    }).code,
+    ["cabinet-theme.js", "early-press.js"]
+      .map(
+        (file) =>
+          transformSync(readFileSync(here(file), "utf8"), {
+            format: "iife",
+            minify: true,
+          }).code,
+      )
+      .join(""),
   ),
 );
 

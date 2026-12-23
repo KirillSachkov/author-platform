@@ -41,9 +41,17 @@ function find(route: string) {
 export const assetUrl = (route: string) => route + "?v=" + find(route).version;
 export const moduleScript = (route: string) =>
   `<script type="module" src="${assetUrl(route)}"></script>`;
-// The parts are named at once. Otherwise the browser learns about them one step later.
+// The head names the scripts at the end of the page and all their parts. Otherwise the
+// browser learns about them later, and the buttons wait.
 export const moduleParts = (routes: string[]) =>
-  [...new Set(routes.flatMap((route) => find(route).parts ?? []))]
+  [
+    ...new Set(
+      routes.flatMap((route) => [
+        assetUrl(route),
+        ...(find(route).parts ?? []),
+      ]),
+    ),
+  ]
     .map((part) => `<link rel="modulepreload" href="${part}">`)
     .join("");
 export const styleLink = (route: string) =>

@@ -609,6 +609,18 @@ const saved = (setup, version) =>
 const released = (page) =>
   page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
+await test("a press made before the page script arrives is not lost", async (t) => {
+  const tabs = await telegramTabs(t, (_req, res) => json(res, 404, {}));
+  const page = await tabs.context.newPage();
+  await page.route("**/account.js?v=*", async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
+  await page.goto(tabs.url + "/account", { waitUntil: "commit" });
+  await page.locator("#email-login").click();
+  await page.locator("#email").waitFor({ timeout: 5000 });
+});
+
 await test("a page opens inside the current one, and in full after a new release", async (t) => {
   for (const renewed of [false, true]) {
     const { page, go } = await openCourse(t, { lessonCards: true });
