@@ -72,6 +72,10 @@ export async function telegramSnapshot(
   return result.rows[0]?.account_id;
 }
 
+// Every code allows three guesses. These bounds keep both the guesses and the letters a
+// stranger can cause for one address low; a person never needs so many.
+const hourlyCodes = 10;
+const dailyCodes = 50;
 // A delivery holds a dedicated database connection. Better Auth can still
 // acquire a connection for its verification transaction at peak concurrency.
 const deliveries = guarded(
@@ -91,6 +95,16 @@ export async function withDeliveryReservation(
     await connection.query(
       "DELETE FROM identity.mail_window WHERE started_at <= now() - interval '1 minute'",
     );
+    await connection.query(
+      "DELETE FROM identity.mail_delivery WHERE delivered_at <= now() - interval '1 day'",
+    );
+    // The address lock above keeps this count true until the delivery is recorded.
+    const recent = await connection.query<{ allowed: boolean }>(
+      `SELECT count(*) < $2 AND count(*) FILTER (WHERE delivered_at > now() - interval '1 hour') < $3 AS allowed
+       FROM identity.mail_delivery WHERE address_key = $1`,
+      [key, dailyCodes, hourlyCodes],
+    );
+    if (!recent.rows[0]?.allowed) return "limited";
     const reservation = await connection.query<{ window: string }>(
       `INSERT INTO identity.mail_window (address_key, started_at, sent, attempts)
        VALUES ($1, now(), 1, 1)
@@ -103,7 +117,6 @@ export async function withDeliveryReservation(
     if (!window) return "limited";
     try {
       await deliver();
-      return "delivered";
     } catch {
       // Failed SMTP still counts as an attempt. Refund only its own window.
       await connection.query(
@@ -113,6 +126,11 @@ export async function withDeliveryReservation(
       );
       return "failed";
     }
+    await connection.query(
+      "INSERT INTO identity.mail_delivery (address_key) VALUES ($1)",
+      [key],
+    );
+    return "delivered";
   } finally {
     // Closing this session releases its address lock, including after errors.
     connection.release(true);

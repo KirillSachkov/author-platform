@@ -30,6 +30,7 @@ type Stage = ContactResult["state"];
 interface Change extends MergeChange {
   current_method: ContactBegin["current"];
   stage: Stage;
+  session_id: string;
   otp_hash: string | null;
   telegram_attempt: string | null;
   expired: boolean;
@@ -237,6 +238,12 @@ async function finish(
     'UPDATE identity."user" SET contact_version=contact_version+1 WHERE id=$1',
     [row.account_id],
   );
+  // Whoever holds a session opened through the former contact loses it with that contact.
+  if (row.kind === "email" ? row.old_email : row.old_telegram)
+    await db.query(
+      'DELETE FROM identity.session WHERE "userId"=$1 AND id<>$2',
+      [row.account_id, row.session_id],
+    );
   await db.query(
     "UPDATE identity.contact_change SET stage='done',otp_hash=NULL WHERE id=$1",
     [row.id],
