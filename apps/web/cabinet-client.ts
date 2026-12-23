@@ -1,3 +1,4 @@
+import { lessonHref, lessonSource } from "./lesson-source.js";
 import { linkDirection, startReaderNavigation } from "./cabinet-navigation.js";
 import { learningDestination, commerceDestination } from "./entry-route.js";
 
@@ -333,9 +334,8 @@ function mountChapters() {
 mountChapters();
 document.addEventListener("cabinet:visit", mountChapters);
 
-// A lesson remembers the page it was opened from. The address keeps it through a refresh
-// and the history; the steps of a course pass it on from the server.
-const lessonPath = /^\/(?:courses\/[0-9a-f-]{36}\/)?lessons\/[0-9a-f-]{36}$/;
+// Plain lesson links outside the lists use the same return rules as the server.
+const lessonPath = /^\/(?:courses\/([0-9a-f-]{36})\/)?lessons\/[0-9a-f-]{36}$/;
 const inLesson = () =>
   Boolean(document.querySelector(".lpad,.page.narrow .prose"));
 document.addEventListener(
@@ -345,17 +345,15 @@ document.addEventListener(
       event.target instanceof Element
         ? event.target.closest<HTMLAnchorElement>("a[href]")
         : null;
-    if (
-      !link ||
-      inLesson() ||
-      link.origin !== location.origin ||
-      !lessonPath.test(link.pathname) ||
-      link.search
-    )
+    if (!link || inLesson() || link.origin !== location.origin || link.search)
       return;
-    link.search = new URLSearchParams({
-      from: location.pathname + location.search,
-    }).toString();
+    const match = lessonPath.exec(link.pathname);
+    if (!match) return;
+    const source = lessonSource(
+      location.pathname + location.search,
+      match[1] ?? null,
+    );
+    if (source) link.href = lessonHref(link.pathname + link.hash, source);
   },
   true,
 );

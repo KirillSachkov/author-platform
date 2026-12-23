@@ -110,6 +110,7 @@ const scripts = new Map(
     "/sign-in-lock.js": "./sign-in-lock.js",
     "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
+    "/lesson-source.js": "./lesson-source.js",
     "/cabinet-navigation.js": "./cabinet-navigation.js",
     "/navigation-prototype.js": "./navigation-prototype.js",
     "/cabinet.js": "./cabinet-client.js",

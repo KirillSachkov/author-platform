@@ -79,30 +79,6 @@ document.addEventListener(
   true,
 );
 
-let originPage: { url: string; lesson: string; label: string } | undefined;
-document.addEventListener(
-  "click",
-  (event) => {
-    if (
-      !(event.target instanceof Element) ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    const link = event.target.closest<HTMLAnchorElement>(
-      ".kp a[href*='/lessons/']",
-    );
-    if (link && !link.closest(".course-library"))
-      originPage = {
-        url: location.href,
-        lesson: link.pathname,
-        label: document.querySelector(".kp h1")?.textContent || "Знания",
-      };
-  },
-  true,
-);
 // Keep the original links and action elements so their routing and handlers survive.
 function mountPageHeading() {
   const main = document.querySelector(".app:not(.solo) > .main");
@@ -129,21 +105,6 @@ function mountPageHeading() {
   if (!source.childElementCount) source.remove();
 }
 function mountLibrary() {
-  if (originPage?.lesson === location.pathname) {
-    const origin = originPage;
-    const back = document.querySelector<HTMLAnchorElement>(".acts .bk");
-    if (back) {
-      back.href = origin.url;
-      back.title = origin.label;
-      back.onclick = (e) => {
-        if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
-          e.preventDefault();
-          history.back();
-        }
-      };
-    }
-  }
-  originPage = undefined;
   mountPageHeading();
 
   for (const route of document.querySelectorAll<HTMLDetailsElement>(

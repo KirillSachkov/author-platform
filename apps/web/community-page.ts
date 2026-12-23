@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { movedEditor } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -82,7 +83,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
       );
 }
 async function servePage(
-  path: string,
+  target: string | null,
   url: URL,
   req: IncomingMessage,
   res: ServerResponse,
@@ -96,17 +97,16 @@ async function servePage(
     res.writeHead(303, { Location: moved }).end();
     return;
   }
-  if (path === "/club" && edit) {
+  if (!target && edit) {
     const result = await editorPage(cookie, edit === "1" ? null : edit);
     res.setHeader("Content-Security-Policy", workPolicy);
     res.writeHead(result.status).end(result.page);
     return;
   }
-  if (path === "/club") {
+  if (!target) {
     res.end(await clubPage(cookie));
     return;
   }
-  const target = path.slice("/communities/".length);
   const cabinet = await cabinetOrNull(cookie);
   res.end(
     cabinetPage({
@@ -145,9 +145,17 @@ export async function serveCommunity(
   }
   if (
     req.method === "GET" &&
-    (path === "/club" || /^\/communities\/[a-f0-9-]{36}$/.test(path))
+    (path === "/club" || path.startsWith("/communities/"))
   ) {
-    await servePage(path, url, req, res);
+    const target =
+      path === "/club"
+        ? null
+        : z.uuid().toLowerCase().safeParse(path.slice("/communities/".length));
+    if (target && !target.success) {
+      res.writeHead(404).end();
+      return;
+    }
+    await servePage(target?.data ?? null, url, req, res);
     return;
   }
   const route =

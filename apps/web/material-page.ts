@@ -21,7 +21,7 @@ import { courseMenu, coursePanel, courseRoute } from "./course-cards.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
-import type { LessonSource } from "./lesson-source.js";
+import { lessonHref, type LessonSource } from "./lesson-source.js";
 import { inDays, piece } from "./live-parts.js";
 
 type Lesson = LearnerProgramme["materials"][number];
@@ -53,10 +53,8 @@ export interface LessonView {
   received?: { at: string; personal: boolean } | undefined;
   markable?: boolean;
   preview?: string;
-  guide?: { title: string; route: string };
   // The page the reader came from, and how the steps of the course keep it.
   source?: LessonSource | null;
-  sourceQuery?: string;
   // The courses of a material opened by its own address.
   courses?: { id: string; title: string }[];
   live?: boolean;
@@ -161,16 +159,13 @@ const scripts = (view: LessonView) => [
 const prose = (view: LessonView) => `<div class="prose">${view.content}</div>`;
 
 function materialPage(view: LessonView) {
-  const { cabinet, courseContext, guide, source } = view;
-  const back = guide
-    ? { label: guide.title, route: guide.route }
-    : (source ?? {
-        label: cabinet ? "К знаниям" : "На главную",
-        route: cabinet ? "/courses/library" : "/",
-      });
+  const { cabinet, courseContext, source } = view;
+  const back = source ?? {
+    label: cabinet ? "К знаниям" : "На главную",
+    route: cabinet ? "/courses/library" : "/",
+  };
   const parent = back.route;
-  const atHome =
-    Boolean(guide ?? source) && ["/", "/?tab=materials"].includes(parent);
+  const atHome = Boolean(source) && ["/", "/?tab=materials"].includes(parent);
   const current = parent.startsWith("/club/collections/")
     ? "collections"
     : parent.startsWith("/club/navigation")
@@ -190,7 +185,7 @@ function materialPage(view: LessonView) {
     bars: reading + (view.preview ?? ""),
     menu: courseContext
       ? courseMenu(courseContext.programme, {
-          active: guide ? "navigation" : "lives",
+          active: source?.guide ? "navigation" : "lives",
           lives: courseContext.count,
           guide: courseContext.guide,
         })
@@ -211,7 +206,10 @@ function materialPage(view: LessonView) {
             ? []
             : (view.courses ?? []).map((c) => ({
                 title: c.title,
-                route: `/courses/${c.id}/lessons/${view.id}`,
+                route: lessonHref(
+                  `/courses/${c.id}/lessons/${view.id}`,
+                  source,
+                ),
                 cover: coverOf(cabinet, c.id),
               })),
         content: prose(view),
@@ -234,13 +232,12 @@ export function lessonPage(view: LessonView) {
   const p = programme?.progress;
   const skipped = ordered.find((m) => m.id === p?.missing && m.id !== id);
   // Steps inside the course keep the page the reader came from.
-  const source = view.guide
-    ? { label: view.guide.title, route: view.guide.route }
-    : view.source;
-  const origin = view.sourceQuery ?? "";
+  const source = view.source;
   const address = (m: Lesson) => {
     const route = m.route ?? `/courses/${routeCourse}/lessons/${m.id}`;
-    return previewing ? "/author" + route + "?preview=1" : route + origin;
+    return previewing
+      ? "/author" + route + "?preview=1"
+      : lessonHref(route, source);
   };
   const here = programme && moduleOf(programme, id);
   const nextModule = next && programme && moduleOf(programme, next.id);
@@ -289,7 +286,7 @@ export function lessonPage(view: LessonView) {
         forward,
         about: [],
         content: prose(view),
-        end: `${ending(view, next ? kicker : "Последний урок", next?.title ?? programme?.title ?? view.title, forward)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}`,
+        end: `${ending(view, next ? kicker : "Последний урок", next?.title ?? programme?.title ?? view.title, forward)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(address(skipped))}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}`,
         attributes: visits(view),
       }),
     scripts: scripts(view),

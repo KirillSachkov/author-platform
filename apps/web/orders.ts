@@ -113,7 +113,7 @@ export const partRoute = (part: Part) =>
   part.kind === "course"
     ? `/courses/${part.id}?published=1`
     : part.kind === "community"
-      ? "/communities/" + part.id
+      ? "/communities/" + part.id.toLowerCase()
       : "/club";
 export function orderTitle(order: { title: string; parts: Part[] }) {
   const club = clubPart(order.parts);

@@ -3,19 +3,18 @@
 export interface LessonSource {
   route: string;
   label: string;
+  guide?: { id: string; course?: string | undefined };
 }
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const filters = ["q", "topic", "state", "type", "duration", "order"];
 const libraryKeys = new Set([
-  "q",
+  ...filters,
   "filter",
-  "topic",
-  "state",
-  "type",
   "course",
   "access",
-  "order",
   "pages",
 ]);
+const courseKeys = new Set([...filters, "published", "tab", "attachment"]);
 const livePage = new RegExp(`^/courses/live(?:/${uuid})?$`);
 const courseLivesSource = new RegExp(
   `^/courses/${uuid}\\?published=1&tab=lives$`,
@@ -65,23 +64,9 @@ export function lessonSource(
     return { route, label: "К эфиру" };
   // The programme itself is reached by the link to the course.
   if (courseId && url.pathname === "/courses/" + courseId) {
-    const tab = url.searchParams.get("tab");
     if (
-      tab !== "materials" ||
-      keys.some(
-        (key) =>
-          ![
-            "published",
-            "tab",
-            "q",
-            "topic",
-            "type",
-            "state",
-            "duration",
-            "attachment",
-            "order",
-          ].includes(key),
-      )
+      url.searchParams.get("tab") !== "materials" ||
+      keys.some((key) => !courseKeys.has(key))
     )
       return null;
     return { route, label: "К материалам курса" };
@@ -98,4 +83,44 @@ export function lessonSource(
   if (keys.length) return null;
   const label = pages.find(([pattern]) => pattern.test(url.pathname))?.[1];
   return label ? { route, label } : null;
+}
+
+// Fragment requests refresh the same list. Their transport flags must not
+// turn a reader's return link into a partial page.
+export function listSource(url: URL, course?: string) {
+  // Keep the original encoding. The browser remembers scroll positions by address.
+  const source = new URL(url);
+  for (const flag of ["fragment", "demoStarted"])
+    if (source.searchParams.has(flag)) source.searchParams.delete(flag);
+  return lessonSource(source.pathname + source.search, course ?? null);
+}
+
+const knowledgeNavigation = "/club/navigation?from=knowledge";
+export function guideSource(
+  guide: { id: string; title: string; kind: "navigation" | "collection" },
+  course?: string,
+  fromKnowledge = false,
+): LessonSource {
+  const route =
+    guide.kind === "collection"
+      ? "/club/collections/" + guide.id
+      : course
+        ? "/courses/" + course + "/navigation"
+        : fromKnowledge
+          ? knowledgeNavigation
+          : "/club/navigation";
+  return { route, label: guide.title, guide: { id: guide.id, course } };
+}
+
+export function lessonHref(route: string, source?: LessonSource | null) {
+  if (!source) return route;
+  const url = new URL(route, "https://site.local");
+  if (source.guide) {
+    url.searchParams.set("fromGuide", source.guide.id);
+    if (source.guide.course)
+      url.searchParams.set("guideCourse", source.guide.course);
+    else if (source.route === knowledgeNavigation)
+      url.searchParams.set("from", source.route);
+  } else url.searchParams.set("from", source.route);
+  return url.pathname + url.search + url.hash;
 }

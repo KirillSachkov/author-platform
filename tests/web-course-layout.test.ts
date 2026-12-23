@@ -687,7 +687,7 @@ await test("a shared library lesson groups both course links inside its card", a
     assert.equal(card.split(context.title).length, 2);
     assert.ok(
       card.includes(
-        `<a href="/courses/${context.id}/lessons/${id(201)}">${context.title}</a>`,
+        `<a href="/courses/${context.id}/lessons/${id(201)}?from=%2Fcourses%2Flibrary">${context.title}</a>`,
       ),
     );
   }
@@ -699,6 +699,15 @@ await test("a shared library lesson groups both course links inside its card", a
     [...list.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href),
     courses.map((c) => `/courses/${c.id}/lessons/${id(201)}`),
   );
+  const query = "?from=%2Fcourses%2Flibrary%3Ffilter%3Dsaved";
+  const saved = await open("/lessons/" + id(201) + query);
+  const links = part(saved, '<details class="mc-many">', "</details>");
+  for (const context of courses)
+    assert.ok(
+      links.includes(
+        `href="/courses/${context.id}/lessons/${id(201)}${query}"`,
+      ),
+    );
   const own = await open(route(1));
   assert.doesNotMatch(own, /class="mc[ "-]/);
 });

@@ -1,3 +1,4 @@
+import { listSource } from "./lesson-source.js";
 import {
   libraryTools,
   matchesMaterialType,
@@ -74,7 +75,7 @@ function fileCard(file: BotFile) {
 export interface KnowledgeData {
   cabinet: Cabinet;
   view: unknown;
-  params: URLSearchParams;
+  url: URL;
   files: BotFile[];
   history: { id: string; route: NonNullable<KnowledgeCard["route"]> }[];
   guides: ReaderGuide[];
@@ -82,7 +83,7 @@ export interface KnowledgeData {
 }
 export function knowledgePage(data: KnowledgeData) {
   const { cabinet, guides } = data;
-  const params = new URLSearchParams(data.params);
+  const params = new URLSearchParams(data.url.searchParams);
   if (!stateOptions.some(([id]) => id === params.get("state")))
     params.delete("state");
   const collections = guides.filter((g) => g.kind === "collection");
@@ -163,6 +164,7 @@ export function knowledgePage(data: KnowledgeData) {
       menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
       body: `<div class="page kp">${hero(title, cabinet, "navigation")}${errors}</div>`,
     });
+  const source = listSource(data.url);
   const state = get("state");
   const items = [
     ...cards
@@ -182,7 +184,7 @@ export function knowledgePage(data: KnowledgeData) {
         title: card.title,
         course: card.courses[0]?.title ?? "",
         html: () => {
-          const body = materialCard(card);
+          const body = materialCard(card, { source });
           return card.route
             ? body
             : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
