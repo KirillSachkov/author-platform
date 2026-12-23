@@ -1,5 +1,6 @@
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { escapeHtml as h } from "./html.js";
+import { materialKind } from "./linked-recording.js";
 const palette = [
   "#ffdcc2",
   "#ddd9fc",
@@ -68,6 +69,6 @@ export function cardArt(card: KnowledgeCard, accessible: boolean) {
     : fallbackCover(
         card.title,
         card.id,
-        card.live ? "live" : (card.fact?.kind ?? "text"),
+        card.live ? "live" : materialKind(card.id, card.fact),
       );
 }

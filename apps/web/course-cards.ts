@@ -109,7 +109,10 @@ export function courseCard(course: CourseCard) {
   return `<a class="ccard" href="${courseRoute(course.id)}"><span class="cover">${artwork("cover-" + course.cover)}</span><span class="cbody"><span class="badges"></span><span class="ctitle">${h(course.title)}${course.updated ? asterisk("обновлён") : ""}</span><span class="mono mutc">${courseMeta(course)}${started ? "" : " · не начат"}</span>${started ? `<span class="prog2"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono${stopped ? " accm" : ""}">${stopped || text}</span></span>` : ""}</span></a>`;
 }
 
-export function kindLabel(fact?: PublicationFact) {
+export function kindLabel({ id, fact }: Pick<KnowledgeCard, "id" | "fact">) {
+  const linked = recordingFor(id, fact?.publishedAt);
+  if (linked && fact?.kind === "text")
+    return "Видео" + (linked.seconds ? " · " + clock(linked.seconds) : "");
   if (fact?.kind === "video")
     return "Видео" + (fact.seconds ? " · " + clock(fact.seconds) : "");
   if (fact?.kind === "file") {

@@ -30,6 +30,7 @@ import {
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { nextSession, shortTime } from "./live-parts.js";
+import { materialKind } from "./linked-recording.js";
 
 export interface BotFile {
   title: string;
@@ -180,7 +181,7 @@ export function knowledgePage(data: KnowledgeData) {
       })
       .map((card) => ({
         topic: card.fact?.topic ?? "Без темы",
-        type: card.fact?.kind ?? "text",
+        type: materialKind(card.id, card.fact),
         title: card.title,
         course: card.courses[0]?.title ?? "",
         html: () => {
