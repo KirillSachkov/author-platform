@@ -609,16 +609,17 @@ const saved = (setup, version) =>
 const released = (page) =>
   page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
-await test("a press made before the page script arrives is not lost", async (t) => {
+for (const [delay, answered] of [[500, true], [5600, false]]) await test(`a press made ${delay} ms before the page script arrives is ${answered ? "repeated" : "forgotten"}`, async (t) => {
   const tabs = await telegramTabs(t, (_req, res) => json(res, 404, {}));
   const page = await tabs.context.newPage();
   await page.route("**/account.js?v=*", async (route) => {
-    await new Promise((done) => setTimeout(done, 500));
+    await new Promise((done) => setTimeout(done, delay));
     await route.continue();
   });
   await page.goto(tabs.url + "/account", { waitUntil: "commit" });
   await page.locator("#email-login").click();
-  await page.locator("#email").waitFor({ timeout: 5000 });
+  await page.waitForFunction(() => document.readyState === "complete");
+  assert.equal(await page.locator("#email").isVisible(), answered);
 });
 
 await test("a page opens inside the current one, and in full after a new release", async (t) => {
