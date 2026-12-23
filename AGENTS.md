@@ -32,11 +32,11 @@ Use synthetic people, purchases, lessons and media in public examples, tests and
 
 ## Task completion
 
-The owner grants standing merge authority for assigned work. For both direct
-and orchestrated tasks, merge the checked PR into main as soon as the
-[delivery requirements](docs/agents/project-settings.md) pass. Do not ask for
-routine merge approval. Follow the [owner gate](docs/agents/owner-gate.md)
-for changes to the agreed scope.
+For every assigned change, merge the verified PR head into main as soon as the
+[delivery requirements](docs/agents/project-settings.md) pass. This applies to
+direct and orchestrated work, including changes to payments and subscriptions.
+No separate owner approval or pre-merge acceptance is required. Resolve scope
+changes through the [owner gate](docs/agents/owner-gate.md).
 
 For every task, including direct work without an orchestrator, follow the cleanup
 steps in [project settings](docs/agents/project-settings.md) before reporting completion.

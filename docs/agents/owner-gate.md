@@ -8,7 +8,7 @@ Apply these conditions in order to assigned work.
    under the standing merge authority.
 2. **Merge authorized** for work within the assignment, including documentation
    and workflow changes. The agent merges after all [delivery requirements](project-settings.md)
-   pass. Owner review of the integrated result on the acceptance stand follows
-   the merge.
+   pass. Record the verdict in the PR and merge without waiting for an owner
+   reply. Owner acceptance on the stand follows the merge.
 
 Production deployment and real payments require a separate owner command.
