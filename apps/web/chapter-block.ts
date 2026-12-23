@@ -126,7 +126,8 @@ export function chapterBlock(
   return `<div class="cpb" data-chapters="${scope}" data-current="${h(current.id)}"><button type="button" class="cpt" data-chapter-toggle aria-expanded="false" aria-controls="${scope}-chapters"><span class="cptt"><span class="mono mutc" data-chapter-place>${h(placeOf(current))}</span><b data-chapter-title>${h(titleOf(current))}</b></span>${icon("down", 20, { cls: "chev" })}</button><div class="cppick" id="${scope}-chapters" role="navigation" aria-label="Главы курса" data-place="${plural(modules, ["глава", "главы", "глав"])}" data-title="Выбери главу" hidden>${pick}</div>${chapters.map(list).join("")}</div><!--/chapters-->`;
 }
 
-// The programme in the sidebar of a course, open at the reader's chapter.
+// The programme in the sidebar of a course. A lesson shows its own chapter with the
+// choice of another one, the page of the course lists the chapters folded.
 export function courseTree(
   course: LearnerProgramme,
   {
@@ -134,15 +135,15 @@ export function courseTree(
     route = (m) => m.route ?? `/courses/${course.id}/lessons/${m.id}`,
   }: Partial<Pick<Block, "here" | "route">> = {},
 ) {
+  if (here)
+    return `<div class="nc-tree">${chapterBlock(course, { here, scope: "side", route })}</div>`;
   const facts = new Map(course.materials.map((m) => [m.id, m]));
   const resume = course.progress?.resume?.id;
   const chapters = chaptersOf(course);
-  const at = here || resume;
+  const at = resume;
   const open =
     chapters.find((c) => c.lessons.some((p) => p.materialId === at)) ??
     chapters[0];
-  // The page of the course shows its chapters itself, so the list stays folded.
-  const folded = !here;
   const parts = chapters.map((c) => {
     const lessons = c.lessons.flatMap((p) => {
       const m = facts.get(p.materialId);
@@ -152,13 +153,13 @@ export function courseTree(
     const rows = lessons
       .map(
         (m) =>
-          `<a class="nc-les${m.id === here ? " here" : ""}" href="${h(route(m))}"${m.id === here ? ' aria-current="page"' : ""}><span data-live="side-mark-${m.id}">${lessonMark({ completed: m.completed, current: m.id === at, optional: m.optional })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span>${h(m.title)}</span></a>`,
+          `<a class="nc-les" href="${h(route(m))}"><span data-live="side-mark-${m.id}">${lessonMark({ completed: m.completed, current: m.id === at, optional: m.optional })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span>${h(m.title)}</span></a>`,
       )
       .join("");
     const title = c.title || "Уроки вне глав";
     const count = `<small data-live="side-count-${c.id}">${lessons.length ? `${done}/${lessons.length}` : "Скоро"}</small>`;
     return lessons.length
-      ? `<details class="nc-ch${c === open ? " now" : ""}"${c === open && !folded ? " open" : ""}><summary><i>${c.number || "·"}</i><b>${h(title)}</b>${count}</summary><div>${rows}</div></details>`
+      ? `<details class="nc-ch${c === open ? " now" : ""}"><summary><i>${c.number || "·"}</i><b>${h(title)}</b>${count}</summary><div>${rows}</div></details>`
       : `<div class="nc-ch soon"><p><i>${c.number || "·"}</i><b>${h(title)}</b>${count}</p></div>`;
   });
   return `<div class="nc-tree"><p class="nc-label">Программа</p>${parts.join("")}</div>`;

@@ -522,13 +522,11 @@ await test("the programme of a lesson opens at its chapter beside the text and i
   for (const label of ["Главная", "Курсы", "Знания", "Кабинет"])
     assert.ok(jump.includes(label), label);
   assert.ok(column.includes(`href="/courses/${course}?published=1"`));
+  const tree = part(html, 'data-chapters="side"', "<!--/chapters-->");
+  assert.match(tree, /Глава 2 из 2/);
+  assert.equal([...tree.matchAll(/class="les[ "]/g)].length, 6);
   assert.equal(
-    [...column.matchAll(/<details class="nc-ch[^>]* open/g)].length,
-    1,
-  );
-  assert.equal([...column.matchAll(/class="nc-les[ "]/g)].length, 6);
-  assert.equal(
-    [...column.matchAll(/class="nc-les here"[^>]*aria-current="page"/g)].length,
+    [...tree.matchAll(/class="les here"[^>]*aria-current="page"/g)].length,
     1,
   );
   assert.deepEqual(backTo(html), [

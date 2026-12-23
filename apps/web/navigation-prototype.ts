@@ -568,16 +568,21 @@ function mountRecordings(prose: Element) {
     const chapters = [
       ...section.querySelectorAll<HTMLButtonElement>("button[data-seek]"),
     ];
+    const seek = (seconds: number) => {
+      video.currentTime = seconds;
+      void video.play().catch(() => {
+        if (video.error && error) error.hidden = false;
+      });
+    };
+    // A time in the text need not be the start of a part of the recording.
     for (const link of prose.querySelectorAll<HTMLAnchorElement>(
       'a[href^="#t="]',
     )) {
-      const chapter = chapters.find(
-        (b) => b.dataset.seek === link.hash.slice(3),
-      );
-      if (chapter)
+      const seconds = /^#t=(\d+)$/.exec(link.hash)?.[1];
+      if (seconds)
         link.onclick = (event) => {
           event.preventDefault();
-          chapter.click();
+          seek(Number(seconds));
         };
     }
     const codes = section.querySelector("nav");
@@ -590,10 +595,7 @@ function mountRecordings(prose: Element) {
     }
     for (const button of chapters) {
       button.onclick = () => {
-        video.currentTime = Number(button.dataset.seek);
-        void video.play().catch(() => {
-          if (video.error && error) error.hidden = false;
-        });
+        seek(Number(button.dataset.seek));
       };
     }
   }
