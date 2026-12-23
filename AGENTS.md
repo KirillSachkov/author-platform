@@ -8,8 +8,10 @@ Write to people in Russian: replies, issues, specs, PRs and reports. Write agent
 
 ## Agent skills
 
-Use the skills in `.agents/skills`; the Agent Kit ones are unmodified copies. For design discovery use Wayfinder and grill-with-docs.
-`ask` may recommend an Agent Kit skill that is not installed here; name it and offer to add it.
+Home manages shared copies through `skill-library`. Update Matt Pocock’s skills at [the source](https://github.com/mattpocock/skills) via the library. Keep project policy here. Use the project settings below for tracker and delivery questions. Stop after publishing tickets until assigned implementation.
+
+Use the skills in `.agents/skills`. For design discovery use Wayfinder and grill-with-docs.
+`ask` may recommend a skill that is not installed here; name it and offer to add it.
 - GitHub Issues and decision maps: docs/agents/issue-tracker.md.
 - Implementation ticket labels: docs/agents/triage-labels.md.
 - Domain language and decisions: docs/agents/domain.md.
