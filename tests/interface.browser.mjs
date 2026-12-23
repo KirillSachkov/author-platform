@@ -1026,7 +1026,7 @@ async function checkLessonContext(page) {
     assert.match(await page.locator(".lpr").innerText(), /Глава 2 · урок 1 из 2/);
     await page.locator(".lpr").click();
   } else
-    assert.match(await page.locator(".side .nc-ch[open] summary").innerText(), /2.*Запись дома/s);
+    assert.match(await page.locator(".side [data-chapter-toggle]").innerText(), /Глава 2 из 2.*Запись дома/s);
   const course = page.locator(
     (page.viewportSize().width < 960 ? "#programme-sheet" : ".side") +
       ` a[href="/courses/${learner}?published=1"]:visible`,
@@ -1188,10 +1188,10 @@ test("both action panels of a lesson follow one state", async (t) => {
   );
   // The sidebar counts the mark in the chapter and beside the lesson.
   await page.waitForFunction(() =>
-    document.querySelector(".side .nc-ch.now summary small")?.textContent === "1/2",
+    document.querySelector(".side [data-chapter]:not([hidden]) .chp .mono")?.textContent === "1 из 2",
   );
   assert.equal(
-    await page.locator('.side .nc-les[aria-current="page"] .sti.done').count(),
+    await page.locator('.side .les[aria-current="page"] .sti.done').count(),
     1,
   );
   await page.locator(".acts:not(.end) [data-bookmark]").click();
@@ -1470,7 +1470,7 @@ test("the states of a lesson differ without colour on every width and in both th
         reducedMotion: "reduce",
       });
       const read = (scope) =>
-        page.locator(scope + " :is(a.les, a.nc-les)").evaluateAll((rows) => {
+        page.locator(scope + " a.les").evaluateAll((rows) => {
           const canvas = document.createElement("canvas").getContext("2d");
           const rgb = (color, under) => {
             canvas.fillStyle = under;
@@ -1533,8 +1533,7 @@ test("the states of a lesson differ without colour on every width and in both th
           [false, false, false, false, false],
           scope,
         );
-        // The sidebar tells a finished lesson by its filled mark alone.
-        if (scope !== ".side") assert.notEqual(done.color, todo.color);
+        assert.notEqual(done.color, todo.color);
         if (scope === ".prog") assert.equal(current.color, todo.color);
         else assert.notEqual(current.background, todo.background);
         for (const row of [done, current, todo])
@@ -2018,7 +2017,7 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   await page.route("**" + path(1), async route => {
     const reply = await route.fetch();
     const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
-      `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section>`);
+      `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section><p><a href="#t=95">01:35</a></p>`);
     await route.fulfill({response: reply, body});
   });
   await go(path(1));
@@ -2044,6 +2043,51 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   await list.locator("button").nth(2).click();
   await page.waitForTimeout(100);
   assert.deepEqual(await place(), before);
+  // A time in the text plays from its second, also between the parts of the list.
+  await page.locator('.prose a[href="#t=95"]').click();
+  assert.equal(await page.locator(".linked-recording video").evaluate(video => video.currentTime), 95);
+});
+
+for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {
+  const { page, go, path } = await openCourse(t, {viewport: {width: 1280, height}});
+  page.setDefaultTimeout(3000);
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const tall = document.createElement("style");
+    tall.textContent = ".side .cpb .les.les {min-height: 340px}";
+    document.head.append(tall);
+  }));
+  await go(path(4));
+  const side = page.locator(".side");
+  const head = side.locator("[data-chapter-toggle]");
+  const here = side.locator('a[aria-current="page"]');
+  const inside = target => target.evaluate(el => {
+    const box = el.closest(".nc-tree").getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    return at.top >= box.top - 1 && at.bottom <= box.bottom + 1;
+  });
+  assert.match(await head.innerText(), /Глава 2 из 2/);
+  assert.ok(await inside(head));
+  assert.ok(await inside(here));
+  // The end of the list leaves the name of the chapter in place.
+  await side.locator(".nc-tree, .cpl:visible").evaluateAll(all => all.forEach(el => { el.scrollTop = el.scrollHeight; }));
+  assert.ok(await inside(head));
+  await head.click();
+  await side.locator(".cpc").first().click();
+  assert.match(await head.innerText(), /Вне глав/);
+  assert.equal(await here.isVisible(), false);
+  assert.ok(await inside(head));
+  await side.getByRole("button", {name: "К текущему уроку"}).click();
+  assert.match(await head.innerText(), /Глава 2 из 2/);
+  // The row starts below the name of its chapter, not under it.
+  const clear = () => page.evaluate(() => {
+    const box = (s) => document.querySelector(".side " + s).getBoundingClientRect();
+    const row = box('a[aria-current="page"]');
+    return row.top < box(".nc-tree").bottom && row.bottom > box("[data-chapter-toggle]").bottom;
+  });
+  assert.ok(await clear());
+  await head.click();
+  await page.keyboard.press("Escape");
+  assert.ok(await clear());
 });
 
 test("studio the actions of a lesson stay in one row", async t => {

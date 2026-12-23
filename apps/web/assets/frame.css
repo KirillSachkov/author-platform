@@ -347,6 +347,62 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Inside a lesson the chapter stays in sight and only its lessons scroll. */
+.nc-tree:has(> .cpb) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+.app .nc-tree .cpt {
+  padding: 6px 10px;
+}
+.nc-tree .cpc.soon {
+  opacity: 0.55;
+}
+.app .nc-tree .cptt {
+  gap: 2px;
+}
+.app.nv-top .nc-tree .cptt b {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.app .nc-tree .cps > .chp {
+  padding: 4px 10px 10px;
+}
+.app.nv-top .nc-tree .les.here::before {
+  content: none;
+}
+.app.nv-top .nc-tree .les.here .ltt {
+  font-weight: 650;
+}
+.app .nc-tree .brw {
+  padding: 0 10px 6px;
+}
+.app .nc-tree .brw button {
+  min-height: 32px;
+}
+/* A low window has no room for a list of its own: all scrolls under the chapter. */
+@media (height < 760px) {
+  .nc-tree:has(> .cpb) {
+    display: block;
+    padding-top: 0;
+    overflow-y: auto;
+    /* The height of a chapter's name in four lines. */
+    scroll-padding-top: 124px;
+  }
+  .app .nc-tree .cpt {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-radius: 0;
+    background: var(--card);
+  }
+  .app .nc-tree :is(.cpl, .cppick) {
+    overflow: visible;
+  }
+}
 .nc-label {
   margin: 0 0 6px;
   padding: 0 10px;
@@ -470,11 +526,6 @@
 }
 .nc-les:hover {
   color: var(--fg);
-}
-.nc-les.here {
-  background: var(--sec);
-  color: var(--fg);
-  font-weight: 650;
 }
 /* The ways out of the course, as clear as the sections of the site. */
 .nc-jump {
