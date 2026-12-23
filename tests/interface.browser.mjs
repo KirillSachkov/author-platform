@@ -1788,6 +1788,21 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   await code.getByRole("button", {name: "Скопировать"}).click();
   await code.getByRole("status").getByText("Скопировано").waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await code.locator("pre").textContent());
+  // A long prompt scrolls both ways inside its block. Its button and the page stay in place.
+  const prompt = await code.evaluate(block => {
+    block.classList.add("prompt");
+    const pre = block.querySelector("pre");
+    pre.querySelector("code").textContent = ("слово ".repeat(12) + "\n").repeat(60) + "слово ".repeat(100);
+    const line = parseFloat(getComputedStyle(pre).fontSize);
+    return {
+      across: pre.scrollWidth > pre.clientWidth, down: pre.scrollHeight > pre.clientHeight,
+      width: pre.scrollWidth / line, height: pre.clientHeight, page: innerHeight,
+    };
+  });
+  assert.ok(prompt.down && prompt.height <= Math.min(480, prompt.page * .6) + 1, JSON.stringify(prompt));
+  assert.ok(prompt.width < 60, "a paragraph wraps: " + JSON.stringify(prompt));
+  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(await code.locator("pre").evaluate(pre => pre.scrollWidth > pre.clientWidth));
   assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 });
 
@@ -2221,6 +2236,9 @@ test("studio club recovers after signing back in with the same role", async t =>
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await panel.waitFor({timeout:3000});
   assert.match(await panel.innerText(),/Подключён/);
+  // The community has a row before its chat is ready.
+  assert.match(await panel.innerText(),/Сообщество\s+Готовим доступ/);
+  await panel.getByRole("button",{name:"Проверить"}).waitFor();
 });
 
 test("studio club keeps a text-only introduction visible", async t => {
@@ -2274,7 +2292,9 @@ test("studio club drops the author shortcut when the active account changes", as
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
   state.membership=true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.locator('.clubPanel a[href="/club"]').waitFor({timeout:3000});
+  await page.locator(".clubPanel").getByText("Бессрочный доступ").waitFor({timeout:3000});
+  // Unlimited access has nothing to manage, so the club page has no link here.
+  assert.equal(await page.locator('.clubPanel a[href="/club"]').count(),0);
   state.membership=false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
@@ -2309,6 +2329,23 @@ test("studio home keeps one column until the cards beside the club have room", a
       };
     });
     assert.deepEqual(state, {beside: columns === 2, cards, cut: []}, String(width));
+  }
+});
+
+test("studio home puts the first steps before the sessions in one column", async t => {
+  const community = {linked:false,introduction:null,rows:[]};
+  const { page, go } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});
+  await go("/");
+  assert.match(await page.locator(".clubPanel").innerText(), /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить\s+Подписка/);
+  assert.equal(await page.getByText("Открыть клуб").count(), 0);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({width, height: 900});
+    const tops = await page.evaluate(() => [".i-study", ".clubPanel", ".nh-row", ".libraryBlock"]
+      .map(selector => document.querySelector(selector).getBoundingClientRect().top));
+    assert.deepEqual(tops, tops.toSorted((a, b) => a - b), String(width));
+    const sessions = page.locator(".nh-main > .nh-block");
+    if (await sessions.count())
+      assert.ok(await sessions.first().evaluate(el => el.getBoundingClientRect().top) > tops[1]);
   }
 });
 

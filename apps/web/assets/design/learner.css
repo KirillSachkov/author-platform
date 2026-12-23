@@ -269,7 +269,6 @@ h2 {margin:0}
 .quiet {display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--goldink);min-height:32px;margin:-4px 0 2px}
 .quiet svg {color:var(--gold)}
 .badge.club {background:var(--goldbg);color:var(--goldink);padding-left:9px}
-.memb .mbt svg {color:var(--gold)}
 @media (min-width: 1200px) {
 .app.app .sava.club {box-shadow:0 0 0 2px var(--gold),0 0 12px 2px oklch(0.8 0.12 82 / .5)}
 }
@@ -518,10 +517,6 @@ h2 {margin:0}
 }
 .phead {display:flex;align-items:center;gap:14px;margin:6px 0 4px}
 .pava {width:56px;height:56px;border-radius:50%;background:var(--accb);color:#fff;font-size:22px;font-weight:700;display:grid;place-items:center;flex:none}
-.memb {margin-top:16px;background:var(--ink);color:var(--inkfg);border-radius:20px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
-.memb .mbt {display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700}
-.memb .mbt svg {color:var(--accd)}
-.memb .mbs {font-size:13.5px;color:var(--inkmut)}
 .sw {width:52px;height:32px;border-radius:16px;background:var(--mut);border:1px solid var(--bd);position:relative;flex:none}
 .sw > span {position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
 .sw.on {background:var(--pri);border-color:var(--pri)}

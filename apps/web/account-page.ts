@@ -190,8 +190,22 @@ interface Profile {
   choices: Record<string, boolean | null>;
   reminded: boolean;
 }
-function purchases(orders: OrderView[] | null) {
-  if (!orders) return '<p class="empty">Покупки пока не загрузились</p>';
+// Renewal, tariffs and payments of a limited subscription.
+function subscriptionRow(cabinet: Cabinet) {
+  const { expires, previous } = cabinet.club;
+  const date = expires ?? previous;
+  return date
+    ? row({
+        title: "Подписка",
+        sub: (expires ? "До " : "Закончилась ") + longDate(date, "ifDifferent"),
+        route: "/club",
+      })
+    : "";
+}
+function purchases(orders: OrderView[] | null, cabinet: Cabinet) {
+  const club = subscriptionRow(cabinet);
+  if (!orders)
+    return `${club ? `<div class="rows">${club}</div>` : ""}<p class="empty">Покупки пока не загрузились</p>`;
   const seen = new Set<string>();
   const rows = orders
     .filter((o) => o.issued)
@@ -213,6 +227,7 @@ function purchases(orders: OrderView[] | null) {
         route: partRoute(part),
       }),
     );
+  if (club) rows.unshift(club);
   return rows.length
     ? `<div class="rows">${rows.join("")}</div>`
     : '<p class="empty">Пока пусто</p>';
@@ -238,13 +253,6 @@ const preferences = [
     help: "За час до выбранных эфиров",
   },
 ];
-function clubCard(cabinet: Cabinet) {
-  const { expires, previous } = cabinet.club;
-  const date = expires ?? previous;
-  return date
-    ? `<a class="memb" href="/club"><span class="mbt">${icon("crown", 14)}Клуб</span><span class="mbs">${expires ? "До " + longDate(date) : "Закончился " + longDate(date)}</span></a>`
-    : "";
-}
 function profilePage(profile: Profile, tab: string | null) {
   const active =
     tab === "notifications" || tab === "purchases" ? tab : "profile";
@@ -292,7 +300,7 @@ function profilePage(profile: Profile, tab: string | null) {
   const ordersLink = orders?.length
     ? { label: "Заказы", route: "/orders" }
     : undefined;
-  const purchased = purchases(orders);
+  const purchased = purchases(orders, cabinet);
   const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
   const title =
     active === "purchases"
@@ -309,7 +317,7 @@ function profilePage(profile: Profile, tab: string | null) {
       purchased +
       (ordersLink ? `<a class="link" href="/orders">Заказы</a>` : "");
   } else if (active === "profile") {
-    content = `${clubCard(cabinet)}<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
+    content = `<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
   }
   const body = `<section id="signed-in" data-view="profile">${heading}${content}</section>`;
   const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked && account.email ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;

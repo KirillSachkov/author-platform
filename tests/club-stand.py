@@ -275,8 +275,7 @@ try:
     select("include","course",cid)
     assert items(later)[cid]=="included" and call(lesson,early)["completed"]
     call(lesson,later)
-    assert "Материалы" in page("/club",early)[1]
-    assert "Палитра" in page("/club",early)[1]
+    assert "Палитра" in page("/courses/library",early)[1]
     before_renewal=call("events/report",author)
     renewal=pay(year,early)
     renewed=call("events/report",author)

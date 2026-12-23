@@ -237,7 +237,7 @@ function renewalChange(
   if (reason === "reconciling" && paymentOrder)
     return `<p class="lead">${renewalMessages.reconciling}. Дождись результата, прежде чем оплачивать клуб ещё раз.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">Проверить статус заказа</a>`;
   if (reason === "lifetime")
-    return '<p class="lead">Тебе уже назначен бессрочный доступ в клуб. Автопродление не требуется.</p><a class="btn btn-acc" href="/club">Перейти в клуб</a>';
+    return '<p class="lead">Тебе уже назначен бессрочный доступ в клуб. Автопродление не требуется.</p><a class="btn btn-acc" href="/">Перейти в клуб</a>';
   const message = {
     active:
       "Сначала отключи прежнее автопродление в клубе. Оплаченный срок сохранится. Затем выбери новый тариф и подтверди его условия.",
@@ -567,7 +567,7 @@ async function issuedOrder(
     ...(club ? [{ label: "Клуб", icon: "doc", route: "/", cls: "cur" }] : []),
     ...(club
       ? chats.length
-        ? [{ label: "Чат", icon: "chat", route: "/club#community" }]
+        ? [{ label: "Чат", icon: "chat", route: "/#community" }]
         : []
       : chats.length === 1 && chats[0]
         ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]

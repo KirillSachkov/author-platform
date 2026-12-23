@@ -573,7 +573,7 @@ function mountCode(pre: HTMLPreElement) {
   if (pre.parentElement?.classList.contains("reading-code")) return;
   const code = pre.querySelector("code");
   const language = /(?:^|\s)language-(\S+)/.exec(code?.className ?? "")?.[1];
-  // A prompt is prose and wraps. Code and drawings keep their lines.
+  // A paragraph of a prompt wraps at a set width. Code and drawings keep their lines.
   const prompt = !!code && (!language || /^(?:text|txt|plain)$/.test(language));
   const wrap = document.createElement("div");
   wrap.className = "reading-code" + (prompt ? " prompt" : "");

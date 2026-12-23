@@ -93,6 +93,13 @@ function chatStep(row: Row, linked: boolean, widget = false): Step {
       };
 }
 
+const pendingChat = (linked: boolean): Step =>
+  chatStep(
+    { id: "", kind: "group", title: "Сообщество", state: "preparing" },
+    linked,
+    true,
+  );
+
 function onboardingItems(raw: unknown, options: StepOptions) {
   const { linked, rows, introduction } = communityView.parse(raw);
   const { scope = "course", seen = false, navigation } = options;
@@ -149,24 +156,25 @@ function onboardingItems(raw: unknown, options: StepOptions) {
     : [];
   if (options.widget) {
     const ordered = [...telegram, ...chats, ...welcome];
-    return { ordered, steps: ordered.filter((s) => s.step), scope };
+    return { ordered, steps: ordered.filter((s) => s.step), scope, linked };
   }
   const steps = [...welcome, ...telegram, ...chats].filter((s) => s.step);
   return {
     steps,
     ordered: [...chats, ...welcome, ...telegram, ...guide],
     scope,
+    linked,
   };
 }
 
 export function renderSteps(raw: unknown, options: StepOptions = {}) {
   const items = onboardingItems(raw, options);
   if (!items) return "";
-  const { steps, ordered, scope } = items;
+  const { steps, ordered, scope, linked } = items;
   const index = steps.findIndex((s) => !s.done);
   const current = steps[index];
   if (options.widget) {
-    const rows = ordered.map((item) => {
+    const line = (item: Step) => {
       const intro = !item.chat && item !== ordered[0];
       const symbol = item.chat ? "chat" : intro ? "play" : "tg";
       const detail = item === ordered[0] ? "" : item.status;
@@ -176,7 +184,8 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
           ? `<span class="clubStatus">${icon("check", 16)}Подключён</span>`
           : "");
       return `<div class="clubRow${intro ? " clubIntro" : ""}${intro && item.done ? " seen" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
-    });
+    };
+    const rows = ordered.map(line);
     // An author can open the existing group before membership migration.
     // This is a private message link, never a join invitation.
     const chat = process.env.CLUB_AUTHOR_CHAT;
@@ -187,6 +196,9 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
       /^-100[0-9]+$/.test(chat)
         ? `<div class="clubRow clubChat clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">Открыть чат</a></div>`
         : "";
+    // The community keeps its place while no chat is ready to join.
+    const chats = ordered.some((s) => s.chat) || shortcut;
+    if (!chats) rows.splice(1, 0, line(pendingChat(linked)));
     return `<div class="clubSteps">${rows.join("")}${shortcut}</div>`;
   }
   const view = (item: Step, first = false) => {

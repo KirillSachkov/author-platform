@@ -369,12 +369,16 @@
   .nh-main {
     display: contents;
   }
-  /* The lesson and what is new first, the club last. */
-  .nh-side > * {
+  /* The lesson and what is new, then the club, then everything to browse. */
+  .nh-main > :is(.i-study, .ns) {
+    order: 0;
+  }
+  .nh-side > :is(.nh-block:has(.clubPanel), .home-communities) {
     order: 1;
   }
+  .nh-side > *,
   .nh-main > * {
-    order: 1;
+    order: 2;
   }
 }
 
@@ -438,10 +442,6 @@
 .app.app #islands.nh .clubPanel > .irow > svg {
   color: var(--mfg);
 }
-/* The text beside a video stays on the page of the club: the column is narrow. */
-.app.app #islands.nh .nh-side .clubIntro:not(.seen):has(.clubAction) small {
-  display: none;
-}
 @media (width >= 960px) {
   .app.app #islands.nh .nh-side .clubPanel,
   .app.app #islands.nh .nh-side .clubSteps {
@@ -498,10 +498,6 @@
 @media (width < 1360px) {
   .nh-main > .libraryBlock {
     order: 3;
-  }
-  .nh-side > .nh-block:has(.clubPanel),
-  .nh-side > :last-child {
-    order: 4;
   }
 }
 @media (width < 700px) {

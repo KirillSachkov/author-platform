@@ -25,20 +25,17 @@ import {
   subscriptionView,
   type OrderView,
 } from "../../packages/contracts/commerce.js";
-import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   backBar,
   cabinetOrNull,
   cabinetPage,
-  isMember,
   profileMenu,
   longDate,
 } from "./cabinet-shell.js";
 import { adminHead, adminRow, adminShell, rowLink } from "./admin-shell.js";
 import { authorGuides } from "./author-routes.js";
-import { artwork, icon, workIcon } from "./graphics.js";
+import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { onboarding } from "./onboarding.js";
 import {
   clubPart,
   cadence,
@@ -50,7 +47,6 @@ import {
   renewalMessages,
   orderTitle,
   restoreUntil,
-  partTerm,
   price,
   readOrders,
   type Offer,
@@ -166,21 +162,6 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
   ].join("");
   return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
 }
-function ownCourses(orders: OrderView[], cabinet: Cabinet | null) {
-  const seen = new Set<string>();
-  const rows = orders
-    .filter((o) => o.issued)
-    .flatMap((o) => o.parts)
-    .filter((p) => p.kind === "course" && !seen.has(p.id) && seen.add(p.id))
-    .map((p) => {
-      const cover =
-        cabinet?.courses.find((c) => c.id === p.id)?.cover ?? "first";
-      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
-    });
-  return rows.length
-    ? head("Мои курсы") + `<div class="rows">${rows.join("")}</div>`
-    : "";
-}
 function payments(orders: OrderView[]) {
   const paid = orders.filter((o) => o.paid);
   return paid.length
@@ -197,7 +178,7 @@ function tariffList(tariffs: Offer[]) {
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;
 }
-function selection(data: Club, manage = false) {
+function selection(data: Club) {
   const badge = { archived: "В архиве", included: "По клубу", available: "" };
   const action = {
     included: "В архив",
@@ -219,9 +200,7 @@ function selection(data: Club, manage = false) {
               kind === "course"
                 ? `/courses/${e.id}?published=1`
                 : "/lessons/" + e.id;
-            return manage
-              ? `<div class="row"><input type="checkbox" data-include-kind="${kind}" value="${e.id}" aria-label="Выбрать ${h(e.title)}"><a class="rt" href="${route}"><span class="rtt">${h(e.title)}</span><span class="rts">${badge[e.state]}</span></a><button type="button" class="btn sm sec" data-club-action="${e.state === "included" ? "archive" : "include"}" data-kind="${kind}" data-id="${e.id}">${action[e.state]}</button></div>`
-              : `<a class="row" href="${route}"><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${badge[e.state]}</span></span>${chevron}</a>`;
+            return `<div class="row"><input type="checkbox" data-include-kind="${kind}" value="${e.id}" aria-label="Выбрать ${h(e.title)}"><a class="rt" href="${route}"><span class="rtt">${h(e.title)}</span><span class="rts">${badge[e.state]}</span></a><button type="button" class="btn sm sec" data-club-action="${e.state === "included" ? "archive" : "include"}" data-kind="${kind}" data-id="${e.id}">${action[e.state]}</button></div>`;
           })
           .join("");
         const label =
@@ -232,9 +211,7 @@ function selection(data: Club, manage = false) {
       })
       .join("");
   };
-  const tools = manage
-    ? `<div class="card" style="margin-top: 12px; display: flex; flex-direction: column; gap: 12px"><button type="button" class="btn pri" data-include-selected>Добавить выбранные в клуб</button><form data-category style="display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Категория выбранных материалов</span><input class="inp" name="category" maxlength="200" placeholder="Например, Звук"></label><button class="btn sec">Применить категорию</button></form></div>`
-    : "";
+  const tools = `<div class="card" style="margin-top: 12px; display: flex; flex-direction: column; gap: 12px"><button type="button" class="btn pri" data-include-selected>Добавить выбранные в клуб</button><form data-category style="display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Категория выбранных материалов</span><input class="inp" name="category" maxlength="200" placeholder="Например, Звук"></label><button class="btn sec">Применить категорию</button></form></div>`;
   return `${head("Курсы клуба")}${entries("course") || '<p class="empty">В подборке пока нет курсов</p>'}${head("Материалы клуба")}${entries("material") || '<p class="empty">В подборке пока нет материалов</p>'}${tools}`;
 }
 
@@ -300,7 +277,7 @@ export async function clubPage(cookie: string) {
   const sales =
     notice +
     (enrollment && enrollment.mode !== "open" ? "" : tariffList(tariffs));
-  const opened = data && (data.expires ?? data.previous);
+  const opened = data && (data.lifetime || (data.expires ?? data.previous));
   const signIn = data
     ? ""
     : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account?returnTo=%2Fclub" style="margin-top: 6px">Войти</a></div>';
@@ -311,8 +288,8 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
-    scripts: data ? ["/club.js", "/community.js"] : ["/club.js"],
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${payments(orders)}${data?.lifetime ? "" : sales}<p class="ferr" data-club-status role="status"></p></div>`,
+    scripts: ["/club.js"],
   });
 }
 
@@ -343,6 +320,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffEditor(sales?.ok ? clubSales.parse(await sales.json()) : null)}</div>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()))}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffEditor(sales?.ok ? clubSales.parse(await sales.json()) : null)}</div>`,
   });
 }

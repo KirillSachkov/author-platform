@@ -367,11 +367,18 @@ export function cabinetPage(page: CabinetPage) {
     };
   });
   const foot = rolePanel(role, "sidebar") + author;
+  const label = icon("crown", 16) + h(member);
+  // Only a limited subscription has a page to manage it.
+  const term = !member
+    ? ""
+    : cabinet?.club.expires
+      ? `<a class="term" href="/club">${label}</a>`
+      : `<span class="term">${label}</span>`;
   const side = solo
     ? ""
     : courseSide
       ? `<nav class="side" aria-label="Навигация курса"><div class="nc-jump">${groups.map((g) => `<a href="${g.route}"${g.key === active ? ' aria-current="true"' : ""}${g.attributes}>${icon(g.icon, 20)}<span>${g.label}</span></a>`).join("")}</div>${courseSide}${foot ? `<div class="nc-foot">${foot}</div>` : ""}</nav>`
-      : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div>${resumeCard(cabinet)}<div class="railfoot">${rolePanel(role, "sidebar")}${member ? '<a class="term" href="/club">' + icon("crown", 16) + h(member) + "</a>" : ""}${author}</div></nav>`;
+      : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div>${resumeCard(cabinet)}<div class="railfoot">${rolePanel(role, "sidebar")}${term}${author}</div></nav>`;
   const profileTab = signedIn
     ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Кабинет</span></a>`
     : "";
