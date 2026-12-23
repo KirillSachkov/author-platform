@@ -488,6 +488,39 @@ for (const event of ["focus", "visibilitychange", "pageshow", "online", "timeout
   });
 }
 
+await test("Telegram completion with a stalled response body allows a status retry", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url === "/api/v1/auth/telegram/status")
+      return json(res, 200, { state: "approved", telegramId: "101010" });
+    if (req.url === "/api/v1/auth/telegram/complete")
+      return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+    return json(res, 404, {});
+  }, phone);
+  const page = await tabs.context.newPage();
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    let stall = true;
+    window.fetch = async (url, options) => {
+      if (!stall || !String(url).endsWith("/telegram/complete")) return send(url, options);
+      stall = false;
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"ok":'));
+          options.signal.addEventListener("abort", () => controller.error(options.signal.reason));
+        },
+        pull() { window.waitingForBody = true; },
+      }));
+    };
+  });
+  await page.goto(tabs.url + "/account");
+  await page.getByRole("button", { name: "Войти через Telegram" }).tap();
+  await page.waitForFunction(() => window.waitingForBody, null, { timeout: 3000 });
+  await page.clock.fastForward(26000);
+  await page.locator("#retry").tap({ timeout: 3000 });
+  await page.locator("#signed-in").waitFor({ timeout: 3000 });
+});
+
 await test("email entry remains available without Web Locks", async (t) => {
   const tabs = await telegramTabs(t, (req, res) => {
     if (req.url === "/api/v1/auth/request-code")
