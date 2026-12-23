@@ -31,7 +31,7 @@ export const recordingFor = (id: string, publishedAt?: string | null) =>
           (!link.publishedAt || link.publishedAt === publishedAt),
       )
     : undefined;
-export const hasRecordingLink = (id: string, publishedAt?: string | null) =>
+const hasRecordingLink = (id: string, publishedAt?: string | null) =>
   !!recordingFor(id, publishedAt);
 // A programme lists lessons without the date of their publication.
 export const recordedLesson = (id: string) =>

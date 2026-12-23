@@ -1,5 +1,4 @@
-import { recordedLesson } from "./linked-recording.js";
-import { recordingIn } from "./linked-recording.js";
+import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
