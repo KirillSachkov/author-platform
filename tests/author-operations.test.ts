@@ -163,6 +163,24 @@ await test("an author can grant access to personal session reminders separately"
   assert.ok(!allowed("settings", reminder, "publish", "read", "draft"));
 });
 
+await test("Prodamus verification requires both support and payments", () => {
+  for (const result of [
+    { outcome: "closed" },
+    { outcome: "refunded", externalId: "123" },
+  ]) {
+    const cmd = {
+      action: "verifyProdamus",
+      attempt: randomUUID(),
+      amount: 43100,
+      verified: true,
+      ...result,
+    };
+    assert.ok(allowed("support", cmd, "support", "payments"));
+    assert.ok(!allowed("support", cmd, "support"));
+    assert.ok(!allowed("support", cmd, "payments"));
+  }
+});
+
 await test("receiving a payment method refusal needs both support and payment credentials", () => {
   const cmd = {
     action: "refuseCharges",

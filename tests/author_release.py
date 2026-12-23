@@ -332,7 +332,7 @@ async def assistance(owner, writer, editor, same, course, material, news):
     attempt = uid()
     sql(
         """INSERT INTO commerce_attempts(id,order_id,connection,method,status,terminal,payment_url)
-           VALUES (:'id',:'sale','prodamus','prodamus','pending','synthetic.payform.ru',
+           VALUES (:'id',:'sale','prodamus','foreign-card','pending','synthetic.payform.ru',
                    'https://example.test/closed')""",
         id=attempt, sale=order,
     )
