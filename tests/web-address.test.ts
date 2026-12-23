@@ -25,6 +25,7 @@ await test("an address with a step up reaches no other operation", async (t) => 
     "/courses/%2e%2E/api/v1/diagnostics",
     "/courses/..\\api/v1/diagnostics",
     "/courses/.",
+    "/api/v1/lessons/..#",
   ])
     assert.equal(await status(path), 404, path);
   assert.deepEqual(called, []);

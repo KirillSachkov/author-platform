@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import {
   contactBegin,
@@ -16,6 +16,7 @@ import {
 import type { ContactResult } from "../../../../../packages/contracts/contact-result.js";
 import {
   identityTransaction as transaction,
+  emailLock,
   withDeliveryReservation,
 } from "./database.js";
 import { sendContactMail } from "./mail.js";
@@ -79,9 +80,8 @@ async function challenge(
     const otp = String(randomInt(1000000)).padStart(6, "0");
     hash = hashCode(row.id, stage, otp);
     const result = await withDeliveryReservation(
-      createHash("sha256")
-        .update("contact/" + address)
-        .digest("hex"),
+      "contact/",
+      address,
       async () => {
         const purpose =
           stage === "next"
@@ -181,6 +181,9 @@ async function finish(
   row: Change,
   nextTelegram: string | null,
 ) {
+  // A sign-in through the former address finishes first, so its session is seen below.
+  for (const email of [row.old_email, row.new_email].sort())
+    if (email) await db.query(emailLock, [email]);
   const account = await db.query(
     `SELECT 1 FROM identity."user" WHERE id=$1 AND email IS NOT DISTINCT FROM $2 AND contact_version=$3 FOR UPDATE`,
     [row.account_id, row.old_email, row.initial_version],

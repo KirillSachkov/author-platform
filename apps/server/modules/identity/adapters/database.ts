@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { localLearner } from "../../../../../packages/contracts/local-roles.js";
 import { Kysely, PostgresDialect } from "kysely";
@@ -72,19 +73,25 @@ export async function telegramSnapshot(
   return result.rows[0]?.account_id;
 }
 
-// Every code allows three guesses. These bounds keep both the guesses and the letters a
-// stranger can cause for one address low; a person never needs so many.
+// Every code allows three guesses. This bound keeps both the guesses and the letters a
+// stranger can cause for one address low. It lasts an hour, not a day: whoever spends it
+// for somebody else shuts that person out for no longer than they keep trying.
 const hourlyCodes = 10;
-const dailyCodes = 50;
 // A delivery holds a dedicated database connection. Better Auth can still
 // acquire a connection for its verification transaction at peak concurrency.
 const deliveries = guarded(
   new Pool({ ...poolSettings(4), connectionTimeoutMillis: 3000 }),
 );
 export async function withDeliveryReservation(
-  key: string,
+  purpose: "" | "contact/" | "recovery/",
+  email: string,
   deliver: () => Promise<void>,
 ) {
+  const digest = (text: string) =>
+    createHash("sha256").update(text).digest("hex");
+  const key = digest(purpose + email);
+  // The hour is common to every purpose: they all fill the same mailbox.
+  const mailbox = digest(email);
   const connection = await deliveries.connect();
   try {
     const lock = await connection.query<{ owned: boolean }>(
@@ -96,13 +103,11 @@ export async function withDeliveryReservation(
       "DELETE FROM identity.mail_window WHERE started_at <= now() - interval '1 minute'",
     );
     await connection.query(
-      "DELETE FROM identity.mail_delivery WHERE delivered_at <= now() - interval '1 day'",
+      "DELETE FROM identity.mail_delivery WHERE delivered_at <= now() - interval '1 hour'",
     );
-    // The address lock above keeps this count true until the delivery is recorded.
     const recent = await connection.query<{ allowed: boolean }>(
-      `SELECT count(*) < $2 AND count(*) FILTER (WHERE delivered_at > now() - interval '1 hour') < $3 AS allowed
-       FROM identity.mail_delivery WHERE address_key = $1`,
-      [key, dailyCodes, hourlyCodes],
+      "SELECT count(*) < $2 AS allowed FROM identity.mail_delivery WHERE address_key = $1",
+      [mailbox, hourlyCodes],
     );
     if (!recent.rows[0]?.allowed) return "limited";
     const reservation = await connection.query<{ window: string }>(
@@ -115,8 +120,14 @@ export async function withDeliveryReservation(
     );
     const window = reservation.rows[0]?.window;
     if (!window) return "limited";
+    // Counted before the letter leaves, so a lost answer cannot make it free.
+    const counted = await connection.query<{ id: string }>(
+      "INSERT INTO identity.mail_delivery (address_key) VALUES ($1) RETURNING id",
+      [mailbox],
+    );
     try {
       await deliver();
+      return "delivered";
     } catch {
       // Failed SMTP still counts as an attempt. Refund only its own window.
       await connection.query(
@@ -124,13 +135,12 @@ export async function withDeliveryReservation(
         WHERE address_key = $1 AND started_at = $2::timestamptz`,
         [key, window],
       );
+      await connection.query(
+        "DELETE FROM identity.mail_delivery WHERE id = $1",
+        [counted.rows[0]!.id],
+      );
       return "failed";
     }
-    await connection.query(
-      "INSERT INTO identity.mail_delivery (address_key) VALUES ($1)",
-      [key],
-    );
-    return "delivered";
   } finally {
     // Closing this session releases its address lock, including after errors.
     connection.release(true);

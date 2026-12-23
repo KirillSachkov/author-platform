@@ -211,8 +211,9 @@ try:
         removal = pool.submit(api,route+"current",{"id":unlink["id"],"code":unlink_code},session)
         assert removal.result()[0] == 200
         concurrent_login, headers, _ = sign_in.result()
+        # A sign-in that wins the race still loses its session with the removed Telegram.
         if concurrent_login == 200:
-            assert expect(200,"account",session=cookie(headers))[1]["accountId"] == account_id
+            expect(401,"account",session=cookie(headers))
         assert concurrent_login in [200,409]
     expect(409,prefix+"complete",stale_link,session)
     step("current",unlink,expected=409)

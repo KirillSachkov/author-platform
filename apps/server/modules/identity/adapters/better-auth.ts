@@ -18,8 +18,12 @@ function configureAuth() {
     secret,
     advanced: {
       // The library marks the cookie by its own address, which stays internal behind the
-      // proxy. The name stays the same: a new one would sign everybody out.
-      defaultCookieAttributes: { secure: publicOrigin.startsWith("https:") },
+      // proxy. The name stays the same: a new one would sign everybody out. A stand is
+      // opened over plain HTTP even when its bot has an HTTPS address.
+      defaultCookieAttributes: {
+        secure:
+          publicOrigin.startsWith("https:") && !process.env.STAND_ROLE_KEY,
+      },
       // Browsers share cookies across ports of the same host.
       ...(process.env.STAND_ROLE_KEY && !process.env.SCENARIO_CHILD
         ? { cookiePrefix: process.env.STAND_PROJECT }
