@@ -1,6 +1,7 @@
 import { price, cadence } from "../../packages/contracts/club-agreement.js";
 export { price, cadence };
 import {
+  recurringClub,
   orderView,
   extendedClubPlans,
   renewsAutomatically,
@@ -58,6 +59,21 @@ export const coursesIn = (item: { parts: Part[] }) =>
 export function clubTerm(months: 1 | 6 | 12 | null) {
   if (months === null) return "Бессрочно";
   return { 1: "Месяц", 6: "6 месяцев", 12: "Год" }[months];
+}
+export function clubTariffs<T extends { parts: Part[] }>(offers: T[]) {
+  const order = (o: T) => clubPart(o.parts)?.months ?? Infinity;
+  return offers
+    .filter((o) => clubPart(o.parts))
+    .sort((a, b) =>
+      order(a) === order(b)
+        ? Number(recurringClub(b.parts)) - Number(recurringClub(a.parts))
+        : order(a) - order(b),
+    );
+}
+export function tariffTerms(o: { parts: Part[]; amount: number }) {
+  const discount = discountTerms(clubPart(o.parts), o.amount);
+  const mode = recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата";
+  return [mode, discount.replace(/\.$/, "")].filter(Boolean).join(". ");
 }
 export function limitedPayments(
   periods: number,

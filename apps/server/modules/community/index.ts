@@ -61,6 +61,8 @@ export function clubCommunityIds() {
 const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
+// The bot answered, but Telegram did not give the result.
+class CommunityRefusal extends Error {}
 async function telegram(command: z.infer<typeof communityCommand>) {
   let origin = "http://telegram:8081";
   if (
@@ -84,7 +86,8 @@ async function telegram(command: z.infer<typeof communityCommand>) {
       command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
     ),
   });
-  if (!response.ok) throw new Error("Community provider unavailable");
+  if (!response.ok)
+    throw new CommunityRefusal("Community provider unavailable");
   return communityResult.parse(await response.json());
 }
 function checkMembership(
@@ -379,6 +382,71 @@ export async function handleCommunity(request: Request) {
     linked: !!person,
     rows,
   });
+}
+
+const welcomeInviteSeconds = 7 * 24 * 3600;
+// Personal invitations for a message from the bot. They live longer than the ones
+// opened on the site: approval checks the person and the current right again.
+// Nothing is created until every chat has answered or the wait is over, and an
+// unreachable bot is always waited for: it could not send the message either.
+export async function clubInvitations(
+  account: string,
+  waitIsOver: () => Promise<boolean>,
+) {
+  const person = await confirmedTelegram(account);
+  if (!person) return null;
+  const { targets, introductions } = settings();
+  const rights = await communityRights(account);
+  const own = targets.filter((t) => t.scope === "club" && rights.has(t.id));
+  let reachable = !own.length;
+  const observed = [];
+  for (const target of own) {
+    const { id, chat } = target;
+    let state: z.infer<typeof communityResult>["state"] = "unavailable";
+    try {
+      ({ state } = await checkMembership(account, id, {
+        action: "observe",
+        chat,
+        person,
+      }));
+      reachable = true;
+    } catch (error) {
+      if (error instanceof CommunityRefusal) reachable = true;
+    }
+    observed.push({ ...target, state });
+  }
+  let complete = observed.every((t) => t.state !== "unavailable");
+  if (!complete && (!(await waitIsOver()) || !reachable)) return null;
+  const chats = [];
+  for (const { id, chat, title, kind, state } of observed) {
+    if (state !== "outside") {
+      chats.push({ title, kind });
+      continue;
+    }
+    const expires = Math.floor(
+      Math.min(
+        Date.now() / 1000 + welcomeInviteSeconds,
+        rights.get(id) ?? Infinity,
+      ),
+    );
+    let invite: string | undefined;
+    try {
+      ({ invite } = await checkMembership(account, id, {
+        action: "invite",
+        chat,
+        person,
+        expires,
+      }));
+      if (invite)
+        await saveInvitation(invite, bot(), chat, person, account, id, expires);
+    } catch {
+      if (!(await waitIsOver())) return null;
+      invite = undefined;
+      complete = false;
+    }
+    chats.push({ title, kind, invite });
+  }
+  return { person, chats, complete, introduction: introductions.club };
 }
 
 async function reconcileAdmission(

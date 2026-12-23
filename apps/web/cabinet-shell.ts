@@ -221,6 +221,8 @@ export interface CabinetPage {
   profile?: boolean;
   scripts?: string[];
   status?: string;
+  // The text a messenger shows under a shared link.
+  description?: string;
 }
 export function backLink(label: string, route: string) {
   return `<a class="back-link" data-back href="${h(route)}">${icon("arrow", 18)}<span>${h(label)}</span></a>`;
@@ -388,7 +390,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${page.description ? `<meta name="description" content="${h(page.description)}"><meta property="og:title" content="${h(page.title)}"><meta property="og:description" content="${h(page.description)}">` : ""}${cabinetHead}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

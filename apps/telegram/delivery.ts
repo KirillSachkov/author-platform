@@ -9,7 +9,7 @@ import {
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
-import { readUpdate, transferChat } from "./update.js";
+import { clubChat, readUpdate, transferChat } from "./update.js";
 
 async function internal(
   path: string,
@@ -36,8 +36,7 @@ async function internal(
 }
 // A forwarded entry URL carries no entitlement. Only the private sender
 // and a live server-side check can change the greeting.
-async function greeting(chat: string) {
-  let active = false;
+async function isMember(chat: string) {
   try {
     const response = await internal(
       "/api/v1/auth/internal/telegram/access",
@@ -45,21 +44,37 @@ async function greeting(chat: string) {
       3000,
     );
     const status: unknown = await response.json();
-    active =
+    return (
       !!status &&
       typeof status === "object" &&
       "active" in status &&
-      status.active === true;
+      status.active === true
+    );
   } catch {
     // The website remains available even if this optional check fails.
+    return false;
   }
-  return {
-    kind: "message" as const,
-    platform: true as const,
-    text: active
-      ? "Доступ к платформе открыт."
-      : "Войди на платформу через Telegram.",
-  };
+}
+const opened = {
+  kind: "message",
+  platform: true,
+  text: "Доступ к платформе открыт.",
+} as const;
+async function greeting(chat: string) {
+  return (await isMember(chat))
+    ? opened
+    : { ...opened, text: "Войди на платформу через Telegram." };
+}
+// The website decides whether sales are open; the bot only shows the way.
+async function invitation(chat: string) {
+  return (await isMember(chat))
+    ? opened
+    : ({
+        kind: "message",
+        platform: true,
+        club: true,
+        text: "Закрытый клуб – курсы, материалы, эфиры и сообщество. Тарифы и оплата на сайте. После оплаты пришлю сюда приглашение в сообщество.",
+      } as const);
 }
 
 export async function processUpdate(raw: unknown) {
@@ -69,6 +84,13 @@ export async function processUpdate(raw: unknown) {
       chat,
       reply: await greeting(chat),
       // No queued delivery, account creation or subscription at this stage.
+      acknowledge: () => Promise.resolve(),
+    };
+  const visitor = clubChat(raw);
+  if (visitor)
+    return {
+      chat: visitor,
+      reply: await invitation(visitor),
       acknowledge: () => Promise.resolve(),
     };
   const event = readUpdate(raw);
@@ -116,7 +138,7 @@ export function cabinetAddress(value: string | undefined) {
 
 export function delivery(
   chat: string,
-  reply: BotReply | Awaited<ReturnType<typeof greeting>>,
+  reply: BotReply | Awaited<ReturnType<typeof greeting | typeof invitation>>,
 ) {
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
@@ -170,10 +192,15 @@ export function delivery(
                 reply_markup: {
                   inline_keyboard: [
                     [
-                      {
-                        text: "Открыть платформу",
-                        url: cabinetAddress(cabinet).href,
-                      },
+                      "club" in reply
+                        ? {
+                            text: "Вступить в клуб",
+                            url: new URL("/join", cabinetAddress(cabinet)).href,
+                          }
+                        : {
+                            text: "Открыть платформу",
+                            url: cabinetAddress(cabinet).href,
+                          },
                     ],
                   ],
                 },

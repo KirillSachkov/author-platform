@@ -62,6 +62,8 @@ import {
 import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
+import { greetNext } from "./adapters/welcome.js";
+import { clubLetter } from "./welcome.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -118,6 +120,10 @@ export async function processRenewal() {
 export function processRenewalNotice() {
   return remindBeforeCharge();
 }
+// Telegram may answer slowly: the payments never wait for a greeting.
+export function processClubWelcome() {
+  return greetNext();
+}
 export async function processPurchases(checkCourses: db.CheckCourses) {
   await Promise.allSettled([
     processSupportMessage(),
@@ -133,6 +139,11 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
       else await submitRefund(payment);
     })(),
     db.mailNext(async (o) => {
+      if (o.club) {
+        const letter = clubLetter(o.id, o.club.renewed, o.club.term);
+        await sendTransactionalMail(o.email, letter.subject, letter.text);
+        return;
+      }
       const url = new URL(
         "/orders/" + o.id,
         process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,

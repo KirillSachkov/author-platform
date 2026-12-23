@@ -223,6 +223,13 @@ export async function withSupportContacts<T>(
     return run(await supportContacts(account, client));
   });
 }
+export async function linkedAccounts(accounts: string[]) {
+  const { rows } = await database.query<{ account_id: string }>(
+    "SELECT account_id FROM identity.telegram_link WHERE bot=$1 AND account_id=ANY($2::text[])",
+    [process.env.TELEGRAM_BOT_ID ?? "controlled", accounts],
+  );
+  return new Set(rows.map((row) => row.account_id));
+}
 export async function withOwnerRecipient(
   run: (recipient: string | undefined) => Promise<string>,
 ) {

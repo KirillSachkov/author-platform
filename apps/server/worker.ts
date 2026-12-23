@@ -3,6 +3,7 @@ import {
   processManagedMembership,
   processCommunityRequest,
 } from "./modules/community/index.js";
+import { processClubWelcome } from "./modules/commerce/index.js";
 import { processPurchases } from "./purchases.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import { deliverContactNotification } from "./modules/identity/index.js";
@@ -27,6 +28,15 @@ function schedulePurchases() {
   setTimeout(pollPurchases, 2000).unref();
 }
 pollPurchases();
+
+function pollWelcomes() {
+  const schedule = () => setTimeout(pollWelcomes, 2000).unref();
+  processClubWelcome().then(schedule, () => {
+    console.error("Club welcome delayed");
+    schedule();
+  });
+}
+pollWelcomes();
 
 function pollCommunity() {
   const schedule = () => setTimeout(pollCommunity, 1500).unref();

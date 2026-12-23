@@ -20,7 +20,6 @@ import {
   clubSales,
   restorationView,
   extendedClubPlans,
-  recurringClub,
   offer,
   subscriptionView,
   type OrderView,
@@ -38,6 +37,8 @@ import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
+  clubTariffs,
+  tariffTerms,
   cadence,
   discountTerms,
   limitedPayments,
@@ -174,10 +175,10 @@ function payments(orders: OrderView[]) {
     : "";
 }
 function tariffList(tariffs: Offer[]) {
-  const list = tariffs
+  const list = clubTariffs(tariffs)
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)!.months)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)!.months)}</span><span class="rts">${tariffTerms(o)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;

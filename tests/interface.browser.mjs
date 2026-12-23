@@ -8,6 +8,8 @@ import { test } from "node:test";
 import { parseArgs } from "node:util";
 import {
   chromium,
+  clubCommunity,
+  clubOffers,
   course,
   guide,
   id,
@@ -2536,4 +2538,34 @@ test("studio standalone material stays in received and uses a full-width title",
   }
   await page.locator("article [data-bookmark]").click();
   await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
+});
+
+test("the club term is chosen and submitted from the keyboard at any width without a page overflow",async t=>{
+  const {page,go}=await openCourse(t,{tariffs:true});
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:844});
+    await go("/join?source=first_video");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"overflow at "+width);
+  }
+  // The arrow keys move the choice between the terms.
+  await page.getByRole("radio").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await page.getByRole("radio",{name:/6 месяцев/}).isChecked());
+  await page.getByRole("button",{name:"Вступить"}).press("Enter");
+  await page.waitForURL(u=>u.pathname==="/offers/"+clubOffers[2].id && u.search==="?source=first_video",{timeout:3000});
+});
+
+test("the paid club order follows the community steps by itself",async t=>{
+  const community=structuredClone(clubCommunity);
+  const {page,go}=await openCourse(t,{membership:true,community,clubOrder:{}});
+  await go(`/orders/${id(720)}?return=payment`);
+  await page.getByRole("heading",{name:"Ты в клубе"}).waitFor({timeout:3000});
+  await page.locator('[data-invite="'+id(731)+'"]').waitFor({timeout:3000});
+  // The reader joined in Telegram and came back to the page.
+  community.rows[1].state="member";
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText("Ты в группе").waitFor({timeout:3000});
+  await page.getByRole("link",{name:"Начать",exact:true}).click();
+  await page.waitForURL(u=>u.pathname==="/",{timeout:3000});
 });

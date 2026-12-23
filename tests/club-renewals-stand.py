@@ -285,7 +285,13 @@ try:
                 output("docker","restart",status["project"]+"-worker-1")
             worker_pass(2)
             assert sum(e["action"]=="charge" for e in log(renewal))==1
+            if amount==41004:
+                # The bank confirms after the paid period has ended.
+                sql("UPDATE access_purchase_rights SET expires_at=now()-interval '1 minute' WHERE purchase_id=:'o'",o=order)
             confirm_late(renewal)
+            if amount==41004:
+                assert sql("""SELECT w.renewed FROM commerce_club_welcomes w JOIN commerce_attempts a ON a.order_id=w.order_id
+                    WHERE a.id=:'a'""",a=renewal)=="t"
             assert call("subscription",buyer)["state"]==("cancelled" if amount==41004 else "prepaid")
             checks["late_after_"+str(amount)]=True
         else:

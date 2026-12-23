@@ -17,7 +17,7 @@ export function learningDestination(value: string | null) {
 }
 
 const commerceRoute = new RegExp(
-  `^/(?:checkout|offers(?:/${id}(?:\\?source=[a-z0-9_-]{1,29})?)?|orders(?:/${id}(?:\\?return=payment)?)?)$`,
+  `^/(?:checkout|join(?:\\?source=[a-z0-9_-]{1,29})?|offers(?:/${id}(?:\\?source=[a-z0-9_-]{1,29})?)?|orders(?:/${id}(?:\\?return=payment)?)?)$`,
   "i",
 );
 

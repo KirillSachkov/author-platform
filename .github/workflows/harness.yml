@@ -222,7 +222,7 @@ jobs:
           elif [ "$SCENARIO" = club-acceptance ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
-            ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-welcome-stand.py && python3 tests/club-community-stand.py'
             cards=".evidence/stand-$(git rev-parse HEAD)/feature-checks"
             mkdir -p "$cards"
             cp .evidence/feature-checks/70.json "$cards/70.json"
