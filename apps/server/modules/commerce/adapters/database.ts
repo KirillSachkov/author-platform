@@ -21,7 +21,12 @@ import {
   withSupportContacts,
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
-import { sellingOffer, sellingOrder, admitClubCheckout } from "./offer-sale.js";
+import {
+  sellingOffer,
+  sellingOrder,
+  pendingClubForm,
+  admitClubCheckout,
+} from "./offer-sale.js";
 import {
   clubPaymentBlock,
   waitingForClubIssue,
@@ -50,7 +55,7 @@ import {
   setPurchaseRevocation,
 } from "../../access/index.js";
 import { configuredCommunityIds } from "../../community/index.js";
-import { enabledMethods } from "./methods.js";
+import { enabledMethods, terminalFor } from "./methods.js";
 import {
   receiptDestination,
   type FiscalOrder,
@@ -567,7 +572,7 @@ export async function startAttempt(
       : undefined;
     if (!course && purchaseAcceptance !== undefined) return null;
     const recurring = recurringClub(o.parts);
-    if (!enabledMethods(o.parts).includes(connection)) return null;
+    if (!enabledMethods(o.parts, o.amount).includes(connection)) return null;
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club
@@ -614,6 +619,20 @@ export async function startAttempt(
     )
       return null;
     if (!previous && club?.months === null && attempts.length) return null;
+    if (
+      club &&
+      !previous &&
+      connection === "prodamus" &&
+      (await pendingClubForm(c, account))
+    )
+      return null;
+    if (
+      !previous &&
+      attempts.some(
+        (a) => a.connection === "prodamus" || connection === "prodamus",
+      )
+    )
+      return null;
     if (club && term) {
       if (!(await validateAgreement(c, o, term, agreement, previous?.id)))
         return { termsChanged: true } as const;
@@ -632,6 +651,8 @@ export async function startAttempt(
       return { termsChanged: true } as const;
     const { amount, email, receipt_contact, title } = o;
     const sale: FiscalOrder = { amount, email, receipt_contact, title };
+    if (previous?.terminal && previous.terminal !== terminalFor(connection))
+      return null;
     if (previous) return { attempt: { ...previous, ...sale }, fresh: false };
     if (course && (!quote || quote.token !== purchaseAcceptance))
       return { termsChanged: true } as const;
@@ -647,8 +668,10 @@ export async function startAttempt(
             ? "card-parent"
             : connection === "tbank"
               ? "card"
-              : "test-once",
-          connection === "tbank" ? process.env.TBANK_TERMINAL : null,
+              : connection === "prodamus"
+                ? "foreign-card"
+                : "test-once",
+          terminalFor(connection) ?? null,
           receiptDestination(sale),
         ],
       )
@@ -698,7 +721,7 @@ export async function startAttempt(
 }
 export async function initializeCheckout(
   attempt: Attempt,
-  init: () => Promise<{ external: string; url: string }>,
+  init: () => Promise<{ external: string | null; url: string }>,
   checkCourses: CheckCourses,
   lifetimePurchase = false,
 ) {
@@ -753,7 +776,24 @@ export async function initializeCheckout(
         ? ({ existingAccess: true } as const)
         : undefined;
     }
-    const result = await init();
+    const result = await init().catch((error: unknown) => {
+      // Creating a link does not charge a customer. We have not released any URL.
+      if (attempt.connection !== "prodamus") throw error;
+      return null;
+    });
+    if (!result) {
+      await failUnsent(c, attempt.id);
+      return;
+    }
+    if (result.external === null) {
+      if (attempt.connection !== "prodamus")
+        throw new Error("Missing bank reference");
+      await c.query(
+        "UPDATE commerce_attempts SET status='pending',payment_url=$2,checked_at=now() WHERE id=$1",
+        [attempt.id, result.url],
+      );
+      return { url: result.url };
+    }
     if (
       await recordPayment(
         c,
@@ -982,7 +1022,7 @@ export async function registerNotice(
   const { external, status } = event;
   if (
     a.connection !== connection ||
-    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
+    (a.terminal && a.terminal !== terminalFor(connection)) ||
     !matchesAmount(connection, a.amount, event)
   )
     return;
@@ -994,6 +1034,13 @@ export async function registerNotice(
       )
     ).rows[0];
     if (!current) return undefined;
+    if (
+      connection === "prodamus" &&
+      (current.method !== "foreign-card" ||
+        !current.payment_url ||
+        status !== "paid")
+    )
+      return undefined;
     const supplemental = current.external_id
       ? current.external_id !== external
       : current.discovered?.some((id) => id !== external);
@@ -1001,7 +1048,7 @@ export async function registerNotice(
     if (!(await availableReference(c, connection, external, a.id)))
       return undefined;
     if (
-      external !== current.external_id ||
+      (connection !== "prodamus" && external !== current.external_id) ||
       (connection === "tbank" && (status === "failed" || status === "review"))
     )
       await c.query(
@@ -1051,7 +1098,7 @@ async function recordPayment(
   ).rows[0];
   if (
     !a ||
-    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
+    (a.terminal && a.terminal !== terminalFor(connection)) ||
     !matchesAmount(connection, a.amount, event)
   )
     return false;
@@ -1348,7 +1395,7 @@ export async function nextRefundRecheck() {
 export async function nextRecheck(queue: "active" | "history") {
   const due =
     queue === "active"
-      ? "commerce_needs_recheck(status,recheck_order) AND checked_at<now()-interval '15 seconds'"
+      ? "(connection<>'prodamus' OR status='unknown') AND commerce_needs_recheck(status,recheck_order) AND checked_at<now()-interval '15 seconds'"
       : `connection='tbank' AND NOT commerce_needs_recheck(status,recheck_order)
         AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
           OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
@@ -1501,5 +1548,70 @@ async function failUnsent(c: PoolClient, id: string) {
   await c.query(
     "UPDATE commerce_club_consents SET state='cancelled',checkout_aborted=true,stopped_at=now() WHERE state='pending' AND parent_attempt=$1",
     [id],
+  );
+}
+
+// No Payform refund endpoint. The author attests to a final result in the
+// merchant cabinet. A lost notification must instead be resent by Payform.
+export async function verifyProdamus(
+  author: string,
+  review: Extract<
+    import("../../../../../packages/contracts/support.js").SupportCommand,
+    { action: "verifyProdamus" }
+  >,
+) {
+  return observeAttempt(
+    review.attempt,
+    async (a) =>
+      transaction(async (c) => {
+        if (
+          a.connection !== "prodamus" ||
+          a.amount !== review.amount ||
+          a.terminal !== terminalFor("prodamus") ||
+          !a.payment_url
+        )
+          return false;
+        if (review.outcome === "closed") {
+          if (a.external_id || !["pending", "failed"].includes(a.status))
+            return false;
+          await failUnsent(c, a.id);
+        } else {
+          if (
+            !review.externalId ||
+            a.external_id !== review.externalId ||
+            a.status !== "paid"
+          )
+            return false;
+          if (
+            !(
+              await c.query(
+                "SELECT FROM commerce_payments WHERE connection='prodamus' AND external_id=$1 AND attempt_id=$2 AND amount=$3",
+                [a.external_id, a.id, a.amount],
+              )
+            ).rowCount
+          )
+            return false;
+          if (
+            !(await recordPayment(c, "prodamus", {
+              id: a.id,
+              external: review.externalId,
+              status: "refunded",
+              amount: a.amount,
+            }))
+          )
+            return false;
+          await c.query(
+            "UPDATE commerce_refunds SET requested_at=coalesce(requested_at,now()) WHERE connection='prodamus' AND attempt_id=$1",
+            [a.id],
+          );
+          await updatePurchaseRevocation(c, a.order_id);
+        }
+        await c.query(
+          "INSERT INTO commerce_prodamus_reviews(attempt_id,outcome,author_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+          [a.id, review.outcome, author],
+        );
+        return true;
+      }),
+    true,
   );
 }

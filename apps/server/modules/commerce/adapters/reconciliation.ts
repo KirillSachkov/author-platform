@@ -10,6 +10,12 @@ export async function reconcileAttempt(
   initializeMissing?: (a: db.Attempt) => Promise<void>,
 ) {
   await db.observeAttempt(id, async (a) => {
+    if (a.connection === "prodamus") {
+      // Only a never-released URL may be abandoned after a process crash.
+      if (a.status === "unknown" && !a.payment_url)
+        await db.recordMissing(a, () => Promise.resolve(true));
+      return;
+    }
     const found = await reconcile(a, db.rememberReferences);
     if (!found) return;
     if (found === "missing") {

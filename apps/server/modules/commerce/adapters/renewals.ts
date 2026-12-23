@@ -224,7 +224,7 @@ export async function prepareRenewal(terminal: string) {
         [a.id],
       );
       const result = await initialize(job).catch(() => undefined);
-      if (!result) return;
+      if (!result?.external) return;
       if (
         !(await availableReference(c, job.connection, result.external, job.id))
       ) {

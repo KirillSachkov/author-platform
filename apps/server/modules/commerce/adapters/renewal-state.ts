@@ -22,7 +22,9 @@ export function noUnsettledPrepayment(
   account: "o.account_id" | "s.account_id",
 ) {
   return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})
-    AND NOT EXISTS (SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=${account})`;
+    AND NOT EXISTS (SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=${account})
+    AND NOT EXISTS (SELECT FROM commerce_attempts a JOIN commerce_orders o2 ON o2.id=a.order_id
+      WHERE o2.account_id=${account} AND a.connection='prodamus' AND a.status='pending' AND o2.parts @> '[{"kind":"club"}]')`;
 }
 
 // A reservation is itself an unsettled payment. Just before Init, check

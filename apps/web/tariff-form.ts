@@ -23,9 +23,10 @@ function sellingTerms(sales: ClubSales | null) {
 const tariffForm = `<form class="card adm-form" data-club-tariff>
 <h3 class="h2">Тариф клуба</h3>
 <label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option><option value="lifetime">Бессрочно</option></select></label>
-<label class="field"><span class="flab">Оплата</span><select class="inp" name="recurring"><option value="once">Разовая</option><option value="auto">С автопродлением</option></select></label>
+<label class="field"><span class="flab">Оплата</span><select class="inp" name="recurring"><option value="once">Разовая</option><option value="auto">С автопродлением</option><option value="both">На выбор – автопродление или разовая оплата</option></select></label>
 <label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label>
 <label class="field"><span class="flab">Цена со скидкой, ₽ (необязательно)</span><input class="inp" name="discountPrice" type="number" min="0.01" step="0.01" max="21474836.46"></label>
+<p class="fine" data-both hidden>Разовая оплата доступна по обычной цене. Скидка и срок скидки относятся только к автопродлению.</p>
 <div data-auto hidden>
 <label class="field"><span class="flab">Срок скидки</span><select class="inp" name="duration"><option value="first">Первый платёж</option><option value="several">Несколько платежей</option><option value="continuous">До прерывания подписки</option></select></label>
 <div data-periods hidden><label class="field"><span class="flab">Число платежей со скидкой</span><input class="inp" type="number" min="2" max="2147483647" name="periods" value="2"></label></div>

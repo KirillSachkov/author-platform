@@ -239,6 +239,19 @@ export const supportCommand = z.discriminatedUnion("action", [
     parent: z.uuid(),
     receivedByEmail: z.literal(true),
   }),
+  z
+    .strictObject({
+      action: z.literal("verifyProdamus"),
+      attempt: z.uuid(),
+      amount: z.int().positive(),
+      outcome: z.enum(["closed", "refunded"]),
+      externalId: z
+        .string()
+        .regex(/^[1-9]\d{0,29}$/)
+        .optional(),
+      verified: z.literal(true),
+    })
+    .refine((c) => (c.outcome === "refunded") === !!c.externalId),
   z.strictObject({
     action: z.literal("refund"),
     connection: methods,
@@ -336,6 +349,7 @@ export const supportResults = {
     refusedAt: z.iso.datetime(),
     reconciling: z.boolean(),
   }),
+  verifyProdamus: z.strictObject({ verified: z.literal(true) }),
   refund: z.strictObject({
     status: z.enum(["pending", "confirmed", "failed"]),
   }),

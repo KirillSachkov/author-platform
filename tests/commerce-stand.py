@@ -301,3 +301,6 @@ temporary=registry.with_suffix(".tmp")
 temporary.write_text(json.dumps(record,ensure_ascii=False,indent=2))
 temporary.chmod(0o644)
 temporary.replace(registry)
+
+from prodamus_stand import verify as verify_prodamus
+verify_prodamus()

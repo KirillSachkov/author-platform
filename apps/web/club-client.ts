@@ -128,10 +128,12 @@ function syncPaymentMode() {
     "lifetime";
   if (mode.disabled) mode.value = "once";
   const fields = new FormData(form);
-  form.querySelector<HTMLElement>("[data-auto]")!.hidden =
-    fields.get("recurring") !== "auto";
-  const several =
-    fields.get("recurring") === "auto" && fields.get("duration") === "several";
+  const recurring =
+    fields.get("recurring") === "auto" || fields.get("recurring") === "both";
+  form.querySelector<HTMLElement>("[data-auto]")!.hidden = !recurring;
+  form.querySelector<HTMLElement>("[data-both]")!.hidden =
+    fields.get("recurring") !== "both";
+  const several = recurring && fields.get("duration") === "several";
   form.querySelector<HTMLElement>("[data-periods]")!.hidden = !several;
   form.querySelector<HTMLInputElement>('[name="periods"]')!.required = several;
 }
@@ -141,7 +143,8 @@ syncPaymentMode();
 form?.addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = new FormData(form);
-  const recurring = fields.get("recurring") === "auto";
+  const both = fields.get("recurring") === "both";
+  const recurring = both || fields.get("recurring") === "auto";
   const price = Math.round(Number(fields.get("price")) * 100);
   const reduced = Math.round(Number(fields.get("discountPrice")) * 100);
   if (reduced >= price) {
@@ -165,6 +168,7 @@ form?.addEventListener("submit", (event) => {
           ? null
           : Number(fields.get("months")),
       recurring,
+      ...(both ? { withPrepayment: true } : {}),
       amount: reduced || price,
       ...(reduced ? { discount: { regularAmount: price, periods } } : {}),
       notify: recurring && fields.has("notify"),
