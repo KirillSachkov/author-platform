@@ -120,6 +120,10 @@ export async function processRenewal() {
 export function processRenewalNotice() {
   return remindBeforeCharge();
 }
+// Telegram may answer slowly: the payments never wait for a greeting.
+export function processClubWelcome() {
+  return greetNext();
+}
 export async function processPurchases(checkCourses: db.CheckCourses) {
   await Promise.allSettled([
     processSupportMessage(),
@@ -134,7 +138,6 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
       if (await refundedState(payment)) await confirmRefund(payment);
       else await submitRefund(payment);
     })(),
-    greetNext(),
     db.mailNext(async (o) => {
       if (o.club) {
         const letter = clubLetter(o.id, o.club.renewed, o.club.term);

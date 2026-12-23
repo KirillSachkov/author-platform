@@ -2,11 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { enrollmentView } from "../../packages/contracts/club-enrollment.js";
-import {
-  extendedClubPlans,
-  offer,
-  recurringClub,
-} from "../../packages/contracts/commerce.js";
+import { extendedClubPlans, offer } from "../../packages/contracts/commerce.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import {
   cabinetOrNull,
@@ -21,8 +17,9 @@ import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
   clubTerm,
-  discountTerms,
+  clubTariffs,
   price,
+  tariffTerms,
   type Offer,
 } from "./orders.js";
 
@@ -40,32 +37,12 @@ const contents = [
   ["chat", "Сообщество", "Закрытая группа в Telegram"],
 ] as const;
 
-// The terms of one club in the order a buyer compares them.
-export function clubTariffs(offers: Offer[]) {
-  const months = (o: Offer) => clubPart(o.parts)?.months ?? 13;
-  return offers
-    .filter((o) => clubPart(o.parts))
-    .sort(
-      (a, b) =>
-        months(a) - months(b) ||
-        Number(recurringClub(b.parts)) - Number(recurringClub(a.parts)),
-    );
-}
 function tariff(o: Offer, checked: boolean) {
   const club = clubPart(o.parts)!;
-  const mode =
-    club.months === null
-      ? "Один платёж"
-      : recurringClub(o.parts)
-        ? "С автопродлением"
-        : "Разовая оплата";
-  const detail = [mode, discountTerms(club, o.amount).replace(/\.$/, "")]
-    .filter(Boolean)
-    .join(". ");
-  return `<label class="jo-plan"><input type="radio" name="offer" value="${o.id}"${checked ? " checked" : ""}><span class="rt"><b>${clubTerm(club.months)}</b><span>${detail}</span></span><strong>${price(o.amount)}</strong></label>`;
+  return `<label class="jo-plan"><input type="radio" name="offer" value="${o.id}"${checked ? " checked" : ""}><span class="rt"><b>${clubTerm(club.months)}</b><span>${tariffTerms(o)}</span></span><strong>${price(o.amount)}</strong></label>`;
 }
 function plans(tariffs: Offer[], source: string, guest: boolean) {
-  // Any tariff that takes payments now is enough to open the form.
+  // A tariff being paid already stays: its page explains the state of that payment.
   const payable = tariffs.filter((o) => o.methods.length || o.renewalBlocked);
   if (!payable.length)
     return '<h2 class="h2">Оплата пока недоступна</h2><p class="lead">Тарифы появятся здесь, когда откроется набор.</p>';
@@ -88,12 +65,12 @@ function joinPage(
       : "";
   const body = `<div class="page jo">
   <header class="jo-top"><a class="logo" href="/">sachkov<span>.dev</span></a><a class="link" href="/account">${cabinet ? "Кабинет" : "Уже в клубе? Войти"}</a></header>
-  <div class="jo-grid"><section class="jo-about"><span class="jo-crown">${icon("crown", 30)}</span><h1>Закрытый клуб</h1><p>Всё открывается сразу после оплаты</p><ul>${contents.map(([symbol, title, text]) => `<li>${icon(symbol, 20)}<span><b>${title}</b>${text}</span></li>`).join("")}</ul></section>
+  <div class="jo-grid"><section class="jo-about"><span class="jo-crown">${icon("crown", 30)}</span><h1>Закрытый клуб</h1><p>Доступ открывается сразу после оплаты</p><ul>${contents.map(([symbol, title, text]) => `<li>${icon(symbol, 20)}<span><b>${title}</b>${text}</span></li>`).join("")}</ul></section>
   <section class="jo-buy" aria-label="Вступление">${changed ? '<p class="jo-note" role="status">Тариф изменился. Выбери из действующих.</p>' : ""}${closed || plans(clubTariffs(offers), source, !cabinet) + currentDocument}</section></div></div>`;
   return cabinetPage({
     title: "Закрытый клуб",
     description:
-      "Курсы, материалы, эфиры и закрытое сообщество. Всё открывается сразу после оплаты.",
+      "Курсы, материалы, эфиры и закрытое сообщество. Доступ открывается сразу после оплаты.",
     cabinet,
     screen: "solo",
     body,

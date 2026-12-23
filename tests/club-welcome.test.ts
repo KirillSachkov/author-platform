@@ -32,7 +32,7 @@ await test("a new member gets the term, the author's greeting and a personal inv
     term,
     chats: [chat],
     complete: true,
-    introduction: "Рад видеть!",
+    introduction: { text: "Рад видеть!" },
   });
   assert.match(
     message.text,
@@ -52,7 +52,7 @@ await test("a member already in the chat is told about the new term only", (t) =
     term,
     chats: [{ title: "Обсуждение", kind: "group" }],
     complete: true,
-    introduction: "Рад видеть!",
+    introduction: { text: "Рад видеть!" },
   });
   assert.equal(message.text, "Клуб оплачен. Доступ до 10 марта 2099.");
   assert.equal(message.buttons.length, 1);
@@ -114,7 +114,7 @@ await test("the public club link of the bot opens the club page for a newcomer a
     };
     return reply_markup.inline_keyboard[0]?.[0]?.url;
   };
-  assert.equal(await button(), "https://study.example.test/join");
+  assert.equal(await button(), "https://study.example.test/join?source=bot");
   active = true;
   assert.equal(await button(), "https://study.example.test/account");
   assert.equal(await button("group"), null);

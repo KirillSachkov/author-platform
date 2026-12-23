@@ -147,6 +147,10 @@ with tempfile.TemporaryDirectory() as scratch:
 
     before = observe()
     assert all(before[key] for key in ["payments", "access", "mail", "video"])
+    # A buyer without an email gets no letter, and nobody has to be alarmed about it.
+    messages.clear()
+    sql("UPDATE commerce_purchases SET mail_state='skipped', paid_at=now()-interval '16 minutes'")
+    assert observe()["mail"] and not messages
     faults = {
         "payments": (
             "платежи",

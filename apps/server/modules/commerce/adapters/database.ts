@@ -21,7 +21,6 @@ import {
   withSupportContacts,
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
-import { earlierClub, queueWelcome } from "./welcome-queue.js";
 import {
   sellingOffer,
   sellingOrder,
@@ -1427,16 +1426,21 @@ async function issuePurchase(
   sale: Parameters<typeof schedulePurchase>[1],
   paid: string,
 ) {
+  const club = sale.parts.some((p) => p.kind === "club");
+  const renewed = club && (await clubRights(sale.account_id, c)).active;
   await grantPurchase(sale.order_id, sale.account_id, paid, sale.parts, c);
   await c.query("UPDATE commerce_purchases SET issued=true WHERE order_id=$1", [
     sale.order_id,
   ]);
-  if (sale.parts.some((p) => p.kind === "club")) {
+  if (club) {
     await c.query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [
       sale.account_id,
     ]);
     await schedulePurchase(c, sale);
-    await queueWelcome(c, sale.order_id);
+    await c.query(
+      "INSERT INTO commerce_club_welcomes(order_id,renewed) VALUES($1,$2) ON CONFLICT DO NOTHING",
+      [sale.order_id, renewed],
+    );
   }
 }
 export async function issueNext(checkCourses: CheckCourses) {
@@ -1498,7 +1502,7 @@ export async function mailNext(
           club: boolean;
           renewed: boolean;
         }>(
-          `SELECT o.id,o.title,o.parts @> '[{"kind":"club"}]'::jsonb AS club,${earlierClub} AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+          `SELECT o.id,o.title,o.parts @> '[{"kind":"club"}]'::jsonb AS club,coalesce((SELECT w.renewed FROM commerce_club_welcomes w WHERE w.order_id=o.id),false) AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
           [candidate.id, candidate.account_id],
         )
       ).rows[0];

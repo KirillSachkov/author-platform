@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from cabinet_fixture import sql
 from club_alerts import chat_only
-from club_terms_fixture import configure_club
+from club_terms_fixture import ensure_club
 from community_purchase import (
     patch_provider_state as patch,
     provider_state_file,
@@ -24,7 +24,6 @@ club = "00000000-0000-4000-8000-000000000040"
 chat = "-1003802"
 invited = "Нажми «Вступить»"
 setup()
-start_provider_state(dict(members={}, events=[], messages=[], relay="rejected"))
 email, owner = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 output(*role, "grant", data=email)
@@ -44,6 +43,11 @@ def welcome(order):
 
 def due(order):
     sql("UPDATE commerce_club_welcomes SET retry_after=now() WHERE order_id=:'id'", id=order)
+
+
+def waited(order):
+    sql("""UPDATE commerce_club_welcomes SET waiting_since=now()-interval '11 minutes',retry_after=now()
+        WHERE order_id=:'id'""", id=order)
 
 
 def buy(buyer):
@@ -79,7 +83,7 @@ def letter(address):
 
 
 try:
-    configure_club(owner)
+    ensure_club(owner)
     tariff = expect(200, "commerce/offers", dict(title="Полгода в клубе", amount=41000, parts=[
         dict(kind="club", id=club, title="Клуб", months=6, days=None)]), owner)[1]["id"]
 
@@ -87,9 +91,20 @@ try:
     assert update(user + 40, "/start club")["reply"]["club"] is True
     assert "Закрытый клуб" in page("/join")[1]
 
-    # Telegram is the only contact. A refused message is repeated, a repeated notification is not.
+    # While the bot itself is unreachable the message is kept, however long it takes.
+    # This needs a stand where no earlier test has started the provider fixture.
     telegram_only = chat_only(user)
     first = buy(telegram_only)
+    wait(lambda: sql("SELECT 1 FROM commerce_club_welcomes WHERE order_id=:'id' AND waiting_since IS NOT NULL",
+                     id=first["order"]) == "1")
+    waited(first["order"])
+    wait(lambda: sql("SELECT 1 FROM commerce_club_welcomes WHERE order_id=:'id' AND retry_after>now()",
+                     id=first["order"]) == "1")
+    assert welcome(first["order"]) == "pending:0"
+
+    # Telegram is the only contact. A refused message is repeated, a repeated notification is not.
+    start_provider_state(dict(members={}, events=[], messages=[], relay="rejected"))
+    due(first["order"])
     wait(lambda: welcome(first["order"]) == "pending:1")
     assert len(messages(user, "rejected")) == 1 and not messages(user)
     patch(relay="delivered")
@@ -140,14 +155,39 @@ try:
     patch(offlineChats=[chat])
     waiting = chat_only(user + 44)
     fourth = buy(waiting)
-    wait(lambda: sql("SELECT 1 FROM commerce_club_welcomes WHERE order_id=:'id' AND retry_after>now()",
+    wait(lambda: sql("SELECT 1 FROM commerce_club_welcomes WHERE order_id=:'id' AND waiting_since IS NOT NULL",
                      id=fourth["order"]) == "1")
     assert welcome(fourth["order"]) == "pending:0" and not messages(user + 44)
-    sql("""UPDATE commerce_club_welcomes SET created_at=now()-interval '11 minutes',retry_after=now()
-        WHERE order_id=:'id'""", id=fourth["order"])
+    waited(fourth["order"])
     wait(lambda: welcome(fourth["order"]) == "delivered:1")
     [plain] = messages(user + 44)
     assert "можно на главной странице платформы" in plain["text"] and "t.me/+" not in json.dumps(plain)
+    patch(offlineChats=[])
+
+    # A lost reply may be a delivered message: it is never repeated.
+    patch(relay="unknown")
+    fifth = buy(chat_only(user + 45))
+    wait(lambda: welcome(fifth["order"]) == "unknown:1")
+    # The last refusal ends the attempts.
+    patch(relay="rejected")
+    returning = chat_only(user + 46)
+    sixth = buy(returning)
+    wait(lambda: welcome(sixth["order"]) == "pending:1")
+    sql("UPDATE commerce_club_welcomes SET attempts=5,retry_after=now() WHERE order_id=:'id'", id=sixth["order"])
+    wait(lambda: welcome(sixth["order"]) == "rejected:6")
+    due(fifth["order"])
+    due(sixth["order"])
+
+    # Membership that has ended begins again with the greeting.
+    patch(relay="delivered")
+    sql("UPDATE access_purchase_rights SET expires_at=now()-interval '1 day' WHERE purchase_id=:'id'",
+        id=sixth["order"])
+    seventh = buy(returning)
+    wait(lambda: welcome(seventh["order"]) == "delivered:1")
+    [again_member] = messages(user + 46)
+    assert again_member["text"].startswith("Ты в клубе") and "Добро пожаловать" in again_member["text"]
+    assert welcome(fifth["order"]) == "unknown:1" and not messages(user + 45)
+    assert welcome(sixth["order"]) == "rejected:6"
 finally:
     output(*role, "revoke", data=email)
 
@@ -159,5 +199,7 @@ report_passed(
         "Повторная оплата дала короткое сообщение без приглашения.",
         "Покупатель по почте получил письмо сразу, сообщение бота – после привязки Telegram.",
         "После возврата сообщение не отправлено. При недоступном чате оно ушло без приглашения.",
+        "Недоступный бот не потерял сообщение. Потерянный ответ и шестой отказ повтора не дали.",
+        "Вернувшийся после перерыва участник снова получил приветствие.",
     ],
 )

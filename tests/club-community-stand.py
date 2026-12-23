@@ -2,7 +2,7 @@
 import json
 from uuid import uuid4
 
-from club_terms_fixture import configure_club
+from club_terms_fixture import ensure_club
 from cabinet_fixture import sql
 from controlled_evidence import report_passed
 from community_purchase import provider_state_file as state_file, start_provider_state, patch_provider_state as patch, submit_join, submit_membership, wait
@@ -70,7 +70,7 @@ def refund(record):
 
 
 try:
-    configure_club(owner)
+    ensure_club(owner)
     proof, token = begin("link", buyer)
     start(user, token)
     decide(user, proof)

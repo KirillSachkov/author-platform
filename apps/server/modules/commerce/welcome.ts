@@ -26,7 +26,8 @@ export function clubWelcome(input: {
   chats: ClubChat[];
   // Telegram answered about every chat.
   complete: boolean;
-  introduction?: string | undefined;
+  introduction?:
+    { text?: string | undefined; video?: string | undefined } | undefined;
 }) {
   const { renewed, term, introduction } = input;
   const invited = input.chats.filter((chat) => chat.invite);
@@ -43,12 +44,19 @@ export function clubWelcome(input: {
   if (secure) buttons.push({ label: "Открыть платформу", url: home });
   const text = [
     `${renewed ? "Клуб оплачен." : "Ты в клубе."} ${termText(term)}`,
-    renewed ? "" : (introduction ?? ""),
+    ...(renewed
+      ? []
+      : [
+          // The rest of the message must still fit into one Telegram message.
+          introduction?.text?.slice(0, 3000),
+          introduction?.video && "Приветствие: " + introduction.video,
+        ]),
     invited.length
       ? "Нажми «Вступить» и отправь заявку. Я проверю доступ и сразу её одобрю. Приглашение личное, другим не подойдёт."
-      : input.complete
-        ? ""
-        : "Вступить в сообщество можно на главной странице платформы.",
+      : "",
+    input.complete
+      ? ""
+      : `Вступить в ${invited.length ? "остальные чаты" : "сообщество"} можно на главной странице платформы.`,
     home && !secure ? "Платформа: " + home : "",
   ]
     .filter(Boolean)
