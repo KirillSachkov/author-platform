@@ -202,7 +202,10 @@ function telegramDestination(botUrl: string) {
       return { command: `/start ${token}` };
     }
     if (url.origin === "https://t.me" && /^\/[\w]+$/.test(url.pathname)) {
-      return { href: url.href };
+      return {
+        href: url.href,
+        app: `tg://resolve?domain=${url.pathname.slice(1)}&start=${token}`,
+      };
     }
   }
   return undefined;
@@ -582,20 +585,25 @@ function showTelegramPending(attempt: TelegramAttempt) {
   bot.hidden = !bot.hasAttribute("href");
   show("telegram-step");
 }
-async function checkTelegramStatus() {
+function pendingTelegram() {
   const attempt = telegramAttempt;
   if (
     !attempt ||
     document.hidden ||
     attempt.cancelling ||
     attempt.approved ||
-    attempt.statusRequest ||
     submitting
   )
     return;
+  return attempt;
+}
+async function checkTelegramStatus() {
+  const attempt = pendingTelegram();
+  if (!attempt || attempt.statusRequest) return;
   window.clearTimeout(telegramPoll);
   const request = new AbortController();
   attempt.statusRequest = request;
+  const timeout = window.setTimeout(() => request.abort(), 8000);
   try {
     const response = await postAuth(
       "telegram/status",
@@ -613,6 +621,7 @@ async function checkTelegramStatus() {
     }
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
+    window.clearTimeout(timeout);
     if (request.signal.aborted || attempt !== telegramAttempt) return;
     attempt.failures = 0;
     switch (status.state) {
@@ -647,7 +656,8 @@ async function checkTelegramStatus() {
         break;
     }
   } catch (reason) {
-    if (request.signal.aborted || attempt !== telegramAttempt) return;
+    if (attempt.statusRequest !== request || attempt !== telegramAttempt)
+      return;
     if (reason instanceof SignInBusy) {
       clearTelegramAttempt();
       show("telegram-conflict");
@@ -665,6 +675,7 @@ async function checkTelegramStatus() {
       checkTelegramStatus().catch(connectionError);
     });
   } finally {
+    window.clearTimeout(timeout);
     if (attempt.statusRequest === request) delete attempt.statusRequest;
   }
 }
@@ -688,8 +699,9 @@ function openTelegramTab() {
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
   // Arriving from another page is not a click, a new tab would be blocked.
-  let tab =
-    (navigator.userActivation?.isActive ?? true) ? openTelegramTab() : null;
+  const gesture = navigator.userActivation?.isActive ?? true;
+  const mobile = window.matchMedia("(pointer: coarse)").matches;
+  let tab = gesture && !mobile ? openTelegramTab() : null;
   lastTelegram = body;
   const labels = Array.from(
     document.querySelectorAll("[data-login-label]"),
@@ -730,10 +742,14 @@ async function beginTelegram(body: TelegramBegin) {
       failures: 0,
     };
     showTelegramPending(telegramAttempt);
-    if (destination.href && tab && !tab.closed) {
+    if (destination.href && gesture) {
       try {
-        tab.location.replace(destination.href);
-        tab = null;
+        // An external protocol leaves the waiting document and its proof in memory.
+        if (mobile) location.assign(destination.app);
+        else if (tab && !tab.closed) {
+          tab.location.replace(destination.href);
+          tab = null;
+        }
       } catch {
         // Keep polling and let the user follow the same link manually.
       }
@@ -774,7 +790,11 @@ async function finishTelegram(operation: "cancel" | "complete") {
   delete attempt.statusRequest;
   lockActions(true);
   try {
-    const response = await postAuth(`telegram/${operation}`, attempt.proof);
+    const response = await postAuth(
+      `telegram/${operation}`,
+      attempt.proof,
+      operation === "cancel" ? AbortSignal.timeout(10000) : undefined,
+    );
     if (attempt !== telegramAttempt) return;
     if (response.status === 403) {
       clearTelegramAttempt();
@@ -891,13 +911,24 @@ function bindSharedButtons() {
     else location.reload();
   });
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
+function resumeTelegram() {
+  const attempt = pendingTelegram();
+  if (!attempt) return;
+  // A pre-suspension request can hang or return an obsolete pending response.
+  attempt.statusRequest?.abort();
+  delete attempt.statusRequest;
+  window.clearTimeout(telegramPoll);
+  // Coalesce focus, visibility and pageshow from the same app switch.
+  telegramPoll = window.setTimeout(() => {
     checkTelegramStatus().catch(connectionError);
-  }
-});
+  }, 50);
+}
+document.addEventListener("visibilitychange", resumeTelegram);
+window.addEventListener("focus", resumeTelegram);
+window.addEventListener("online", resumeTelegram);
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted && (find("signed-in") || find("email-step")))
+  if (telegramAttempt) resumeTelegram();
+  else if (event.persisted && (find("signed-in") || find("email-step")))
     location.reload();
 });
 
