@@ -256,16 +256,15 @@
     padding: 20px clamp(8px, 1.15vw, 14px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
+    --thumb: transparent;
     scrollbar-gutter: stable;
-    scrollbar-color: transparent transparent;
     background: var(--bg);
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
   .app.app.app.nv-top .side:is(:hover, :focus-within) {
-    scrollbar-color: var(--bd) transparent;
+    --thumb: var(--bd);
   }
   .app.app.app.nv-top :is(.fmenu, .pch) {
     margin-top: 0;
