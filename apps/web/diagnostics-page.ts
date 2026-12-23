@@ -4,7 +4,13 @@ import {
   diagnosticsPath,
   services,
 } from "../../packages/contracts/diagnostics.js";
-import { adminHead, adminShell, sendAdmin, sendClosed } from "./admin-shell.js";
+import {
+  adminHead,
+  adminShell,
+  adminTitle,
+  sendAdmin,
+  sendClosed,
+} from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
 
 function time(value: string | null) {
@@ -60,7 +66,7 @@ export async function serveDiagnostics(
           ),
         )
         .join("")}</div>
-  <h2 class="h2">Восстановление</h2><div class="rows">${row("Запись в свежей копии", time(report.recordedAt))}${row("Суточные копии", report.dailyCopies + " из 30")}${row("Изолированная проверка", time(report.restoredAt))}${row("Восстановленная запись", time(report.restoredRecord))}${row("Потеря изменений при проверке", report.lossSeconds === null ? "Нет данных" : report.lossSeconds + " с из 900 с")}${row("Оповещения в Telegram", { idle: "Нет отправок", confirmed: "Приняты", pending: "Нет подтверждения" }[report.telegram])}</div>`
+  ${adminTitle("Восстановление")}<div class="rows">${row("Запись в свежей копии", time(report.recordedAt))}${row("Суточные копии", report.dailyCopies + " из 30")}${row("Изолированная проверка", time(report.restoredAt))}${row("Восстановленная запись", time(report.restoredRecord))}${row("Потеря изменений при проверке", report.lossSeconds === null ? "Нет данных" : report.lossSeconds + " с из 900 с")}${row("Оповещения в Telegram", { idle: "Нет отправок", confirmed: "Приняты", pending: "Нет подтверждения" }[report.telegram])}</div>`
     : "";
   sendAdmin(
     res,
@@ -69,7 +75,7 @@ export async function serveDiagnostics(
       title: "Диагностика",
       active: "settings",
       narrow: true,
-      body: `<a class="link adm-back" href="/author/settings">Настройки</a>${adminHead("Диагностика")}<p class="rts">Версия ${revision.slice(0, 12)}</p><h2 class="h2">${summary}</h2>${body}`,
+      body: `<a class="link adm-back" href="/author/settings">Настройки</a>${adminHead("Диагностика")}<p class="rts">Версия ${revision.slice(0, 12)}</p>${adminTitle(summary)}${body}`,
     }),
   );
 }
