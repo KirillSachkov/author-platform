@@ -1,7 +1,8 @@
-import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { createHash } from "node:crypto";
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(4)));
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
 export interface Admission {
   account: string;

@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { Pool, type PoolClient } from "pg";
 import type {
   LiveCommand,
@@ -15,7 +16,7 @@ import {
 import { audiences, eligible, visibleAudience } from "./audience.js";
 import { newsBody } from "./announcements.js";
 
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(4)));
 type Actor = { accountId: string; role: "buyer" | "author" };
 type Notice = "announce" | "start" | "reminder";
 const botId = () => process.env.TELEGRAM_BOT_ID ?? "controlled";

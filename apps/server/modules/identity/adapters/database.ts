@@ -1,16 +1,16 @@
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { localLearner } from "../../../../../packages/contracts/local-roles.js";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
-export const database = new Pool({
-  options: "-c search_path=identity",
-  connectionTimeoutMillis: 3000,
-  idleTimeoutMillis: 5000,
-  ...scenarioPool(),
-  allowExitOnIdle: true,
-});
+export const database = guarded(
+  new Pool({
+    ...poolSettings(7),
+    options: "-c search_path=identity",
+    connectionTimeoutMillis: 3000,
+  }),
+);
 
 export const identityConnection = new Kysely<unknown>({
   dialect: new PostgresDialect({ pool: database }),
@@ -74,12 +74,9 @@ export async function telegramSnapshot(
 
 // A delivery holds a dedicated database connection. Better Auth can still
 // acquire a connection for its verification transaction at peak concurrency.
-const deliveries = new Pool({
-  connectionTimeoutMillis: 3000,
-  max: 4,
-  ...scenarioPool(),
-  allowExitOnIdle: true,
-});
+const deliveries = guarded(
+  new Pool({ ...poolSettings(4), connectionTimeoutMillis: 3000 }),
+);
 export async function withDeliveryReservation(
   key: string,
   deliver: () => Promise<void>,

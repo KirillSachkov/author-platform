@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { randomUUID } from "node:crypto";
 import { messageDigest } from "./messages.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -17,7 +18,7 @@ import {
   linkedRecipients,
   withCurrentAccount,
 } from "../../identity/index.js";
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(3)));
 
 async function allowedAccounts(query: TransactionQuery, accounts: string[]) {
   const imported = await importedAccounts(query, accounts);

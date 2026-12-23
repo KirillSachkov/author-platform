@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { playbackAvailable } from "../protection.js";
 import { z } from "zod";
@@ -13,10 +14,9 @@ import {
   type Draft,
 } from "../../../../../packages/contracts/materials.js";
 
-export const database = new Pool({
-  connectionTimeoutMillis: 3000,
-  allowExitOnIdle: true,
-});
+export const database = guarded(
+  new Pool({ ...poolSettings(5), connectionTimeoutMillis: 3000 }),
+);
 export async function createDraft(title: string) {
   const row = draft.parse(
     (
@@ -114,19 +114,103 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
   }
 }
 
+// Every write to the blocks of a publication raises its generation, so what is derived
+// from the blocks alone holds for that generation. Reading and taking apart the whole
+// text of every lesson again for each page was most of the work of the database.
+// Titles, access, dates and recordings are read from the row each time.
+function keptByGeneration<T>(
+  derive: (ids: string[], query: TransactionQuery) => Promise<Edition<T>[]>,
+) {
+  const kept = new Map<string, Edition<T>>();
+  return async (
+    rows: { id: string; generation: number }[],
+    query: TransactionQuery,
+  ) => {
+    const found = new Map<string, T>();
+    const missing: string[] = [];
+    for (const { id, generation } of rows) {
+      const known = kept.get(id);
+      if (known?.generation === generation) found.set(id, known.value);
+      else missing.push(id);
+    }
+    if (missing.length)
+      for (const edition of await derive(missing, query)) {
+        found.set(edition.id, edition.value);
+        // An unfinished transaction may still be undone and its generation given to
+        // another text. A slower reader must not replace a newer generation.
+        if (
+          query === pooled &&
+          (kept.get(edition.id)?.generation ?? 0) <= edition.generation
+        )
+          kept.set(edition.id, edition);
+      }
+    return found;
+  };
+}
+type Edition<T> = { id: string; generation: number; value: T };
+const pooled: TransactionQuery = (statement, parameters) =>
+  database.query(statement, parameters);
+
+const videoBlocks = keptByGeneration(async (ids, query) =>
+  z
+    .object({ id: z.uuid(), generation: z.int(), value: z.array(z.uuid()) })
+    .array()
+    .parse(
+      (
+        await query(
+          `SELECT id,generation,ARRAY(SELECT b->>'id' FROM jsonb_array_elements(blocks) b WHERE b->'body'->>'kind'='video') AS value FROM materials_publications WHERE id=ANY($1::uuid[])`,
+          [ids],
+        )
+      ).rows,
+    ),
+);
 export async function publishedLessonSummaries(
   ids?: string[],
-  query: TransactionQuery = database.query.bind(database),
+  query: TransactionQuery = pooled,
 ) {
   const result = await query(
-    `SELECT id,title,open,ARRAY(SELECT b->>'id' FROM jsonb_array_elements(blocks) b WHERE b->'body'->>'kind'='video') AS "videoBlocks" FROM materials_publications WHERE ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id`,
+    "SELECT id,title,open,generation FROM materials_publications WHERE ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id",
     [ids ?? null],
   );
-  return lessonInfo
-    .pick({ id: true, title: true, open: true })
-    .extend({ videoBlocks: z.array(z.uuid()) })
+  const rows = lessonInfo
+    .pick({ id: true, title: true, open: true, generation: true })
     .array()
     .parse(result.rows);
+  const videos = await videoBlocks(rows, query);
+  return rows.map(({ id, title, open }) => ({
+    id,
+    title,
+    open,
+    videoBlocks: videos.get(id) ?? [],
+  }));
+}
+
+const attachments = keptByGeneration<Draft>(async (ids, query) => {
+  const { rows } = await query<Record<string, unknown>>(
+    "SELECT id,title,blocks,generation FROM materials_publications WHERE id=ANY($1::uuid[])",
+    [ids],
+  );
+  return rows.map(({ generation, ...fields }) => {
+    const row = draft.parse(fields);
+    const blocks = row.blocks.filter(
+      ({ body }) => body.kind === "file" || body.kind === "image",
+    );
+    return {
+      id: row.id,
+      generation: z.int().parse(generation),
+      value: { ...row, blocks },
+    };
+  });
+});
+// The files and pictures of one edition, without the text around them.
+export async function publishedAttachments(id: string, generation: number) {
+  const { rowCount } = await database.query(
+    "SELECT FROM materials_publications WHERE id=$1 AND generation=$2",
+    [id, generation],
+  );
+  return rowCount
+    ? (await attachments([{ id, generation }], pooled)).get(id)
+    : undefined;
 }
 
 const markdown = new MarkdownIt();
@@ -145,9 +229,9 @@ function excerpt(block: { style: string; text: string } | null) {
   return paragraphs.join(" ").trim().slice(0, 400) || null;
 }
 
-export async function publicationFacts(ids: string[]) {
-  const result = await database.query(
-    `SELECT p.id, p.published_at AS "publishedAt",
+const textFacts = keptByGeneration(async (ids, query) => {
+  const { rows } = await query(
+    `SELECT p.id, p.generation,
        coalesce((SELECT jsonb_agg(b->'body'->>'kind' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n) WHERE b->'body'->>'cover' IS DISTINCT FROM 'true'),'[]') AS kinds,
        (SELECT jsonb_build_object('text',left(b->'body'->>'text',400),'style',b->'body'->>'style') FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='text' AND b->'body'->>'style'<>'heading' ORDER BY n LIMIT 1) AS excerpt,
@@ -156,9 +240,7 @@ export async function publicationFacts(ids: string[]) {
        coalesce((SELECT jsonb_agg(b->'body'->>'text' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='file'),'[]') AS files,
        coalesce((SELECT sum(array_length(regexp_split_to_array(btrim(b->'body'->>'text'),'\\s+'),1)) FROM jsonb_array_elements(p.blocks) b
-         WHERE b->'body'->>'kind'='text'),0)::int AS words,
-       coalesce((SELECT jsonb_agg(jsonb_build_object('block',v.block,'id',u.id,'seconds',u.duration_seconds))
-         FROM materials_published_videos v JOIN materials_video_uploads u ON u.id=v.recording WHERE v.material=p.id),'[]') AS recordings
+         WHERE b->'body'->>'kind'='text'),0)::int AS words
      FROM materials_publications p WHERE p.id=ANY($1::uuid[])`,
     [ids],
   );
@@ -166,7 +248,7 @@ export async function publicationFacts(ids: string[]) {
     .array(
       z.object({
         id: z.uuid(),
-        publishedAt: z.date().nullable(),
+        generation: z.int(),
         kinds: z.array(z.string()),
         excerpt: z
           .object({ style: z.string(), text: z.string() })
@@ -175,6 +257,26 @@ export async function publicationFacts(ids: string[]) {
         image: z.uuid().nullable(),
         files: z.array(z.string()),
         words: z.int(),
+      }),
+    )
+    .parse(rows)
+    .map(({ id, generation, ...value }) => ({ id, generation, value }));
+});
+
+export async function publicationFacts(ids: string[]) {
+  const result = await database.query(
+    `SELECT p.id, p.generation, p.published_at AS "publishedAt",
+       coalesce((SELECT jsonb_agg(jsonb_build_object('block',v.block,'id',u.id,'seconds',u.duration_seconds))
+         FROM materials_published_videos v JOIN materials_video_uploads u ON u.id=v.recording WHERE v.material=p.id),'[]') AS recordings
+     FROM materials_publications p WHERE p.id=ANY($1::uuid[])`,
+    [ids],
+  );
+  const rows = z
+    .array(
+      z.object({
+        id: z.uuid(),
+        generation: z.int(),
+        publishedAt: z.date().nullable(),
         recordings: z.array(
           z.object({
             block: z.uuid(),
@@ -185,6 +287,11 @@ export async function publicationFacts(ids: string[]) {
       }),
     )
     .parse(result.rows);
+  const facts = await textFacts(rows, pooled);
+  return rows.flatMap((row) => {
+    const text = facts.get(row.id);
+    return text ? [{ ...row, ...text }] : [];
+  });
 }
 
 export async function materialFacts(ids?: string[]) {

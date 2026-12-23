@@ -1,4 +1,4 @@
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import {
   clubRights,
   lockClub,
@@ -9,7 +9,7 @@ import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { clubId } from "../../../../../packages/contracts/club-id.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-const pool = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
+const pool = guarded(new Pool(poolSettings(4)));
 export async function activeCourseRights(
   account: string,
   db: Pick<PoolClient, "query"> = pool,

@@ -1,3 +1,4 @@
+import { readOnce } from "../../../../packages/runtime/request-reads.js";
 import type { PositionUpdate } from "./position.js";
 import { randomUUID } from "node:crypto";
 import * as database from "./adapters/database.js";
@@ -35,7 +36,7 @@ export function savePosition(update: PositionUpdate) {
 }
 
 export function bookmarks(account: string) {
-  return database.bookmarks(account);
+  return readOnce(["bookmarks", account], () => database.bookmarks(account));
 }
 export function setBookmark(account: string, material: string, saved: boolean) {
   return database.setBookmark(account, material, saved);
@@ -44,7 +45,9 @@ export function courseHistory(
   account: string,
   scope?: Parameters<typeof database.courseHistory>[1],
 ) {
-  return database.courseHistory(account, scope);
+  return readOnce(["courseHistory", account, scope], () =>
+    database.courseHistory(account, scope),
+  );
 }
 
 import { planMerge as combineLearningPlan } from "./adapters/merge.js";

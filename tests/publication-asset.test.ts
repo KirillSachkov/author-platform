@@ -34,6 +34,27 @@ await test("a published image also referenced as a file displays inline in eithe
       assert.equal(reply.headers.get("content-disposition"), "inline");
       assert.equal(reply.headers.get("content-type"), "image/png");
     }
+    const read = (known: string | null) =>
+      publicationAsset({ id: material, title: "Урок", blocks }, asset, known);
+    const first = await read(null);
+    assert.equal(first.headers.get("cache-control"), "private, no-cache");
+    assert.equal(first.headers.get("content-length"), "8");
+    assert.equal((await first.arrayBuffer()).byteLength, 8);
+    const again = await read(first.headers.get("etag"));
+    assert.equal(again.status, 304);
+    assert.equal(again.body, null);
+    const file = await publicationAsset(
+      { id: material, title: "Урок", blocks: [blocks[0]!] },
+      asset,
+      `"${asset}"`,
+    );
+    assert.equal(
+      file.status,
+      200,
+      "an attachment is never kept by the browser",
+    );
+    assert.equal(file.headers.get("cache-control"), "private, no-store");
+    await file.body?.cancel();
     const portrait = crypto.randomUUID();
     await writeFile(
       join(root, material, portrait),

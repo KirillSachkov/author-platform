@@ -1,11 +1,12 @@
-import { bindingForAttempt } from "./card-refusals.js";
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
+import { bindingForAttempt } from "./card-refusals.js";
 import {
   supportDetail,
   supportList,
   type SupportCommand,
 } from "../../../../../packages/contracts/support.js";
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(2)));
 const summaryColumns = `o.id,o.title,o.email,o.amount,o.currency,
   p.order_id IS NOT NULL AS paid,
   coalesce(p.issued AND p.revoked_at IS NULL,false) AS issued,

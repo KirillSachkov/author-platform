@@ -1,9 +1,12 @@
+import { readOnce } from "../../../../packages/runtime/request-reads.js";
 import * as club from "./adapters/club.js";
 export function clubRights(
   account: string,
   client?: Parameters<typeof club.clubRights>[1],
 ) {
-  return club.clubRights(account, client);
+  return client
+    ? club.clubRights(account, client)
+    : readOnce(["clubRights", account], () => club.clubRights(account));
 }
 export async function offerRights(
   account: string,
@@ -19,7 +22,7 @@ export async function offerRights(
     : await Promise.all([
         activeCourseRights(account),
         readRights(account),
-        club.clubRights(account),
+        clubRights(account),
       ]);
   const clubCourses = new Set(
     membership.entries
@@ -54,9 +57,14 @@ import {
 
 import { materialDeliveries } from "../activity/index.js";
 import * as publications from "./adapters/publications.js";
-export async function lessonAccess(
-  subject: { accountId: string; role: "buyer" | "author" } | null,
-) {
+type Subject = { accountId: string; role: "buyer" | "author" } | null;
+// Every caller within one request gets the same sets and only reads them.
+export function lessonAccess(subject: Subject) {
+  return readOnce(["lessonAccess", subject?.accountId, subject?.role], () =>
+    readLessonAccess(subject),
+  );
+}
+async function readLessonAccess(subject: Subject) {
   const { grants, club, clubCourses, direct } = await programmeRights(
     subject?.accountId,
   );
@@ -178,7 +186,12 @@ export function publicationFromToken(token: string) {
   return publications.publicationFromToken(token);
 }
 
-export async function programmeRights(account?: string) {
+export function programmeRights(account?: string) {
+  return readOnce(["programmeRights", account], () =>
+    readProgrammeRights(account),
+  );
+}
+async function readProgrammeRights(account?: string) {
   const [courses, membership] = account
     ? await Promise.all([activeCourses(account), clubRights(account)])
     : ([[], null] as const);

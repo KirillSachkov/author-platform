@@ -50,6 +50,7 @@ import {
 import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
+import { unavailable } from "./unavailable.js";
 import { serveHome } from "./home.js";
 import { redirectLogin, serveAccount } from "./account-page.js";
 import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
@@ -223,7 +224,7 @@ const handleRequest: RequestListener = (req, res) => {
 };
 const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {
-    serveReports(req, res).catch(() => res.writeHead(503).end());
+    serveReports(req, res).catch(() => unavailable(res));
     return;
   }
   const asset = req.method === "GET" && assets.get(req.url ?? "");
@@ -267,12 +268,12 @@ const serve: RequestListener = (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    serveRun(req, res).catch(() => res.writeHead(503).end());
+    serveRun(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.method === "GET" && req.url?.startsWith("/materials/")) {
     redirectFormerLesson(req.url.slice("/materials/".length), res).catch(() =>
-      res.writeHead(503).end(),
+      unavailable(res),
     );
     return;
   }
@@ -281,7 +282,7 @@ const serve: RequestListener = (req, res) => {
     return;
   }
   if (req.url === diagnosticsPath || req.url === "/author/diagnostics") {
-    serveDiagnostics(req, res).catch(() => res.writeHead(503).end());
+    serveDiagnostics(req, res).catch(() => unavailable(res));
     return;
   }
   if (
@@ -292,7 +293,7 @@ const serve: RequestListener = (req, res) => {
       "/author/events/contact",
     ].includes((req.url ?? "").split("?")[0] ?? "")
   ) {
-    serveEvents(req, res).catch(() => res.writeHead(503).end());
+    serveEvents(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.method === "POST" && req.url === recoveryConfirmPath) {
@@ -331,21 +332,19 @@ const serve: RequestListener = (req, res) => {
     /^\/club(?:[/?]|$)/.test(req.url ?? "") ||
     req.url?.startsWith("/api/v1/community/")
   ) {
-    serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    serveCommunity(req, res).catch(() => unavailable(res));
     return;
   }
   if (isWorkshop(req.url)) {
-    serveWorkshop(req, res).catch(() => res.writeHead(503).end());
+    serveWorkshop(req, res).catch(() => unavailable(res));
     return;
   }
   if (isFunnelRoute(req)) {
     serveFunnels(req, res).catch(() =>
-      res
-        .writeHead(503, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-        })
-        .end(JSON.stringify({ error: "unavailable" })),
+      unavailable(res, JSON.stringify({ error: "unavailable" }), {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      }),
     );
     return;
   }
@@ -355,20 +354,17 @@ const serve: RequestListener = (req, res) => {
     )
   ) {
     serveCommerce(req, res).catch(() =>
-      res.writeHead(503).end("Оплата временно недоступна"),
+      unavailable(res, "Оплата временно недоступна"),
     );
     return;
   }
   if (req.url?.startsWith("/recordings/")) {
-    serveRecording(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(503).end();
-      else res.destroy();
-    });
+    serveRecording(req, res).catch(() => unavailable(res));
     return;
   }
   if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
     serveCourses(req, res).catch(() =>
-      res.writeHead(503).end("Программы временно недоступны"),
+      unavailable(res, "Программы временно недоступны"),
     );
     return;
   }
@@ -380,6 +376,7 @@ const serve: RequestListener = (req, res) => {
       new URL(req.url, process.env.API_URL),
       {
         method: "POST",
+        timeout: 15000,
         headers: {
           authorization: req.headers.authorization ?? "",
           "content-type": req.headers["content-type"] ?? "",
@@ -390,26 +387,25 @@ const serve: RequestListener = (req, res) => {
         reply.pipe(res);
       },
     );
-    upstream.on("error", () => res.writeHead(503).end());
+    upstream.on("error", () => unavailable(res));
+    upstream.on("timeout", () => upstream.destroy(new Error("Timed out")));
     req.on("error", () => upstream.destroy());
     req.pipe(upstream);
     return;
   }
   if (isAuthoringRoute(req)) {
     serveAuthoring(req, res).catch(() =>
-      res.headersSent
-        ? res.destroy()
-        : res
-            .writeHead(503, { "Cache-Control": "no-store" })
-            .end("Кабинет автора временно недоступен"),
+      unavailable(res, "Кабинет автора временно недоступен", {
+        "Cache-Control": "no-store",
+      }),
     );
     return;
   }
   if (isMaterialRoute(req)) {
     serveMaterials(req, res).catch(() =>
-      res
-        .writeHead(503, { "Cache-Control": "no-store" })
-        .end("Материалы временно недоступны"),
+      unavailable(res, "Материалы временно недоступны", {
+        "Cache-Control": "no-store",
+      }),
     );
     return;
   }
@@ -455,7 +451,7 @@ const serve: RequestListener = (req, res) => {
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/") {
     serveHome(req, res).catch(() =>
-      res.writeHead(503).end("Кабинет временно недоступен"),
+      unavailable(res, "Кабинет временно недоступен"),
     );
     return;
   }
@@ -480,7 +476,7 @@ const serve: RequestListener = (req, res) => {
       }
       res.writeHead(200).end();
     })
-    .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
+    .catch(() => unavailable(res, "Стенд временно недоступен"));
 };
 
 export const webServer =
@@ -494,10 +490,16 @@ export const webServer =
       )
     : createServer(handleRequest);
 const port = Number(process.env.PORT ?? 8080);
-if (!process.env.SCENARIO_CHILD)
+if (!process.env.SCENARIO_CHILD) {
+  // Answer the requests already taken and leave before Docker kills the process.
+  process.once("SIGTERM", () => {
+    webServer.close();
+    setTimeout(() => process.exit(0), 8000).unref();
+  });
   webServer.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {
     const address = webServer.address();
     if (address && typeof address === "object") {
       console.log(`Web listening on ${address.port}`);
     }
   });
+}

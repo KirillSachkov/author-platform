@@ -1,4 +1,5 @@
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
+import { readOnce } from "../../../../../packages/runtime/request-reads.js";
 import {
   guide,
   type GuideCommand,
@@ -14,7 +15,7 @@ import {
   outline,
   type ProgrammeCommand,
 } from "../../../../../packages/contracts/programmes.js";
-const db = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
+const db = guarded(new Pool(poolSettings(5)));
 export async function courses(author: boolean) {
   return (
     await db.query(
@@ -135,24 +136,21 @@ export async function addLesson(
   }
 }
 export async function publishedCoursesFor(materialId: string) {
-  return (
-    await db.query(
-      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL",
-    )
-  ).rows
-    .map((r) => course.parse(r))
+  return (await publishedProgrammes())
     .filter((c) =>
       placements(c.published ?? []).some((p) => p.materialId === materialId),
     )
     .map((c) => c.id);
 }
 export async function publishedProgrammes(ids: string[] | null = null) {
-  return (
-    await db.query(
-      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id",
-      [ids],
-    )
-  ).rows.map((r) => course.parse(r));
+  const programmes = await readOnce(["publishedProgrammes"], async () =>
+    (
+      await db.query(
+        "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY title,id",
+      )
+    ).rows.map((r) => course.parse(r)),
+  );
+  return ids ? programmes.filter((c) => ids.includes(c.id)) : programmes;
 }
 
 // Hold the authorized programme rows until the first-completion snapshot commits.

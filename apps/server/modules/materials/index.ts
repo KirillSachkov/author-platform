@@ -45,6 +45,7 @@ import {
 } from "./adapters/database.js";
 import {
   storeObject,
+  openObject,
   readObject,
   objectSize,
   objectExists,
@@ -312,6 +313,7 @@ export async function handleMaterials(
 }
 import {
   publishLessons as publishSelected,
+  publishedAttachments,
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
@@ -355,14 +357,35 @@ export async function attachmentSizes(row: Draft) {
     ),
   );
 }
-export async function publicationAsset(row: Draft, key: string) {
+export async function publicationAsset(
+  row: Draft,
+  key: string,
+  known: string | null = null,
+) {
   return serveAsset(
     row.id,
     key,
     row.blocks.map((block) => block.body),
+    known,
   );
 }
-async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
+export async function editionAsset(
+  id: string,
+  generation: number,
+  key: string,
+  known: string | null,
+) {
+  const row = await publishedAttachments(id, generation);
+  return row && publicationAsset(row, key, known);
+}
+// The caller has checked the rights of this request. A stored object never changes
+// under its key, so a picture the browser already holds is confirmed, not sent again.
+async function serveAsset(
+  material: string,
+  key: string,
+  bodies: BlockBody[],
+  known: string | null = null,
+) {
   const references = bodies.filter(
     (body) =>
       (body.kind === "file" || body.kind === "image") &&
@@ -370,17 +393,23 @@ async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
         (body.kind === "image" && body.portraitAssetId === key)),
   );
   if (!references.length) return missing();
-  const bytes = await readObject(material, key);
-  const mime =
-    references.some((body) => body.kind === "image") && imageType(bytes);
-  return new Response(new Uint8Array(bytes), {
+  const object = await openObject(material, key);
+  const mime = references.some((body) => body.kind === "image") && object.type;
+  const tag = `"${key}"`;
+  const kept = mime
+    ? { "Cache-Control": "private, no-cache", ETag: tag }
+    : { "Cache-Control": "private, no-store" };
+  if (mime && known === tag)
+    return new Response(null, { status: 304, headers: kept });
+  return new Response(object.stream(), {
     headers: {
+      ...kept,
+      "Content-Length": String(object.size),
       "Content-Type": mime || "application/octet-stream",
       "Content-Disposition":
         mime && mime !== "image/svg+xml" ? "inline" : "attachment",
       "Content-Security-Policy":
         "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });

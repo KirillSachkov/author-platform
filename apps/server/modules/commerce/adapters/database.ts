@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import {
   activateParent,
   refreshClubSchedule,
@@ -15,7 +16,6 @@ import {
   type ClubAgreement,
   renewalSchedule,
 } from "../../../../../packages/contracts/club-agreement.js";
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import {
   lockCurrentAccount,
   withSupportContacts,
@@ -63,7 +63,7 @@ import {
   type Receipt,
 } from "../receipt.js";
 // Renewal dispatch holds a transaction while reserving a second connection.
-export const db = new Pool({ allowExitOnIdle: true, ...scenarioPool(4) });
+export const db = guarded(new Pool(poolSettings(5, 4)));
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await db.connect();
   try {
@@ -967,7 +967,7 @@ export async function recordReconciliation(
 
 // A bank observation includes the complete CheckOrder/GetState sequence and
 // committing its consequences. Keep its lock independent of business rows.
-const observations = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
+const observations = guarded(new Pool(poolSettings(3)));
 export async function tryBankLock(client: PoolClient, id: string) {
   return (
     await client.query<{ locked: boolean }>(

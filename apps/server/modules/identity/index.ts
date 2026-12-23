@@ -1,3 +1,4 @@
+import { readOnce } from "../../../../packages/runtime/request-reads.js";
 import type { PrepareAccountMerge } from "../../../../packages/runtime/account-merge.js";
 import {
   contactRequest,
@@ -63,10 +64,13 @@ export async function resolveAccount(
 ): Promise<AccountView | null> {
   return (await currentSession(headers))?.account ?? null;
 }
-async function currentSession(
-  headers: Headers,
-): Promise<{ account: AccountView; sessionId: string } | null> {
-  if (!headers.get("cookie")) return null;
+type CurrentSession = { account: AccountView; sessionId: string } | null;
+async function currentSession(headers: Headers): Promise<CurrentSession> {
+  const cookie = headers.get("cookie");
+  if (!cookie) return null;
+  return readOnce(["session", cookie], () => readSession(headers));
+}
+async function readSession(headers: Headers): Promise<CurrentSession> {
   const session = await auth().api.getSession({ headers });
   if (!session) return null;
   const { id: accountId, email } = session.user;

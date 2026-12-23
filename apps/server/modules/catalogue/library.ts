@@ -3,7 +3,7 @@ import { purchaseHistory } from "../commerce/index.js";
 import { learnerCourses, videoAnchor } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
-import { materialFacts, publishedMaterial } from "../materials/index.js";
+import { materialFacts, publishedLessonSummaries } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
 export async function library(account: {
@@ -16,12 +16,13 @@ export async function library(account: {
     publishedProgrammes(),
   ]);
   const owned = access.grants;
-  const facts = new Map(
-    (await materialFacts(history.lessons.map((h) => h.material))).map((m) => [
-      m.id,
-      m,
-    ]),
-  );
+  const opened = history.lessons.map((h) => h.material);
+  const [released, summaries] = await Promise.all([
+    materialFacts(opened),
+    publishedLessonSummaries(opened),
+  ]);
+  const facts = new Map(released.map((m) => [m.id, m]));
+  const editions = new Map(summaries.map((m) => [m.id, m]));
   const materials: {
     id: string;
     title: string;
@@ -51,20 +52,17 @@ export async function library(account: {
         c.id === item.last_course &&
         access.allows("published", info.open, [c.id], item.material),
     );
-    const edition = await publishedMaterial(item.material, info.generation);
+    const edition = editions.get(item.material);
     if (!edition) continue;
     const route =
       (course ? "/courses/" + course.id : "") + "/lessons/" + item.material;
-    const videoBlocks = edition.blocks
-      .filter((b) => b.body.kind === "video")
-      .map((b) => b.id);
     materials.push({
       id: item.material,
       title: edition.title,
       courseId: course?.id ?? null,
       completed: item.completed,
       route,
-      videoBlocks,
+      videoBlocks: edition.videoBlocks,
       lastBlock: item.last_block,
     });
   }

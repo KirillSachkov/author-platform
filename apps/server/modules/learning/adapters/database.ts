@@ -1,8 +1,9 @@
+import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { PositionUpdate } from "../position.js";
-import { Pool } from "pg";
 import { withCurrentAccount } from "../../identity/index.js";
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(5)));
 export async function activity(
   account: string,
   query: TransactionQuery = db.query.bind(db),

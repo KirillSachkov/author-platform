@@ -1,12 +1,13 @@
-import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import {
   historySubjects,
   historyOwners,
   withCurrentAccount,
 } from "../../identity/index.js";
 import { randomUUID } from "node:crypto";
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(4)));
 
 export async function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
@@ -70,16 +71,20 @@ export async function materialDeliveries(account: string) {
     source: string | null;
     received: Date;
   }>(
-    `WITH links AS (
+    `WITH mine AS (
+       SELECT DISTINCT objects->>'contact' AS contact FROM activity.event
+       WHERE kind IN ('account.linked','account.link_observed','account.unlinked') AND objects->>'account'=ANY($1::text[])
+     ), links AS (
        SELECT cursor,kind,objects->>'contact' AS contact,objects->>'account' AS account
        FROM activity.event WHERE kind IN ('account.linked','account.link_observed','account.unlinked')
+         AND objects->>'contact' IN (SELECT contact FROM mine)
      ) SELECT e.objects->>'delivery' AS delivery,e.objects->>'source' AS source,e.occurred_at AS received FROM activity.event e
      LEFT JOIN LATERAL (SELECT kind,account FROM links WHERE contact=e.objects->>'contact'
         AND cursor<=e.cursor ORDER BY cursor DESC LIMIT 1) previous ON true
      LEFT JOIN LATERAL (SELECT account FROM links WHERE contact=e.objects->>'contact'
         AND cursor>e.cursor AND kind<>'account.unlinked' ORDER BY cursor LIMIT 1) following ON true
      WHERE e.kind='delivery.delivered' AND e.objects->>'kind'='material' AND e.objects ? 'entryUpdate'
-       AND e.objects->>'contact' IN (SELECT contact FROM links WHERE account=ANY($1::text[]))
+       AND e.objects->>'contact' IN (SELECT contact FROM mine)
        AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=ANY($1::text[]) ORDER BY e.occurred_at DESC,e.cursor DESC`,
     [await historySubjects(account)],
   );

@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import { workshopSubject } from "./workshop-token.js";
 import { Pool, type PoolClient } from "pg";
@@ -8,7 +9,7 @@ import {
   type WorkshopView,
 } from "../../../../../packages/contracts/workshop.js";
 
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(3)));
 type Workshop = {
   slug: string;
   title: string;

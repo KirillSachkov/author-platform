@@ -1,8 +1,9 @@
 import { createServer } from "node:http";
 import { fetchSample } from "../contracts/stand.js";
+import { drainOnStop } from "./shutdown.js";
 
 export function serveReadiness() {
-  createServer((req, res) => {
+  const server = createServer((req, res) => {
     if (req.method !== "GET" || req.url !== "/health") {
       res.writeHead(404).end();
       return;
@@ -14,5 +15,7 @@ export function serveReadiness() {
           .end(),
       () => res.writeHead(503).end(),
     );
-  }).listen(8080);
+  });
+  drainOnStop(server);
+  server.listen(8080);
 }

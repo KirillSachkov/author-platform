@@ -35,11 +35,13 @@ export async function serveDiagnostics(
   const reply = await fetch(new URL(diagnosticsPath, process.env.API_URL), {
     headers,
     redirect: "error",
+    signal: AbortSignal.timeout(15000),
   });
   if (!screen) {
+    const answer = await reply.text();
     res
       .writeHead(reply.status, { "Content-Type": "application/json" })
-      .end(await reply.text());
+      .end(answer);
     return;
   }
   if (!reply.ok) {

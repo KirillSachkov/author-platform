@@ -185,6 +185,7 @@ export async function serveCommunity(
       },
       ...(body === undefined ? {} : { method: "POST", body }),
       redirect: "error",
+      signal: AbortSignal.timeout(body === undefined ? 10000 : 30000),
     },
   );
   res.setHeader(
@@ -215,5 +216,6 @@ export async function serveCommunity(
     );
     return;
   }
-  res.writeHead(response.status).end(await response.text());
+  const answer = await response.text();
+  res.writeHead(response.status).end(answer);
 }

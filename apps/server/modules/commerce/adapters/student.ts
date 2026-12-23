@@ -1,15 +1,16 @@
+import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import {
   grantOfferFields,
   grantSummary,
   type GrantOffer,
 } from "./grant-offer.js";
-import { Pool } from "pg";
 import { transaction } from "./database.js";
 import { refreshClubSchedule } from "./club-schedule.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
 import { setPurchaseRevocation } from "../../access/index.js";
 
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(2)));
 export async function studentRecords(account: string) {
   const [purchases, manual, offers, history, payments, subscriptions, changes] =
     await Promise.all([
