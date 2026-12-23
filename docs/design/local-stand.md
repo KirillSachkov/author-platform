@@ -213,6 +213,7 @@ python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
 profile_dir=$(mktemp -d)
 export STAND_BANK_CONFIG_FILE="$profile_dir/bank.env"
 python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
 ./stand up --light
 npm run build
 TEST_LIGHT_STAND=1 python3 tests/student-support-stand.py
