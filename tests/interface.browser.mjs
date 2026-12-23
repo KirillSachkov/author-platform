@@ -136,7 +136,7 @@ await test("desktop entry opens the bot with one press and signs in only on appr
     botUrl,
   );
   assert.equal(await page.locator("#telegram-step canvas").count(), 0);
-  assert.equal(await page.locator("#telegram-attempt").innerText(), "00000000");
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|стенд|номер/i);
   assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
   await page.screenshot({ path: join(args.out, "telegram-link.png") });
@@ -278,7 +278,7 @@ for (const nativeLock of [true, false])
     },
   );
 
-await test("controlled Telegram shows the command without opening a temporary tab", async (t) => {
+await test("a stand without a bot says so without opening a temporary tab", async (t) => {
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/auth/telegram/begin")
       return json(res, 200, {
@@ -299,8 +299,64 @@ await test("controlled Telegram shows the command without opening a temporary ta
   let popups = 0;
   page.on("popup", () => popups++);
   await page.getByRole("button", { name: "Войти через Telegram" }).click();
-  await page.getByText("/start synthetic").waitFor({ timeout: 3000 });
+  const note = page.locator("#telegram-controlled");
+  await note.waitFor({ timeout: 3000 });
+  assert.equal(await note.getAttribute("data-command"), "/start synthetic");
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /\/start|00000000/);
   assert.equal(popups, 0);
+});
+
+await test("linking opens the bot at once and finishes after one confirmation there", async (t) => {
+  const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
+  let approved = false, linked = false, broken = true;
+  const web = await startWebFixture(async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, { accountId: "buyer", email: "buyer@example.test", role: "buyer" });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId: linked ? "101010" : null });
+      case "/api/v1/auth/telegram/begin":
+        assert.deepEqual(await readJson(req), { purpose: "link" });
+        return json(res, 200, { attemptId: id(1), browserSecret: "B".repeat(43), botUrl, confirmationCode: "00000000" });
+      case "/api/v1/auth/telegram/status":
+        return json(res, 200, approved ? { state: "approved", telegramId: "101010" } : { state: "pending", telegramId: null });
+      case "/api/v1/auth/telegram/complete":
+        // A lost answer offers a retry instead of repeating by itself.
+        if (broken) return json(res, 503, {});
+        linked = true;
+        return json(res, 200, { ok: true });
+      default:
+        return json(res, 404, {});
+    }
+  });
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.route("https://t.me/**", (route) => route.fulfill({ contentType: "text/html", body: "Synthetic private chat" }));
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(web.url + "/account");
+  const popup = context.waitForEvent("page", { timeout: 5000 });
+  await page.getByRole("button", { name: "Подключить Telegram" }).click();
+  const chat = await popup;
+  await chat.waitForURL(botUrl, { timeout: 5000 });
+  await page.bringToFront();
+  await page.locator("#telegram-step").waitFor();
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|стенд|номер/i);
+  await page.screenshot({ path: join(args.out, "telegram-linking.png") });
+  approved = true;
+  await page.locator("#offline").waitFor();
+  assert.equal(linked, false);
+  broken = false;
+  await page.locator("#retry").click();
+  await page.locator('[data-telegram="linked"]').waitFor();
+  // The step on Home leads here without a click, so the button opens the chat.
+  linked = approved = false;
+  await page.goto(web.url + "/courses");
+  await page.goto(web.url + "/account#connect-telegram");
+  await page.locator("#telegram-bot").waitFor();
+  assert.equal(await page.locator("#telegram-bot").getAttribute("href"), botUrl);
 });
 
 async function expectBot(tabs) {

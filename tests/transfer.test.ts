@@ -456,7 +456,7 @@ await test("old commands and buttons lead to a neutral new chat entry without re
     process.env.TELEGRAM_ACCOUNT_URL = "https://example.test/account";
     const welcome = {
       kind: "message",
-      text: "Выбери «Войти через Telegram» и сверь номер запроса.",
+      text: "Выбери «Войти через Telegram» и подтверди вход здесь.",
     };
     const ordinaryCalls: string[] = [];
     globalThis.fetch = (url) => {

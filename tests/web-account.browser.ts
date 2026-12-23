@@ -157,7 +157,7 @@ await test("Telegram replacement waits for the bot and recovers a lost confirmat
   await wait("Введи код");
   await browser("fill", "#contact-code", "012345");
   await click("Подтвердить");
-  await wait("d7e8f900");
+  await wait("Ждём Telegram");
   assert.match(await browser("snapshot", "-i"), /Открыть Telegram/);
   await click("Я подтвердил в Telegram");
   await wait("Подтверждение в Telegram пока не получено");
@@ -233,7 +233,7 @@ await test("Telegram replacement restores the bot link on mobile after losing th
   await click("Подтвердить");
   await wait("Не удалось получить результат");
   await click("Проверить состояние запроса");
-  await wait("d7e8f900");
+  await wait("Ждём Telegram");
   assert.match(await browser("snapshot", "-i"), /Открыть Telegram/);
   assert.equal(await browser("get", "attr", "#contact-bot", "href"), botUrl);
   assert.equal(telegramId, previous);
@@ -302,7 +302,7 @@ for (const originalEmail of ["buyer@example.test", null]) {
       if (originalEmail) await browser("select", "#contact-method", "telegram");
       else assert.equal(await browser("get", "count", "#contact-method"), "0");
       await click("Продолжить");
-      await wait("/start existing");
+      await wait("без настоящего бота");
       await wait("привязанного аккаунта Telegram");
       await click("Я подтвердил в Telegram");
       await wait(email);
@@ -632,8 +632,8 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   await browser("click", "[data-learning-sign-in]");
   await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
-  await browser("wait", "--text", "/start synthetic");
-  assert.match(await browser("snapshot"), /d7e8f900/);
+  await browser("wait", "--text", "без настоящего бота");
+  assert.doesNotMatch(await browser("snapshot"), /d7e8f900|\/start/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
   assert.equal(completed, false);
@@ -657,7 +657,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   assert.equal(completed, true);
 });
 
-await test("a signed-in buyer can cancel linking and then explicitly confirm a different attempt", async (t) => {
+await test("a signed-in buyer can cancel linking and then link once the bot approves another attempt", async (t) => {
   const telegramId = "9876543210";
   const ids = [
     "11111111-1111-4111-8111-111111111111",
@@ -731,6 +731,8 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   assert.match(await browser("snapshot", "-i"), /Выйти/);
   await click("Проверить привязку Telegram ещё раз");
   await browser("wait", "#telegram-link");
+  // The command line follows a new tab, so this check stays with the link.
+  await browser("eval", "window.open = () => null");
   await click("Подключить Telegram");
   await browser("wait", "--text", "Открыть Telegram");
   await click("Отменить");
@@ -742,14 +744,9 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await click("Отменить");
   await browser("wait", "--text", "Запрос устарел");
   await click("Начать заново");
-  await browser("wait", "#telegram-complete");
-  assert.doesNotMatch(await browser("snapshot"), /Нет связи/);
-  assert.doesNotMatch(await browser("snapshot"), /Мои покупки/);
-  await browser("wait", "--text", telegramId);
-  assert.equal(interrupted, true);
-  assert.equal(linked, false);
-  await click("Подтвердить привязку");
   await browser("wait", "--text", "Подключён");
+  assert.equal(interrupted, true);
+  assert.equal(linked, true);
   await browser("reload");
   await browser("wait", "--text", "Подключён");
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подключить Telegram/);
@@ -819,7 +816,7 @@ await test("two verified buyers see the merge result on mobile before a separate
     await click("Добавить почту");
     await browser("fill", "#contact-email", email);
     await click("Продолжить");
-    await wait("/start fresh");
+    await wait("без настоящего бота");
     await click("Я подтвердил в Telegram");
     await wait(email);
     await browser("fill", "#contact-code", "123456");

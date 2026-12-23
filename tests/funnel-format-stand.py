@@ -309,7 +309,7 @@ def welcome():
     receipt = next(updates)
     answer = update(user, "/start", update_id=receipt)
     assert answer["method"] == "sendMessage" and answer["kind"] == "message"
-    assert answer["platform"] and "Войти через Telegram" in answer["text"] and "номер запроса" in answer["text"] and "Пробный урок" not in answer["text"]
+    assert answer["platform"] and "Войти через Telegram" in answer["text"] and "подтверди вход здесь" in answer["text"] and "Пробный урок" not in answer["text"]
     assert update(user, "/start", update_id=receipt)["kind"] == "ignored"
     assert (
         sql("SELECT count(*) FROM funnels.contact WHERE bot='controlled' AND id=:'u'", u=user)
