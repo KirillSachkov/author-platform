@@ -616,9 +616,9 @@ for (const [delay, answered] of [[500, true], [5600, false]]) await test(`a pres
     await new Promise((done) => setTimeout(done, delay));
     await route.continue();
   });
-  await page.goto(tabs.url + "/account", { waitUntil: "commit" });
+  const opened = page.goto(tabs.url + "/account");
   await page.locator("#email-login").click();
-  await page.waitForFunction(() => document.readyState === "complete");
+  await opened;
   assert.equal(await page.locator("#email").isVisible(), answered);
 });
 
