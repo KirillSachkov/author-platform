@@ -68,7 +68,7 @@ try:
             body:JSON.stringify({updateId:Number(id),event})}));
           if(response.status!==200 || (await response.json()).handled!==false)throw Error('unexpected response');
         """
-        subprocess.run(["docker","exec","-e","PGDATABASE="+scratch,status["project"]+"-api-1",
+        subprocess.run(["docker","exec","-e","PGDATABASE="+scratch,"-e","PGUSER=platform",status["project"]+"-api-1",
                         "node","--input-type=module","-e",script,str(number),*([str(date)] if date is not None else [])],check=True)
 
     foreign_request(10)

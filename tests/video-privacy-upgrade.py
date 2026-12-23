@@ -84,7 +84,7 @@ try:
     env=dict(os.environ,PGDATABASE=database)
     node=["node","--input-type=module","-e",fixture]
     if stand:
-        node=["docker","exec","-i","-e","PGDATABASE="+database,"-w","/app/dist/apps",status["project"]+"-api-1",*node]
+        node=["docker","exec","-i","-e","PGDATABASE="+database,"-e","PGUSER=platform","-w","/app/dist/apps",status["project"]+"-api-1",*node]
     subprocess.run(node,cwd=None if stand else "dist/apps",env=env,check=True,text=True,
         input=json.dumps(dict(project=project,token=token,retired=retired,alias=alias,owner=owner,batch=batch,deletedAlias=deleted_alias,lostAlias=lost_alias)))
     assert sql("SELECT embed_privacy_state||':'||(embed_privacy_before->>'privacy_type') FROM materials_video_uploads WHERE id=:'id'",id=owner["id"])=="closed:custom"
