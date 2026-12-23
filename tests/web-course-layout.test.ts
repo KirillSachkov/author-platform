@@ -711,3 +711,24 @@ await test("collection keeps the selected fan on its card and detail", async (t)
   const open = await pages(t);
   assert.match(await open("/courses/library"), /data-collection-cover="tools"/);
 });
+
+await test("the sidebar of a lesson names a lone chapter and the ones to come", async (t) => {
+  const ready = {
+    id: id(12),
+    title: "Запись",
+    lessons: [lesson(4)],
+  };
+  const side = (html: string) =>
+    part(html, 'data-chapters="side"', "<!--/chapters-->");
+  const lone = side(await (await pages(t, { entries: [ready] }))(route(4)));
+  assert.match(lone, /Глава 1 из 1[^]*Запись[^]*0 из 1/);
+  assert.doesNotMatch(lone, /data-chapter-toggle/);
+  const later = { id: id(13), title: "Монтаж", lessons: [] };
+  const more = side(
+    await (
+      await pages(t, { entries: [ready, later] })
+    )(route(4)),
+  );
+  assert.match(more, /Глава 1 из 2/);
+  assert.match(more, /class="cpc soon"[^]*?Монтаж[^]*?Скоро/);
+});

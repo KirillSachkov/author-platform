@@ -2029,6 +2029,11 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
 for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {
   const { page, go, path } = await openCourse(t, {viewport: {width: 1280, height}});
   page.setDefaultTimeout(3000);
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const tall = document.createElement("style");
+    tall.textContent = ".side .cpb .les.les {min-height: 340px}";
+    document.head.append(tall);
+  }));
   await go(path(4));
   const side = page.locator(".side");
   const head = side.locator("[data-chapter-toggle]");
@@ -2048,9 +2053,19 @@ for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its 
   await side.locator(".cpc").first().click();
   assert.match(await head.innerText(), /Вне глав/);
   assert.equal(await here.isVisible(), false);
+  assert.ok(await inside(head));
   await side.getByRole("button", {name: "К текущему уроку"}).click();
   assert.match(await head.innerText(), /Глава 2 из 2/);
-  assert.ok(await here.isVisible());
+  // The row starts below the name of its chapter, not under it.
+  const clear = () => page.evaluate(() => {
+    const box = (s) => document.querySelector(".side " + s).getBoundingClientRect();
+    const row = box('a[aria-current="page"]');
+    return row.top < box(".nc-tree").bottom && row.bottom > box("[data-chapter-toggle]").bottom;
+  });
+  assert.ok(await clear());
+  await head.click();
+  await page.keyboard.press("Escape");
+  assert.ok(await clear());
 });
 
 test("studio the actions of a lesson stay in one row", async t => {

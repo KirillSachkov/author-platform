@@ -578,8 +578,10 @@ function mountRecordings(prose: Element) {
     for (const link of prose.querySelectorAll<HTMLAnchorElement>(
       'a[href^="#t="]',
     )) {
-      const seconds = /^#t=(\d+)$/.exec(link.hash)?.[1];
-      if (seconds)
+      const seconds = /^#t=(\d{1,6})$/.exec(link.hash)?.[1];
+      // With several recordings the one that lists this time takes the link.
+      const listed = chapters.some((row) => row.dataset.seek === seconds);
+      if (seconds && (listed || !link.onclick))
         link.onclick = (event) => {
           event.preventDefault();
           seek(Number(seconds));

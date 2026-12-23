@@ -358,6 +358,9 @@
 .app .nc-tree .cpt {
   padding: 6px 10px;
 }
+.nc-tree .cpc.soon {
+  opacity: 0.55;
+}
 .app .nc-tree .cptt {
   gap: 2px;
 }
@@ -387,6 +390,8 @@
     display: block;
     padding-top: 0;
     overflow-y: auto;
+    /* The height of a chapter's name in four lines. */
+    scroll-padding-top: 124px;
   }
   .app .nc-tree .cpt {
     position: sticky;
@@ -522,11 +527,6 @@
 }
 .nc-les:hover {
   color: var(--fg);
-}
-.nc-les.here {
-  background: var(--sec);
-  color: var(--fg);
-  font-weight: 650;
 }
 /* The ways out of the course, as clear as the sections of the site. */
 .nc-jump {
