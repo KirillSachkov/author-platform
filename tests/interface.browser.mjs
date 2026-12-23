@@ -2210,6 +2210,31 @@ test("studio club keeps the author shortcut out of a course buyer's dashboard",a
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
+test("studio home keeps one column until the cards beside the club have room", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, secondCourse: true});
+  await go("/");
+  for (const [width, columns, cards] of [[960, 1, 2], [1107, 1, 3], [1359, 1, 3], [1360, 2, 3]]) {
+    await page.setViewportSize({width, height: 900});
+    const state = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const grid = document.querySelector(".nh-main .libGrid");
+      return {
+        beside: box(".nh-side .nh-row").left >= box(".i-study").right,
+        cards: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+        cut: [...grid.querySelectorAll(".libText")].flatMap(text => {
+          const edge = text.getBoundingClientRect().right;
+          return [...text.querySelectorAll("strong, small")].filter(line => {
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            return line.scrollWidth > line.clientWidth + 1 || range.getBoundingClientRect().right > edge;
+          }).map(line => line.textContent);
+        }),
+      };
+    });
+    assert.deepEqual(state, {beside: columns === 2, cards, cut: []}, String(width));
+  }
+});
+
 test("studio covers and progress fit the responsive home", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true,secondCourse:true});
   await go("/");
@@ -2232,7 +2257,7 @@ test("studio covers and progress fit the responsive home", async t => {
     const cover=await hero.locator(".ithumb").boundingBox();
     const title=await hero.locator("h2").boundingBox();
     // A wide card puts the text beside the cover, a narrow one below it.
-    if(width===1440 || width===768){
+    if(width>=768){
       assert.ok(cover.width>240 && title.x>=cover.x+cover.width, String(width));
       assert.match(await hero.innerText(),/Подкаст и видео с нуля/);
     }else assert.ok(title.y>=cover.y+cover.height, String(width));

@@ -352,19 +352,14 @@
   border: 0;
 }
 
-@media (960px <= width < 1200px) {
-  .nh-cols {
-    grid-template-columns: minmax(0, 1fr) 290px;
-    gap: 18px;
-  }
-}
 /* Two sessions in a row leave no gap for a third. */
-@media (700px <= width < 1200px) {
+@media (700px <= width < 1080px) {
   .nh .ne-grid > :nth-child(3) {
     display: none;
   }
 }
-@media (width < 960px) {
+/* Below this width the second column would cut the text of the cards. */
+@media (width < 1360px) {
   .nh-cols {
     display: flex;
     flex-direction: column;
@@ -494,13 +489,13 @@
   color: var(--acct);
   font-weight: 650;
 }
-@media (700px <= width < 1200px) {
+@media (700px <= width < 1080px) {
   .nh .nh-main .ne-grid,
   .app #islands.nh .nh-main .libGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (width < 960px) {
+@media (width < 1360px) {
   .nh-main > .libraryBlock {
     order: 3;
   }
@@ -532,15 +527,6 @@
   .nh-main > .ns {
     margin-inline: 0;
     padding-inline: 0;
-  }
-}
-@media (960px <= width < 1200px) {
-  .app #islands.nh .nh-main .libText small svg,
-  .nh .ne-kind svg {
-    display: none;
-  }
-  .app #islands.nh .nh-main .libText small {
-    padding-right: 24px;
   }
 }
 @media (width < 960px) {
