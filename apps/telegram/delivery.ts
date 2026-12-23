@@ -195,10 +195,7 @@ export function delivery(
                       "club" in reply
                         ? {
                             text: "Вступить в клуб",
-                            url: new URL(
-                              "/join?source=bot",
-                              cabinetAddress(cabinet),
-                            ).href,
+                            url: new URL("/join", cabinetAddress(cabinet)).href,
                           }
                         : {
                             text: "Открыть платформу",

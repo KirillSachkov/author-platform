@@ -122,7 +122,7 @@ await test("the public club link of the bot opens the club page for a newcomer a
     };
     return reply_markup.inline_keyboard[0]?.[0]?.url;
   };
-  assert.equal(await button(), "https://study.example.test/join?source=bot");
+  assert.equal(await button(), "https://study.example.test/join");
   active = true;
   assert.equal(await button(), "https://study.example.test/account");
   assert.equal(await button("group"), null);

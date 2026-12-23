@@ -39,7 +39,7 @@ async function site(
             courses: [],
           })
         : json(res, 401, {});
-    if (path === "/api/v1/commerce/offers")
+    if (path.startsWith("/api/v1/commerce/offers"))
       return json(res, 200, {
         offers: [
           plan(year, 12, false),
@@ -48,7 +48,9 @@ async function site(
             ...plan(course, 1, false),
             parts: [{ kind: "course", id: course, title: "Свет", days: null }],
           },
-        ].map((o) => (methods ? { ...o, methods } : o)),
+        ]
+          .filter((o) => path.endsWith("/offers") || path.endsWith(o.id))
+          .map((o) => (methods ? { ...o, methods } : o)),
         methods: ["tbank"],
         enrollment: { revision: 4, mode, waiting: false },
       });
@@ -86,6 +88,8 @@ await test("choosing a term leads to its checkout and keeps the source through t
     "/account?returnTo=" + encodeURIComponent(checkout),
   );
   assert.equal((await open(query, true)).headers.get("location"), checkout);
+  const page = await (await open(checkout, true)).text();
+  assert.match(page, /data-back href="\/join\?source=first_video"/);
 });
 
 await test("a replaced, foreign or malformed choice never leaves the page of the club", async (t) => {
@@ -110,6 +114,7 @@ await test("closed enrollment offers no payment, the waiting list returns a gues
   const closed = await site(t, { mode: "closed" });
   const page = await (await closed("/join?offer=" + month, true)).text();
   assert.match(page, /Набор закрыт/);
+  assert.doesNotMatch(page, /<p>Доступ открывается/);
   assert.doesNotMatch(page, /name="offer"|Тариф изменился/);
   const waiting = await site(t, { mode: "waitlist" });
   const guest = await (await waiting("/join?source=first_video")).text();

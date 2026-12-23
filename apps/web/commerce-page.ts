@@ -276,12 +276,16 @@ function receiptField(email: string | null, detailed = false) {
   return `<label class="field"><span class="flab" data-receipt-label>${email && !detailed ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email && !detailed ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
 }
 // A member came from the subscription, everyone else from the page of the club.
-const clubBack = (cabinet: Cabinet | null, renewal = false) => ({
+const clubBack = (
+  cabinet: Cabinet | null,
+  source: string | null,
+  renewal = false,
+) => ({
   label: "Клуб",
   route:
     renewal || isMember(cabinet) || cabinet?.club.previous
       ? "/club"
-      : joinRoute,
+      : joinRoute + (source ? "?source=" + encodeURIComponent(source) : ""),
 });
 function offerPage(
   o: Offer,
@@ -303,7 +307,7 @@ function offerPage(
       title: "Клуб",
       cabinet,
       screen: "solo",
-      bars: backBar(clubBack(cabinet).label, clubBack(cabinet).route),
+      bars: backBar("Клуб", clubBack(cabinet, source).route),
       body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${paused}</div>`,
       scripts,
     });
@@ -334,7 +338,7 @@ function offerPage(
     title,
     cabinet,
     back: club
-      ? clubBack(cabinet, !!o.renewalBlocked)
+      ? clubBack(cabinet, source, !!o.renewalBlocked)
       : courses.length === 1 && course
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },

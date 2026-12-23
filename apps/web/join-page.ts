@@ -65,7 +65,7 @@ function joinPage(
       : "";
   const body = `<div class="page jo">
   <header class="jo-top"><a class="logo" href="/">sachkov<span>.dev</span></a><a class="link" href="/account">${cabinet ? "Кабинет" : "Уже в клубе? Войти"}</a></header>
-  <div class="jo-grid"><section class="jo-about"><span class="jo-crown">${icon("crown", 30)}</span><h1>Закрытый клуб</h1><p>Доступ открывается сразу после оплаты</p><ul>${contents.map(([symbol, title, text]) => `<li>${icon(symbol, 20)}<span><b>${title}</b>${text}</span></li>`).join("")}</ul></section>
+  <div class="jo-grid"><section class="jo-about"><span class="jo-crown">${icon("crown", 30)}</span><h1>Закрытый клуб</h1>${closed ? "" : "<p>Доступ открывается сразу после оплаты</p>"}<ul>${contents.map(([symbol, title, text]) => `<li>${icon(symbol, 20)}<span><b>${title}</b>${text}</span></li>`).join("")}</ul></section>
   <section class="jo-buy" aria-label="Вступление">${changed ? '<p class="jo-note" role="status">Тариф изменился. Выбери из действующих.</p>' : ""}${closed || plans(clubTariffs(offers), source, !cabinet) + currentDocument}</section></div></div>`;
   return cabinetPage({
     title: "Закрытый клуб",
