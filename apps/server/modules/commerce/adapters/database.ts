@@ -16,7 +16,10 @@ import {
   renewalSchedule,
 } from "../../../../../packages/contracts/club-agreement.js";
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
-import { lockCurrentAccount } from "../../identity/index.js";
+import {
+  lockCurrentAccount,
+  withSupportContacts,
+} from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer, admitClubCheckout } from "./offer-sale.js";
 import {
@@ -1347,29 +1350,44 @@ export async function issueNext(
     }
   });
 }
-type MailOrder = Order & { email: string };
-export async function mailNext(send: (o: MailOrder) => Promise<void>) {
-  return transaction(async (c) => {
-    const o = (
-      await c.query<MailOrder>(
-        `SELECT o.* FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL AND p.mail_state='pending' AND p.mail_after<=now() ORDER BY p.mail_after LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
-      )
-    ).rows[0];
-    if (!o) return;
-    try {
-      await send(o);
-    } catch {
+const pendingMail = `FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
+  WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL
+  AND p.mail_state='pending' AND p.mail_after<=now()`;
+export async function mailNext(
+  send: (order: { id: string; title: string; email: string }) => Promise<void>,
+) {
+  const candidate = (
+    await db.query<{ id: string; account_id: string }>(
+      `SELECT o.id,o.account_id ${pendingMail} ORDER BY p.mail_after,o.id LIMIT 1`,
+    )
+  ).rows[0];
+  if (!candidate) return;
+  // Recovery and merges lock identity first. Recheck ownership and eligibility
+  // under the same lock, without changing the order's fiscal destination.
+  return withSupportContacts(candidate.account_id, ({ email }) =>
+    transaction(async (c) => {
+      const o = (
+        await c.query<{ id: string; title: string }>(
+          `SELECT o.id,o.title ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+          [candidate.id, candidate.account_id],
+        )
+      ).rows[0];
+      if (!o) return;
+      try {
+        if (email) await send({ ...o, email });
+      } catch {
+        await c.query(
+          "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",
+          [o.id],
+        );
+        return;
+      }
       await c.query(
-        "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",
-        [o.id],
+        "UPDATE commerce_purchases SET mail_state=$2 WHERE order_id=$1",
+        [o.id, email ? "sent" : "skipped"],
       );
-      return;
-    }
-    await c.query(
-      "UPDATE commerce_purchases SET mail_state='sent' WHERE order_id=$1",
-      [o.id],
-    );
-  });
+    }),
+  );
 }
 export async function paymentFacts() {
   return (

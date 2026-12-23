@@ -41,7 +41,7 @@ export async function schedulePurchase(c: PoolClient, a: Purchase) {
   }
   if (club.months !== null && (!recurring || expires))
     await c.query(
-      "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
+      "INSERT INTO commerce_club_reminders(order_id,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING",
       [a.order_id, expires],
     );
 }
@@ -95,7 +95,7 @@ async function refreshReminder(
   expires: string,
 ) {
   await client.query(
-    `UPDATE commerce_club_reminders SET expires_at=$2,sent=false
+    `UPDATE commerce_club_reminders SET expires_at=$2,sent=false,retry_after='-infinity'
     WHERE expires_at<>$2 AND order_id=(SELECT r.order_id FROM commerce_club_reminders r
        JOIN commerce_orders o ON o.id=r.order_id JOIN commerce_purchases p ON p.order_id=r.order_id AND p.revoked_at IS NULL
        WHERE o.account_id=$1 ORDER BY p.paid_at DESC,r.order_id DESC LIMIT 1)`,

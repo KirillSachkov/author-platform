@@ -1,4 +1,7 @@
 import { reconcileAttempt } from "./reconciliation.js";
+import { membershipDate } from "../../../../../packages/contracts/club-agreement.js";
+import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
+import { withSupportContacts } from "../../identity/index.js";
 import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
@@ -286,6 +289,21 @@ export async function dispatchCharge(
     return true;
   });
 }
+
+type ClubAlert = {
+  id: string;
+  account_id: string;
+  kind: "decline" | "expiry";
+  due: Date;
+};
+const alerts = `SELECT parent_attempt AS id,account_id,'decline' AS kind,stopped_at AS due,decline_after AS available
+ FROM commerce_pending_decline_mail WHERE decline_after<=now()
+ UNION ALL
+ SELECT r.order_id,o.account_id,'expiry',r.expires_at,r.retry_after
+ FROM commerce_eligible_club_reminders e JOIN commerce_club_reminders r USING(order_id)
+ JOIN commerce_orders o ON o.id=r.order_id
+ WHERE r.retry_after<=now() AND r.expires_at<=now()+interval '3 days'`;
+
 export async function mailClub(
   send: (email: string, subject: string, text: string) => Promise<unknown>,
 ) {
@@ -304,55 +322,60 @@ export async function mailClub(
         [historical.order_id, expires],
       );
     }
-    const failure = (
-      await c.query<{
-        parent_attempt: string;
-        account_id: string;
-        email: string;
-      }>(`SELECT s.parent_attempt,o.email,o.account_id FROM commerce_pending_decline_mail s
-      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
-      ORDER BY stopped_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
-    ).rows[0];
-    if (failure) {
-      if (!(await tryLockClub(c, failure.account_id))) return;
-      if (!(await clubRights(failure.account_id, c)).lifetime)
-        await send(
-          failure.email,
-          "Банк отклонил оплату клуба",
-          "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
-        );
-      await c.query(
-        "UPDATE commerce_club_consents SET declined_notified=true WHERE parent_attempt=$1",
-        [failure.parent_attempt],
-      );
-      return;
-    }
-    const reminder = (
-      await c.query<{
-        order_id: string;
-        email: string;
-        expires_at: Date;
-        account_id: string;
-      }>(`SELECT r.order_id,r.expires_at,o.email,o.account_id FROM commerce_eligible_club_reminders r
-      JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at<=now()+interval '3 days'
-      ORDER BY expires_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
-    ).rows[0];
-    if (reminder) {
-      if (!(await tryLockClub(c, reminder.account_id))) return;
-      if (!(await clubRights(reminder.account_id, c)).lifetime)
-        await send(
-          reminder.email,
-          "Скоро заканчивается доступ в клуб",
-          "Клуб оплачен до " +
-            reminder.expires_at.toLocaleDateString("ru-RU", {
-              timeZone: "UTC",
-            }) +
-            ". Следующий период можно оплатить в кабинете.",
-        );
-      await c.query(
-        "UPDATE commerce_club_reminders SET sent=true WHERE order_id=$1",
-        [reminder.order_id],
-      );
-    }
   });
+  const candidate = (
+    await db.query<ClubAlert>(`${alerts} ORDER BY available,due,id LIMIT 1`)
+  ).rows[0];
+  if (!candidate) return;
+  const { account_id: account, id, kind } = candidate;
+  // Recovery, a new payment or a concurrent worker may have changed both
+  // eligibility and recipient since selection. Lock identity before membership.
+  await withSupportContacts(account, (contacts) =>
+    transaction(async (c) => {
+      if (!(await tryLockClub(c, account))) return;
+      const alert = (
+        await c.query<ClubAlert>(
+          `SELECT * FROM (${alerts}) queue WHERE id=$1 AND account_id=$2 AND kind=$3`,
+          [id, account, kind],
+        )
+      ).rows[0];
+      if (!alert) return;
+      const [subject, text]: [string, string] =
+        kind === "decline"
+          ? [
+              "Банк отклонил оплату клуба",
+              "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
+            ]
+          : [
+              "Скоро заканчивается доступ в клуб",
+              `Клуб оплачен до ${membershipDate(alert.due.toISOString())} (мск). Следующий период можно оплатить в кабинете.`,
+            ];
+      let retry = false;
+      if (!(await clubRights(account, c)).lifetime) {
+        if (contacts.email) {
+          try {
+            await send(contacts.email, subject, text);
+          } catch {
+            retry = true;
+          }
+        } else if (contacts.telegram) {
+          // A lost response can mean Telegram already delivered this notice.
+          retry =
+            (await sendSupportTelegram(
+              randomUUID(),
+              contacts.telegram,
+              subject + "\n" + text,
+            )) === "rejected";
+        } else retry = true;
+      }
+      await c.query(
+        kind === "decline"
+          ? `UPDATE commerce_club_consents SET declined_notified=NOT $2,
+          decline_after=CASE WHEN $2 THEN clock_timestamp()+interval '5 minutes' ELSE decline_after END WHERE parent_attempt=$1`
+          : `UPDATE commerce_club_reminders SET sent=NOT $2,
+          retry_after=CASE WHEN $2 THEN clock_timestamp()+interval '5 minutes' ELSE retry_after END WHERE order_id=$1`,
+        [id, retry],
+      );
+    }),
+  );
 }
