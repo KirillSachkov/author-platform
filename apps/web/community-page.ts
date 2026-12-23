@@ -185,7 +185,8 @@ export async function serveCommunity(
       },
       ...(body === undefined ? {} : { method: "POST", body }),
       redirect: "error",
-      signal: AbortSignal.timeout(body === undefined ? 10000 : 30000),
+      // The server asks Telegram for each community and reports a silent one itself.
+      signal: AbortSignal.timeout(30000),
     },
   );
   res.setHeader(

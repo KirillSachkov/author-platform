@@ -90,7 +90,10 @@ import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import { formerLessonFor } from "./modules/transfer/index.js";
 function unavailable(res: ServerResponse) {
   if (res.headersSent) res.destroy();
-  else res.writeHead(503).end();
+  else
+    res
+      .writeHead(503, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ error: "unavailable" }));
 }
 const serve: RequestListener = (req, res) => {
   if (req.method === "GET" && req.url?.startsWith(formerLessonPath)) {
@@ -200,13 +203,7 @@ const serve: RequestListener = (req, res) => {
                     ? delegation
                     : req.url === localRolePath
                       ? localRole
-                      : identity)(req, res).catch(() => {
-      if (res.headersSent) res.destroy();
-      else
-        res
-          .writeHead(503, { "Content-Type": "application/json" })
-          .end(JSON.stringify({ error: "unavailable" }));
-    });
+                      : identity)(req, res).catch(() => unavailable(res));
     return;
   }
   if (

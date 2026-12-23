@@ -10,7 +10,7 @@ const sources = readdirSync(modules, { recursive: true, encoding: "utf8" })
   .filter((path) => path.endsWith(".ts"))
   .map((path) => ({ path, text: readFileSync(join(modules, path), "utf8") }));
 
-await test("the pools of one process fit into PostgreSQL together", () => {
+await test("the pools of the API fit into PostgreSQL together", () => {
   let total = 0;
   for (const { path, text } of sources) {
     const pools = text.match(/new Pool\(/g)?.length ?? 0;
@@ -23,7 +23,7 @@ await test("the pools of one process fit into PostgreSQL together", () => {
     for (const [, max] of sized) total += Number(max);
   }
   // PostgreSQL accepts 100. The worker, a backup and the operator need the rest.
-  assert.ok(total > 0 && total <= 82, `${total} connections`);
+  assert.ok(total > 0 && total <= 88, `${total} connections`);
 });
 
 await test("a request waits for a connection for a limited time", () => {

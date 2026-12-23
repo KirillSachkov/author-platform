@@ -360,23 +360,23 @@ export async function attachmentSizes(row: Draft) {
 export async function publicationAsset(
   row: Draft,
   key: string,
-  known: string | null = null,
+  ifNoneMatch: string | null = null,
 ) {
   return serveAsset(
     row.id,
     key,
     row.blocks.map((block) => block.body),
-    known,
+    ifNoneMatch,
   );
 }
 export async function editionAsset(
   id: string,
   generation: number,
   key: string,
-  known: string | null,
+  ifNoneMatch: string | null,
 ) {
   const row = await publishedAttachments(id, generation);
-  return row && publicationAsset(row, key, known);
+  return row && publicationAsset(row, key, ifNoneMatch);
 }
 // The caller has checked the rights of this request. A stored object never changes
 // under its key, so a picture the browser already holds is confirmed, not sent again.
@@ -384,7 +384,7 @@ async function serveAsset(
   material: string,
   key: string,
   bodies: BlockBody[],
-  known: string | null = null,
+  ifNoneMatch: string | null = null,
 ) {
   const references = bodies.filter(
     (body) =>
@@ -396,14 +396,14 @@ async function serveAsset(
   const object = await openObject(material, key);
   const mime = references.some((body) => body.kind === "image") && object.type;
   const tag = `"${key}"`;
-  const kept = mime
+  const cacheHeaders = mime
     ? { "Cache-Control": "private, no-cache", ETag: tag }
     : { "Cache-Control": "private, no-store" };
-  if (mime && known === tag)
-    return new Response(null, { status: 304, headers: kept });
+  if (mime && ifNoneMatch === tag)
+    return new Response(null, { status: 304, headers: cacheHeaders });
   return new Response(object.stream(), {
     headers: {
-      ...kept,
+      ...cacheHeaders,
       "Content-Length": String(object.size),
       "Content-Type": mime || "application/octet-stream",
       "Content-Disposition":

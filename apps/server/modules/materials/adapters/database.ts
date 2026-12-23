@@ -204,13 +204,14 @@ const attachments = keptByGeneration<Draft>(async (ids, query) => {
 });
 // The files and pictures of one edition, without the text around them.
 export async function publishedAttachments(id: string, generation: number) {
+  const found = await attachments([{ id, generation }], pooled);
+  // Checked after the reading: files of an edition released meanwhile are not handed
+  // out under the rights decided for this one.
   const { rowCount } = await database.query(
     "SELECT FROM materials_publications WHERE id=$1 AND generation=$2",
     [id, generation],
   );
-  return rowCount
-    ? (await attachments([{ id, generation }], pooled)).get(id)
-    : undefined;
+  return rowCount ? found.get(id) : undefined;
 }
 
 const markdown = new MarkdownIt();

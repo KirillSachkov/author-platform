@@ -2,7 +2,10 @@ import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { createHash } from "node:crypto";
-const db = guarded(new Pool(poolSettings(4)));
+// An observation holds its connection while Telegram answers, up to twelve seconds.
+const db = guarded(
+  new Pool({ ...poolSettings(5), connectionTimeoutMillis: 15000 }),
+);
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
 export interface Admission {
   account: string;
