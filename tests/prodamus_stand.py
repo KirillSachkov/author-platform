@@ -73,8 +73,13 @@ def verify():
         assert run(buyer=other,close=held).endswith("closed")
         workers()
         renewal_id=wait(renewal)
-        events=output("docker","exec",container,"cat","/tmp/renewal-"+renewal_id+".jsonl")
-        assert sum(json.loads(line)["action"]=="charge" for line in events.splitlines())==1
+        def charges():
+            events=output("docker","exec",container,"sh","-c",'if test -f "$1"; then cat "$1"; fi',
+                          "read-log","/tmp/renewal-"+renewal_id+".jsonl")
+            return [json.loads(line)["amount"] for line in events.splitlines() if json.loads(line)["action"]=="charge"]
+        assert wait(charges)==[31000]
+        workers()
+        assert charges()==[31000]
         assert sql("""SELECT count(*) FROM commerce_payments m JOIN commerce_attempts a
                    ON a.id=m.attempt_id WHERE a.order_id IN (:'o',:'c') AND m.connection='prodamus'""",
                    o=sale["order"], c=club["order"]) == "2"

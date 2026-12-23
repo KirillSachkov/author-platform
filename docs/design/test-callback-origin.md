@@ -4,12 +4,13 @@
 
 ## Маршруты для подключения обработчиков
 
-Это контракт тестового входа для будущих обработчиков [#19](https://github.com/KirillSachkov/author-platform/issues/19) и [#20](https://github.com/KirillSachkov/author-platform/issues/20). Прокси принимает только три точных маршрута `POST` без параметров запроса и передаёт тело, `Content-Type` и `Authorization` локальному обработчику. Проверка подлинности проходит в обработчике.
+Это контракт тестового входа для будущих обработчиков [#19](https://github.com/KirillSachkov/author-platform/issues/19) и [#20](https://github.com/KirillSachkov/author-platform/issues/20). Прокси принимает только четыре точных маршрута `POST` без параметров запроса и передаёт тело, `Content-Type` и `Authorization` локальному обработчику. Проверка подлинности проходит в обработчике.
 
 | Маршрут | Что проверяет обработчик |
 | --- | --- |
 | `POST /integrations/kinescope/v1/webhook` | Отдельные реквизиты HTTP Basic, затем статус ролика через API провайдера. Событие `media.update.status` запускает сверку. [События Kinescope](https://docs.kinescope.com/api/integrations/#webhooks) |
 | `POST /integrations/kinescope/v1/authorize` | Отдельные реквизиты HTTP Basic, подписанный токен плеера, ID ролика и текущее право просмотра. Настройка `strict: true` разрешает лицензию только при HTTP 200. [Колбэк Kinescope](https://docs.kinescope.com/developer-guides/authorization-backend/) |
+| `POST /integrations/payments/prodamus` | Заголовок `Sign` передаётся только для этого маршрута. Обработчик проверяет подпись, заказ, магазин, сумму, валюту и статус. [Порядок сверки](prodamus.md). |
 | `POST /billing/tbank/notification` | Подпись `Token` в JSON с паролем тестового терминала, совпадение терминала, попытки и суммы. После сохранения обработанного уведомления возвращает HTTP 200 с телом `OK`. [Уведомления Т‑Банка](https://developer.tbank.ru/eacq/intro/developer/notification/) |
 
 ## Исполнимая проверка

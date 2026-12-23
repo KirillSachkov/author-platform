@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEBHOOK = "/integrations/kinescope/v1/webhook"
 DRM = "/integrations/kinescope/v1/authorize"
 BANK = "/billing/tbank/notification"
+PAYFORM = "/integrations/payments/prodamus"
 VIDEO = "29ae3041-e726-47b6-b721-9408614a54bc"
 WEBHOOK_BODY = {"event": "media.update.status", "data": {"id": VIDEO, "status": "done"}}
 DRM_BODY = {"type": "vod", "id": VIDEO, "token": "synthetic-playback"}
@@ -52,6 +53,12 @@ class SyntheticCallbacks(BaseHTTPRequestHandler):
     timeout = 5
 
     def do_POST(self):
+        if self.path == PAYFORM:
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            valid = (self.headers.get("Sign") == "synthetic" and self.headers.get_content_type() ==
+                     "application/x-www-form-urlencoded" and body == b"sum=100.00")
+            self.reply(200 if valid else 400)
+            return
         try:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         except ValueError:
@@ -195,6 +202,9 @@ def verify(send, url):
     assert check("POST", DRM, DRM_BODY, webhook_headers)[0] == 401
     assert check("POST", DRM, {**DRM_BODY, "token": ""}, drm_headers)[0] == 403
     assert authorized_bank_callback(send, url) == (200, b"OK")
+    for headers, status in [({"Sign":"synthetic"},200),({},400)]:
+        assert send(Request(url+PAYFORM, data=b"sum=100.00",headers={
+            "Content-Type":"application/x-www-form-urlencoded",**headers}))[0]==status
     assert check("POST", BANK, BANK_BODY)[0] == 400
     assert check("POST", BANK, {**BANK_BODY, "Token": "0" * 64})[0] == 400
     assert check("POST", BANK, {**BANK_BODY, "Amount": 600, "Token": BANK_TOKEN})[0] == 400
@@ -206,7 +216,7 @@ def verify(send, url):
     ]
     for path in paths:
         assert check("POST", path, WEBHOOK_BODY, webhook_headers)[0] == 404, path
-    for path in (WEBHOOK, DRM, BANK, "/account", "/author/verification", "/health", "/api/v1/stand"):
+    for path in (WEBHOOK, DRM, BANK, PAYFORM, "/account", "/author/verification", "/health", "/api/v1/stand"):
         assert check("GET", path)[0] == 404, path
 
 
