@@ -10,8 +10,8 @@ Start with the [product brief](docs/product/brief.md). The [release specificatio
 
 Для владельца доступны [сценарии проверки функций](docs/design/feature-checks.md) и [порядок работы с локальным стендом](docs/design/local-stand.md).
 
-## Agent Kit
+## Shared skills
 
-Skills for development, planning and delivery are copies from [Agent Kit](https://github.com/KirillSachkov/agent-kit) in `.agents/skills`, shared by Codex and Claude Code. Each folder carries its license. Leave the copies unchanged and change a procedure in Agent Kit. Project instructions are in [AGENTS.md](AGENTS.md).
+Skills for development, planning and delivery are installed by the Home library in `.agents/skills`, shared by Codex and Claude Code. Each folder carries its license. Leave the copies unchanged and update them through the library from Matt Pocock or the maintained Home procedures. Project instructions are in [AGENTS.md](AGENTS.md).
 
 Запусти `./stand up` из чистой рабочей копии на Linux или macOS с Git, Python 3.11+ и Docker Compose. Команда вернёт адрес. `./stand status` показывает владельца и ревизию. При разработке используй Node из `.node-version`, затем `npm ci && npm run check`. Сквозную проверку приложения запускает `python3 tests/stand-smoke.py`.
