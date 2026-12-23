@@ -21,6 +21,7 @@ import {
   withSupportContacts,
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
+import { earlierClub, queueWelcome } from "./welcome-queue.js";
 import {
   sellingOffer,
   sellingOrder,
@@ -48,7 +49,9 @@ import {
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import type { ClubTermView } from "../welcome.js";
 import {
+  clubRights,
   clubTerm,
   offerRights,
   grantPurchase,
@@ -1433,6 +1436,7 @@ async function issuePurchase(
       sale.account_id,
     ]);
     await schedulePurchase(c, sale);
+    await queueWelcome(c, sale.order_id);
   }
 }
 export async function issueNext(checkCourses: CheckCourses) {
@@ -1470,7 +1474,12 @@ const pendingMail = `FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.
   WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL
   AND p.mail_state='pending' AND p.mail_after<=now()`;
 export async function mailNext(
-  send: (order: { id: string; title: string; email: string }) => Promise<void>,
+  send: (order: {
+    id: string;
+    title: string;
+    email: string;
+    club: { renewed: boolean; term: ClubTermView } | null;
+  }) => Promise<void>,
 ) {
   const candidate = (
     await db.query<{ id: string; account_id: string }>(
@@ -1483,14 +1492,30 @@ export async function mailNext(
   return withSupportContacts(candidate.account_id, ({ email }) =>
     transaction(async (c) => {
       const o = (
-        await c.query<{ id: string; title: string }>(
-          `SELECT o.id,o.title ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+        await c.query<{
+          id: string;
+          title: string;
+          club: boolean;
+          renewed: boolean;
+        }>(
+          `SELECT o.id,o.title,o.parts @> '[{"kind":"club"}]'::jsonb AS club,${earlierClub} AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
           [candidate.id, candidate.account_id],
         )
       ).rows[0];
       if (!o) return;
       try {
-        if (email) await send({ ...o, email });
+        if (email)
+          await send({
+            id: o.id,
+            title: o.title,
+            email,
+            club: o.club
+              ? {
+                  renewed: o.renewed,
+                  term: await clubRights(candidate.account_id, c),
+                }
+              : null,
+          });
       } catch {
         await c.query(
           "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",

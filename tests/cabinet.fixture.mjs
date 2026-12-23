@@ -157,6 +157,29 @@ export async function open(t, options = {}) {
     });
   return { web, page, touch, state };
 }
+// Two ways to pay for a month, then the longer terms. The catalogue keeps no order.
+export const clubOffers = [
+  [12, 1490000, false],
+  [1, 199000, false],
+  [6, 899000, false],
+  [1, 149000, true],
+].map(([months, amount, recurring], i) => ({
+  id: id(700 + i),
+  title: "Клуб",
+  amount,
+  currency: "RUB",
+  parts: [{ kind: "club", id: "00000000-0000-4000-8000-000000000040", title: "Клуб", days: null, months, recurring,
+    ...(recurring ? { discount: { regularAmount: 199000, periods: 1 } } : {}) }],
+  methods: recurring ? ["tbank"] : ["tbank", "prodamus"],
+}));
+export const clubCommunity = {
+  linked: true,
+  introduction: { text: "Расскажи в обсуждении, над чем работаешь." },
+  rows: [
+    { id: id(730), title: "Новости клуба", kind: "channel", state: "member" },
+    { id: id(731), title: "Обсуждение", kind: "group", state: "outside" },
+  ],
+};
 // A learner's course: a lesson outside modules, two modules and long titles.
 export const learner = id(30);
 export const lessonTitles = [
@@ -167,7 +190,7 @@ export const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+export async function openCourse(t, { funnel = false, localRoles = false, authorChat, tariffs = false, clubOrder, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -279,6 +302,10 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
         email: "learner@example.test",
         role: "buyer",
       });
+    if (tariffs && url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: clubOffers, methods: ["tbank"], enrollment: { revision: 1, mode: "open", waiting: false } });
+    if (clubOrder && url === "/api/v1/commerce/orders")
+      return json(res, 200, [{ ...clubOffers[1], id: id(720), offer: clubOffers[1].id, paid: true, issued: true, payments: 1, state: "issued", ...clubOrder }]);
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
     if (url === "/api/v1/courses/library") {

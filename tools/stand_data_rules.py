@@ -110,6 +110,7 @@ KEPT = {
     "commerce_club_renewals": {"stage": KEEP},
     "commerce_club_sales": {"author_id": KEEP},
     "commerce_club_waitlist": {"account_id": KEEP},
+    "commerce_club_welcomes": {"state": Sql("CASE WHEN state='pending' THEN 'skipped' ELSE state END")},
     "commerce_course_sales": {},
     "commerce_grant_batches": {"digest": Sql("'copy'"), "actor": KEEP, "reason": Sql("'Причина скрыта в копии'"),
                                "issued": KEEP},

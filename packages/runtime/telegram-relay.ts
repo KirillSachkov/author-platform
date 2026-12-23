@@ -45,11 +45,18 @@ export async function sendSupportTelegram(
   chat: string,
   text: string,
   student?: string,
+  buttons: { label: string; url: string }[] = [],
 ) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret) return "rejected";
   const { outcome } = await relayDelivery(
-    { id, chat, text, ...(student ? { student } : {}) },
+    {
+      id,
+      chat,
+      text,
+      ...(student ? { student } : {}),
+      ...(buttons.length ? { buttons } : {}),
+    },
     secret,
   );
   return outcome;

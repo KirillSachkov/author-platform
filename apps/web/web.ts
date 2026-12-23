@@ -29,6 +29,7 @@ import { supportPath } from "../../packages/contracts/support.js";
 import { serveCommunity } from "./community-page.js";
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
+import { joinRoute, serveJoin } from "./join-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
   webhookPath,
@@ -167,6 +168,7 @@ const assets = new Map([
       "sessions.css",
       "home.css",
       "material.css",
+      "join.css",
     ),
   ],
   [
@@ -332,6 +334,12 @@ const serve: RequestListener = (req, res) => {
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.method === "GET" && req.url?.split("?")[0] === joinRoute) {
+    serveJoin(req, res).catch(() =>
+      res.writeHead(503).end("Страница клуба временно недоступна"),
+    );
     return;
   }
   if (isWorkshop(req.url)) {

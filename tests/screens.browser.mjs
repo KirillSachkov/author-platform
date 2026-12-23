@@ -4,7 +4,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { course, guide, id, learner, need, open, openCourse } from "./cabinet.fixture.mjs";
+import { clubCommunity, course, guide, id, learner, need, open, openCourse } from "./cabinet.fixture.mjs";
 
 const pixelmatch = need("pixelmatch").default ?? need("pixelmatch");
 const { PNG } = need("pngjs");
@@ -27,6 +27,8 @@ const lives = [1, 2].map((n) => ({
 const reader = (path, options = {}) => ({ path, options });
 const screens = {
   "главная": reader("/"),
+  "вступление в клуб": reader("/join", { tariffs: true }),
+  "клуб оплачен": reader(`/orders/${id(720)}?return=payment`, { membership: true, clubOrder: {}, community: clubCommunity }),
   "главная клуба": reader("/", { membership: true }),
   "курсы": reader("/courses"),
   "программа": reader(`/courses/${learner}?published=1`),

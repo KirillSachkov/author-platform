@@ -125,3 +125,8 @@ export function transferChat(raw: unknown) {
   const incoming = privateTrigger(raw);
   return incoming?.text === "/start " + transferStart ? incoming.chat : null;
 }
+// The public link t.me/<bot>?start=club. It carries no right and no account.
+export function clubChat(raw: unknown) {
+  const incoming = privateTrigger(raw);
+  return incoming?.text === "/start club" ? incoming.chat : null;
+}

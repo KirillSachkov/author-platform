@@ -329,6 +329,7 @@ import {
   supportContacts as readContacts,
   withSupportContacts as withContacts,
   withOwnerRecipient as withOwner,
+  linkedAccounts as readLinkedAccounts,
 } from "./adapters/database.js";
 export function supportContacts(account: string) {
   return readContacts(account);
@@ -338,6 +339,9 @@ export function withSupportContacts<T>(
   run: (contacts: Awaited<ReturnType<typeof readContacts>>) => Promise<T>,
 ) {
   return withContacts(account, run);
+}
+export function linkedAccounts(accounts: string[]) {
+  return readLinkedAccounts(accounts);
 }
 export function withOwnerRecipient(
   run: (recipient: string | undefined) => Promise<string>,

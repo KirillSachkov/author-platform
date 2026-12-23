@@ -29,8 +29,8 @@ def purchase_recipient(author, checks):
         """const {processPurchases}=await import('./dist/apps/server/purchases.js');
            await processPurchases()""",
     )
-    assert "Покупка доступна" in mails(updated), "Письмо не пришло на актуальный адрес"
-    assert "Покупка доступна" not in mails(old) and not mails(receipt)
+    assert "Ты в клубе" in mails(updated), "Письмо не пришло на актуальный адрес"
+    assert "Ты в клубе" not in mails(old) and not mails(receipt)
     assert sql("SELECT receipt_contact FROM commerce_orders WHERE id=:'id'", id=order) == receipt
     checks.append("Почта обновлена.")
 

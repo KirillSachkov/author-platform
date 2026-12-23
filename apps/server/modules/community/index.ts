@@ -381,6 +381,60 @@ export async function handleCommunity(request: Request) {
   });
 }
 
+const welcomeInviteSeconds = 7 * 24 * 3600;
+// Personal invitations for a message from the bot. They live longer than the ones
+// opened on the site: approval checks the person and the current right again.
+export async function clubInvitations(account: string) {
+  const person = await confirmedTelegram(account);
+  if (!person) return null;
+  const config = settings();
+  const rights = await communityRights(account);
+  const targets = config.targets.filter(
+    (t) => t.scope === "club" && rights.has(t.id),
+  );
+  let complete = true;
+  const chats = [];
+  for (const { id, chat, title, kind } of targets) {
+    const expires = Math.floor(
+      Math.min(
+        Date.now() / 1000 + welcomeInviteSeconds,
+        rights.get(id) ?? Infinity,
+      ),
+    );
+    let invite: string | undefined;
+    try {
+      const result = await checkMembership(account, id, {
+        action: "invite",
+        chat,
+        person,
+        expires,
+      });
+      if (result.state === "unavailable") complete = false;
+      if (result.invite) {
+        await saveInvitation(
+          result.invite,
+          bot(),
+          chat,
+          person,
+          account,
+          id,
+          expires,
+        );
+        invite = result.invite;
+      }
+    } catch {
+      complete = false;
+    }
+    chats.push({ title, kind, invite });
+  }
+  return {
+    person,
+    chats,
+    complete,
+    introduction: config.introductions.club?.text,
+  };
+}
+
 async function reconcileAdmission(
   admission: Admission,
   configured: ReturnType<typeof settings>["targets"],

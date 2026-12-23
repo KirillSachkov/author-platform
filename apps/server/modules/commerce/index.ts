@@ -62,6 +62,8 @@ import {
 import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
+import { greetNext } from "./adapters/welcome.js";
+import { clubLetter } from "./welcome.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -132,7 +134,13 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
       if (await refundedState(payment)) await confirmRefund(payment);
       else await submitRefund(payment);
     })(),
+    greetNext(),
     db.mailNext(async (o) => {
+      if (o.club) {
+        const letter = clubLetter(o.id, o.club.renewed, o.club.term);
+        await sendTransactionalMail(o.email, letter.subject, letter.text);
+        return;
+      }
       const url = new URL(
         "/orders/" + o.id,
         process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,
