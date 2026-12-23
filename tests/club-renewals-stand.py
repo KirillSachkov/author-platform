@@ -473,7 +473,7 @@ try:
     output(*exec_api,"touch","/tmp/stale-"+raced)
     sql("UPDATE commerce_club_renewals SET prepare_after=now()+interval '1 hour' WHERE attempt_id=:'a'",a=raced)
     def delayed_lookup():
-        output(*exec_api,"node","--input-type=module","-e","const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases()")
+        output(*exec_api,"node","--input-type=module","-e","const {processPurchases}=await import('./dist/apps/server/purchases.js');await processPurchases()")
     with ThreadPoolExecutor(1) as pool:
         lookup=pool.submit(delayed_lookup)
         wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+raced))

@@ -115,13 +115,13 @@ export async function processRenewal() {
 export function processRenewalNotice() {
   return remindBeforeCharge();
 }
-export async function processPurchases() {
+export async function processPurchases(checkCourses: db.CheckCourses) {
   await Promise.allSettled([
     processSupportMessage(),
     processRenewal(),
     processRenewalNotice(),
     subscriptions.mailClub(sendTransactionalMail),
-    db.issueNext(grantPurchase),
+    db.issueNext(grantPurchase, checkCourses),
     db.markUnavailableReceipts(),
     (async () => {
       const payment = await db.nextRefundRecheck();

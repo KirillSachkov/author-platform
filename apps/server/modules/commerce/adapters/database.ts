@@ -419,6 +419,28 @@ export type CheckCourses = (
   ids: string[],
 ) => Promise<boolean>;
 
+// Keep a paid order pending if a course or group disappears while the buyer
+// is at the bank. Pricing and enrollment rules only apply before the sale.
+async function deliverableCourses(
+  client: PoolClient,
+  order: Order,
+  checkCourses: CheckCourses,
+) {
+  const communities = order.parts
+    .filter((p) => p.kind === "community")
+    .map((p) => p.id);
+  if (!order.parts.length || !communitiesConfigured(communities)) return null;
+  const courses = order.parts
+    .filter((p) => p.kind === "course")
+    .map((p) => p.id.toLowerCase());
+  if (
+    courses.length &&
+    !(await checkCourses(client.query.bind(client), courses))
+  )
+    return null;
+  return courses;
+}
+
 // Re-evaluate the exact order snapshot both when reserving an attempt and
 // under the same locks as the bank request. A bundle must be deliverable in full.
 async function checkoutAccess(
@@ -427,17 +449,9 @@ async function checkoutAccess(
   lifetimePurchase: boolean,
   checkCourses: CheckCourses,
 ) {
-  const communities = order.parts
-    .filter((p) => p.kind === "community")
-    .map((p) => p.id);
-  if (!order.parts.length || !communitiesConfigured(communities))
-    return "closed";
-  const courses = order.parts
-    .filter((part) => part.kind === "course")
-    .map((part) => part.id.toLowerCase());
+  const courses = await deliverableCourses(client, order, checkCourses);
+  if (!courses) return "closed";
   if (!courses.length) return "pay";
-  if (!(await checkCourses(client.query.bind(client), courses)))
-    return "closed";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
@@ -1361,14 +1375,22 @@ export async function issueNext(
     parts: Part[],
     transaction: PoolClient,
   ) => Promise<void>,
+  checkCourses: CheckCourses,
 ) {
   return transaction(async (c) => {
     const o = (
       await c.query<Order & { paid_at: string }>(
-        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL AND jsonb_array_length(o.parts)>0 ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL AND p.issue_after<=now() ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
       )
     ).rows[0];
     if (o) {
+      if (!(await deliverableCourses(c, o, checkCourses))) {
+        await c.query(
+          "UPDATE commerce_purchases SET issue_after=clock_timestamp()+interval '1 minute' WHERE order_id=$1",
+          [o.id],
+        );
+        return;
+      }
       await grant(o.id, o.account_id, o.paid_at, o.parts, c);
       await c.query(
         "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",

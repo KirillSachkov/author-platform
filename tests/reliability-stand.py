@@ -52,7 +52,7 @@ output(
     "node",
     "--input-type=module",
     "-e",
-    "const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases();process.exit(0)",
+    "const {processPurchases}=await import('./dist/apps/server/purchases.js');await processPurchases();process.exit(0)",
 )
 assert (
     sql(

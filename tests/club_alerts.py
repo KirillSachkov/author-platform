@@ -26,7 +26,7 @@ def purchase_recipient(author, checks):
     )
     output(
         "docker", "exec", container, "node", "--input-type=module", "-e",
-        """const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');
+        """const {processPurchases}=await import('./dist/apps/server/purchases.js');
            await processPurchases()""",
     )
     assert "Покупка доступна" in mails(updated), "Письмо не пришло на актуальный адрес"

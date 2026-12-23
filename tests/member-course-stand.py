@@ -74,7 +74,7 @@ def confirm(url, order):
         with urlopen(Request(web+"/integrations/payments/test",data=body,headers={"X-Payment-Signature":signature,"Content-Type":"application/json"})) as response:
             assert response.read()==b"OK"
     if os.getenv("TEST_LIGHT_STAND")=="1":
-        node("import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()")
+        node("import {processPurchases} from './dist/apps/server/purchases.js'; await processPurchases()")
     wait(lambda:any(o["id"]==order and o["issued"] and o["payments"]==1 for o in expect(200,"commerce/orders",session=member)[1]))
 
 try:

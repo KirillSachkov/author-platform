@@ -304,7 +304,7 @@ try:
         "node",
         "--input-type=module",
         "-e",
-        "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();",
+        "import { processPurchases } from './dist/apps/server/purchases.js'; await processPurchases();",
     )
     browser("wait", "--url", web + "/courses/" + course_id + "?published=1")
     browser("wait", "--text", "Как устроен курс")
@@ -340,7 +340,7 @@ try:
         "node",
         "--input-type=module",
         "-e",
-        "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();",
+        "import { processPurchases } from './dist/apps/server/purchases.js'; await processPurchases();",
     )
     _, letter = wait(lambda: buyer_message("Покупка доступна"))
     order_url = re.search(r"https?://[^\s]+", letter).group()

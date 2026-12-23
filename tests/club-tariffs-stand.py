@@ -147,7 +147,7 @@ def checkout(buyer, tariff, next_amount, alternative=None):
 
 
 def workers():
-    script = """const {processPurchases} = await import('./dist/apps/server/modules/commerce/index.js');
+    script = """const {processPurchases} = await import('./dist/apps/server/purchases.js');
       await Promise.all([processPurchases(),processPurchases()]);
       await processPurchases();"""
     output("docker", "exec", container, "node", "--input-type=module", "-e", script)

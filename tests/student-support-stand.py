@@ -80,7 +80,7 @@ try:
       }
       return original(url,options);
     };
-    const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');
+    const {processPurchases}=await import('./dist/apps/server/purchases.js');
     await processPurchases();
     console.log(JSON.stringify(messages));"""
     msg,=json.loads(run_node(telegram_script))

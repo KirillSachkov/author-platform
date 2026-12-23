@@ -39,7 +39,15 @@ def check_delivery(owner, buyer):
     sql("UPDATE commerce_orders SET parts='[]' WHERE id=:'o'", o=order)
     process_purchases()
     assert sql("SELECT issued FROM commerce_purchases WHERE order_id=:'o'", o=order) == "f"
-    sql("""UPDATE commerce_orders o SET parts=f.parts FROM commerce_offers f
+    sql("""UPDATE commerce_orders SET parts=jsonb_set(
+      (SELECT f.parts FROM commerce_offers f WHERE f.id=commerce_orders.offer_id),
+      '{0,id}', to_jsonb(gen_random_uuid())) WHERE id=:'o';
+      UPDATE commerce_purchases SET issue_after='epoch' WHERE order_id=:'o'""",o=order)
+    process_purchases()
+    assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t"
+    assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o'",o=order)=="0"
+    sql("""UPDATE commerce_purchases SET issue_after='epoch' WHERE order_id=:'o';
+           UPDATE commerce_orders o SET parts=f.parts FROM commerce_offers f
            WHERE o.id=:'o' AND f.id=o.offer_id""", o=order)
     process_purchases()
     assert sql("SELECT issued FROM commerce_purchases WHERE order_id=:'o'", o=order) == "t"
