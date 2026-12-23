@@ -86,7 +86,12 @@ def replay_monthly_renewal(period):
            WHERE s.parent_attempt=r.parent_attempt AND r.attempt_id=:'child'""", child=period["child"])
     script = """const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
                 await processRenewal(); await processRenewal(); process.exit(0)"""
-    output("docker", "exec", "--env-file", profile, container, "node", "--input-type=module", "-e", script)
+    # Compose removes the outer quotes from the synthetic JSON. docker exec
+    # reads env files literally, so supply this setting in its decoded form.
+    values = dict(line.split("=", 1) for line in profile.read_text().splitlines())
+    groups = json.loads(values["COMMUNITY_SETTINGS"].strip("'"))
+    output("docker", "exec", "--env-file", profile, "--env", "COMMUNITY_SETTINGS=" + json.dumps(groups),
+           container, "node", "--input-type=module", "-e", script)
     assert bank_calls() == [], "Банк получил повторный Init или Charge"
     assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'id'", id=period["parent"]) == "1"
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'id'", id=period["child"]) == "1"
