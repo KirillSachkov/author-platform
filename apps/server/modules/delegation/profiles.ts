@@ -5,6 +5,7 @@ import {
 } from "../../../../packages/contracts/author-connections.js";
 import { installationId } from "../../../../packages/contracts/delegation.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
+import { whileSignedIn } from "../identity/index.js";
 import {
   readFingerprint,
   historyFor,
@@ -58,14 +59,22 @@ export async function profiles(request: Request, accountId: string) {
         { error: "different_installation" },
         { status: 409 },
       );
+    const registered =
+      input.action === "register" &&
+      (await whileSignedIn(request.headers, (query) =>
+        registerProfile(
+          query,
+          accountId,
+          endpoint,
+          input.fingerprint,
+          input.grants,
+        ),
+      ));
+    if (registered === null)
+      return Response.json({ error: "sign_in_required" }, { status: 401 });
     const applied =
       input.action === "register"
-        ? await registerProfile(
-            accountId,
-            endpoint,
-            input.fingerprint,
-            input.grants,
-          )
+        ? registered && registered.result
         : await revokeProfile(accountId, endpoint, input.connectionId);
     if (!applied)
       return Response.json({ error: "connection_changed" }, { status: 409 });

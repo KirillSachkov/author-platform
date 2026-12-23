@@ -1,4 +1,5 @@
 import { readOnce } from "../../../../packages/runtime/request-reads.js";
+import { deviceName } from "./device.js";
 import type { PrepareAccountMerge } from "../../../../packages/runtime/account-merge.js";
 import {
   contactRequest,
@@ -24,6 +25,7 @@ import {
   browserTelegram,
   linkedTelegram,
   receiveTelegram,
+  type CloseAgents,
 } from "./adapters/telegram.js";
 import {
   telegramEvent,
@@ -106,6 +108,7 @@ export async function handleIdentity(
   request: Request,
   prepare?: PrepareAccountMerge,
   hasClub?: (account: string) => Promise<boolean>,
+  closeAgents?: CloseAgents,
 ): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (
@@ -188,7 +191,11 @@ export async function handleIdentity(
       ? Response.json(
           await receiveTelegram(
             event.data,
-            request.headers.get("x-telegram-contact-change") === "1",
+            {
+              changes: request.headers.get("x-telegram-contact-change") === "1",
+              device: request.headers.get("x-telegram-sign-in-device") === "1",
+            },
+            closeAgents,
           ),
         )
       : error(400, "invalid_update");
@@ -197,15 +204,21 @@ export async function handleIdentity(
     const parsed = telegramBegin.safeParse(body);
     if (!parsed.success) return error(400, "invalid_request");
     const account = await resolveAccount(request.headers);
+    const device = deviceName(request.headers.get("user-agent"));
     if (parsed.data.purpose === "login") {
       if (account) return error(409, "active_session");
       return Response.json(
-        await beginTelegram("login", null, parsed.data.email),
+        await beginTelegram("login", null, {
+          email: parsed.data.email,
+          device,
+        }),
       );
     }
     if (!account) return error(401, "sign_in_required");
     if (!account.email) return error(409, "telegram_already_linked");
-    return Response.json(await beginTelegram("link", account.accountId));
+    return Response.json(
+      await beginTelegram("link", account.accountId, { device }),
+    );
   }
   const action = path.slice("/api/v1/auth/telegram/".length);
   if (
@@ -431,4 +444,15 @@ export function transferBot(
 import { removeExpiredSessions as removeSessions } from "./adapters/database.js";
 export function removeExpiredSessions() {
   return removeSessions();
+}
+
+import { duringSession } from "./adapters/database.js";
+export async function whileSignedIn<T>(
+  headers: Headers,
+  work: (query: TransactionQuery) => Promise<T>,
+) {
+  const session = await currentSession(headers);
+  return session
+    ? duringSession(session.account.accountId, session.sessionId, work)
+    : null;
 }

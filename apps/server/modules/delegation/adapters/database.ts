@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 
@@ -52,20 +53,21 @@ import type { Permission } from "../../../../../packages/contracts/author-permis
 
 type Service = Installation | { installation: string; environment: "local" };
 export async function registerProfile(
+  query: TransactionQuery,
   account: string,
   endpoint: Installation,
   fingerprint: string,
   rights: Permission[],
 ) {
-  const row = await database.query(
+  const row = await query(
     `WITH inserted AS (
-    INSERT INTO delegation_profiles(account_id,installation,environment,fingerprint,permissions)
+    INSERT INTO public.delegation_profiles(account_id,installation,environment,fingerprint,permissions)
     VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING connection_id)
-    INSERT INTO delegation_history(account_id,connection_id,installation,environment,tool,action,status)
-    SELECT $1,connection_id,$2::uuid::text,$3,'settings','register',200 FROM inserted`,
+    INSERT INTO public.delegation_history(account_id,connection_id,installation,environment,tool,action,status)
+    SELECT $1,connection_id,$2::uuid::text,$3,'settings','register',200 FROM inserted RETURNING connection_id`,
     [account, endpoint.installation, endpoint.environment, fingerprint, rights],
   );
-  return row.rowCount === 1;
+  return row.rows.length === 1;
 }
 export async function revokeProfile(
   account: string,
@@ -82,6 +84,23 @@ export async function revokeProfile(
     [account, endpoint.installation, endpoint.environment, connectionId],
   );
   return result.rowCount === 1;
+}
+// A stranger in the cabinet could have left an agent connection behind.
+export async function revokeProfilesSince(
+  query: TransactionQuery,
+  account: string,
+  since: Date,
+) {
+  // The caller's transaction may look for tables in its own schema first.
+  await query(
+    `WITH revoked AS (
+     UPDATE public.delegation_profiles SET revoked_at=clock_timestamp()
+     WHERE account_id=$1 AND created_at>=$2 AND revoked_at IS NULL
+     RETURNING connection_id,installation,environment)
+     INSERT INTO public.delegation_history(account_id,connection_id,installation,environment,tool,action,status)
+     SELECT $1,connection_id,installation::text,environment,'settings','revoke',200 FROM revoked`,
+    [account, since],
+  );
 }
 export async function profileByFingerprint(
   endpoint: Installation,

@@ -18,8 +18,8 @@ other = user + 1
 updates = count(secrets.randbits(42))
 prefix = "auth/telegram/"
 
-def begin(purpose, session=None, email=None):
-    _, result = expect(200, prefix + "begin", {"purpose":purpose, **({"email": email} if email else {})}, session)
+def begin(purpose, session=None, email=None, agent=None):
+    _, result = expect(200, prefix + "begin", {"purpose":purpose, **({"email": email} if email else {})}, session, agent)
     assert result.pop("confirmationCode") == result["attemptId"][:8]
     url = urlparse(result.pop("botUrl"))
     assert url.hostname == "telegram.invalid"

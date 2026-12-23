@@ -53,7 +53,10 @@ import {
 import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
-import { handleDelegation } from "./modules/delegation/index.js";
+import {
+  handleDelegation,
+  revokeAgentsSince,
+} from "./modules/delegation/index.js";
 const workshop = toNodeHandler(handleWorkshop);
 const funnels = toNodeHandler((request: Request) =>
   handleFunnels(publicationTopics, request, publicationCourses),
@@ -83,6 +86,7 @@ const identity = toNodeHandler((request: Request) =>
     request,
     prepareAccountMerge,
     async (account) => (await clubRights(account)).active,
+    revokeAgentsSince,
   ),
 );
 const reports = toNodeHandler(handleReports);

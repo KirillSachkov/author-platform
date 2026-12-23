@@ -184,6 +184,27 @@ export async function removeExpiredSessions() {
   );
 }
 
+// Something that outlives a session must not appear after that session was closed. Closing
+// takes the same row for itself, so it either waits for this work or refuses it.
+export async function duringSession<T>(
+  account: string,
+  session: string,
+  work: (query: TransactionQuery) => Promise<T>,
+) {
+  return identityTransaction(async (db) => {
+    await db.query('SELECT 1 FROM identity."user" WHERE id=$1 FOR SHARE', [
+      account,
+    ]);
+    const live = await db.query(
+      'SELECT 1 FROM identity.session WHERE id=$1 AND "userId"=$2 AND "expiresAt">now()',
+      [session, account],
+    );
+    return live.rowCount
+      ? { result: await work((sql, args) => db.query(sql, args)) }
+      : null;
+  });
+}
+
 export async function reconcilePreviousTelegram(
   bot: string,
   reconcile: (account: string, person: string) => Promise<boolean>,
