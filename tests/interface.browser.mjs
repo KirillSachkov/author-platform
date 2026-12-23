@@ -1655,9 +1655,13 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
       window.starts = 0;
-      window.Kinescope = {IframePlayer:{async create(){
+      window.instances = [];
+      window.Kinescope = {IframePlayer:{async create(target, options){
+        const instance = {initial:options.playlist};
+        window.instances.push(instance);
         const handlers = {};
         return {Events:{Play:"play", TimeUpdate:"time"},
+          async setPlaylistItemOptions(item){instance.annotations = item;},
           async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
           async play(){
@@ -1708,6 +1712,16 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
   assert.equal(permits,retry ? 2 : 1);
+  // The SDK serializes create options in the iframe URL. Keep lesson data out.
+  const instances = await page.evaluate(() => window.instances);
+  assert.equal(instances.length, permits);
+  for (const [index, {initial, annotations}] of instances.entries()) {
+    assert.deepEqual(initial, [{drm:{auth:{token:"attempt-"+(index+1)}}}]);
+    assert.deepEqual(annotations.drm, initial[0].drm);
+    assert.equal(annotations.chapters[0].title,"Введение");
+    assert.equal(annotations.vtt[0].srcLang,"ru");
+    assert.match(decodeURIComponent(annotations.vtt[0].src), /Введение$/);
+  }
   assert.equal(await page.evaluate(() => window.starts),permits);
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
