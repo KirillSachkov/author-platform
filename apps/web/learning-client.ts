@@ -127,9 +127,7 @@ async function mount(
         "error" in failure &&
         failure.error === "viewer_session_unverified"
       ) {
-        fail(
-          "Защищённый просмотр недоступен: сервис видео не подтвердил сеанс зрителя.",
-        );
+        fail("Видео сейчас недоступно. Обнови страницу и попробуй снова.");
         return;
       }
       throw new Error("playback_unavailable");

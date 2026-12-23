@@ -32,6 +32,9 @@ def prepare_profile(path):
                 KINESCOPE_CALLBACK_CREDENTIALS=credentials,KINESCOPE_PLAYBACK_SECRET=key,
                 KINESCOPE_WEBHOOK_CREDENTIALS="synthetic:fixture",KINESCOPE_CALLBACK_URL=callback,
                 KINESCOPE_DRM_ATTESTATION="'"+json.dumps(proof,separators=(",",":"))+"'")
+    if "--standard" in sys.argv:
+        del fields["KINESCOPE_DRM_ATTESTATION"]
+        fields["KINESCOPE_DRM_MODE"]="standard"
     with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w") as profile:
         for name,value in fields.items():
             profile.write(f"{name}={value}\n")

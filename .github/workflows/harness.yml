@@ -269,10 +269,11 @@ jobs:
             echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
             ./stand heavy -- sh -ec './stand up && python3 tests/video-annotations-stand.py'
           elif [ "$SCENARIO" != progress ]; then
-            PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE")
+            profile_args=()
+            if [ "$SCENARIO" = tickets ]; then profile_args+=(--standard); fi
+            PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE" "${profile_args[@]}")
             export PLAYBACK_TEST_IDS
             if [ "$SCENARIO" = tickets ]; then
-              echo "KINESCOPE_SESSION_TICKET_VIDEOS=$PLAYBACK_TEST_IDS" >> "$STAND_KINESCOPE_CONFIG_FILE"
               ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py --tickets'
             else
               ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'

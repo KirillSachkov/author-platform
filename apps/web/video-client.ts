@@ -27,7 +27,7 @@ async function call(command: MaterialCommand) {
   if ("error" in result)
     throw new Error(
       result.error === "viewer_session_unverified"
-        ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
+        ? "Предпросмотр недоступен. Проверь готовность записи и настройки DRM в Kinescope."
         : result.error === "protection_required"
           ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
           : result.error === "replacement_conflict" ||

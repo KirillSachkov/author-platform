@@ -24,10 +24,44 @@ function ticketVideos() {
   const result = ticketList.safeParse(values.split(","));
   return result.success ? result.data : [];
 }
+// The provider returns a bearer token. A callback rechecks the original
+// session and entitlement, without claiming to identify the physical browser.
+function standardProject() {
+  const project = process.env.KINESCOPE_PROJECT_ID;
+  const callback = z
+    .url({ protocol: /^https$/ })
+    .safeParse(process.env.KINESCOPE_CALLBACK_URL);
+  if (
+    !project ||
+    !z.uuid().safeParse(project).success ||
+    process.env.KINESCOPE_DRM_MODE !== "standard" ||
+    process.env.KINESCOPE_STRICT_PROJECT !== project ||
+    !callback.success ||
+    !/^[^:\s]+:\S+$/.test(process.env.KINESCOPE_CALLBACK_CREDENTIALS ?? "") ||
+    (process.env.KINESCOPE_PLAYBACK_SECRET?.trim().length ?? 0) < 32
+  )
+    return null;
+  const url = new URL(callback.data);
+  return url.pathname === "/integrations/kinescope/v1/authorize" &&
+    !url.search &&
+    !url.hash &&
+    !url.username &&
+    !url.password
+    ? project
+    : null;
+}
+
 export function sessionTickets() {
+  if (process.env.KINESCOPE_DRM_MODE) return standardProject() !== null;
   return ticketVideos().length > 0;
 }
 export function playbackAvailable(recording: Recording, open: boolean) {
+  if (process.env.KINESCOPE_DRM_MODE)
+    return (
+      recording.project === standardProject() &&
+      recording.encrypted &&
+      z.uuid().safeParse(recording.external).success
+    );
   if (
     (!open &&
       (!recording.encrypted ||

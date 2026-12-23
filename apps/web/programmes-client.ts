@@ -111,7 +111,7 @@ async function send(command: ProgrammeCommand) {
         failure.error === "viewer_session_unverified"
       )
         throw new Error(
-          "Закрытый видеоурок нельзя опубликовать. Kinescope не подтверждает сеанс зрителя при выдаче лицензии.",
+          "Закрытый видеоурок нельзя опубликовать. Проверь готовность записи и настройки DRM в Kinescope.",
         );
       throw new Error(
         reply.status === 409
