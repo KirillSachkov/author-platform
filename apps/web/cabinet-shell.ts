@@ -1,4 +1,10 @@
-import { moduleParts, moduleScript, styleLink, themeScript } from "./assets.js";
+import {
+  moduleParts,
+  moduleScript,
+  releaseMark,
+  styleLink,
+  themeScript,
+} from "./assets.js";
 import { cover, ring } from "./course-art.js";
 import { currentRole, rolePanel } from "./local-roles.js";
 import {
@@ -11,6 +17,7 @@ import { escapeHtml as h } from "./html.js";
 
 const cabinetScripts = ["/navigation-prototype.js", "/cabinet.js"];
 export const cabinetHead =
+  releaseMark +
   styleLink("/cabinet.css") +
   themeScript() +
   cabinetScripts.map(moduleScript).join("");

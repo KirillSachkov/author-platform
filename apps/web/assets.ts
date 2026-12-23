@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -24,6 +25,12 @@ const assets = new Map(
     },
   ]),
 );
+// One mark for all files of a build. A page opened inside another one runs the scripts
+// already loaded, so both must come from the same build.
+const release = createHash("sha256")
+  .update([...assets.values()].map((asset) => asset.version).join())
+  .digest("base64url");
+export const releaseMark = `<meta name="release" content="${release}">`;
 function find(route: string) {
   const asset = assets.get(route);
   if (!asset) throw new Error("Unknown asset " + route);
@@ -49,7 +56,16 @@ export function serveAsset(req: IncomingMessage, res: ServerResponse) {
   const asset = req.method === "GET" && assets.get(route);
   if (!asset || (query !== undefined && !/^v=[\w-]*$/.test(query)))
     return false;
-  const tag = `"${asset.version}"`;
+  const accepted = String(req.headers["accept-encoding"] ?? "");
+  const encoding = (["br", "gzip"] as const).find(
+    (name) =>
+      asset[name] &&
+      new RegExp(`\\b${name}\\b(?!\\s*;\\s*q=0(?:\\.0*)?(?:,|\\s|$))`).test(
+        accepted,
+      ),
+  );
+  // Each packing is a different answer and has its own mark.
+  const tag = `"${asset.version}${encoding ? "-" + encoding : ""}"`;
   const lasting = query === "v=" + asset.version || route.startsWith("/chunk-");
   res.setHeader("ETag", tag);
   res.setHeader(
@@ -68,14 +84,6 @@ export function serveAsset(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(304).end();
     return true;
   }
-  const accepted = String(req.headers["accept-encoding"] ?? "");
-  const encoding = (["br", "gzip"] as const).find(
-    (name) =>
-      asset[name] &&
-      new RegExp(`\\b${name}\\b(?!\\s*;\\s*q=0(?:\\.0*)?(?:,|\\s|$))`).test(
-        accepted,
-      ),
-  );
   const body = (encoding && asset[encoding]) ?? asset.bytes;
   if (encoding) res.setHeader("Content-Encoding", encoding);
   res

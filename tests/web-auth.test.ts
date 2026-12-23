@@ -477,7 +477,7 @@ await test("contact changes use POST, same-origin JSON and the existing browser 
   );
 });
 
-await test("the browser can load the shared contact contract and the proxy validates recovery replies", async (t) => {
+await test("the proxy validates recovery replies", async (t) => {
   const id = "11111111-1111-4111-8111-111111111111";
   const recovered = {
     id,

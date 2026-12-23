@@ -54,17 +54,13 @@ function readerURL(url: URL) {
     !url.searchParams.has("preview")
   );
 }
-// A page of another release needs its own styles and shell, so it is opened in full.
-function release(page: Document) {
-  return [...page.querySelectorAll('head>[rel="stylesheet"],head>script[src]')]
-    .map((file) => file.getAttribute("href") ?? file.getAttribute("src"))
-    .filter((address) => /^\/cabinet[.-]/.test(address ?? ""))
-    .join();
-}
-const ownRelease = release(document);
+// A page of another release brings other scripts under the same names. Run beside the ones
+// already loaded they would answer every press twice, so such a page is opened in full.
+const release = (page: Document) =>
+  page.querySelector<HTMLMetaElement>('meta[name="release"]')?.content;
 function features(page: Document) {
   if (
-    release(page) !== ownRelease ||
+    release(page) !== release(document) ||
     !page.body.matches(".nv-top:not(.solo)") ||
     page.querySelector("[data-player],[data-recording-player],iframe")
   )

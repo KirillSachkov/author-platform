@@ -609,6 +609,25 @@ const saved = (setup, version) =>
 const released = (page) =>
   page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
+await test("a page opens inside the current one, and in full after a new release", async (t) => {
+  for (const renewed of [false, true]) {
+    const { page, go } = await openCourse(t, { lessonCards: true });
+    await go("/");
+    if (renewed)
+      await page.route("**/courses", async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        assert.match(body, /<meta name="release" content="/);
+        await route.fulfill({ response, body: body.replace('name="release" content="', 'name="release" content="next-') });
+      });
+    await page.evaluate(() => (window.kept = true));
+    await page.locator('.nav a[href="/courses"]').click();
+    await page.waitForURL("**/courses");
+    await page.waitForLoadState();
+    assert.equal(await page.evaluate(() => window.kept === true), !renewed);
+  }
+});
+
 await test("a finger moves a lesson inside its module, to another one and out of it", async (t) => {
   const setup = await opened(await open(t));
   const { state } = setup;

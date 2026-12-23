@@ -69,6 +69,10 @@ const serve: RequestListener = (req, res) => {
     return;
   }
   const role = req.url?.split("?")[0] === "/local-roles.js";
+  if (req.url?.startsWith("/mobile-prototype.js") && !verificationEnabled) {
+    res.writeHead(404).end();
+    return;
+  }
   if (!role && serveAsset(req, res)) return;
   if (
     runHost.test(req.headers.host ?? "") ||

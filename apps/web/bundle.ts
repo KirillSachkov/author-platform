@@ -2,7 +2,7 @@
 // small modules, joined styles, fonts and their compressed copies.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { build, transformSync } from "esbuild";
@@ -175,7 +175,4 @@ style(
   "local-roles.css",
   "mist.css",
 );
-writeFileSync(
-  dirname(target + "x") + "/manifest.json",
-  JSON.stringify(manifest),
-);
+writeFileSync(target + "manifest.json", JSON.stringify(manifest));
