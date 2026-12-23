@@ -52,7 +52,7 @@ def waited(order):
 
 def buy(buyer):
     order = str(uuid4())
-    expect(200, "commerce/orders", dict(id=order, offer=tariff), buyer)
+    expect(200, "commerce/orders", dict(id=order, offer=tariff, receiptContact="receipt@example.test"), buyer)
     payment = attempt(buyer, order, 41000, "test")
     assert notify(payment) == (200, "OK")
     wait(lambda: order_row(buyer, order)["issued"])
@@ -88,7 +88,7 @@ try:
         dict(kind="club", id=club, title="Клуб", months=6, days=None)]), owner)[1]["id"]
 
     # The public link of the bot leads to the public page of the club.
-    assert update(user + 40, "/start club")["reply"]["club"] is True
+    assert update(user + 40, "/start club")["club"] is True
     assert "Закрытый клуб" in page("/join")[1]
 
     # While the bot itself is unreachable the message is kept, however long it takes.
