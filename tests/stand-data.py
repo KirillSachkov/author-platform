@@ -23,7 +23,9 @@ REVISION = "b" * 40
 AUTHOR = "author@studio.example"
 # Synthetic people. None of these values may survive in a copy.
 PERSONAL = ("anna@people.example", "boris@people.example", "Анна", "Борис", "7312345678", "7387654321",
-            "+79990001122", "0000111122", "rebill-secret", "session-secret", "4242")
+            "+79990001122", "0000111122", "rebill-secret", "session-secret")
+# Last digits of the card as a separate value: a timestamp or an identifier may contain them by chance.
+CARD = r"(?<![\w.-])4242(?![\w-])"
 BLOCK, LESSON = "00000000-0000-4000-8000-0000000000e2", "00000000-0000-4000-8000-0000000000e1"
 LINKS = {BLOCK: dict(material=LESSON, digest="a" * 64, seconds=5400, internal="not for a copy",
                      url="https://school.example/lesson?token=hidden", chapters=[dict(start=4200, title="Итоги")])}
@@ -172,6 +174,7 @@ esac
         text = self.open_copy()
         for value in PERSONAL:
             self.assertNotIn(value.lower(), text.lower())
+        self.assertNotRegex(text, CARD)
         self.assertEqual(sql('SELECT name,email FROM identity."user" JOIN identity.author ON id=user_id', "copied"),
                          "Автор школы|" + AUTHOR)
         self.assertEqual(sql('SELECT name,email FROM identity."user" WHERE id=\'anna\'', "copied"),
