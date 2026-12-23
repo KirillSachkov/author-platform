@@ -53,7 +53,7 @@ import {
   imageType,
   streamFile,
 } from "./adapters/objects.js";
-import { sizedImage } from "./adapters/image-sizes.js";
+import { imageEdition, sizedImage } from "./adapters/image-sizes.js";
 
 function error(status: number, error: string) {
   return Response.json({ error }, { status });
@@ -427,16 +427,19 @@ async function serveAsset(
         });
   };
   let tag = mime ? `"${key}"` : null;
-  if (width && mime && mime !== "image/svg+xml")
+  if (width && mime && mime !== "image/svg+xml") {
+    // The browser's own copy is confirmed without making the server's one again.
+    const copyTag = `"${key}-${width}.${imageEdition}"`;
+    if (ifNoneMatch === copyTag) return send("image/webp", copyTag, "", 0);
     try {
       const small = await sizedImage(material, key, width);
-      if (small)
-        return send("image/webp", `"${key}-${width}"`, small.path, small.size);
+      if (small) return send("image/webp", copyTag, small.path, small.size);
     } catch {
       // The original goes out this once, and the browser asks for the copy again.
       console.error("Smaller picture unavailable");
       tag = null;
     }
+  }
   return send(
     mime || "application/octet-stream",
     tag,

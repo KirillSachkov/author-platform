@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImageWidth } from "../../../../../packages/contracts/materials.js";
@@ -9,14 +9,24 @@ import { objectPath } from "./objects.js";
 // stay outside the object directory, which every backup copies and every restore counts.
 // Objects never change under their key, so a copy never becomes outdated.
 const folder = join(tmpdir(), "lesson-image-sizes");
-const maxPixels = 40_000_000;
+const maxPixels = 24_000_000;
+// A progressive picture and a WebP are unpacked whole. A small file can hold a hundred
+// megabytes of pixels, and two of those would end the process.
+const maxUnpacked = 40 * 1024 * 1024;
 const light = 40 * 1024;
-const converting = 2;
+const converting = 1;
 const maxWaiting = 32;
+// A reader waits this long, then takes the original while the copy is still being made.
+const patience = 1500;
+// After a failure, such as a full disk, originals go out for a while without new attempts.
+const pause = 60_000;
+// Change it together with the conversion: browsers keep their copy for as long as it matches.
+export const imageEdition = "1";
 
 let running = 0;
+let pausedUntil = 0;
 const waiting: (() => void)[] = [];
-const making = new Map<string, Promise<SizedImage | null>>();
+const started = new Map<string, Promise<SizedImage | null>>();
 
 export interface SizedImage {
   path: string;
@@ -51,7 +61,18 @@ async function convert(data: Buffer, width: ImageWidth) {
   sharp.concurrency(1);
   try {
     const image = sharp(data, { limitInputPixels: maxPixels });
-    if (((await image.metadata()).pages ?? 1) > 1) return null;
+    const facts = await image.metadata();
+    if ((facts.pages ?? 1) > 1) return null;
+    const unpacked =
+      facts.width *
+      facts.height *
+      facts.channels *
+      (facts.depth === "uchar" ? 1 : 2);
+    if (
+      (facts.isProgressive || facts.format === "webp") &&
+      unpacked > maxUnpacked
+    )
+      return null;
     const small = await image
       .autoOrient()
       .resize({ width, withoutEnlargement: true })
@@ -66,10 +87,11 @@ async function convert(data: Buffer, width: ImageWidth) {
 }
 
 async function make(material: string, id: string, width: ImageWidth) {
-  const path = join(folder, `${id}-${width}`);
+  const path = join(folder, `${id}-${width}.${imageEdition}`);
   const ready = await stat(path).catch(() => null);
   // An empty copy remembers that the original is the best one there is.
   if (ready) return ready.size ? { path, size: ready.size } : null;
+  if (Date.now() < pausedUntil) throw new Error("Conversions are paused");
   return turn(async () => {
     const small = await convert(
       await readFile(objectPath(material, id)),
@@ -77,19 +99,44 @@ async function make(material: string, id: string, width: ImageWidth) {
     );
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const draft = `${path}.${randomUUID()}`;
-    await writeFile(draft, small ?? "", { mode: 0o600 });
-    await rename(draft, path);
+    try {
+      await writeFile(draft, small ?? "", { mode: 0o600 });
+      await rename(draft, path);
+    } catch (error) {
+      pausedUntil = Date.now() + pause;
+      await rm(draft, { force: true });
+      throw error;
+    }
     return small && { path, size: small.length };
   });
 }
 
 // The copy for this width, or null when the original serves better. It rejects when a copy
-// could not be made this time, and the next request may try again.
-export function sizedImage(material: string, id: string, width: ImageWidth) {
+// is not there in time, and the next request may try again.
+export async function sizedImage(
+  material: string,
+  id: string,
+  width: ImageWidth,
+) {
   const key = `${id}-${width}`;
-  const known = making.get(key);
-  if (known) return known;
-  const fresh = make(material, id, width).finally(() => making.delete(key));
-  making.set(key, fresh);
-  return fresh;
+  let making = started.get(key);
+  if (!making) {
+    making = make(material, id, width).finally(() => started.delete(key));
+    // Everybody may have stopped waiting by the time it fails.
+    making.catch(() => undefined);
+    started.set(key, making);
+  }
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      making,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("The copy is not ready yet"));
+        }, patience);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -193,8 +193,17 @@ await test("a phone gets a small copy of a large picture, and the original when 
       .webp({ lossless: true })
       .toBuffer(),
   );
+  // Half a megabyte that unpacks into more than the service can spare.
+  const bomb = await store(
+    await sharp({
+      create: { width: 5000, height: 4000, channels: 3, background: "#c86" },
+    })
+      .jpeg({ progressive: true })
+      .toBuffer(),
+  );
   for (const [asset, type] of [
     [light, "image/png"],
+    [bomb, "image/jpeg"],
     [damaged, "image/png"],
     [drawing, "image/svg+xml"],
     [frames, "image/webp"],
