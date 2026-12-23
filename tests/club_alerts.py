@@ -32,7 +32,7 @@ def purchase_recipient(author, checks):
     assert "Покупка доступна" in mails(updated), "Письмо не пришло на актуальный адрес"
     assert "Покупка доступна" not in mails(old) and not mails(receipt)
     assert sql("SELECT receipt_contact FROM commerce_orders WHERE id=:'id'", id=order) == receipt
-    checks.append("После восстановления письмо о покупке получил новый подтверждённый адрес. Контакт чека сохранён.")
+    checks.append("Почта обновлена.")
 
 
 def dispatch_club(reject=(), outcome="delivered"):
@@ -93,7 +93,7 @@ def telegram_alerts(author, checks):
     assert len(expiry) == 1 and f"до {day.day} " in expiry[0], sent
     assert len(decline) == 1 and "отклонил" in decline[0], sent
     assert not dispatch_club() and receipt not in str(sent)
-    checks.append("Без почты отказ и окончание срока пришли в личный чат. При потере ответа нет повтора, дата по Москве.")
+    checks.append("Срок и отказ в боте.")
 
 
 def independent_delivery(author, checks):
@@ -115,4 +115,4 @@ def independent_delivery(author, checks):
     sent = dispatch_club([unavailable])
     assert [to for to, text in sent] == [unavailable, changed], sent
     assert "заканчивается" in sent[1][1]
-    checks.append("Отказ почты у одного получателя не остановил уведомления остальных. После смены адреса письмо доставлено на новую почту.")
+    checks.append("Сбой изолирован.")
