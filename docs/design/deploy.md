@@ -45,14 +45,22 @@ Harness на `main` публикует проверенный образ. На �
 Приложение ограничивает коды входа для одного адреса почты. Число запросов с одного IP ограничивает nginx перед ним:
 
 ```nginx
-# В контексте http
-limit_req_zone $binary_remote_addr zone=sign_in:1m rate=20r/m;
-limit_req_zone $binary_remote_addr zone=offers:1m rate=60r/m;
+# В контексте http. Пустой ключ nginx не считает, поэтому остальные адреса не ограничены.
+map $uri $sign_in_client {
+    default "";
+    ~^/api/v1/auth/(request-code|sign-in|telegram/begin)$ $binary_remote_addr;
+}
+map $uri $offer_client {
+    default "";
+    ~^/offers/ $binary_remote_addr;
+}
+limit_req_zone $sign_in_client zone=sign_in:1m rate=20r/m;
+limit_req_zone $offer_client zone=offers:1m rate=60r/m;
 limit_req_status 429;
 
-# В server, рядом с location / и с теми же настройками proxy
-location ~ ^/api/v1/auth/(request-code|sign-in|telegram/begin)$ { limit_req zone=sign_in burst=15 nodelay; }
-location ^~ /offers/ { limit_req zone=offers burst=30 nodelay; }
+# В существующем location /
+limit_req zone=sign_in burst=15 nodelay;
+limit_req zone=offers burst=30 nodelay;
 ```
 
 Не ограничивай `/api/v1/auth/telegram/status`: вкладка спрашивает его каждые две секунды, пока ждёт подтверждения. За общим адресом мобильного оператора сидят многие ученики, поэтому не снижай пределы без проверки по журналу.
