@@ -19,7 +19,7 @@ async function relayFunnel(
 ) {
   const { delivery, startBefore } = funnelRelayRequest.parse(body);
   if (res.destroyed || Date.now() >= startBefore) {
-    res.writeHead(503).end();
+    res.writeHead(503, { [funnelRelayStarted]: "rejected" }).end();
     return;
   }
   const outcome = relay(delivery);
@@ -90,7 +90,7 @@ export function serveTelegramOperations(
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(await communityOperation(call, bot, command)));
     } catch {
-      res.writeHead(503).end();
+      res.writeHead(503, { [funnelRelayStarted]: "rejected" }).end();
     }
   }
   createServer((req, res) => {

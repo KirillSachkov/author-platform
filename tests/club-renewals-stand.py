@@ -423,6 +423,17 @@ try:
     assert_period(renewed,order)
     checks["binding_recovered_without_callback"]=True
 
+    buyer,original,ref,order=parent(41061,settle=False)
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=original)
+    wait(lambda:call("subscription",buyer)["state"]=="active")
+    notify(original,ref,41061,"AUTHORIZED",RebillId=str(int(ref)+1))
+    assert call("subscription",buyer)["state"]=="cancelled"
+    assert sql("SELECT issued AND revoked_at IS NULL FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t"
+    due(original)
+    worker_pass(2)
+    assert not child(original)
+    checks["conflicting_binding_stops_renewal"]=True
+
     # A payment or a refund can commit after reservation but before Init.
     for cause in ("prepaid", "refunded"):
         buyer,original,ref,_=parent(41062)

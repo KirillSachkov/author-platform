@@ -1457,8 +1457,9 @@ export async function recordMissing(
       `SELECT FROM commerce_attempts a
       WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
         SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
-        WHERE r.attempt_id=a.id AND r.stage IN ('created','initializing','deferred')
-          AND (r.superseded_due IS NOT NULL OR s.state NOT IN ('active','pending'))))
+        WHERE r.attempt_id=a.id AND (
+          (r.stage='closed' AND r.superseded_due IS NOT NULL) OR
+          (r.stage IN ('created','initializing','deferred') AND s.state NOT IN ('active','pending')))))
       AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
       AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],

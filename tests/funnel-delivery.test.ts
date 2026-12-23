@@ -1,5 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { relayDelivery } from "../packages/runtime/telegram-relay.js";
+import { funnelRelayStarted } from "../packages/contracts/funnels.js";
+
+await test("only explicit pre-dispatch rejection is safe to retry after a 503", async (t) => {
+  let dispatch = "rejected";
+  t.mock.method(
+    globalThis,
+    "fetch",
+    () =>
+      new Response(null, {
+        status: 503,
+        headers: { [funnelRelayStarted]: dispatch },
+      }),
+  );
+  const send = async () =>
+    (
+      await relayDelivery(
+        {
+          id: "00000000-0000-4000-8000-000000000068",
+          chat: "100",
+          text: "Продление",
+        },
+        "test",
+      )
+    ).outcome;
+  assert.equal(await send(), "rejected");
+  for (dispatch of ["started", ""]) assert.equal(await send(), "unknown");
+});
 import { funnelMessage } from "../apps/telegram/delivery.js";
 
 await test("an offer button opens the exact offer and keeps the video entry tag", (t) => {

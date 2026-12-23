@@ -580,7 +580,11 @@ await test("only the paid parent can recover its isolated bank binding after a l
   let customer: unknown;
   let state: Record<string, unknown> = payment;
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
-    const req = JSON.parse(String(init.body));
+    assert.ok(typeof init.body === "string");
+    const req = JSON.parse(init.body) as {
+      CustomerKey?: string;
+      PaymentId?: string;
+    };
     if (url.endsWith("/Init")) {
       customer = req.CustomerKey;
       return Response.json({
@@ -610,7 +614,7 @@ await test("only the paid parent can recover its isolated bank binding after a l
     const result = await reconcile(attempt);
     assert.ok(result && result !== "missing");
     assert.equal(result.states[0]?.status, "paid");
-    return result.states[0]!;
+    return result.states[0];
   }
   const ok = await recovered();
   assert.equal(ok.rebill, "678");

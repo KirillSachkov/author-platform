@@ -63,7 +63,14 @@ export async function attachBinding(
       [parent, rebill, external, card?.key ?? null, card?.last4 ?? null],
     )
   ).rows[0];
-  if (row) await stopBlocked(c, row.terminal);
+  if (row) return stopBlocked(c, row.terminal);
+  // A second bank identity for the same payment invalidates the mandate.
+  // Leave the paid period and the original evidence intact.
+  await c.query(
+    `UPDATE commerce_club_consents SET state='cancelled',stopped_at=clock_timestamp()
+    WHERE parent_attempt=$1 AND parent_payment=$2 AND state IN ('pending','active')`,
+    [parent, external],
+  );
 }
 type Refusal = { parent: string } & (
   { account: string } | { order: string; author: string }
