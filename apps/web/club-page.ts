@@ -109,6 +109,8 @@ function renewal(
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
     pending: renewalMessages.pending,
+    issuing:
+      "Оплата получена. Готовим доступ в клуб. Повторно платить не нужно",
     active: "",
     cancelled: "Отключено",
     declined: sub.reconciling ? "" : "Банк отклонил оплату",
@@ -135,7 +137,9 @@ function renewal(
       : `С ${date} – ${price(proposal.amount)} ${cadence(proposal.months)}.`;
     change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p>${presentation ? `<form class="club-conditions" data-proposal>${agreementForm(presentation)}<button type="submit" class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button><p role="status" data-club-status></p></form>` : noDocument}</div>`;
   }
-  const on = ["pending", "binding_missing", "active"].includes(sub.state);
+  const on = ["pending", "binding_missing", "issuing", "active"].includes(
+    sub.state,
+  );
   const status = [text, next, discount].filter(Boolean).join(". ");
   const warning = sub.notice
     ? `<div class="card adm-after" role="status"><p>${h(sub.notice.message)}</p>${sub.notice.outcome !== "delivered" ? "<p>Доставку напоминания подтвердить не удалось.</p>" : ""}</div>`

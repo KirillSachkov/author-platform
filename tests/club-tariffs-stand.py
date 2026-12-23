@@ -190,6 +190,10 @@ def verify_missing_group(tariff):
     assert notify(payment, RebillId=ref) == (200,"OK")
     assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t"
     assert sql("SELECT state FROM commerce_club_consents WHERE parent_attempt=:'p'",p=parent)=="pending"
+    assert call("subscription",buyer)["state"]=="issuing"
+    with urlopen(Request(web+"/club",headers={"Cookie":buyer})) as page:
+        html=page.read().decode()
+        assert "Готовим доступ в клуб" in html and "Банк пока не подтвердил привязку карты" not in html
     sql("""UPDATE commerce_orders SET parts=parts-(-1) WHERE id=:'o';
         UPDATE commerce_purchases SET issue_after='epoch' WHERE order_id=:'o'""",o=order)
     workers()

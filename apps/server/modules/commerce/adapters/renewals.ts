@@ -6,7 +6,7 @@ import { withSupportContacts } from "../../identity/index.js";
 import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
-  subscriptionState,
+  displayedSubscriptionState,
   chargePending,
   blockingStates,
   noUnsettledPrepayment,
@@ -34,7 +34,7 @@ export async function subscription(account: string, agreements = false) {
         reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+        `SELECT parent_attempt AS id,${displayedSubscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        ${
          agreements
            ? `commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,

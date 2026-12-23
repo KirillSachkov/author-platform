@@ -24,6 +24,7 @@ import { restoreOffer } from "./restoration.js";
 import { sellingOffer, sellingOrder, admitClubCheckout } from "./offer-sale.js";
 import {
   clubPaymentBlock,
+  waitingForClubIssue,
   renewalBlock,
   blockingStates,
 } from "./renewal-state.js";
@@ -726,7 +727,10 @@ export async function initializeCheckout(
         order.account_id,
         club.months ?? undefined,
       );
-      if (!(await admitOrder(c, order, term, club))) {
+      if (
+        (await waitingForClubIssue(c, order.account_id)) ||
+        !(await admitOrder(c, order, term, club))
+      ) {
         await failUnsent(c, attempt.id);
         return { enrollmentChanged: true } as const;
       }

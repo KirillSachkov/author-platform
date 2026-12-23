@@ -244,6 +244,7 @@ export const subscriptionView = z
     state: z.enum([
       "pending",
       "binding_missing",
+      "issuing",
       "active",
       "cancelled",
       "declined",

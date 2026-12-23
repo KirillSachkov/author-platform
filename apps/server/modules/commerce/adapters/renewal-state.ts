@@ -14,18 +14,34 @@ const unsettledPrepayments = `SELECT o.account_id,a.order_id,a.created_at
     AND a.method NOT IN ('card-parent','card-renewal')
     AND (a.recheck_order OR a.status=ANY($2::text[]))`;
 
+const pendingClubIssues = `SELECT o.account_id,p.order_id,p.paid_at
+  FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
+  WHERE NOT p.issued AND p.revoked_at IS NULL AND o.parts @> '[{"kind":"club"}]'::jsonb`;
+
 export function noUnsettledPrepayment(
   account: "o.account_id" | "s.account_id",
 ) {
   return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})
-    AND NOT EXISTS (SELECT FROM commerce_purchases waiting JOIN commerce_orders paid ON paid.id=waiting.order_id
-      WHERE paid.account_id=${account} AND NOT waiting.issued AND waiting.revoked_at IS NULL
-      AND paid.parts @> '[{"kind":"club"}]'::jsonb)`;
+    AND NOT EXISTS (SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=${account})`;
 }
 
-export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
+// A reservation is itself an unsettled payment. Just before Init, check
+// separately for completed purchases still waiting for their first grant.
+export async function waitingForClubIssue(c: PoolClient, account: string) {
+  return !!(
+    await c.query(
+      `SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=$1 LIMIT 1`,
+      [account],
+    )
+  ).rowCount;
+}
+
+export const subscriptionState = `CASE WHEN s.state='pending' AND s.rebill_id IS NULL AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
+export const displayedSubscriptionState = `CASE WHEN s.state='pending' AND EXISTS (
+ SELECT FROM (${pendingClubIssues}) w JOIN commerce_attempts a ON a.order_id=w.order_id WHERE a.id=s.parent_attempt
+) THEN 'issuing' ELSE ${subscriptionState} END`;
 // A duplicate notification can set recheck_order after settlement. Only a
 // closed charge with one confirmed bank identifier is safe to disregard.
 export function unsettledRecheck(a: "charge" | "attempt") {
@@ -68,6 +84,9 @@ const blockers = `FROM (
         UNION ALL
         SELECT order_id,true,created_at,'reconciling'
         FROM (${unsettledPrepayments}) u WHERE u.account_id=$1
+        UNION ALL
+        SELECT order_id,true,paid_at,'reconciling'
+        FROM (${pendingClubIssues}) w WHERE w.account_id=$1
       ) blockers WHERE reason IS NOT NULL`;
 
 // Checkout selects a single action. Reconciliation needs every category.
