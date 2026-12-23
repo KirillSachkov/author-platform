@@ -63,7 +63,14 @@ import {
 const handleRequest: RequestListener = (req, res) => {
   localRequest.run(allowLocalRoles(req), () => serve(req, res));
 };
+// The routes below read the address as written, the calls behind them as resolved. An
+// address with a step up could pass as one page and reach another operation.
+const steps = /(?:^|[/\\])(?:\.|%2e){1,2}(?:[/\\#]|$)/i;
 const serve: RequestListener = (req, res) => {
+  if (steps.test((req.url ?? "").split("?")[0] ?? "")) {
+    res.writeHead(404).end();
+    return;
+  }
   if (req.url === recordForm || req.url === reportsPath) {
     serveReports(req, res).catch(() => unavailable(res));
     return;

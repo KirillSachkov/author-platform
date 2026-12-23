@@ -33,7 +33,7 @@ import {
   telegramBegin,
 } from "../../../../packages/contracts/telegram.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
-import { createHash } from "node:crypto";
+
 import {
   normalizedEmail,
   requestCode,
@@ -227,8 +227,7 @@ export async function handleIdentity(
     const parsed = requestCode.safeParse(body);
     if (!parsed.success) return error(400, "invalid_address");
     const { email } = parsed.data;
-    const key = createHash("sha256").update(email).digest("hex");
-    const result = await withDeliveryReservation(key, () =>
+    const result = await withDeliveryReservation("", email, () =>
       issueAndDeliverCode(email),
     );
     if (result === "limited") return error(429, "too_many_requests");

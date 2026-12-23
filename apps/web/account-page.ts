@@ -93,7 +93,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       ring: "mutr",
       mark: marks.lock,
       title: "Слишком много попыток",
-      text: statusText("Попробуй через минуту"),
+      text: statusText("Попробуй чуть позже"),
       actions:
         entry && !localTelegram
           ? accent(

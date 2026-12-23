@@ -70,6 +70,7 @@ def telegram_login(email, sender, allowed):
     decide(sender, proof)
     headers, _ = expect(200, prefix + "complete", proof)
     assert expect(200, "account", session=cookie(headers))[1]["accountId"] == account_id
+    return cookie(headers)
 
 
 def direct(path, token, body=None):
@@ -147,7 +148,7 @@ try:
         attempt = change("email","telegram",new_email) if stage == "current" else email_proof(f"expired-{uuid4().hex}@example.test")
         sql("UPDATE identity.contact_change SET expires=now() WHERE id=:'id';",id=attempt["id"])
         assert step(stage,attempt,expected=409)["error"] == "expired"
-    telegram_login(old_email,user,True)
+    elsewhere = telegram_login(old_email,user,True)
     attempt = email_proof(new_email)
     code = otp(new_email,"Подтверждение новой почты")
     wrong_code = str((int(code)+1)%1000000).zfill(6)
@@ -182,6 +183,8 @@ try:
     winner = next(item for item in confirmations if item[0] == new_email)
     step("next",winner[1],winner[2],409)
     assert expect(200,"account",session=session)[1]["email"] == new_email
+    # The device that changed the contact stays signed in, the others do not.
+    expect(401,"account",session=elsewhere)
     mail(old_email,"Почта кабинета изменена")
     expect(200,"auth/request-code",{"email":old_email})
     old_session = cookie(expect(200,"auth/sign-in",{"email":old_email,"code":otp(old_email,"Код входа в кабинет")})[0])
@@ -208,8 +211,9 @@ try:
         removal = pool.submit(api,route+"current",{"id":unlink["id"],"code":unlink_code},session)
         assert removal.result()[0] == 200
         concurrent_login, headers, _ = sign_in.result()
+        # A sign-in that wins the race still loses its session with the removed Telegram.
         if concurrent_login == 200:
-            assert expect(200,"account",session=cookie(headers))[1]["accountId"] == account_id
+            expect(401,"account",session=cookie(headers))
         assert concurrent_login in [200,409]
     expect(409,prefix+"complete",stale_link,session)
     step("current",unlink,expected=409)
