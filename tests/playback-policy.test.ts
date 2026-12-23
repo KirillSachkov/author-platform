@@ -86,3 +86,58 @@ await test("upgrading rejects previously signed closed permits without querying 
   });
   assert.equal((await authorizePlayback(request)).status, 403);
 });
+
+await test("standard Kinescope DRM accepts new encrypted recordings in one configured project", () => {
+  const project = randomUUID();
+  const recording = { project, external: randomUUID(), encrypted: true };
+  const config = {
+    KINESCOPE_PROJECT_ID: project,
+    KINESCOPE_STRICT_PROJECT: project,
+    KINESCOPE_DRM_MODE: "standard",
+    KINESCOPE_CALLBACK_URL:
+      "https://example.test/integrations/kinescope/v1/authorize",
+    KINESCOPE_CALLBACK_CREDENTIALS: "provider:synthetic",
+    KINESCOPE_PLAYBACK_SECRET: "s".repeat(32),
+  };
+  const saved = { ...process.env };
+  try {
+    delete process.env.KINESCOPE_DRM_ATTESTATION;
+    Object.assign(process.env, config);
+    assert.equal(sessionTickets(), true);
+    for (const open of [false, true]) {
+      assert.equal(playbackAvailable(recording, open), true);
+      assert.equal(
+        playbackAvailable({ ...recording, external: randomUUID() }, open),
+        true,
+      );
+      assert.equal(
+        playbackAvailable({ ...recording, encrypted: false }, open),
+        false,
+      );
+      assert.equal(
+        playbackAvailable({ ...recording, project: randomUUID() }, open),
+        false,
+      );
+      assert.equal(
+        playbackAvailable({ ...recording, external: null }, open),
+        false,
+      );
+    }
+    for (const [key, value] of Object.entries({
+      ...config,
+      KINESCOPE_PROJECT_ID: randomUUID(),
+      KINESCOPE_STRICT_PROJECT: randomUUID(),
+      KINESCOPE_DRM_MODE: "invalid",
+      KINESCOPE_CALLBACK_URL:
+        "http://example.test/integrations/kinescope/v1/authorize",
+      KINESCOPE_CALLBACK_CREDENTIALS: "no-password",
+      KINESCOPE_PLAYBACK_SECRET: "",
+    })) {
+      Object.assign(process.env, config, { [key]: value });
+      assert.equal(sessionTickets(), false, key);
+      assert.equal(playbackAvailable(recording, false), false, key);
+    }
+  } finally {
+    process.env = saved;
+  }
+});
