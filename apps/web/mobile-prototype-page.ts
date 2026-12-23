@@ -1,3 +1,4 @@
+import { moduleScript } from "./assets.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { z } from "zod";
 import type { offer, orderView } from "../../packages/contracts/commerce.js";
@@ -12,7 +13,6 @@ import { verificationRoute } from "./feature-check-page.js";
 import { escapeHtml } from "./html.js";
 
 export const mobilePrototypeRoute = verificationRoute + "/mobile-prototype";
-export const mobilePrototypeScript = mobilePrototypeRoute + "/preview.js";
 
 // Every layout presents the same sample of the platform screen contracts.
 const programme = { title: "Надёжные фоновые задачи" } satisfies Pick<
@@ -286,7 +286,7 @@ export async function serveMobilePrototype(
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Мобильные прототипы · Авторская платформа</title>
 <style>${styles}</style>
-${access === 200 ? `<script type="module" src="${mobilePrototypeScript}"></script>` : ""}
+${access === 200 ? moduleScript("/mobile-prototype.js") : ""}
 </head>
 <body>${body}</body>
 </html>`);

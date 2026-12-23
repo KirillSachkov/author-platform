@@ -54,8 +54,13 @@ function readerURL(url: URL) {
     !url.searchParams.has("preview")
   );
 }
+// A page of another release brings other scripts under the same names. Run beside the ones
+// already loaded they would answer every press twice, so such a page is opened in full.
+const release = (page: Document) =>
+  page.querySelector<HTMLMetaElement>('meta[name="release"]')?.content;
 function features(page: Document) {
   if (
+    release(page) !== release(document) ||
     !page.body.matches(".nv-top:not(.solo)") ||
     page.querySelector("[data-player],[data-recording-player],iframe")
   )
@@ -63,20 +68,21 @@ function features(page: Document) {
   const scripts: string[] = [];
   for (const script of page.querySelectorAll<HTMLScriptElement>("script")) {
     const src = script.getAttribute("src") ?? "";
+    const [route = ""] = src.split("?");
     if (
-      src === "/cabinet-theme.js" ||
-      src === "/cabinet.js" ||
-      src === "/navigation-prototype.js" ||
+      route === "/cabinet-theme.js" ||
+      route === "/cabinet.js" ||
+      route === "/navigation-prototype.js" ||
       // The role panel of a stand listens to the document.
-      src === "/local-roles.js"
+      route === "/local-roles.js"
     )
       continue;
     if (
-      src === "/account.js" &&
+      route === "/account.js" &&
       !page.querySelector('#signed-in:not([hidden]):not([aria-busy="true"])')
     )
       return null;
-    if (script.type !== "module" || !modules.has(src)) return null;
+    if (script.type !== "module" || !modules.has(route)) return null;
     scripts.push(src);
   }
   return scripts;

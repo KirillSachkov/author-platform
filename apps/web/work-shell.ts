@@ -1,3 +1,4 @@
+import { moduleParts, moduleScript, styleLink, themeScript } from "./assets.js";
 import { rolePanel } from "./local-roles.js";
 import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -68,7 +69,7 @@ export interface WorkPage {
   status?: string;
 }
 export const workHead =
-  '<link rel="stylesheet" href="/author.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
+  styleLink("/author.css") + themeScript() + moduleScript("/cabinet.js");
 const policy = (script: string, connect: string, frames: string) =>
   `default-src 'none'; script-src 'self'${script}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'${connect}; form-action 'self'; base-uri 'none';${frames} frame-ancestors 'none'`;
 export const workPolicy = policy("", "", "");
@@ -90,8 +91,6 @@ export function workPage(page: WorkPage) {
   const bottom =
     page.bottom ??
     `<nav class="nav" aria-label="Разделы">${tabs.map((t) => `<a class="tab${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}><span class="tp">${workIcon(t.icon, 22)}</span>${t.label}</a>`).join("")}</nav>`;
-  const scripts = (page.scripts ?? [])
-    .map((src) => `<script type="module" src="${src}"></script>`)
-    .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Кабинет автора</title>${workHead}</head><body class="work">${rail}${sidebar}<div class="vp"><main class="view">${page.body}</main>${rolePanel("author", "footer")}${bottom}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div></div>${scripts}</body></html>`;
+  const scripts = (page.scripts ?? []).map(moduleScript).join("");
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Кабинет автора</title>${workHead}${moduleParts(["/cabinet.js", ...(page.scripts ?? [])])}</head><body class="work">${rail}${sidebar}<div class="vp"><main class="view">${page.body}</main>${rolePanel("author", "footer")}${bottom}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div></div>${scripts}</body></html>`;
 }

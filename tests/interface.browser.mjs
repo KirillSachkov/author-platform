@@ -95,7 +95,7 @@ await test("desktop entry opens the bot with one press and signs in only on appr
   );
   const page = await context.newPage();
   const scripts = Promise.withResolvers();
-  await page.route("**/account.js", async (route) => {
+  await page.route("**/account.js?v=*", async (route) => {
     await scripts.promise;
     await route.continue();
   });
@@ -609,6 +609,38 @@ const saved = (setup, version) =>
 const released = (page) =>
   page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
+for (const [delay, answered] of [[500, true], [5600, false]]) await test(`a press made ${delay} ms before the page script arrives is ${answered ? "repeated" : "forgotten"}`, async (t) => {
+  const tabs = await telegramTabs(t, (_req, res) => json(res, 404, {}));
+  const page = await tabs.context.newPage();
+  await page.route("**/account.js?v=*", async (route) => {
+    await new Promise((done) => setTimeout(done, delay));
+    await route.continue();
+  });
+  const opened = page.goto(tabs.url + "/account");
+  await page.locator("#email-login").click();
+  await opened;
+  assert.equal(await page.locator("#email").isVisible(), answered);
+});
+
+await test("a page opens inside the current one, and in full after a new release", async (t) => {
+  for (const renewed of [false, true]) {
+    const { page, go } = await openCourse(t, { lessonCards: true });
+    await go("/");
+    if (renewed)
+      await page.route("**/courses", async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        assert.match(body, /<meta name="release" content="/);
+        await route.fulfill({ response, body: body.replace('name="release" content="', 'name="release" content="next-') });
+      });
+    await page.evaluate(() => (window.kept = true));
+    await page.locator('.nav a[href="/courses"]').click();
+    await page.waitForURL("**/courses");
+    await page.waitForLoadState();
+    assert.equal(await page.evaluate(() => window.kept === true), !renewed);
+  }
+});
+
 await test("a finger moves a lesson inside its module, to another one and out of it", async (t) => {
   const setup = await opened(await open(t));
   const { state } = setup;
@@ -871,7 +903,7 @@ await test("the author previews unsaved navigation and returns to the same draft
 await test("a name typed before the page script arrives can still be saved", async (t) => {
   const { web, page } = await open(t);
   const script = Promise.withResolvers();
-  await page.route("**/edit.js", async (route) => {
+  await page.route("**/edit.js?v=*", async (route) => {
     await script.promise;
     await route.continue();
   });

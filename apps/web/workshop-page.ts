@@ -1,3 +1,4 @@
+import { moduleScript } from "./assets.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   workshopPath,
@@ -80,6 +81,6 @@ export async function serveWorkshop(req: IncomingMessage, res: ServerResponse) {
           active: "settings",
           scripts: ["/workshop.js"],
         })
-      : `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${workHead}</head><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm">${body}</div></main></div><script type="module" src="/workshop.js"></script></body></html>`,
+      : `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${workHead}</head><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm">${body}</div></main></div>${moduleScript("/workshop.js")}</body></html>`,
   );
 }

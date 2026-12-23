@@ -1,3 +1,4 @@
+import { moduleScript } from "./assets.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage } from "node:http";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -68,5 +69,5 @@ export function rolePanel(
         `<button type="button" data-local-role="${role}" aria-pressed="${role === current}"><b>${labels[role][0]}</b><small>${labels[role][1]}</small></button>`,
     )
     .join("");
-  return `<div class="local-roles in-${place}" role="group" aria-label="Роль на локальном стенде" data-role-path="${localRolePath}">${main.map(choice).join("")}${more}<div popover class="local-states" id="${id}"><p>Открыть эту страницу как</p>${list}</div></div><script type="module" src="/local-roles.js"></script>`;
+  return `<div class="local-roles in-${place}" role="group" aria-label="Роль на локальном стенде" data-role-path="${localRolePath}">${main.map(choice).join("")}${more}<div popover class="local-states" id="${id}"><p>Открыть эту страницу как</p>${list}</div></div>${moduleScript("/local-roles.js")}`;
 }

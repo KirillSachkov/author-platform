@@ -36,6 +36,10 @@ const environment = Object.fromEntries(
 function build() {
   return spawnSync("npm", ["run", "--silent", "build"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] }).status === 0;
 }
+// The site takes its styles from the bundle, not from the source files.
+function bundle() {
+  return spawnSync("node", ["dist/apps/web/bundle.js"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] }).status === 0;
+}
 function start() {
   remove();
   docker(
@@ -76,7 +80,7 @@ async function apply() {
   changed.clear();
   const began = Date.now();
   if (styles) cpSync(join(root, "apps/web/assets"), join(root, "dist/apps/web/assets"), { recursive: true });
-  if (styles || build()) {
+  if (styles ? bundle() : build()) {
     // Pages and assets are read once, at start.
     docker(["restart", "-t", "1", name]);
     if (await ready()) console.log(`Обновлено за ${((Date.now() - began) / 1000).toFixed(1)} с. Перезагрузи страницу`);
