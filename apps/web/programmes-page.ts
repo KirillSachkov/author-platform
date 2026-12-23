@@ -551,21 +551,26 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (!r.ok) {
+    const library = url.pathname === "/courses/library";
     notice(
       r.status,
       r.status === 401
-        ? "Войди, чтобы открыть курс"
+        ? library
+          ? "Войди, чтобы открыть материалы"
+          : "Войди, чтобы открыть курс"
         : r.status === 403
           ? "Нужен доступ к курсу"
           : r.status === 404
             ? "Публикация не найдена"
-            : "Курс временно недоступен",
+            : library
+              ? "Материалы временно недоступны"
+              : "Курс временно недоступен",
       r.status === 401
         ? `<a class="btn btn-pri" data-learning-sign-in href="${signIn}">Войти</a>`
         : r.status >= 500
           ? '<a class="btn btn-pri" href="">Повторить</a>'
           : "",
-      url.pathname === "/courses/library" ? "knowledge" : "courses",
+      library ? "knowledge" : "courses",
     );
     return;
   }

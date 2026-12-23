@@ -29,3 +29,23 @@ await test("a guest opening the draft page sees a sign-in link and 401", async (
     await web.close();
   }
 });
+
+await test("a guest in the knowledge section is told about materials, not a course", async () => {
+  let status = 401;
+  const web = await startWebFixture((_req, res) =>
+    json(res, status, { error: "unavailable" }),
+  );
+  try {
+    const guest = await fetch(web.url + "/courses/library");
+    assert.equal(guest.status, 401);
+    const page = await guest.text();
+    assert.match(page, /Войди, чтобы открыть материалы/);
+    assert.match(page, /data-learning-sign-in href="\/account\?returnTo=/);
+    status = 503;
+    const outage = await fetch(web.url + "/courses/library");
+    assert.equal(outage.status, 503);
+    assert.match(await outage.text(), /Материалы временно недоступны/);
+  } finally {
+    await web.close();
+  }
+});
