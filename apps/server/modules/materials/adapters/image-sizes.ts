@@ -12,7 +12,7 @@ const folder = join(tmpdir(), "lesson-image-sizes");
 const maxPixels = 24_000_000;
 // A progressive picture and a WebP are unpacked whole. A small file can hold a hundred
 // megabytes of pixels, and two of those would end the process.
-const maxUnpacked = 40 * 1024 * 1024;
+const maxUnpacked = 20 * 1024 * 1024;
 const light = 40 * 1024;
 const converting = 1;
 const maxWaiting = 32;
