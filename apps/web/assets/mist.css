@@ -720,6 +720,24 @@ body:is(.app, .work) {
 /* The bar of a rounded box stops before its corners. A browser that cannot shape
    the bar gets the thin one. */
 :is(
+  .side,
+  .nc-tree,
+  .edlg,
+  .picker [data-choices],
+  .kc-courses ul,
+  .linked-recording nav,
+  .timecodes,
+  .reading-code pre,
+  .reading-zoom,
+  .kf-menu,
+  [role="textbox"],
+  textarea
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb, var(--bd)) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  :is(
     .side,
     .nc-tree,
     .edlg,
@@ -728,25 +746,11 @@ body:is(.app, .work) {
     .linked-recording nav,
     .timecodes,
     .reading-code pre,
+    .reading-zoom,
+    .kf-menu,
     [role="textbox"],
     textarea
   ) {
-  scrollbar-width: thin;
-  scrollbar-color: var(--thumb, var(--bd)) transparent;
-}
-@supports selector(::-webkit-scrollbar) {
-  :is(
-      .side,
-      .nc-tree,
-      .edlg,
-      .picker [data-choices],
-      .kc-courses ul,
-      .linked-recording nav,
-      .timecodes,
-      .reading-code pre,
-      [role="textbox"],
-      textarea
-    ) {
     scrollbar-width: auto;
     scrollbar-color: auto;
 
