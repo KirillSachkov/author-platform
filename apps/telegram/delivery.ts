@@ -8,11 +8,7 @@ import {
   type FunnelDelivery,
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
-import {
-  confirmationCode,
-  botReply,
-  type BotReply,
-} from "../../packages/contracts/telegram.js";
+import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
 async function internal(
@@ -133,7 +129,7 @@ export function delivery(
     );
     form.set(
       "caption",
-      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь." +
+      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Подтверди вход здесь." +
         (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
@@ -151,11 +147,7 @@ export function delivery(
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
             (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
-            " Сверь номер запроса с исходной вкладкой – " +
-            confirmationCode(reply.attemptId) +
-            ". Твой Telegram ID – " +
-            chat +
-            ". Если запрос создал другой человек, отмени его.",
+            " Если это не ты, нажми «Отменить».",
           reply_markup: {
             inline_keyboard: [
               [

@@ -212,6 +212,10 @@ function contactUsesTelegram(flow: ContactFlow, state: ContactStep["state"]) {
     ? flow.current === "telegram"
     : flow.kind === "telegram";
 }
+function showStandNote(id: string, command = "") {
+  element(id).dataset.command = command;
+  setHidden(id, !command);
+}
 function setHidden(id: string, hidden: boolean) {
   const target = find(id);
   if (target) target.hidden = hidden;
@@ -290,21 +294,15 @@ function renderContact(flow: ContactFlow) {
   show("contact-step");
 }
 function renderContactWait(step: ContactStep) {
-  const destination =
-    step.botUrl && step.confirmationCode
-      ? telegramDestination(step.botUrl)
-      : undefined;
+  const destination = step.botUrl
+    ? telegramDestination(step.botUrl)
+    : undefined;
   element("contact-wait-detail").textContent = !destination
     ? "Не удалось получить ссылку на бота. Отмени запрос и начни заново."
     : step.state === "next"
       ? "Открой бота из нового аккаунта Telegram"
       : "Открой бота из привязанного аккаунта Telegram";
-  element("contact-confirmation").textContent = destination
-    ? (step.confirmationCode ?? "")
-    : "";
-  setHidden("contact-number", !destination);
-  element("contact-command").textContent = destination?.command ?? "";
-  setHidden("contact-controlled", !destination?.command);
+  showStandNote("contact-controlled", destination?.command);
   const bot = element<HTMLAnchorElement>("contact-bot");
   bot.removeAttribute("href");
   bot.hidden = !destination?.href;
@@ -476,7 +474,7 @@ function lockActions(locked: boolean) {
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
   >(
-    "#entry-step button,#email-form button,#contact-form button,#contact-review button,#sign-out,[data-cancel-telegram],#telegram-complete",
+    "#entry-step button,#email-form button,#contact-form button,#contact-review button,#sign-out,[data-cancel-telegram]",
   ))
     field.disabled = locked;
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
@@ -576,22 +574,13 @@ function clearTelegramAttempt() {
   telegramAttempt?.statusRequest?.abort();
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
-  element("telegram-command").textContent = "";
-  element("telegram-attempt").textContent = "";
-  element("telegram-id").textContent = "";
+  showStandNote("telegram-controlled");
 }
 function showTelegramPending(attempt: TelegramAttempt) {
   attempt.approved = false;
-  element("telegram-id").textContent = "";
   const bot = element("telegram-bot");
   bot.hidden = !bot.hasAttribute("href");
-  setHidden("telegram-controlled", !element("telegram-command").textContent);
   show("telegram-step");
-}
-function showTelegramApproval(attempt: TelegramAttempt, telegramId: string) {
-  attempt.approved = true;
-  element("telegram-id").textContent = telegramId;
-  show("telegram-approved");
 }
 async function checkTelegramStatus() {
   const attempt = telegramAttempt;
@@ -634,15 +623,13 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        if (attempt.purpose === "link")
-          showTelegramApproval(attempt, status.telegramId);
-        else {
-          attempt.approved = true;
+        attempt.approved = true;
+        if (attempt.purpose === "link") await finishTelegram("complete");
+        else
           await withSignInLock(
             () => finishTelegram("complete"),
             request.signal,
           );
-        }
         break;
       case "cancelled":
       case "expired":
@@ -700,7 +687,8 @@ function openTelegramTab() {
 
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
-  let tab = body.purpose === "login" ? openTelegramTab() : null;
+  // Arriving from another page is not a click, a new tab would be blocked.
+  let tab = navigator.userActivation?.isActive ? openTelegramTab() : null;
   lastTelegram = body;
   const labels = Array.from(
     document.querySelectorAll("[data-login-label]"),
@@ -726,12 +714,11 @@ async function beginTelegram(body: TelegramBegin) {
         );
       return;
     }
-    const { attemptId, browserSecret, botUrl, confirmationCode } =
+    const { attemptId, browserSecret, botUrl } =
       (await response.json()) as TelegramBeginResult;
     const destination = telegramDestination(botUrl);
     if (!destination) throw new Error("Invalid bot link");
-    if (destination.command)
-      element("telegram-command").textContent = destination.command;
+    showStandNote("telegram-controlled", destination.command);
     if (destination.href)
       element<HTMLAnchorElement>("telegram-bot").href = destination.href;
     telegramAttempt = {
@@ -741,11 +728,6 @@ async function beginTelegram(body: TelegramBegin) {
       cancelling: false,
       failures: 0,
     };
-    element("telegram-attempt").textContent = confirmationCode;
-    element("telegram-title").textContent =
-      body.purpose === "link" ? "Подключить Telegram" : "Вход через Telegram";
-    element("telegram-complete").textContent =
-      body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
     if (destination.href && tab && !tab.closed) {
       try {
@@ -832,17 +814,13 @@ async function finishTelegram(operation: "cancel" | "complete") {
       return;
     }
     showTelegramPending(attempt);
-    if (attempt.purpose === "login") {
-      showConnectionError(() => {
-        checkTelegramStatus().catch(connectionError);
-      });
-      return;
-    }
-    toast("Не удалось завершить действие. Проверяем состояние запроса.");
+    showConnectionError(() => {
+      checkTelegramStatus().catch(connectionError);
+    });
+    return;
   } finally {
     lockActions(false);
   }
-  await checkTelegramStatus();
 }
 
 // A new code can be requested again once the minute is over.
@@ -882,7 +860,7 @@ function requestCode(address: string, resend: boolean) {
   ).catch(connectionError);
 }
 function leave() {
-  if (screen === "telegram-step" || screen === "telegram-approved")
+  if (screen === "telegram-step")
     finishTelegram("cancel").catch(connectionError);
   else if (contactFlow) submitContact("cancel").catch(connectionError);
   else if (telegramAttempt) finishTelegram("cancel").catch(connectionError);
@@ -910,9 +888,6 @@ function bindSharedButtons() {
     retry = undefined;
     if (again) again();
     else location.reload();
-  });
-  on("telegram-complete", () => {
-    finishTelegram("complete").catch(connectionError);
   });
 }
 document.addEventListener("visibilitychange", () => {

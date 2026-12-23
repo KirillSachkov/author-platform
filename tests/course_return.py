@@ -10,12 +10,11 @@ from support_bank_fixture import wait
 
 
 def approve(page, person, purpose):
-    page("wait", "#telegram-command")
-    command = page("get", "text", "#telegram-command")
+    page("wait", "#telegram-controlled")
+    command = page("get", "attr", "#telegram-controlled", "data-command")
     assert command.startswith("/start ")
     prompt = update(person, command)
     assert prompt["kind"] == "prompt" and prompt["purpose"] == purpose
-    assert page("get", "text", "#telegram-attempt") == prompt["attemptId"][:8]
     assert decide(person, prompt)["kind"] == "message"
 
 
@@ -149,8 +148,6 @@ def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):
     phone("wait", "#telegram-link")
     phone("click", "#telegram-link")
     approve(phone, person, "link")
-    phone("wait", "#telegram-complete")
-    phone("click", "#telegram-complete")
     phone("wait", "--text", "Подключён")
     desktop("open", web + "/account")
     desktop("wait", "#sign-out")

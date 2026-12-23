@@ -657,7 +657,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   assert.equal(completed, true);
 });
 
-await test("a signed-in buyer can cancel linking and then explicitly confirm a different attempt", async (t) => {
+await test("a signed-in buyer can cancel linking and then link once the bot approves another attempt", async (t) => {
   const telegramId = "9876543210";
   const ids = [
     "11111111-1111-4111-8111-111111111111",
@@ -742,14 +742,9 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await click("Отменить");
   await browser("wait", "--text", "Запрос устарел");
   await click("Начать заново");
-  await browser("wait", "#telegram-complete");
-  assert.doesNotMatch(await browser("snapshot"), /Нет связи/);
-  assert.doesNotMatch(await browser("snapshot"), /Мои покупки/);
-  await browser("wait", "--text", telegramId);
-  assert.equal(interrupted, true);
-  assert.equal(linked, false);
-  await click("Подтвердить привязку");
   await browser("wait", "--text", "Подключён");
+  assert.equal(interrupted, true);
+  assert.equal(linked, true);
   await browser("reload");
   await browser("wait", "--text", "Подключён");
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подключить Telegram/);
