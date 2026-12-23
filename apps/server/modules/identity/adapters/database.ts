@@ -120,7 +120,8 @@ export async function withDeliveryReservation(
     );
     const window = reservation.rows[0]?.window;
     if (!window) return "limited";
-    // Counted before the letter leaves, so a lost answer cannot make it free.
+    // Counted before the letter leaves: without a record there is no letter. Codes for
+    // different purposes asked at the same moment may pass the bound by two.
     const counted = await connection.query<{ id: string }>(
       "INSERT INTO identity.mail_delivery (address_key) VALUES ($1) RETURNING id",
       [mailbox],
