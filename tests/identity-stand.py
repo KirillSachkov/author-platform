@@ -218,6 +218,14 @@ limit_email = f"limit-{uuid4().hex}@example.test"
 for _ in range(3):
     expect(200, "auth/request-code", {"email": limit_email})
 expect(429, "auth/request-code", {"email": limit_email})
+# The minute is over, and the hour still counts: ten codes, then a refusal until it passes.
+limit_key = hashlib.sha256(limit_email.encode()).hexdigest()
+sql(f"DELETE FROM identity.mail_window WHERE address_key = '{limit_key}';")
+assert sql(f"SELECT count(*) FROM identity.mail_delivery WHERE address_key = '{limit_key}';") == "3"
+sql(f"INSERT INTO identity.mail_delivery(address_key) SELECT '{limit_key}' FROM generate_series(1,7);")
+expect(429, "auth/request-code", {"email": limit_email})
+sql(f"UPDATE identity.mail_delivery SET delivered_at = now() - interval '61 minutes' WHERE address_key = '{limit_key}';")
+expect(200, "auth/request-code", {"email": limit_email})
 output("docker", "stop", status["project"] + "-mailpit-1")
 try:
     stopped = json.loads(output("./stand", "status"))

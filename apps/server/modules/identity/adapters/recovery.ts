@@ -1,9 +1,4 @@
-import {
-  createHash,
-  createHmac,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { normalizedEmail } from "../../../../../packages/contracts/identity.js";
@@ -169,7 +164,8 @@ function deliverRecovery(id: string) {
     const ready = status(row);
     if (!ready.ok || row.state === "done" || row.delivered) return ready;
     const delivery = await withDeliveryReservation(
-      createHash("sha256").update(`recovery/${row.new_email}`).digest("hex"),
+      "recovery/",
+      row.new_email,
       async () => {
         await sendContactMail(
           row.new_email,

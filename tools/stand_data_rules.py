@@ -45,6 +45,7 @@ WIPED = {
     "identity.contact_change": {"old_email": EMAIL, "new_email": EMAIL, "old_telegram": TELEGRAM,
                                 "next_telegram": TELEGRAM},
     "identity.contact_notification": {"recipient": EMAIL},
+    "identity.mail_delivery": {},
     "identity.mail_window": {},
     "identity.membership_reconciliation": {"previous_telegram": TELEGRAM, "next_telegram": TELEGRAM},
     "identity.session": {},

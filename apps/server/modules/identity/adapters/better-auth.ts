@@ -11,13 +11,24 @@ import { database, emailLock, identityConnection } from "./database.js";
 
 function configureAuth() {
   const secret = z.string().min(32).parse(process.env.BETTER_AUTH_SECRET);
+  const publicOrigin =
+    process.env.RECOVERY_PUBLIC_ORIGIN || process.env.BETTER_AUTH_URL || "";
   return betterAuth({
     database,
     secret,
-    // Browsers share cookies across ports of the same host.
-    ...(process.env.STAND_ROLE_KEY && !process.env.SCENARIO_CHILD
-      ? { advanced: { cookiePrefix: process.env.STAND_PROJECT } }
-      : {}),
+    advanced: {
+      // The library marks the cookie by its own address, which stays internal behind the
+      // proxy. The name stays the same: a new one would sign everybody out. A stand is
+      // opened over plain HTTP even when its bot has an HTTPS address.
+      defaultCookieAttributes: {
+        secure:
+          publicOrigin.startsWith("https:") && !process.env.STAND_ROLE_KEY,
+      },
+      // Browsers share cookies across ports of the same host.
+      ...(process.env.STAND_ROLE_KEY && !process.env.SCENARIO_CHILD
+        ? { cookiePrefix: process.env.STAND_PROJECT }
+        : {}),
+    },
     telemetry: { enabled: false },
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost",
     session: {

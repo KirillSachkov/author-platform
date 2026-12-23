@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import {
   contactBegin,
@@ -16,6 +16,7 @@ import {
 import type { ContactResult } from "../../../../../packages/contracts/contact-result.js";
 import {
   identityTransaction as transaction,
+  emailLock,
   withDeliveryReservation,
 } from "./database.js";
 import { sendContactMail } from "./mail.js";
@@ -30,6 +31,7 @@ type Stage = ContactResult["state"];
 interface Change extends MergeChange {
   current_method: ContactBegin["current"];
   stage: Stage;
+  session_id: string;
   otp_hash: string | null;
   telegram_attempt: string | null;
   expired: boolean;
@@ -78,9 +80,8 @@ async function challenge(
     const otp = String(randomInt(1000000)).padStart(6, "0");
     hash = hashCode(row.id, stage, otp);
     const result = await withDeliveryReservation(
-      createHash("sha256")
-        .update("contact/" + address)
-        .digest("hex"),
+      "contact/",
+      address,
       async () => {
         const purpose =
           stage === "next"
@@ -180,6 +181,9 @@ async function finish(
   row: Change,
   nextTelegram: string | null,
 ) {
+  // A sign-in through the former address finishes first, so its session is seen below.
+  for (const email of [row.old_email, row.new_email].sort())
+    if (email) await db.query(emailLock, [email]);
   const account = await db.query(
     `SELECT 1 FROM identity."user" WHERE id=$1 AND email IS NOT DISTINCT FROM $2 AND contact_version=$3 FOR UPDATE`,
     [row.account_id, row.old_email, row.initial_version],
@@ -237,6 +241,12 @@ async function finish(
     'UPDATE identity."user" SET contact_version=contact_version+1 WHERE id=$1',
     [row.account_id],
   );
+  // Whoever holds a session opened through the former contact loses it with that contact.
+  if (row.kind === "email" ? row.old_email : row.old_telegram)
+    await db.query(
+      'DELETE FROM identity.session WHERE "userId"=$1 AND id<>$2',
+      [row.account_id, row.session_id],
+    );
   await db.query(
     "UPDATE identity.contact_change SET stage='done',otp_hash=NULL WHERE id=$1",
     [row.id],
