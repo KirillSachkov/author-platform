@@ -489,9 +489,12 @@ for (const event of ["focus", "visibilitychange", "pageshow", "online", "timeout
 }
 
 await test("Telegram completion with a stalled response body allows a status retry", async (t) => {
+  let statusChecks = 0;
   const tabs = await telegramTabs(t, (req, res) => {
-    if (req.url === "/api/v1/auth/telegram/status")
+    if (req.url === "/api/v1/auth/telegram/status") {
+      statusChecks++;
       return json(res, 200, { state: "approved", telegramId: "101010" });
+    }
     if (req.url === "/api/v1/auth/telegram/complete")
       return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
     return json(res, 404, {});
@@ -517,8 +520,10 @@ await test("Telegram completion with a stalled response body allows a status ret
   await page.getByRole("button", { name: "Войти через Telegram" }).tap();
   await page.waitForFunction(() => window.waitingForBody, null, { timeout: 3000 });
   await page.clock.fastForward(26000);
+  assert.equal(statusChecks, 1);
   await page.locator("#retry").tap({ timeout: 3000 });
   await page.locator("#signed-in").waitFor({ timeout: 3000 });
+  assert.equal(statusChecks, 2);
 });
 
 await test("email entry remains available without Web Locks", async (t) => {
