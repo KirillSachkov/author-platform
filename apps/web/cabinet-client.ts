@@ -199,12 +199,21 @@ document.addEventListener("keydown", (event) => {
 });
 
 // The modules of a lesson's programme. The choice of a module takes the place of its lessons.
+// In a low window the whole sidebar scrolls instead of the list, under the chapter's name.
+function scroller(list: HTMLElement) {
+  for (let box: HTMLElement | null = list; box; box = box.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
+  return list;
+}
 function seat(list: HTMLElement | null, row: HTMLElement | null | undefined) {
   if (!list || !row) return;
-  const box = list.getBoundingClientRect();
+  const view = scroller(list);
+  const box = view.getBoundingClientRect();
+  const top =
+    box.top + (parseFloat(getComputedStyle(view).scrollPaddingTop) || 0);
   const at = row.getBoundingClientRect();
-  if (at.top < box.top || at.bottom > box.bottom)
-    list.scrollTop += (at.top + at.bottom - box.top - box.bottom) / 2;
+  if (at.top < top || at.bottom > box.bottom)
+    view.scrollTop += (at.top + at.bottom - top - box.bottom) / 2;
 }
 function name(block: HTMLElement, place = "", title = "") {
   const at = block.querySelector("[data-chapter-place]");
@@ -222,6 +231,7 @@ function pickChapter(block: HTMLElement, choosing: boolean) {
     for (const part of block.querySelectorAll<HTMLElement>("[data-chapter]"))
       part.hidden = true;
     pick.hidden = false;
+    scroller(pick).scrollTop = 0;
     name(block, pick.dataset.place, pick.dataset.title);
     seat(pick, pick.querySelector<HTMLElement>(".here"));
   } else showChapter(block, block.dataset.shown ?? "");
@@ -245,7 +255,7 @@ function showChapter(block: HTMLElement, chapter: string) {
   if (before >= 0 && parts[before] !== shown)
     shown.classList.add(parts.indexOf(shown) > before ? "fwd" : "bwd");
   const list = shown.querySelector<HTMLElement>(".cpl");
-  if (list) list.scrollTop = 0;
+  if (list) scroller(list).scrollTop = 0;
   seat(list, shown.querySelector<HTMLElement>(".here"));
 }
 // The module looked at and the place in its list belong to the history entry: a refresh
@@ -277,7 +287,7 @@ function keepChapter(block: HTMLElement) {
         ...state.chapters,
         [scope]: {
           chapter: block.dataset.shown ?? "",
-          top: Math.round(list.scrollTop),
+          top: Math.round(scroller(list).scrollTop),
         },
       },
     },
@@ -297,7 +307,7 @@ function mountChapters() {
     const list = block.querySelector<HTMLElement>(
       "[data-chapter]:not([hidden]) .cpl",
     );
-    if (kept && list) list.scrollTop = kept.top;
+    if (kept && list) scroller(list).scrollTop = kept.top;
     else if (known && list) {
       list.scrollTop = previousTop;
       seat(list, list.querySelector<HTMLElement>(".here"));

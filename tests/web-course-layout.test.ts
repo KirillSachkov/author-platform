@@ -522,13 +522,11 @@ await test("the programme of a lesson opens at its chapter beside the text and i
   for (const label of ["Главная", "Курсы", "Знания", "Кабинет"])
     assert.ok(jump.includes(label), label);
   assert.ok(column.includes(`href="/courses/${course}?published=1"`));
+  const tree = part(html, 'data-chapters="side"', "<!--/chapters-->");
+  assert.match(tree, /Глава 2 из 2/);
+  assert.equal([...tree.matchAll(/class="les[ "]/g)].length, 6);
   assert.equal(
-    [...column.matchAll(/<details class="nc-ch[^>]* open/g)].length,
-    1,
-  );
-  assert.equal([...column.matchAll(/class="nc-les[ "]/g)].length, 6);
-  assert.equal(
-    [...column.matchAll(/class="nc-les here"[^>]*aria-current="page"/g)].length,
+    [...tree.matchAll(/class="les here"[^>]*aria-current="page"/g)].length,
     1,
   );
   assert.deepEqual(backTo(html), [
@@ -721,4 +719,25 @@ await test("course lesson keeps its illustration but does not repeat the card co
 await test("collection keeps the selected fan on its card and detail", async (t) => {
   const open = await pages(t);
   assert.match(await open("/courses/library"), /data-collection-cover="tools"/);
+});
+
+await test("the sidebar of a lesson names a lone chapter and the ones to come", async (t) => {
+  const ready = {
+    id: id(12),
+    title: "Запись",
+    lessons: [lesson(4)],
+  };
+  const side = (html: string) =>
+    part(html, 'data-chapters="side"', "<!--/chapters-->");
+  const lone = side(await (await pages(t, { entries: [ready] }))(route(4)));
+  assert.match(lone, /Глава 1 из 1[^]*Запись[^]*0 из 1/);
+  assert.doesNotMatch(lone, /data-chapter-toggle/);
+  const later = { id: id(13), title: "Монтаж", lessons: [] };
+  const more = side(
+    await (
+      await pages(t, { entries: [ready, later] })
+    )(route(4)),
+  );
+  assert.match(more, /Глава 1 из 2/);
+  assert.match(more, /class="cpc soon"[^]*?Монтаж[^]*?Скоро/);
 });

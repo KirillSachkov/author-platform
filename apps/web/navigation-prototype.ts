@@ -529,16 +529,23 @@ function mountRecordings(prose: Element) {
     const chapters = [
       ...section.querySelectorAll<HTMLButtonElement>("button[data-seek]"),
     ];
+    const seek = (seconds: number) => {
+      video.currentTime = seconds;
+      void video.play().catch(() => {
+        if (video.error && error) error.hidden = false;
+      });
+    };
+    // A time in the text need not be the start of a part of the recording.
     for (const link of prose.querySelectorAll<HTMLAnchorElement>(
       'a[href^="#t="]',
     )) {
-      const chapter = chapters.find(
-        (b) => b.dataset.seek === link.hash.slice(3),
-      );
-      if (chapter)
+      const seconds = /^#t=(\d{1,6})$/.exec(link.hash)?.[1];
+      // With several recordings the one that lists this time takes the link.
+      const listed = chapters.some((row) => row.dataset.seek === seconds);
+      if (seconds && (listed || !link.onclick))
         link.onclick = (event) => {
           event.preventDefault();
-          chapter.click();
+          seek(Number(seconds));
         };
     }
     const codes = section.querySelector("nav");
@@ -551,15 +558,58 @@ function mountRecordings(prose: Element) {
     }
     for (const button of chapters) {
       button.onclick = () => {
-        video.currentTime = Number(button.dataset.seek);
-        void video.play().catch(() => {
-          if (video.error && error) error.hidden = false;
-        });
+        seek(Number(button.dataset.seek));
       };
     }
   }
 }
 
+const copyIcon =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg>';
+const copiedIcon =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+// A dark block with one button that takes the whole text.
+function mountCode(pre: HTMLPreElement) {
+  if (pre.parentElement?.classList.contains("reading-code")) return;
+  const code = pre.querySelector("code");
+  const language = /(?:^|\s)language-(\S+)/.exec(code?.className ?? "")?.[1];
+  // A prompt is prose and wraps. Code and drawings keep their lines.
+  const prompt = !!code && (!language || /^(?:text|txt|plain)$/.test(language));
+  const wrap = document.createElement("div");
+  wrap.className = "reading-code" + (prompt ? " prompt" : "");
+  const head = document.createElement("div");
+  const label = document.createElement("span");
+  label.textContent = prompt ? "" : (language ?? "");
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.title = "Скопировать";
+  copy.setAttribute("aria-label", "Скопировать");
+  copy.innerHTML = copyIcon;
+  const status = document.createElement("span");
+  status.className = "sr";
+  status.setAttribute("role", "status");
+  let reset = 0;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(pre.textContent || "");
+      copy.innerHTML = copiedIcon;
+      status.textContent = "Скопировано";
+    } catch {
+      getSelection()?.selectAllChildren(pre);
+      label.textContent = status.textContent =
+        "Не удалось скопировать. Текст выделен";
+    }
+    window.clearTimeout(reset);
+    reset = window.setTimeout(() => {
+      copy.innerHTML = copyIcon;
+      status.textContent = "";
+      label.textContent = prompt ? "" : (language ?? "");
+    }, 2000);
+  };
+  head.append(label, copy);
+  pre.replaceWith(wrap);
+  wrap.append(head, pre, status);
+}
 function mountReadingTools() {
   const prose = document.querySelector(".prose");
   if (!prose) return;
@@ -595,28 +645,7 @@ function mountReadingTools() {
       dialog.showModal();
     };
   }
-  for (const pre of prose.querySelectorAll("pre")) {
-    if (pre.parentElement?.classList.contains("reading-code")) continue;
-    const wrap = document.createElement("div");
-    wrap.className = "reading-code";
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = "Копировать";
-    copy.setAttribute("aria-live", "polite");
-    copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(pre.textContent || "");
-        copy.textContent = "Скопировано";
-      } catch {
-        copy.textContent = "Не удалось скопировать";
-      }
-      window.setTimeout(() => {
-        copy.textContent = "Копировать";
-      }, 2000);
-    };
-    pre.replaceWith(wrap);
-    wrap.append(copy, pre);
-  }
+  for (const pre of prose.querySelectorAll("pre")) mountCode(pre);
   for (const link of prose.querySelectorAll<HTMLAnchorElement>("a[href]")) {
     if (link.origin !== location.origin) {
       link.target = "_blank";
