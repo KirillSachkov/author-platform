@@ -21,6 +21,7 @@ import { closedPage } from "./admin-shell.js";
 import { readPostBody } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
 import { icon } from "./graphics.js";
+import { imageSizes, largestImage } from "./image-sizes.js";
 import { cabinetOrNull, clock, lessonPolicy } from "./cabinet-shell.js";
 import {
   publicationFact,
@@ -95,10 +96,17 @@ function lessonImage(
   body: Extract<BlockBody, { kind: "image" }>,
   base: string,
 ) {
-  const img = `<img src="${base + "/" + body.assetId}" alt="${h(body.text)}">`;
-  return body.portraitAssetId
-    ? `<picture><source media="(max-width: 640px)" srcset="${base + "/" + body.portraitAssetId}">${img}</picture>`
-    : img;
+  const url = base + "/" + body.assetId;
+  const alt = `alt="${h(body.text)}"`;
+  // The author sees the originals of a draft.
+  const published = !base.startsWith(materialPath + "/");
+  if (!body.portraitAssetId)
+    return `<img ${published ? imageSizes(url, "(max-width: 800px) 100vw, 800px") : `src="${url}"`} ${alt}>`;
+  // The figure takes the natural width of a pair, so both keep one size.
+  const portrait = base + "/" + body.portraitAssetId;
+  return published
+    ? `<picture><source media="(max-width: 640px)" srcset="${largestImage(portrait)}"><img src="${url}" srcset="${largestImage(url)}" ${alt}></picture>`
+    : `<picture><source media="(max-width: 640px)" srcset="${portrait}"><img src="${url}" ${alt}></picture>`;
 }
 function fileSize(bytes: number | null | undefined) {
   if (!bytes) return "";

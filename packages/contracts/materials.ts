@@ -4,6 +4,13 @@ import { annotations } from "./video-annotations.js";
 
 export const materialPath = "/api/v1/materials";
 export const materialLimit = 3 * 1024 * 1024;
+// The widths a page may ask a lesson picture for. Each one is stored once made, so the
+// list is closed.
+export const imageWidths = [480, 800, 1200, 1600] as const;
+export type ImageWidth = (typeof imageWidths)[number];
+export function imageWidth(value: string): ImageWidth | undefined {
+  return imageWidths.find((width) => String(width) === value);
+}
 const id = z.uuid();
 const text = z.string().trim().min(1).max(16000);
 export const blockBody = z.discriminatedUnion("kind", [

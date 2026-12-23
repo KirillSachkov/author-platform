@@ -1,6 +1,7 @@
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
 import { handleLive, authorLive } from "./live.js";
+import { imageWidth } from "../../../../packages/contracts/materials.js";
 import {
   announcementsFor,
   optionalNews,
@@ -217,7 +218,7 @@ async function serveCatalogue(req: Request) {
       )
     )
       return error(404, "not_found");
-    return readLesson(mid, key, assets, req.headers, null);
+    return readLesson(mid, key, assets, req, null);
   }
   if (req.method === "POST" && parts.length === 0) {
     const auth = await authorizeAuthor(req.headers);
@@ -373,7 +374,7 @@ async function serveCatalogue(req: Request) {
     )
   )
     return error(404, "not_found");
-  return readLesson(mid, key, assets, req.headers, id);
+  return readLesson(mid, key, assets, req, id);
 }
 
 async function handleProgress(
@@ -487,9 +488,10 @@ async function readLesson(
   mid: string,
   key: string | undefined,
   resource: string | undefined,
-  headers: Headers,
+  request: Request,
   course: string | null,
 ) {
+  const { headers } = request;
   const account = await catalogueAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
@@ -526,15 +528,20 @@ async function readLesson(
     );
   }
   // A picture needs the rights of the lesson, not its text.
-  if (key && resource === "assets")
+  if (key && resource === "assets") {
+    const asked = new URL(request.url).searchParams.get("w");
+    const width = asked === null ? undefined : imageWidth(asked);
+    if (asked !== null && !width) return error(400, "invalid_width");
     return (
       (await editionAsset(
         mid,
         edition.info.generation,
         key,
         headers.get("if-none-match"),
+        width,
       )) ?? error(409, "edition_changed")
     );
+  }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
   // Posters and range requests are not lesson visits.

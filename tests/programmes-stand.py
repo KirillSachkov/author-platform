@@ -164,7 +164,8 @@ def check():
         assert all(title not in public for title in ("Общий урок", "Независимый урок", "Скрытый черновик", "Модуль"))
     page(route,code=401)
     page(route,buyer,403)
-    page(file,buyer,403)
+    for size in ("","?w=800","?w=801"):
+        page(file+size,buyer,403)
     expect(403,"courses",{"action":"publishLessons","lessons":selected},buyer)
     uid=expect(200,"account",session=buyer)[1]["accountId"]
     sql("INSERT INTO access_material_grants(account_id,material_id) VALUES (:'uid',:'mid')",uid=uid,mid=common)
@@ -173,7 +174,9 @@ def check():
     assert other not in json.dumps(personal) and "Модуль" not in json.dumps(personal, ensure_ascii=False)
     assert other not in json.dumps(expect(200,"lessons/"+common,session=buyer)[1])
     assert "Закрытая ссылка" not in page(route,buyer)
-    assert page(file,buyer)=="abc"
+    # Only the listed widths are made. A file that is no picture comes as it is.
+    page(file+"?w=801",buyer,400)
+    assert page(file,buyer)==page(file+"?w=800",buyer)=="abc"
     assert a not in json.dumps(expect(200,"courses",session=buyer)[1])
     sql("UPDATE access_material_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
     page(file,buyer,403)

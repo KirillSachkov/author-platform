@@ -642,8 +642,12 @@ function mountReadingTools() {
       const dialog = document.createElement("dialog");
       dialog.className = "reading-zoom";
       dialog.setAttribute("aria-label", image.alt || "Иллюстрация");
-      const full = image.cloneNode() as HTMLImageElement;
-      full.src = image.currentSrc || image.src;
+      // The page may show a smaller copy. Enlarging needs the original.
+      const original = new URL(image.currentSrc || image.src);
+      original.searchParams.delete("w");
+      const full = new Image();
+      full.alt = image.alt;
+      full.src = original.href;
       const close = document.createElement("button");
       close.type = "button";
       close.textContent = "Закрыть";
