@@ -48,7 +48,7 @@ export function clubWelcome(input: {
       ? []
       : [
           // The rest of the message must still fit into one Telegram message.
-          introduction?.text?.slice(0, 3000),
+          introduction?.text?.slice(0, 3000).replace(/[\uD800-\uDBFF]$/, ""),
           introduction?.video && "Приветствие: " + introduction.video,
         ]),
     invited.length

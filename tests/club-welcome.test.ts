@@ -65,6 +65,14 @@ await test("an unavailable chat leaves the way through the platform, many chats 
     clubWelcome({ ...base, chats: [], complete: false }).text,
     /бессрочный\.\n\nВступить в сообщество можно на главной/,
   );
+  const greeting = clubWelcome({
+    ...base,
+    chats: [],
+    complete: true,
+    introduction: { text: "я" + "👋".repeat(3000) },
+  });
+  assert.doesNotThrow(() => encodeURIComponent(greeting.text));
+  accepted(greeting);
   const long = { ...chat, title: "Обсуждение ".repeat(18) };
   const crowded = clubWelcome({
     ...base,

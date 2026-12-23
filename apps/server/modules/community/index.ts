@@ -440,6 +440,7 @@ export async function clubInvitations(
       if (invite)
         await saveInvitation(invite, bot(), chat, person, account, id, expires);
     } catch {
+      if (!(await waitIsOver())) return null;
       invite = undefined;
       complete = false;
     }

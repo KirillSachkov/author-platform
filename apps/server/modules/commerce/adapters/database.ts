@@ -1427,7 +1427,12 @@ async function issuePurchase(
   paid: string,
 ) {
   const club = sale.parts.some((p) => p.kind === "club");
-  const renewed = club && (await clubRights(sale.account_id, c)).active;
+  // An automatic charge is due at the very end of the paid period, so its
+  // confirmation comes just after the membership has lapsed.
+  const renewed =
+    club &&
+    (sale.method === "card-renewal" ||
+      (await clubRights(sale.account_id, c)).active);
   await grantPurchase(sale.order_id, sale.account_id, paid, sale.parts, c);
   await c.query("UPDATE commerce_purchases SET issued=true WHERE order_id=$1", [
     sale.order_id,
