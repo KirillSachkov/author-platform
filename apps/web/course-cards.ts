@@ -186,7 +186,8 @@ export function materialCard(
       .join("");
     return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс${icon("down", 15)}</summary><ul>${links}</ul></details></article>`;
   };
-  const cover = cardArt(card, !!href);
+  // Two cards share a row on a phone.
+  const cover = cardArt(card, !!href, "(max-width: 700px) 50vw, 400px");
   const progress =
     fact?.position && fact.seconds && kind === "video"
       ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`

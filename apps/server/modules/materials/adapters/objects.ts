@@ -24,6 +24,9 @@ export function imageType(bytes: Buffer) {
     return "image/svg+xml";
   return undefined;
 }
+export function objectPath(material: string, id: string) {
+  return join(root, material, id);
+}
 export async function storeObject(material: string, data: Buffer) {
   const assetId = randomUUID();
   await mkdir(join(root, material), { recursive: true, mode: 0o700 });
@@ -36,18 +39,18 @@ export async function storeObject(material: string, data: Buffer) {
 export async function objectExists(material: string, id: string) {
   return (
     (
-      await stat(join(root, material, id), { throwIfNoEntry: false })
+      await stat(objectPath(material, id), { throwIfNoEntry: false })
     )?.isFile() ?? false
   );
 }
 export async function objectSize(material: string, id: string) {
-  const info = await stat(join(root, material, id), { throwIfNoEntry: false });
+  const info = await stat(objectPath(material, id), { throwIfNoEntry: false });
   return info?.size ?? null;
 }
 // A lesson may carry a file of many megabytes. Several readers at once must not
 // hold whole copies of it in the memory of the process.
 export async function openObject(material: string, id: string) {
-  const path = join(root, material, id);
+  const path = objectPath(material, id);
   const file = await open(path);
   try {
     const { size } = await file.stat();
@@ -56,12 +59,15 @@ export async function openObject(material: string, id: string) {
     return {
       size,
       type: imageType(head),
-      stream: () => Readable.toWeb(createReadStream(path)) as ReadableStream,
+      path,
     };
   } finally {
     await file.close();
   }
 }
+export function streamFile(path: string) {
+  return Readable.toWeb(createReadStream(path)) as ReadableStream;
+}
 export function readObject(material: string, id: string) {
-  return readFile(join(root, material, id));
+  return readFile(objectPath(material, id));
 }

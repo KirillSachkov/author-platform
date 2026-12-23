@@ -1,5 +1,6 @@
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { escapeHtml as h } from "./html.js";
+import { imageSizes } from "./image-sizes.js";
 import { materialKind } from "./linked-recording.js";
 const palette = [
   "#ffdcc2",
@@ -63,9 +64,16 @@ export function fallbackCover(
     .join("");
   return `<svg aria-hidden="true" viewBox="0 0 320 180"><rect width="320" height="180" fill="${palette[seed % palette.length]}"/><g stroke="#202934" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${icons[kind]}</g><g fill="#202934" font-size="${size}" font-family="Arial,sans-serif" font-weight="700">${text}</g></svg>`;
 }
-export function cardArt(card: KnowledgeCard, accessible: boolean) {
+// How wide a cover is drawn: one column on a phone, two on a tablet, a tile on a computer.
+export const wideCover =
+  "(max-width: 700px) 100vw, (max-width: 1080px) 50vw, 400px";
+export function cardArt(
+  card: KnowledgeCard,
+  accessible: boolean,
+  sizes = wideCover,
+) {
   return accessible && card.fact?.image
-    ? `<img loading="lazy" alt="" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">`
+    ? `<img loading="lazy" alt="" ${imageSizes(`/api/v1/lessons/${card.id}/assets/${card.fact.image}`, sizes)}>`
     : fallbackCover(
         card.title,
         card.id,

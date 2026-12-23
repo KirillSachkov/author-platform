@@ -29,6 +29,7 @@ import {
   type Usage,
   type BlockBody,
   type Draft,
+  type ImageWidth,
 } from "../../../../packages/contracts/materials.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
@@ -50,7 +51,9 @@ import {
   objectSize,
   objectExists,
   imageType,
+  streamFile,
 } from "./adapters/objects.js";
+import { imageEdition, sizedImage } from "./adapters/image-sizes.js";
 
 function error(status: number, error: string) {
   return Response.json({ error }, { status });
@@ -361,12 +364,14 @@ export async function publicationAsset(
   row: Draft,
   key: string,
   ifNoneMatch: string | null = null,
+  width?: ImageWidth,
 ) {
   return serveAsset(
     row.id,
     key,
     row.blocks.map((block) => block.body),
     ifNoneMatch,
+    width,
   );
 }
 export async function editionAsset(
@@ -374,9 +379,10 @@ export async function editionAsset(
   generation: number,
   key: string,
   ifNoneMatch: string | null,
+  width?: ImageWidth,
 ) {
   const row = await publishedAttachments(id, generation);
-  return row && publicationAsset(row, key, ifNoneMatch);
+  return row && publicationAsset(row, key, ifNoneMatch, width);
 }
 // The caller has checked the rights of this request. A stored object never changes
 // under its key, so a picture the browser already holds is confirmed, not sent again.
@@ -385,6 +391,7 @@ async function serveAsset(
   key: string,
   bodies: BlockBody[],
   ifNoneMatch: string | null = null,
+  width?: ImageWidth,
 ) {
   const references = bodies.filter(
     (body) =>
@@ -395,24 +402,50 @@ async function serveAsset(
   if (!references.length) return missing();
   const object = await openObject(material, key);
   const mime = references.some((body) => body.kind === "image") && object.type;
-  const tag = `"${key}"`;
-  const cacheHeaders = mime
-    ? { "Cache-Control": "private, no-cache", ETag: tag }
-    : { "Cache-Control": "private, no-store" };
-  if (mime && ifNoneMatch === tag)
-    return new Response(null, { status: 304, headers: cacheHeaders });
-  return new Response(object.stream(), {
-    headers: {
-      ...cacheHeaders,
-      "Content-Length": String(object.size),
-      "Content-Type": mime || "application/octet-stream",
-      "Content-Disposition":
-        mime && mime !== "image/svg+xml" ? "inline" : "attachment",
-      "Content-Security-Policy":
-        "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  const send = (
+    type: string,
+    tag: string | null,
+    path: string,
+    size: number,
+  ) => {
+    const headers: Record<string, string> = tag
+      ? { "Cache-Control": "private, no-cache", ETag: tag }
+      : { "Cache-Control": "private, no-store" };
+    return tag && ifNoneMatch === tag
+      ? new Response(null, { status: 304, headers })
+      : new Response(streamFile(path), {
+          headers: {
+            ...headers,
+            "Content-Length": String(size),
+            "Content-Type": type,
+            "Content-Disposition":
+              mime && mime !== "image/svg+xml" ? "inline" : "attachment",
+            "Content-Security-Policy":
+              "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+  };
+  let tag = mime ? `"${key}"` : null;
+  if (width && mime && mime !== "image/svg+xml") {
+    // The browser's own copy is confirmed without making the server's one again.
+    const copyTag = `"${key}-${width}.${imageEdition}"`;
+    if (ifNoneMatch === copyTag) return send("image/webp", copyTag, "", 0);
+    try {
+      const small = await sizedImage(material, key, width);
+      if (small) return send("image/webp", copyTag, small.path, small.size);
+    } catch {
+      // The original goes out this once, and the browser asks for the copy again.
+      console.error("Smaller picture unavailable");
+      tag = null;
+    }
+  }
+  return send(
+    mime || "application/octet-stream",
+    tag,
+    object.path,
+    object.size,
+  );
 }
 
 export function createCourseLesson(

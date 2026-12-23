@@ -1988,7 +1988,7 @@ for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,fals
 for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, rich:true, viewport:{width,height:800}});
   page.setDefaultTimeout(3000);
-  await page.route("**/assets/" + id(900), route => route.fulfill({
+  await page.route("**/assets/" + id(900) + "*", route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="skyblue"/></svg>',
   }));
@@ -2008,6 +2008,9 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   });
   await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
   await page.locator("dialog[open]").waitFor();
+  assert.ok((await page.locator(".prose .fig img").first().evaluate(img => img.currentSrc)).includes("?w="));
+  assert.ok((await page.locator("dialog[open] img").evaluate(img => img.src)).endsWith("/assets/" + id(900)),
+    "enlarging shows the original");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("dialog[open]").count(),0);
   // The dark block gives its whole text with one button and says so.
@@ -2186,7 +2189,7 @@ test("the author can move the cover to an earlier image and reload the saved dra
 
 test("studio material cover stays above the caption", async (t) => {
   const { page, go } = await openCourse(t, { lessonCards: true, withCover: true });
-  await page.route("**/assets/" + id(901), route => route.fulfill({
+  await page.route("**/assets/" + id(901) + "*", route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
   }));
