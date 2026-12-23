@@ -1,5 +1,4 @@
 import type { PrepareAccountMerge } from "../../../../packages/runtime/account-merge.js";
-import type { LocalRole } from "../../../../packages/contracts/local-roles.js";
 import {
   contactRequest,
   deliverContactNotification as sendPendingNotice,
@@ -260,8 +259,15 @@ async function endSession(headers: Headers) {
   return cookieResponse(response);
 }
 
-import { demoAccount, identityConnection } from "./adapters/database.js";
-export function localAccount(role: Exclude<LocalRole, "guest">) {
+import {
+  demoAccount,
+  demoState,
+  identityConnection,
+} from "./adapters/database.js";
+export function localStateAccount(...args: Parameters<typeof demoState>) {
+  return demoState(...args);
+}
+export function localAccount(role: "author" | "buyer") {
   return demoAccount(role);
 }
 export async function switchLocalRole(headers: Headers, account?: string) {

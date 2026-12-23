@@ -84,6 +84,8 @@ const scripts = new Map(
     "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
     "/club-guides.js": "./club-guides-client.js",
     "/club.js": "./club-client.js",
+    "/join-prototype.js": "./join-prototype-client.js",
+    "/club-landing.js": "./club-landing-client.js",
     "/club-agreement-client.js": "./club-agreement-client.js",
     "/enrollment-client.js": "./enrollment-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
@@ -148,6 +150,10 @@ const assets = new Map([
       ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
   ),
   [
+    "/club-landing.css",
+    style("fonts.css", "club-landing.css", "local-roles.css"),
+  ],
+  [
     "/cabinet.css",
     style(
       "fonts.css",
@@ -169,6 +175,7 @@ const assets = new Map([
       "home.css",
       "material.css",
       "join.css",
+      "join-prototype.css",
     ),
   ],
   [

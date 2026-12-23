@@ -63,6 +63,15 @@ import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
 import { greetNext } from "./adapters/welcome.js";
+import * as standRecords from "./adapters/stand.js";
+export function standOrder(account: string) {
+  return standRecords.standOrder(account);
+}
+export function resetStandPurchase(
+  ...args: Parameters<typeof standRecords.resetStandPurchase>
+) {
+  return standRecords.resetStandPurchase(...args);
+}
 import { clubLetter } from "./welcome.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";

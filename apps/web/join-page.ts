@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { enrollmentView } from "../../packages/contracts/club-enrollment.js";
 import { extendedClubPlans, offer } from "../../packages/contracts/commerce.js";
+import { telegramLinkResult } from "../../packages/contracts/telegram.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import {
   cabinetOrNull,
@@ -13,6 +14,8 @@ import {
 import { currentDocument } from "./club-agreement-page.js";
 import { enrollmentNotice } from "./enrollment-page.js";
 import { icon } from "./graphics.js";
+import { clubLanding } from "./club-landing.js";
+import { joinPrototype, variantOf } from "./join-prototype.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
@@ -78,6 +81,16 @@ function joinPage(
   });
 }
 
+async function linked(cookie: string) {
+  const reply = await fetch(
+    new URL("/api/v1/auth/telegram/link", process.env.API_URL),
+    { headers: { cookie }, signal: AbortSignal.timeout(5000) },
+  );
+  return (
+    reply.ok && telegramLinkResult.parse(await reply.json()).telegramId !== null
+  );
+}
+
 // The public way into the club for the bot, videos and any other link.
 export async function serveJoin(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? joinRoute, "http://localhost");
@@ -88,6 +101,20 @@ export async function serveJoin(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Cache-Control", "private, no-store");
   const source = sourceTag.safeParse(url.searchParams.get("source")).data ?? "";
   const cabinet = await cabinetOrNull(cookie);
+  // PROTOTYPE: members see it too.
+  const variant = variantOf(url.searchParams.get("variant"));
+  if (variant) {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", pagePolicy);
+    res.end(joinPrototype(variant, cabinet));
+    return;
+  }
+  if (!url.searchParams.has("old")) {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", pagePolicy);
+    res.end(clubLanding(cabinet, cabinet ? await linked(cookie) : false));
+    return;
+  }
   if (isMember(cabinet)) {
     go(cabinet?.club.lifetime ? "/" : "/club");
     return;

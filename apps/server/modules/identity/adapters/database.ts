@@ -334,6 +334,37 @@ export async function demoAccount(role: "author" | "buyer") {
   return result.rows[0]?.id;
 }
 
+// A situation of the stand panel. An account whose email or Telegram was changed
+// by hand no longer shows that situation, so the caller takes the next copy.
+export async function demoState(
+  id: string,
+  email: string | null,
+  telegram: boolean,
+) {
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  return identityTransaction(async (db) => {
+    const created = await db.query(
+      `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+       VALUES ($1,'Ученик',$2,$3,now(),now()) ON CONFLICT DO NOTHING`,
+      [id, email, email !== null],
+    );
+    // Telegram has not issued numbers of this length, so no person can receive a message.
+    if (created.rowCount && telegram)
+      await db.query(
+        `INSERT INTO identity.telegram_link(bot,telegram_id,account_id)
+         VALUES ($1,(9000000000000+abs(hashtext($2::text)::bigint))::text,$2)`,
+        [bot, id],
+      );
+    const kept = await db.query(
+      `SELECT FROM identity."user" u WHERE id=$1 AND email IS NOT DISTINCT FROM $2
+         AND $4=EXISTS(SELECT FROM identity.telegram_link WHERE account_id=u.id AND bot=$3)
+         AND NOT EXISTS(SELECT FROM identity.author WHERE user_id=u.id)`,
+      [id, email, bot, telegram],
+    );
+    return kept.rowCount === 1;
+  });
+}
+
 export async function historyOwners(
   query: TransactionQuery,
   account: string | string[] | null = null,

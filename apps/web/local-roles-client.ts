@@ -1,15 +1,22 @@
-const toast = (text: string) =>
+const toast = (text: string) => {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
+  // The open list covers the page, so it repeats the message.
+  const note = document.querySelector(".local-states:popover-open > p");
+  if (note) note.textContent = text;
+};
 export {};
 let switching = false;
+// The same page shows the chosen situation, unless it is closed to that person.
+async function stay() {
+  const page = await fetch(location.href).catch(() => undefined);
+  if (page?.ok) location.reload();
+  else location.replace("/");
+}
 document.addEventListener("click", (event) => {
-  const button = event.target;
-  if (
-    switching ||
-    !(button instanceof HTMLButtonElement) ||
-    !button.dataset.localRole
-  )
-    return;
+  const button =
+    event.target instanceof Element &&
+    event.target.closest<HTMLElement>("[data-local-role]");
+  if (switching || !button) return;
   const panel = button.closest<HTMLElement>("[data-role-path]");
   const path = panel?.dataset.rolePath;
   if (!panel || !path) return;
@@ -30,8 +37,7 @@ document.addEventListener("click", (event) => {
     .then((response) => {
       if (response.ok) {
         // Keep the old page locked while the destination is loading.
-        location.replace(role === "author" ? "/author" : "/");
-        return;
+        return role === "author" ? location.replace("/author") : stay();
       }
       failed(
         response.status === 409

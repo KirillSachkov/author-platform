@@ -12,7 +12,9 @@
   padding: 0 9px;
   border: 0;
   border-radius: 16px;
-  font: 600 12px/1.3 Manrope, sans-serif;
+  font:
+    600 12px/1.3 Manrope,
+    sans-serif;
   text-align: center;
   white-space: nowrap;
   color: var(--mfg);
@@ -41,7 +43,25 @@
 }
 /* The way back stands in the opposite corner and keeps clear of the switch. */
 .app.app.solo.solo:has(> .local-roles) .cbar {
-  padding-right: 192px;
+  padding-right: 254px;
+}
+/* A narrow window has no room for the panel, only for its list. */
+@media (width < 960px) {
+  .app:not(.solo, :has(.in-menu)) > .local-roles.in-corner {
+    display: flex;
+    position: fixed;
+    z-index: 14;
+    right: 12px;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    box-shadow: 0 6px 20px -6px #0005;
+  }
+  .app:not(.solo) > .local-roles.in-corner > [data-local-role] {
+    display: none;
+  }
+  .app:not(.solo) > .local-roles.in-corner > .local-more {
+    min-height: 40px;
+    padding: 0 14px;
+  }
 }
 .work .local-roles.in-footer {
   display: flex;
@@ -70,4 +90,80 @@
   .work .local-roles.in-footer {
     display: none;
   }
+}
+
+/* A page of its own, without the common shell. */
+.local-roles.in-alone {
+  display: block;
+  position: fixed;
+  z-index: 40;
+  top: 12px;
+  right: 12px;
+  background: none;
+}
+.local-roles.in-alone > .local-more {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px dashed #0006;
+  border-radius: 18px;
+  background: #fffffff0;
+  color: #20211f;
+  font:
+    600 13px/1.3 Manrope,
+    sans-serif;
+  cursor: pointer;
+}
+.local-states {
+  width: min(330px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 10px;
+  overflow: auto;
+  border: 0;
+  border-radius: 22px;
+  background: #fff;
+  color: #20211f;
+  box-shadow: 0 24px 70px -14px #0007;
+  font:
+    500 14px/1.35 Manrope,
+    sans-serif;
+}
+.local-states::backdrop {
+  background: #0003;
+}
+.local-states > p {
+  margin: 4px 12px 8px;
+  color: #5d5f5a;
+}
+.local-states > button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.local-states > button :is(b, small) {
+  display: block;
+}
+.local-states > button b {
+  font-weight: 700;
+}
+.local-states > button small {
+  color: #5d5f5a;
+  font-size: 12.5px;
+}
+.local-states > button:is(:hover, :focus-visible) {
+  background: #f1f1ef;
+}
+.local-states > button[aria-pressed="true"] {
+  background: #ffecda;
+}
+[data-role-path][aria-busy] button {
+  cursor: wait;
 }
