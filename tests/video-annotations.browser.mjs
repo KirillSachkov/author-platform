@@ -32,9 +32,11 @@ async function provider(reader) {
         const frame=document.createElement("iframe");target.replaceChildren(frame);
         frame.src=options.url;
         await new Promise(resolve=>frame.onload=resolve);
-        const item=options.playlist?.[0] ?? {};
-        if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
-        return {Events:{},on(){},async destroy(){frame.remove()},getCurrentTime(){
+        return {Events:{},on(){},async destroy(){frame.remove()},
+          async setPlaylistItemOptions(item){
+            if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
+          },
+          getCurrentTime(){
             const port=new MessageChannel();frame.contentWindow.postMessage({read:true},"*",[port.port2]);
             return new Promise(resolve=>port.port1.onmessage=e=>{port.port1.close();resolve(e.data)});
           },seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
@@ -220,7 +222,7 @@ try {
     await reader.getByRole("button", { name: "Субтитры: ru" }).click();
     await media.waitForFunction(
       () =>
-        document.querySelector("video").textTracks[0].activeCues?.[0]?.text ===
+        document.querySelector("video").textTracks[0]?.activeCues?.[0]?.text ===
         "Наблюдаем движение",
     );
     await reader.screenshot({
