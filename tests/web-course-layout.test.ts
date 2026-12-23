@@ -535,6 +535,19 @@ await test("the programme of a lesson opens at its chapter beside the text and i
   ]);
 });
 
+await test("the pages of a course keep its sidebar without repeating the chapters", async (t) => {
+  const open = await pages(t);
+  for (const path of [
+    `/courses/${course}?published=1`,
+    `/courses/${course}?published=1&tab=materials`,
+  ]) {
+    const column = part(await open(path), '<nav class="side"', "</nav>");
+    for (const mark of ["nc-jump", "nc-course", "fmenu"])
+      assert.ok(column.includes(mark), mark);
+    assert.doesNotMatch(column, /nc-tree|\/lessons\//);
+  }
+});
+
 await test("a lesson keeps the page it was opened from through its steps", async (t) => {
   const open = await pages(t);
   const library = "/courses/library?topic=%D0%97%D0%B2%D1%83%D0%BA&type=text";

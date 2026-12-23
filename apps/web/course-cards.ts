@@ -31,7 +31,8 @@ export function coursePanel(
     pct,
     text: course.progress ? text : "",
     cover: course.cover ?? "first",
-    tree: courseTree(course, tree),
+    // The page of a course shows its chapters itself.
+    ...(tree ? { tree: courseTree(course, tree) } : {}),
   };
 }
 export function courseMenu(
