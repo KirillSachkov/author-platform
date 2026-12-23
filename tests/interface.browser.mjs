@@ -386,7 +386,30 @@ await test("blocked popup leaves the same login available by link", async (t) =>
   assert.equal(await page.locator("#telegram-step").isVisible(), true);
 });
 
-await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
+const phone = { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } };
+
+await test("mobile sign-in launches the app without a blank tab and keeps the web link", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) =>
+    req.url === "/api/v1/auth/telegram/status"
+      ? json(res, 200, { state: "pending", telegramId: null })
+      : json(res, 404, {}), phone);
+  const page = await tabs.context.newPage();
+  const cdp = await tabs.context.newCDPSession(page);
+  await cdp.send("Page.enable");
+
+  await page.goto(tabs.url + "/account");
+  const launch = Promise.withResolvers();
+  cdp.once("Page.frameRequestedNavigation", ({ url }) => launch.resolve(url));
+  await page.getByRole("button", { name: "Войти через Telegram" }).tap();
+  await page.locator("#telegram-bot").waitFor();
+  assert.deepEqual(tabs.context.pages().map(p => p.url()), [tabs.url + "/account"]);
+  const url = await Promise.race([launch.promise, new Promise(resolve => setTimeout(resolve, 3000))]);
+  assert.equal(url, "tg://resolve?domain=synthetic_example_bot&start=" + "1".repeat(32));
+  await page.locator("#telegram-bot").tap();
+  await expectBot(tabs);
+});
+
+await test("mobile sign-in retries only cancellation after a lost response", async (t) => {
   let cancel = 0;
   let completed = 0;
   const tabs = await telegramTabs(
@@ -412,15 +435,9 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
           return json(res, 404, {});
       }
     },
-    { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } },
+    phone,
   );
   const page = await tabs.login();
-  await page.locator("#telegram-bot").waitFor();
-  const opened = await expectBot(tabs);
-  assert.equal(
-    await page.locator("#telegram-bot").getAttribute("href"),
-    opened,
-  );
   await page.locator("#telegram-cancel").tap();
   await page.locator("#retry").waitFor({ timeout: 3000 });
   await page.evaluate(() =>
@@ -432,6 +449,81 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
     .waitFor({ timeout: 4000 });
   assert.equal(completed, 0);
   assert.equal(cancel, 2);
+});
+
+for (const event of ["focus", "visibilitychange", "pageshow", "online", "timeout"]) {
+  await test(`Telegram return via ${event} recovers from a stalled status check`, async (t) => {
+    let completed = 0;
+    const tabs = await telegramTabs(t, (req, res) => {
+      if (req.url === "/api/v1/auth/telegram/status")
+        return json(res, 200, { state: "approved", telegramId: "101010" });
+      if (req.url === "/api/v1/auth/telegram/complete") {
+        completed++;
+        return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+      }
+      return json(res, 404, {});
+    }, phone);
+    const first = Promise.withResolvers();
+    await tabs.context.route("**/auth/telegram/status", (route) => {
+      first.resolve(route);
+    }, { times: 1 });
+    const page = await tabs.login();
+    const stalled = await Promise.race([
+      first.promise,
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ]);
+    assert.ok(stalled, "initial status request");
+    await page.evaluate((event) => {
+      if (event === "timeout") return;
+      if (event === "visibilitychange") document.dispatchEvent(new Event(event));
+      else if (event === "pageshow") window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
+      else window.dispatchEvent(new Event(event));
+    }, event);
+    try {
+      await page.locator("#signed-in").waitFor({ timeout: event === "timeout" ? 12000 : 3000 });
+      assert.equal(completed, 1);
+    } finally {
+      await stalled.abort().catch(() => {});
+    }
+  });
+}
+
+await test("Telegram completion with a stalled response body allows a status retry", async (t) => {
+  let statusChecks = 0;
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url === "/api/v1/auth/telegram/status") {
+      statusChecks++;
+      return json(res, 200, { state: "approved", telegramId: "101010" });
+    }
+    if (req.url === "/api/v1/auth/telegram/complete")
+      return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+    return json(res, 404, {});
+  }, phone);
+  const page = await tabs.context.newPage();
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    let stall = true;
+    window.fetch = async (url, options) => {
+      if (!stall || !String(url).endsWith("/telegram/complete")) return send(url, options);
+      stall = false;
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"ok":'));
+          options.signal.addEventListener("abort", () => controller.error(options.signal.reason));
+        },
+        pull() { window.waitingForBody = true; },
+      }));
+    };
+  });
+  await page.goto(tabs.url + "/account");
+  await page.getByRole("button", { name: "Войти через Telegram" }).tap();
+  await page.waitForFunction(() => window.waitingForBody, null, { timeout: 3000 });
+  await page.clock.fastForward(26000);
+  assert.equal(statusChecks, 1);
+  await page.locator("#retry").tap({ timeout: 3000 });
+  await page.locator("#signed-in").waitFor({ timeout: 3000 });
+  assert.equal(statusChecks, 2);
 });
 
 await test("email entry remains available without Web Locks", async (t) => {
