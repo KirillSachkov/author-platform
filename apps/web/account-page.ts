@@ -46,6 +46,16 @@ const fieldError = (id: string) =>
 const sideBar = (name: string, label: string) =>
   `<div class="cbar" data-bar="${name}" hidden><button type="button" class="back-link" data-leave>${icon("arrow", 18)}<span>${label}</span></button></div>`;
 
+const controlledTelegram = () =>
+  process.env.PLATFORM_CONTROLLED_TELEGRAM === "1"
+    ? " data-controlled-telegram"
+    : "";
+// Shown only where no real bot is connected. Checks read the start command from it.
+const standNote = (id: string) =>
+  statusText(
+    "Это тестовый стенд без настоящего бота. На сайте здесь откроется Telegram.",
+    `id="${id}" hidden`,
+  );
 // Waiting for the bot and its answers look the same when signing in and linking.
 function telegramScreens(entry: boolean, localTelegram = false) {
   const leave = entry ? "Войти по почте" : "Отменить";
@@ -56,25 +66,9 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       mark: marks.telegram,
       title: "Ждём Telegram",
       text:
-        statusText(
-          'Сверь номер запроса <b id="telegram-attempt"></b> в чате с ботом и подтверди его',
-        ) +
-        statusText(
-          'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
-          'id="telegram-controlled" hidden',
-        ),
+        statusText("Подтверди запрос в чате с ботом") +
+        standNote("telegram-controlled"),
       actions: `<a id="telegram-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
-    }),
-    statusScreen({
-      id: "telegram-approved",
-      ring: "mutr",
-      mark: marks.device,
-      title: "Вход через Telegram",
-      titleId: "telegram-title",
-      text: statusText('Telegram ID <b id="telegram-id"></b>. Это ты?'),
-      actions:
-        accent("telegram-complete", "Подтвердить вход") +
-        accent("", "Нет, отменить", "data-cancel-telegram", "btn-line"),
     }),
     statusScreen({
       id: "telegram-expired",
@@ -177,7 +171,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="entry-steps" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="entry-steps" data-steps${controlledTelegram()}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -328,14 +322,7 @@ function profilePage(profile: Profile, tab: string | null) {
     title: "Ждём Telegram",
     text:
       statusText("", 'id="contact-wait-detail"') +
-      statusText(
-        'Номер запроса <b id="contact-confirmation"></b>',
-        'id="contact-number"',
-      ) +
-      statusText(
-        'Тестовый режим. Передай синтетическому боту команду <code id="contact-command"></code>',
-        'id="contact-controlled" hidden',
-      ) +
+      standNote("contact-controlled") +
       '<span class="ferr" id="contact-wait-error" role="alert" style="text-align: center" hidden></span>',
     actions: `<a id="contact-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${accent("contact-approved", "Я подтвердил в Telegram", "", "btn-line")}${link("contact-wait-status", "Проверить состояние запроса", "hidden")}${link("", "Отменить", "data-leave")}`,
   });
@@ -383,7 +370,7 @@ function profilePage(profile: Profile, tab: string | null) {
     section: "home",
     profile: true,
     bars: `<div data-bar="profile"></div>${sideBar("contact", "Кабинет")}`,
-    body: `<div class="page cpage" data-steps>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
+    body: `<div class="page cpage" data-steps${controlledTelegram()}>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
   });

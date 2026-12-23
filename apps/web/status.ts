@@ -24,9 +24,6 @@ export const marks = {
   offline: drawn(
     '<path d="M4 4l16 16M5 12.5a10 10 0 0 1 4-2.4M19 12.5a10 10 0 0 0-5-2.6M8.5 16a5 5 0 0 1 6 -.6M12 19.5h.01"></path>',
   ),
-  device: drawn(
-    '<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path>',
-  ),
   done: drawn('<path d="M5 12.5l4.5 4.5L19 7.5"></path>'),
   clock: icon("clock", 34),
   lock: icon("lock", 34),

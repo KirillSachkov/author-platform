@@ -1509,10 +1509,10 @@ dialog.chapter-dialog {
 }
 /* Telegram actions on the closed reader layout. */
 .entry-steps #entry-step .psub {display:none}
-.app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-complete,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
+.app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
 .app.solo > :is(.ghead,.nav,.side),
 .app.solo .main > .section-tabs,
-.app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
+.app.solo #telegram-step > :is(.hdr,.abk) {display:none!important}
 .app.solo .statw h1:focus,
 .app.solo .authw h1:focus {outline:none}
 #telegram-step .pring {color:#0077b5}

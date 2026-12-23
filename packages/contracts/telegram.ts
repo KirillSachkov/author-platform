@@ -17,6 +17,7 @@ export const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
 export const telegramLinkResult = z.strictObject({
   telegramId: telegramId.nullable(),
 });
+// Neither the site nor the bot shows this number. It stays for clients of the API.
 export const confirmationCode = (id: string) => id.slice(0, 8);
 export const telegramBeginResult = telegramProof.extend({
   botUrl: z.url(),
