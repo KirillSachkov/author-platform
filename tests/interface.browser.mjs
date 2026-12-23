@@ -1748,6 +1748,40 @@ test("studio author keeps the sidebar and visible content across reader pages", 
   }
 });
 
+for (const width of [390, 761, 1360]) test("studio stand opens the same page as another buyer at " + width, async t => {
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, localRoles: true, viewport: {width, height: 800}, hasTouch: width < 500 });
+  page.setDefaultTimeout(4000);
+  const chosen = [];
+  let status;
+  await page.route("**/api/v1/auth/local-role", route => {
+    chosen.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  // The page asks for itself first: a refusal is shown in place, a missing page leads to the main one.
+  await page.route(u => u.pathname + u.search === programme, (route, request) =>
+    status && request.resourceType() === "fetch" ? route.fulfill({ status }) : route.continue());
+  await go(programme);
+  const pick = async (name) => {
+    const more = page.locator(".local-more:visible");
+    assert.equal(await more.count(), 1);
+    await more.click();
+    const list = page.locator(".local-states:popover-open");
+    await list.waitFor();
+    const box = await list.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 800);
+    await Promise.all([page.waitForEvent("load"), list.getByRole("button", { name }).click()]);
+  };
+  for (const refusal of [undefined, 403]) {
+    status = refusal;
+    await pick(/Клуб закончился/);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, programme);
+  }
+  status = 404;
+  await pick(/Вошёл через Telegram/);
+  assert.equal(new URL(page.url()).pathname, "/");
+  assert.deepEqual(chosen, [{ role: "ended" }, { role: "ended" }, { role: "telegram" }]);
+});
+
 for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
   const { page, go, programme, path } = await openCourse(t, {
     lessonCards: true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,

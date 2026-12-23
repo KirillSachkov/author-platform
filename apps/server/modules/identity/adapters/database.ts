@@ -1,4 +1,5 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { localLearner } from "../../../../../packages/contracts/local-roles.js";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -317,14 +318,50 @@ export async function demoAccount(role: "author" | "buyer") {
     );
     return result.rows[0]?.id;
   }
-  await database.query(`INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
-    VALUES ('local-learner','Ученик','learner@example.test',true,now(),now())
-    ON CONFLICT DO NOTHING`);
+  await database.query(
+    `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+    VALUES ('local-learner','Ученик',$1,true,now(),now())
+    ON CONFLICT DO NOTHING`,
+    [localLearner],
+  );
   const result = await database.query<{ id: string }>(
-    `SELECT id FROM identity."user" WHERE id='local-learner' AND email='learner@example.test'
+    `SELECT id FROM identity."user" WHERE id='local-learner' AND email=$1
       AND "emailVerified" AND NOT EXISTS (SELECT FROM identity.author WHERE user_id=id)`,
+    [localLearner],
   );
   return result.rows[0]?.id;
+}
+
+// A situation of the stand panel. An account whose email or Telegram was changed
+// by hand no longer shows that situation, so the caller takes the next copy.
+export async function demoState(
+  id: string,
+  email: string | null,
+  telegram: boolean,
+) {
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  return identityTransaction(async (db) => {
+    const created = await db.query(
+      `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+       VALUES ($1,'Ученик',$2,$3,now(),now()) ON CONFLICT DO NOTHING`,
+      [id, email, email !== null],
+    );
+    // Telegram has not issued numbers of this length, so no person can receive a message.
+    const number = "(9000000000000+abs(hashtext($2::text)::bigint))::text";
+    if (created.rowCount && telegram)
+      await db.query(
+        `INSERT INTO identity.telegram_link(bot,telegram_id,account_id) VALUES ($1,${number},$2)`,
+        [bot, id],
+      );
+    const kept = await db.query(
+      `SELECT FROM identity."user" u WHERE id=$2 AND email IS NOT DISTINCT FROM $3
+         AND (SELECT telegram_id FROM identity.telegram_link WHERE account_id=u.id AND bot=$1)
+           IS NOT DISTINCT FROM CASE WHEN $4 THEN ${number} END
+         AND NOT EXISTS(SELECT FROM identity.author WHERE user_id=u.id)`,
+      [bot, id, email, telegram],
+    );
+    return kept.rowCount === 1;
+  });
 }
 
 export async function historyOwners(
