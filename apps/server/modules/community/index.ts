@@ -41,10 +41,8 @@ import {
 } from "./adapters/database.js";
 const settings = () =>
   communitySettings.parse(JSON.parse(process.env.COMMUNITY_SETTINGS ?? "{}"));
-export function communitiesConfigured(ids: string[]) {
-  if (!ids.length) return true;
-  const targets = new Set(settings().targets.map((t) => t.id.toLowerCase()));
-  return ids.every((id) => targets.has(id.toLowerCase()));
+export function configuredCommunityIds() {
+  return settings().targets.map((t) => t.id);
 }
 
 export function clubCommunityParts() {

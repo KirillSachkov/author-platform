@@ -17,7 +17,10 @@ const unsettledPrepayments = `SELECT o.account_id,a.order_id,a.created_at
 export function noUnsettledPrepayment(
   account: "o.account_id" | "s.account_id",
 ) {
-  return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})`;
+  return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})
+    AND NOT EXISTS (SELECT FROM commerce_purchases waiting JOIN commerce_orders paid ON paid.id=waiting.order_id
+      WHERE paid.account_id=${account} AND NOT waiting.issued AND waiting.revoked_at IS NULL
+      AND paid.parts @> '[{"kind":"club"}]'::jsonb)`;
 }
 
 export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(

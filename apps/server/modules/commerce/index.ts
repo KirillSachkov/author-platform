@@ -58,7 +58,7 @@ import {
   memberSale,
   editionInput,
 } from "../../../../packages/contracts/commerce.js";
-import { grantPurchase, offerRights, clubRights } from "../access/index.js";
+import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
 import * as subscriptions from "./adapters/renewals.js";
@@ -121,7 +121,7 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
     processRenewal(),
     processRenewalNotice(),
     subscriptions.mailClub(sendTransactionalMail),
-    db.issueNext(grantPurchase, checkCourses),
+    db.issueNext(checkCourses),
     db.markUnavailableReceipts(),
     (async () => {
       const payment = await db.nextRefundRecheck();

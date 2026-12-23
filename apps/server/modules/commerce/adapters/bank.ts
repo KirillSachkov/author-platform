@@ -122,9 +122,9 @@ function bankEvent(value: unknown): BankEvent | undefined {
       ...reference,
       // Fence retries while authorization is open without trusting an early binding.
       status: status === "authorizing" ? "authorized" : status,
-      ...((status === "authorized" || status === "paid") && b.RebillId
+      ...(status === "authorized" || status === "paid"
         ? {
-            rebill: b.RebillId,
+            ...(b.RebillId ? { rebill: b.RebillId } : {}),
             ...(b.CardId
               ? { card: cardKey(b.TerminalKey, b.CardId, b.Pan) }
               : {}),
@@ -135,7 +135,7 @@ function bankEvent(value: unknown): BankEvent | undefined {
 }
 function result(value: unknown) {
   const event = bankEvent(value);
-  if (event && "rebill" in event) {
+  if (event && ("rebill" in event || "card" in event)) {
     const fields = z.record(z.string(), z.unknown()).parse(value);
     if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!))) {
       delete event.rebill;

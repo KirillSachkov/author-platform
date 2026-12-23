@@ -96,5 +96,20 @@ await test("configured community IDs match the lower-case UUIDs in buyer rights"
       },
     ],
   });
-  assert.equal(config.targets[0]?.id, id);
+  const target = config.targets[0]!;
+  assert.equal(target.id, id);
+  const accepts = (other: string) =>
+    communitySettings.safeParse({
+      targets: [target, { ...target, id: other, chat: "-234", scope: "club" }],
+    }).success;
+  assert.equal(accepts(id.toUpperCase()), false);
+  assert.equal(
+    communitySettings.safeParse({
+      targets: [
+        target,
+        { ...target, id: "abc123de-3456-4567-89ab-cdef12345679" },
+      ],
+    }).success,
+    true,
+  );
 });

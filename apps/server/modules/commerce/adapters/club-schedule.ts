@@ -56,10 +56,12 @@ export async function activateParent(
   const { expires } = await clubTerm(c, a.account_id);
   if (expires)
     await c.query(
-      `UPDATE commerce_club_consents SET state=CASE WHEN agreed_date=(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN 'active' ELSE 'cancelled' END,
-            stopped_at=CASE WHEN agreed_date<>(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN now() END,next_due=$3
+      `UPDATE commerce_club_consents SET state=CASE WHEN eligible THEN 'active' ELSE 'cancelled' END,
+            stopped_at=CASE WHEN NOT eligible THEN now() END,next_due=$3
+            FROM (SELECT agreed_date=(($3::timestamptz AT TIME ZONE 'UTC')::date) AND $3::timestamptz>now() AS eligible
+              FROM commerce_club_consents WHERE parent_attempt=$1) validity
             WHERE parent_attempt=$1 AND EXISTS(SELECT FROM commerce_payments m
-              JOIN commerce_purchases p ON p.order_id=$4 AND p.revoked_at IS NULL
+              JOIN commerce_purchases p ON p.order_id=$4 AND p.issued AND p.revoked_at IS NULL
               WHERE m.attempt_id=$1 AND m.external_id=$2 AND m.connection='tbank'
               AND NOT EXISTS (SELECT FROM commerce_refunds f WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed'))
               AND state='pending' AND parent_payment=$2 AND rebill_id IS NOT NULL`,

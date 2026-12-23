@@ -534,6 +534,11 @@ await test("only a signed card identity can join mandates and only a masked suff
       !JSON.stringify(event).includes(values.CardId),
   );
   assert.equal(parse({ ...signed, CardId: "301" }), undefined);
+  const cardOnly: Record<string, unknown> = { ...values };
+  delete cardOnly.RebillId;
+  const identity = parse(signedBankReply(cardOnly));
+  assert.ok(identity && "card" in identity && !("rebill" in identity));
+  assert.deepEqual(identity.card, details);
   const unmasked = parse(signedBankReply({ ...values, Pan: "unmasked" }));
   assert.ok(unmasked && "card" in unmasked);
   assert.deepEqual(unmasked.card, { key: details?.key });

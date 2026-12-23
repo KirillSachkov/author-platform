@@ -90,7 +90,8 @@ export function serveTelegramOperations(
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(await communityOperation(call, bot, command)));
     } catch {
-      res.writeHead(503, { [funnelRelayStarted]: "rejected" }).end();
+      if (res.headersSent) res.destroy();
+      else res.writeHead(503).end();
     }
   }
   createServer((req, res) => {

@@ -73,6 +73,10 @@ export const communitySettings = z.object({
         kind: z.enum(["channel", "group"]),
       }),
     )
+    .refine(
+      (targets) =>
+        new Set(targets.map((target) => target.id)).size === targets.length,
+    )
     .default([]),
 });
 export const communityView = z.object({

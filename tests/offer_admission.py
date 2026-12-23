@@ -1,7 +1,7 @@
 """Public checkout must reject any component the learner cannot open."""
 from uuid import uuid4
 
-from cabinet_fixture import accepted_purchase, expect, publish_test_offer, sql
+from cabinet_fixture import account, accepted_purchase, expect, publish_test_offer, sql
 from support_bank_fixture import checkout, notify, process_purchases
 
 
@@ -38,7 +38,12 @@ def check_delivery(owner, buyer):
     order = paid["order"]
     sql("UPDATE commerce_orders SET parts='[]' WHERE id=:'o'", o=order)
     process_purchases()
-    assert sql("SELECT issued FROM commerce_purchases WHERE order_id=:'o'", o=order) == "f"
+    assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'", o=order) == "t"
+    _, other = account()
+    second = checkout(owner, other, draft, 10200)
+    assert notify(second) == (200, "OK")
+    process_purchases()
+    assert sql("SELECT issued FROM commerce_purchases WHERE order_id=:'o'", o=second["order"]) == "t"
     sql("""UPDATE commerce_orders SET parts=jsonb_set(
       (SELECT f.parts FROM commerce_offers f WHERE f.id=commerce_orders.offer_id),
       '{0,id}', to_jsonb(gen_random_uuid())) WHERE id=:'o';

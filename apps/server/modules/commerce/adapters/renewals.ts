@@ -1,3 +1,4 @@
+import { configuredCommunityIds } from "../../community/index.js";
 import { reconcileAttempt } from "./reconciliation.js";
 import { membershipDate } from "../../../../../packages/contracts/club-agreement.js";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
@@ -79,6 +80,12 @@ async function stopLifetimeRenewal(
 // Check the locked mandate itself and the reserved date at every stage.
 const dueAttempt = `commerce_renewal_due(s) AND s.next_due=r.due`;
 
+// Skip unavailable bundles in the queue, including after a configuration
+// change between reservation, Init and dispatch. Other buyers can proceed.
+function availableBundle(parts: "coalesce(t.parts,o.parts)" | "o.parts") {
+  return `NOT EXISTS(SELECT FROM jsonb_array_elements(${parts}) component
+ WHERE component->>'kind'='community' AND NOT (lower(component->>'id')=ANY($3::text[])))`;
+}
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
     const s = (
@@ -91,11 +98,13 @@ export async function reserveRenewal(terminal: string) {
         `
       SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals due
       JOIN commerce_club_consents s USING(parent_attempt)
-      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
+      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
+      LEFT JOIN commerce_offers t ON t.id=s.current_tariff
+      WHERE s.terminal=$1 AND ${availableBundle("coalesce(t.parts,o.parts)")}
       AND commerce_renewal_due(s) AND s.next_due=due.next_due
       AND ${noUnsettledPrepayment("o.account_id")}
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
-        [terminal, blockingStates],
+        [terminal, blockingStates, configuredCommunityIds()],
       )
     ).rows[0];
     if (!s || (await stopLifetimeRenewal(c, s.account_id, s.parent_attempt)))
@@ -190,13 +199,13 @@ export async function prepareRenewal(terminal: string) {
     await db.query<Attempt & FiscalOrder>(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
-       WHERE ${dueAttempt} AND s.terminal=$1 AND a.terminal=$1
+       JOIN commerce_orders o ON o.id=a.order_id WHERE ${availableBundle("o.parts")} AND ${dueAttempt} AND s.terminal=$1 AND a.terminal=$1
        AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
        AND ${noUnsettledPrepayment("s.account_id")}
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
        UPDATE commerce_club_renewals r SET prepare_after=now()+interval '15 seconds'
        FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email`,
-      [terminal, blockingStates],
+      [terminal, blockingStates, configuredCommunityIds()],
     )
   ).rows[0];
   if (!job) return;
@@ -252,17 +261,18 @@ export async function dispatchCharge(
       SELECT r.attempt_id,a.external_id,s.rebill_id,s.parent_attempt,s.account_id FROM commerce_club_renewals r
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=r.attempt_id
+      JOIN commerce_orders o ON o.id=a.order_id
       JOIN commerce_attempts parent ON parent.id=s.parent_attempt
       JOIN commerce_purchases p ON p.order_id=parent.order_id AND p.revoked_at IS NULL
       JOIN commerce_payments m ON m.attempt_id=parent.id AND m.connection=parent.connection AND m.external_id=s.parent_payment
-      WHERE r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
+      WHERE ${availableBundle("o.parts")} AND r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
         AND NOT EXISTS(SELECT FROM commerce_payments paid WHERE paid.attempt_id=a.id)
         AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
         AND ${dueAttempt} AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
         AND ${noUnsettledPrepayment("s.account_id")}
       ORDER BY r.due LIMIT 1 FOR NO KEY UPDATE OF s,a SKIP LOCKED`,
-        [terminal, blockingStates],
+        [terminal, blockingStates, configuredCommunityIds()],
       )
     ).rows[0];
     if (!target || !(await tryBankLock(c, target.attempt_id))) return false;

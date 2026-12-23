@@ -175,6 +175,32 @@ def renew(parent, amount, due="now", *, paid=True):
     return row
 
 
+def verify_missing_group(tariff):
+    _, buyer = account()
+    order = str(uuid4())
+    call("orders", buyer, dict(id=order, offer=tariff["id"]))
+    date = call("offers/"+tariff["id"], buyer)["offers"][0]["nextDate"]
+    consent = dict(mode="recurring-card", offer=tariff["id"], amount=tariff["amount"], nextDate=date)
+    parent, ref = call("attempts", buyer, agree(buyer, dict(order=order, connection="tbank", consent=consent)))["url"].split("/")[-2:]
+    def unavailable():
+        group = dict(kind="community", title="Мастерская", days=None, id=str(uuid4()))
+        sql("UPDATE commerce_orders SET parts=parts||:'group'::jsonb WHERE id=:'o'", o=order, group=json.dumps([group]))
+    unavailable()
+    payment = dict(attempt=parent, reference=ref, amount=tariff["amount"], connection="tbank")
+    assert notify(payment, RebillId=ref) == (200,"OK")
+    assert sql("SELECT NOT issued AND issue_after>now() FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t"
+    assert sql("SELECT state FROM commerce_club_consents WHERE parent_attempt=:'p'",p=parent)=="pending"
+    sql("""UPDATE commerce_orders SET parts=parts-(-1) WHERE id=:'o';
+        UPDATE commerce_purchases SET issue_after='epoch' WHERE order_id=:'o'""",o=order)
+    workers()
+    assert call("subscription",buyer)["state"]=="active"
+    unavailable()
+    sql("UPDATE commerce_club_consents SET next_due=now(),current_tariff=NULL WHERE parent_attempt=:'p'",p=parent)
+    workers()
+    assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'",p=parent)=="0"
+    call("subscription/cancel", buyer, dict(id=parent))
+
+
 def verify_authorizing(year):
     _, buyer = account()
     parent = checkout(buyer, year, 48000)
@@ -291,6 +317,7 @@ try:
     assert agent(half) == {"id": half["id"]}
     assert agent(half) == {"id": half["id"]}
     expect(409, path, dict(half, amount=40000), author)
+    verify_missing_group(half)
     alternative = plan(12, 48000, None)
     agent(alternative)
     _, interrupted = account()

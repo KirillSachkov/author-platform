@@ -48,7 +48,7 @@ import {
   grantPurchase,
   setPurchaseRevocation,
 } from "../../access/index.js";
-import { communitiesConfigured } from "../../community/index.js";
+import { configuredCommunityIds } from "../../community/index.js";
 import { enabledMethods } from "./methods.js";
 import {
   receiptDestination,
@@ -419,17 +419,20 @@ export type CheckCourses = (
   ids: string[],
 ) => Promise<boolean>;
 
+function groupsAvailable(parts: Part[]) {
+  const targets = new Set(configuredCommunityIds());
+  return parts.every(
+    (p) => p.kind !== "community" || targets.has(p.id.toLowerCase()),
+  );
+}
 // Keep a paid order pending if a course or group disappears while the buyer
 // is at the bank. Pricing and enrollment rules only apply before the sale.
-async function deliverableCourses(
+async function coursesIfDeliverable(
   client: PoolClient,
   order: Order,
   checkCourses: CheckCourses,
 ) {
-  const communities = order.parts
-    .filter((p) => p.kind === "community")
-    .map((p) => p.id);
-  if (!order.parts.length || !communitiesConfigured(communities)) return null;
+  if (!order.parts.length || !groupsAvailable(order.parts)) return null;
   const courses = order.parts
     .filter((p) => p.kind === "course")
     .map((p) => p.id.toLowerCase());
@@ -449,7 +452,7 @@ async function checkoutAccess(
   lifetimePurchase: boolean,
   checkCourses: CheckCourses,
 ) {
-  const courses = await deliverableCourses(client, order, checkCourses);
+  const courses = await coursesIfDeliverable(client, order, checkCourses);
   if (!courses) return "closed";
   if (!courses.length) return "pay";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
@@ -1079,7 +1082,7 @@ async function recordPayment(
   if (club) await clubTerm(c, a.account_id);
   if (
     primary &&
-    rebill &&
+    (rebill || card) &&
     a.method === "card-parent" &&
     (!a.external_id || a.external_id === external) &&
     (status === "paid" || status === "authorized")
@@ -1111,25 +1114,9 @@ async function recordPayment(
           [a.order_id],
         )
       ).rows[0]!;
-      if (!purchase.revoked_at) {
-        if (!purchase.issued) {
-          await grantPurchase(
-            a.order_id,
-            a.account_id,
-            purchase.paid,
-            a.parts,
-            c,
-          );
-          await c.query(
-            "DELETE FROM commerce_club_waitlist WHERE account_id=$1",
-            [a.account_id],
-          );
-          await c.query(
-            "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
-            [a.order_id],
-          );
-        }
-        if (!purchase.issued) await schedulePurchase(c, a);
+      if (!purchase.revoked_at && !purchase.issued) {
+        if (groupsAvailable(a.parts)) await issuePurchase(c, a, purchase.paid);
+        else await postponeIssue(c, a.order_id);
       }
     }
   }
@@ -1361,42 +1348,67 @@ export async function nextRecheck(queue: "active" | "history") {
       : `connection='tbank' AND NOT commerce_needs_recheck(status,recheck_order)
         AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
           OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
-        AND checked_at<now()-interval '6 hours'`;
+        AND (checked_at<now()-interval '6 hours' OR (
+          status='paid' AND binding_customer IS NOT NULL AND checked_at<now()-interval '1 minute'
+          AND EXISTS (SELECT FROM commerce_club_consents s JOIN commerce_payments m ON m.attempt_id=s.parent_attempt
+            WHERE s.parent_attempt=commerce_attempts.id AND s.state='pending' AND s.rebill_id IS NULL
+              AND m.confirmed_at>now()-interval '15 minutes')))`;
   return (
     await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE ${due} ORDER BY checked_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
     UPDATE commerce_attempts a SET checked_at=now() FROM chosen,commerce_orders o WHERE a.id=chosen.id AND o.id=a.order_id RETURNING a.*,o.amount`)
   ).rows[0];
 }
-export async function issueNext(
-  grant: (
-    id: string,
-    account: string,
-    paid: string,
-    parts: Part[],
-    transaction: PoolClient,
-  ) => Promise<void>,
-  checkCourses: CheckCourses,
+async function postponeIssue(c: PoolClient, order: string) {
+  await c.query(
+    "UPDATE commerce_purchases SET issue_after=clock_timestamp()+interval '1 minute' WHERE order_id=$1",
+    [order],
+  );
+}
+async function issuePurchase(
+  c: PoolClient,
+  sale: Parameters<typeof schedulePurchase>[1],
+  paid: string,
 ) {
+  await grantPurchase(sale.order_id, sale.account_id, paid, sale.parts, c);
+  await c.query("UPDATE commerce_purchases SET issued=true WHERE order_id=$1", [
+    sale.order_id,
+  ]);
+  if (sale.parts.some((p) => p.kind === "club")) {
+    await c.query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [
+      sale.account_id,
+    ]);
+    await schedulePurchase(c, sale);
+  }
+}
+export async function issueNext(checkCourses: CheckCourses) {
   return transaction(async (c) => {
     const o = (
-      await c.query<Order & { paid_at: string }>(
-        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL AND p.issue_after<=now() ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+      await c.query<
+        Order & {
+          paid_at: string;
+          paid_attempt: string | null;
+          method: string | null;
+          external_id: string | null;
+        }
+      >(
+        `SELECT o.*,p.paid_at::text AS paid_at,p.paid_attempt,a.method,a.external_id
+        FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
+        LEFT JOIN commerce_attempts a ON a.id=p.paid_attempt
+        WHERE NOT p.issued AND p.revoked_at IS NULL AND p.issue_after<=now()
+        ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF o,p SKIP LOCKED`,
       )
     ).rows[0];
-    if (o) {
-      if (!(await deliverableCourses(c, o, checkCourses))) {
-        await c.query(
-          "UPDATE commerce_purchases SET issue_after=clock_timestamp()+interval '1 minute' WHERE order_id=$1",
-          [o.id],
-        );
-        return;
-      }
-      await grant(o.id, o.account_id, o.paid_at, o.parts, c);
-      await c.query(
-        "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
-        [o.id],
-      );
-    }
+    if (!o) return;
+    if (!(await coursesIfDeliverable(c, o, checkCourses)))
+      return postponeIssue(c, o.id);
+    const sale = {
+      ...o,
+      id: o.paid_attempt ?? "",
+      order_id: o.id,
+      method: o.method ?? "",
+    };
+    await issuePurchase(c, sale, o.paid_at);
+    if (o.external_id) await activateParent(c, sale, o.external_id);
   });
 }
 const pendingMail = `FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id

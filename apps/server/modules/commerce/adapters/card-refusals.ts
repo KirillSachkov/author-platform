@@ -46,7 +46,7 @@ export async function attachBinding(
   c: PoolClient,
   parent: string,
   external: string,
-  rebill: string,
+  rebill: string | undefined,
   card?: BoundCard,
 ) {
   // The account and order are already locked. Do not lose a refusal received
@@ -58,7 +58,7 @@ export async function attachBinding(
   rebill_id=coalesce(rebill_id,$2),parent_payment=coalesce(parent_payment,$3),
   card_key=coalesce(card_key,$4),last_four=coalesce(last_four,$5)
   WHERE parent_attempt=$1 AND (parent_payment IS NULL OR parent_payment=$3)
-  AND (rebill_id IS NULL OR rebill_id=$2) AND (card_key IS NULL OR $4::text IS NULL OR card_key=$4)
+  AND (rebill_id IS NULL OR $2::text IS NULL OR rebill_id=$2) AND (card_key IS NULL OR $4::text IS NULL OR card_key=$4)
   RETURNING terminal`,
       [parent, rebill, external, card?.key ?? null, card?.last4 ?? null],
     )
