@@ -16,7 +16,7 @@ import {
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
-import { sellingOffer, admitClubCheckout } from "./offer-sale.js";
+import { sellingOffer, sellingOrder, admitClubCheckout } from "./offer-sale.js";
 import {
   clubPaymentBlock,
   renewalBlock,
@@ -43,6 +43,7 @@ import {
   grantPurchase,
   setPurchaseRevocation,
 } from "../../access/index.js";
+import { communitiesConfigured } from "../../community/index.js";
 import { enabledMethods } from "./methods.js";
 import {
   receiptDestination,
@@ -252,7 +253,11 @@ export async function addEdition(
     );
   });
 }
-export async function publishOffer(input: z.infer<typeof offerInput>) {
+export async function publishStandaloneOffer(
+  input: z.infer<typeof offerInput>,
+) {
+  if (input.parts.some((p) => p.kind === "club"))
+    throw new Error("Club offers require tariff publication");
   return (
     await db.query<{ id: string }>(
       "INSERT INTO commerce_offers(title,amount,parts) VALUES($1,$2,$3) RETURNING id",
@@ -378,7 +383,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
+      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -402,15 +407,30 @@ export async function orders(account: string, order?: string) {
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
-async function courseCheckout(
+export type CheckCourses = (
+  query: TransactionQuery,
+  ids: string[],
+) => Promise<boolean>;
+
+// Re-evaluate the exact order snapshot both when reserving an attempt and
+// under the same locks as the bank request. A bundle must be deliverable in full.
+async function checkoutAccess(
   client: PoolClient,
   order: Order,
   lifetimePurchase: boolean,
+  checkCourses: CheckCourses,
 ) {
+  const communities = order.parts
+    .filter((p) => p.kind === "community")
+    .map((p) => p.id);
+  if (!order.parts.length || !communitiesConfigured(communities))
+    return "closed";
   const courses = order.parts
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
   if (!courses.length) return "pay";
+  if (!(await checkCourses(client.query.bind(client), courses)))
+    return "closed";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
@@ -418,7 +438,7 @@ async function courseCheckout(
     await client.query<{ members: boolean }>(
       `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
     LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
-    WHERE o.id=$1 AND commerce_selling(o.parts)`,
+    WHERE o.id=$1 AND ${sellingOrder}`,
       [order.id],
     )
   ).rows[0];
@@ -476,6 +496,7 @@ export async function startAttempt(
   order: string,
   account: string,
   connection: Method,
+  checkCourses: CheckCourses,
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
   lifetimePurchase = false,
@@ -495,7 +516,7 @@ export async function startAttempt(
       expectedContact !== receiptDestination(o)
     )
       return { receiptChanged: true } as const;
-    const checkout = await courseCheckout(c, o, lifetimePurchase);
+    const checkout = await checkoutAccess(c, o, lifetimePurchase, checkCourses);
     if (checkout === "owned") return { existingAccess: true } as const;
     if (checkout !== "pay") return null;
     if (
@@ -653,6 +674,7 @@ export async function startAttempt(
 export async function initializeCheckout(
   attempt: Attempt,
   init: () => Promise<{ external: string; url: string }>,
+  checkCourses: CheckCourses,
   lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
@@ -667,7 +689,12 @@ export async function initializeCheckout(
       [attempt.id],
     );
     if (!ready.rowCount || !order) return;
-    const checkout = await courseCheckout(c, order, lifetimePurchase);
+    const checkout = await checkoutAccess(
+      c,
+      order,
+      lifetimePurchase,
+      checkCourses,
+    );
     const club = order.parts.find((part) => part.kind === "club");
     if (club) {
       const term = await clubTerm(
@@ -1470,7 +1497,7 @@ export async function issueNext(
   return transaction(async (c) => {
     const o = (
       await c.query<Order & { paid_at: string }>(
-        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL AND jsonb_array_length(o.parts)>0 ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
       )
     ).rows[0];
     if (o) {

@@ -31,6 +31,7 @@ import {
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
+  coursesReady,
   courseUsages,
   publicationTopics,
   publicationCourses,
@@ -55,7 +56,11 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
     );
   }
   const commerce = (path: string, body?: unknown) =>
-    handleCommerce(request("/api/v1/commerce/" + path, body), knownSource);
+    handleCommerce(
+      request("/api/v1/commerce/" + path, body),
+      knownSource,
+      coursesReady,
+    );
   const report = (path: string, body?: unknown) =>
     handleReport(request(path, body), knownSource, activeClubAccounts);
   async function catalogue(path: string, shape: z.ZodType) {

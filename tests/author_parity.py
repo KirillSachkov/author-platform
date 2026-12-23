@@ -440,6 +440,17 @@ async def sales(writer, editor, cabinet, srv, course):
         await availability(selling, members)
     tariff = dict(id=uid(), months=1, recurring=False, amount=53000, notify=False)
     assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
+    replacement = await call("publishOffer", offer=dict(
+        title="Мастерская", amount=55000,
+        parts=[dict(kind="club", id="00000000-0000-4000-8000-000000000040",
+                    title="Клуб", days=None, months=1, recurring=False)],
+    ))
+    assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
+    cabinet("commerce/offers/" + tariff["id"], None, 404)
+    assert cabinet("commerce/offers/" + replacement["id"])["offers"][0]["amount"] == 55000
+    tariff = dict(tariff, id=uid())
+    assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
+    cabinet("commerce/offers/" + replacement["id"], None, 404)
     # A new term starts at the read time for a buyer without a current membership.
     route = "commerce/offers?enrollment=1&plans=2"
     earlier = cabinet(route)

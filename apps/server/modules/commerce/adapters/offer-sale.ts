@@ -13,7 +13,12 @@ type Connection = Pick<PoolClient, "query">;
 
 // Historical orders and consents keep their prices. A new checkout must
 // still be admitted at reservation, attempt creation and contact with the bank.
-export const sellingOffer = `commerce_selling(commerce_offers.parts) AND commerce_tariff_available(commerce_offers.id, commerce_offers.parts)`;
+function selling(source: "commerce_offers" | "o") {
+  const id = source === "commerce_offers" ? "id" : "offer_id";
+  return `commerce_selling(${source}.parts) AND commerce_tariff_available(${source}.${id},${source}.parts)`;
+}
+export const sellingOffer = selling("commerce_offers");
+export const sellingOrder = `o.restore_parent IS NULL AND ${selling("o")}`;
 
 export async function saleSettings(
   c: Connection,
@@ -115,7 +120,7 @@ export async function admitClubCheckout(
   await c.query("SELECT FROM commerce_club_sales WHERE singleton FOR SHARE");
   return !!(
     await c.query(
-      "SELECT FROM commerce_offers WHERE id=$1 AND commerce_tariff_available(id,parts)",
+      `SELECT FROM commerce_offers WHERE id=$1 AND ${sellingOffer}`,
       [offer],
     )
   ).rowCount;

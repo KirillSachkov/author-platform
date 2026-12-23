@@ -213,7 +213,7 @@ async def assistance(owner, writer, editor, same, course, material, news):
     announcement = "courses/announcements/" + news
     expect(403, lesson, session=buyer)
     expect(404, announcement, session=buyer)
-    payment = checkout(owner, buyer, course, 43100, communities=[uid()])
+    payment = checkout(owner, buyer, course, 43100, communities=["00000000-0000-4000-8000-000000000039"])
     assert notify(payment) == (200, "OK")
     order = payment["order"]
 

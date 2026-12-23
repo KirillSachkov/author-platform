@@ -139,7 +139,8 @@ def unsent(buyer, purchase, consent):
       const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
       const [order,terms,proof]=process.argv.slice(1);
       const {account_id}= (await d.db.query("SELECT account_id FROM commerce_orders WHERE id=$1",[order])).rows[0];
-      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms),
+      const {coursesReady}=await import('./dist/apps/server/modules/catalogue/index.js');
+      const result=await d.startAttempt(order,account_id,'tbank',coursesReady,JSON.parse(terms),
         undefined,false,undefined,JSON.parse(proof));
       if(!result?.fresh)throw Error("new checkout required");
       const a=result.attempt;

@@ -133,6 +133,7 @@ export PLAYBACK_TEST_IDS
 ```sh
 export STAND_BANK_CONFIG_FILE="$(mktemp -d)/commerce.env"
 python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
 ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py'
 ```
 
