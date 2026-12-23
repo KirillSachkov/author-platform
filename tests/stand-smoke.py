@@ -22,6 +22,16 @@ assert "Получить код" in page and "Войти через Telegram" in
 assert set(status["services"]) == {"postgres", "api", "web", "telegram", "worker", "mailpit"}
 assert all(item == "healthy" for item in status["services"].values())
 print(json.dumps(sample, ensure_ascii=False))
+# The application changes rows, never the schema, roles or files of the database server.
+rights = subprocess.check_output(["docker", "exec", status["project"] + "-api-1", "node", "-e", """
+const { Client } = require("pg"), db = new Client();
+db.connect().then(() => db.query(`SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls AS elevated,
+  has_schema_privilege('public','CREATE') OR has_schema_privilege('identity','CREATE') AS creates,
+  has_table_privilege('platform_migrations','INSERT') AS migrates,
+  has_table_privilege('identity.session','DELETE') AS works
+  FROM pg_roles WHERE rolname=current_user`)).then(({ rows }) => { console.log(JSON.stringify(rows[0])); return db.end(); });
+"""], text=True)
+assert json.loads(rights) == {"elevated": False, "creates": False, "migrates": False, "works": True}, rights
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--evidence", type=Path)

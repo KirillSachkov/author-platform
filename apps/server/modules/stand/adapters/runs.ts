@@ -6,7 +6,14 @@ import {
   isSituation,
   type Situation,
 } from "../../../../../packages/contracts/scenarios.js";
-const pool = guarded(new Pool(poolSettings(2)));
+const pool = guarded(new Pool(poolSettings(1)));
+// Only a local stand names a role that may create a database for a scenario.
+const admin = guarded(
+  new Pool({
+    ...poolSettings(1),
+    user: process.env.SCENARIO_ADMIN || process.env.PGUSER,
+  }),
+);
 export type Run = {
   id: string;
   owner_id: string;
@@ -54,13 +61,13 @@ export function databasePassword(id: string) {
 }
 export async function resetDatabase(id: string, create: boolean) {
   const name = databaseName(id);
-  await pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-  await pool.query(`DROP ROLE IF EXISTS ${name}`);
+  await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  await admin.query(`DROP ROLE IF EXISTS ${name}`);
   if (create) {
-    await pool.query(
+    await admin.query(
       `CREATE ROLE ${name} LOGIN PASSWORD '${databasePassword(id)}'`,
     );
-    await pool.query(
+    await admin.query(
       `CREATE DATABASE ${name} OWNER ${name} TEMPLATE template0`,
     );
   }

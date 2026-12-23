@@ -127,7 +127,7 @@ class Rehearsal:
         self.run("docker", "compose", "up", "-d", "--wait", "postgres", "mailpit")
         modules = self.checkout / "apps/server/modules"
         self.run("docker", "run", "--rm", "--network", f"container:{self.project}-postgres-1", "-e", "PGHOST=127.0.0.1", "-e", "PGUSER=platform",
-                 "-e", "PGDATABASE=platform", "-v", f"{modules}:/source/apps/server/modules:ro",
+                 "-e", "PGDATABASE=platform", "-e", "APP_PASSWORD=" + self.password, "-v", f"{modules}:/source/apps/server/modules:ro",
                  "-v", f"{self.checkout}/tools/migrate.sh:/migrate.sh:ro", "--entrypoint", "/bin/sh", self.postgres, "/migrate.sh")
         self.psql(f"UPDATE stand.samples SET title = '{MARKER}'")
         self.run("docker", "compose", "up", "-d", "--wait")
@@ -148,7 +148,8 @@ class Rehearsal:
                   "logging": {"driver": "local"}, "networks": ["isolated"]}
         process = dict(common, cap_drop=["ALL"], user="node")
         site, bot = self.project + "-site:hand", self.project + "-bot:hand"
-        database = dict(PGHOST="postgres", PGUSER="platform", PGDATABASE="platform", PGPASSWORD=password)
+        database = dict(PGHOST="postgres", PGUSER="platform_app", PGDATABASE="platform", PGPASSWORD=password)
+        self.password = password
         internal = dict(API_URL="http://api:8080", TELEGRAM_INTERNAL_SECRET=secret)
 
         def bind(source, target, read_only=True):

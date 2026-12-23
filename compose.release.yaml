@@ -10,6 +10,7 @@ services:
     environment:
       STAND_ROLE_KEY: ""
       PLATFORM_SCENARIOS: disabled
+      SCENARIO_ADMIN: ""
     build:
       labels:
         org.opencontainers.image.revision: ${REVISION:?}

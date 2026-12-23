@@ -178,6 +178,12 @@ export async function sessionActive(account: string, session: string) {
   return result.rowCount === 1;
 }
 
+export async function removeExpiredSessions() {
+  await database.query(
+    'DELETE FROM identity.session WHERE "expiresAt" < now()',
+  );
+}
+
 export async function reconcilePreviousTelegram(
   bot: string,
   reconcile: (account: string, person: string) => Promise<boolean>,
