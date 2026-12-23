@@ -350,7 +350,7 @@ const serve: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:club-terms(?:\/\d+)?|offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/(?:status|club-agreement)|club-terms\/(?:current|\d+)|subscription\/(?:cancel|accept|refuse)|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:club-terms(?:\/\d+)?|offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/(?:status|club-agreement)|club-terms\/(?:current|\d+)|subscription\/(?:cancel|accept|refuse)|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/(?:test|prodamus))$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {

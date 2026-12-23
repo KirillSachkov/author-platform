@@ -12,6 +12,7 @@ CALLBACKS = {
     "/integrations/kinescope/v1/webhook",
     "/integrations/kinescope/v1/authorize",
     "/billing/tbank/notification",
+    "/integrations/payments/prodamus",
 }
 LOOPBACK = "127.0.0.1"
 MAX_BODY = 1024 * 1024
@@ -49,7 +50,9 @@ class CallbackHandler(BaseHTTPRequestHandler):
             return
 
         headers = {}
-        for name in ("Authorization", "Content-Type"):
+        for name in ("Authorization", "Content-Type", "Sign"):
+            if name == "Sign" and self.path != "/integrations/payments/prodamus":
+                continue
             values = self.headers.get_all(name, [])
             if len(values) > 1:
                 self.send_error(400)

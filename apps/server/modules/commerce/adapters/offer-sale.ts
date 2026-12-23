@@ -90,7 +90,11 @@ export function conflictingForm(
   pending: Awaited<ReturnType<typeof pendingClubForm>>,
   order?: string,
 ) {
-  if (pending && pending.order_id !== order && (lifetime || pending.permanent))
+  if (
+    pending &&
+    pending.order_id !== order &&
+    (lifetime || pending.permanent || pending.connection === "prodamus")
+  )
     return pending.order_id;
   return undefined;
 }

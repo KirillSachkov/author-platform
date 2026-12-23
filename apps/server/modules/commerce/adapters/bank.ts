@@ -8,6 +8,7 @@ import type { BoundCard } from "./card-refusals.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
+import { payformLink } from "./prodamus.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import { receiptDestination, type FiscalOrder } from "../receipt.js";
@@ -194,6 +195,7 @@ function parseNotice(
   headers: Headers,
 ): BankEvent | undefined {
   if (!configuredMethods().includes(connection)) return;
+  if (connection === "prodamus") return;
   if (connection === "test") {
     if (
       !equal(
@@ -296,6 +298,7 @@ function receiptPayload(sale: FiscalOrder) {
 }
 
 export async function initialize(a: Attempt & FiscalOrder) {
+  if (a.connection === "prodamus") return payformLink(a);
   if (a.connection === "test") {
     const r = z.object({ reference: external, url: paymentUrl }).parse(
       await testBank("create", {
@@ -418,6 +421,7 @@ export async function reconcile(
   | { states: Result[]; retry: boolean; unavailable?: string[] }
   | undefined
 > {
+  if (a.connection === "prodamus") return;
   if (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) return;
   if (!configuredMethods().includes(a.connection)) return;
   if (a.connection === "test") {
@@ -513,6 +517,7 @@ export async function verifiedNotice(r: Result) {
 
 export async function cancelPayment(payment: RefundRequest) {
   if (
+    payment.connection === "prodamus" ||
     (payment.connection === "tbank" &&
       payment.terminal &&
       payment.terminal !== process.env.TBANK_TERMINAL) ||
@@ -588,6 +593,7 @@ export async function cancelPayment(payment: RefundRequest) {
 
 export async function refundedState(payment: RefundPayment) {
   if (
+    payment.connection === "prodamus" ||
     (payment.connection === "tbank" &&
       payment.terminal &&
       payment.terminal !== process.env.TBANK_TERMINAL) ||

@@ -18,11 +18,14 @@ const pendingClubIssues = `SELECT o.account_id,p.order_id,p.paid_at
   FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
   WHERE NOT p.issued AND p.revoked_at IS NULL AND o.parts @> '[{"kind":"club"}]'::jsonb`;
 
+export const pendingForeignOrder = `SELECT o2.account_id,o2.id FROM commerce_attempts a JOIN commerce_orders o2 ON o2.id=a.order_id
+      WHERE a.connection='prodamus' AND a.status='pending' AND o2.parts @> '[{"kind":"club"}]'`;
 export function noUnsettledPrepayment(
   account: "o.account_id" | "s.account_id",
 ) {
   return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})
-    AND NOT EXISTS (SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=${account})`;
+    AND NOT EXISTS (SELECT FROM (${pendingClubIssues}) w WHERE w.account_id=${account})
+    AND NOT EXISTS (SELECT FROM (${pendingForeignOrder}) f WHERE f.account_id=${account})`;
 }
 
 // A reservation is itself an unsettled payment. Just before Init, check

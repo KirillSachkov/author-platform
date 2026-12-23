@@ -24,6 +24,7 @@ class Sql(str):
 
 # Emptied tables. The listed identifiers are still collected to search the copy for them.
 WIPED = {
+    "commerce_prodamus_reviews": {},
     "commerce_receipt_documents": {},
     "commerce_receipt_links": {},
     "community_invitations": {"person": TELEGRAM},

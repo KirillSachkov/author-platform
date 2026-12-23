@@ -113,8 +113,9 @@ export const tariffCommand = z
     recurring: z.boolean(),
     discount: discount.optional(),
     notify: z.boolean(),
+    withPrepayment: z.literal(true).optional(),
   })
-  .refine((t) => !t.notify || t.recurring)
+  .refine((t) => !(t.notify || t.withPrepayment) || t.recurring)
   .refine(
     (t) =>
       t.months !== null ||
@@ -129,7 +130,7 @@ export function renewsAutomatically(
 export function recurringClub(parts: Part[]) {
   return parts.some((p) => p.kind === "club" && renewsAutomatically(p));
 }
-export const methods = z.enum(["tbank", "test"]);
+export const methods = z.enum(["tbank", "prodamus", "test"]);
 export type Method = z.infer<typeof methods>;
 // Approved copy and amounts are supplied per offer. The platform never divides a price.
 export const purchaseTerms = z.strictObject({
@@ -268,6 +269,7 @@ export const subscriptionView = z
       .nullish(),
     regular_amount: z.int().positive().nullish(),
     discounted_remaining: z.int().nonnegative().nullish(),
+    foreignOrder: z.uuid().nullish(),
     reconciling: z.boolean(),
     next_due: z.iso.datetime().nullable(),
   })

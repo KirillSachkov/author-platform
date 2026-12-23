@@ -113,11 +113,13 @@ function renewal(
     prepaid: "Клуб оплачен разово",
     refunded: "Отключено после возврата",
   }[sub.state];
-  const next = sub.reconciling
-    ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
-    : sub.state === "active" && sub.next_due
-      ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
-      : "";
+  const next = sub.foreignOrder
+    ? "Списание приостановлено до сверки оплаты в Prodamus. Если передумали платить, обратитесь в поддержку для закрытия ссылки."
+    : sub.reconciling
+      ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
+      : sub.state === "active" && sub.next_due
+        ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
+        : "";
   const proposal = sub.proposal;
   let change = "";
   if (
@@ -137,9 +139,11 @@ function renewal(
     sub.state,
   );
   const status = [text, next, discount].filter(Boolean).join(". ");
-  const warning = sub.notice
-    ? `<div class="card adm-after" role="status"><p>${h(sub.notice.message)}</p>${sub.notice.outcome !== "delivered" ? "<p>Доставку напоминания подтвердить не удалось.</p>" : ""}</div>`
-    : "";
+  const warning = sub.foreignOrder
+    ? `<p><a class="link" href="/orders/${sub.foreignOrder}">Вернуться к оплате</a></p>`
+    : sub.notice
+      ? `<div class="card adm-after" role="status"><p>${h(sub.notice.message)}</p>${sub.notice.outcome !== "delivered" ? "<p>Доставку напоминания подтвердить не удалось.</p>" : ""}</div>`
+      : "";
   return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${warning}${refusal(sub.id, sub.prohibited, sub.last4)}${change}`;
 }
 function membership(data: Club | null, plan: string, tariffs: Offer[]) {

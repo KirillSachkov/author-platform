@@ -328,6 +328,19 @@ async def assistance(owner, writer, editor, same, course, material, news):
     check_manual_right(revoked=True)
     expect(200, lesson, session=buyer)
     assert paid_rights() == "2"
+    # An abandoned foreign-card attempt on the same order. No provider request.
+    attempt = uid()
+    sql(
+        """INSERT INTO commerce_attempts(id,order_id,connection,method,status,terminal,payment_url)
+           VALUES (:'id',:'sale','prodamus','foreign-card','pending','synthetic.payform.ru',
+                   'https://example.test/closed')""",
+        id=attempt, sale=order,
+    )
+    review = dict(attempt=attempt, amount=43100, outcome="closed", verified=True)
+    await denied(writer, "support", "verifyProdamus", **review)
+    assert await same("support", "support", "verifyProdamus", **review) == {"verified": True}
+    assert sql("SELECT status FROM commerce_attempts WHERE id=:'id'", id=attempt) == "failed"
+    assert paid_rights() == "2"
     refund = dict(connection=payment["connection"], external_id=payment["reference"])
     await denied(writer, "support", "refund", **refund)
     assert await request(editor, "support", "refund", **refund) == {"status": "confirmed"}

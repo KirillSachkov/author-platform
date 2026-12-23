@@ -1,5 +1,5 @@
 import { refuseCharges } from "./adapters/card-refusals.js";
-import { transaction } from "./adapters/database.js";
+import { transaction, verifyProdamus } from "./adapters/database.js";
 import { manualGrant } from "./adapters/grants.js";
 import {
   supportCommand,
@@ -51,6 +51,11 @@ export async function supportRequest(
       }),
     );
     return result ? Response.json(result) : missing();
+  }
+  if (c.action === "verifyProdamus") {
+    return (await verifyProdamus(author.accountId, c))
+      ? Response.json({ verified: true })
+      : missing();
   }
   if (c.action === "refund") {
     const result = await refundPayment({

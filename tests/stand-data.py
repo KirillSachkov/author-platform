@@ -53,6 +53,8 @@ INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,p
  ('00000000-0000-4000-8000-0000000000b1','anna','anna@people.example','00000000-0000-4000-8000-0000000000a1','Курс',1000,'RUB','[]','+79990001122');
 INSERT INTO commerce_attempts(id,order_id,connection,method,external_id,terminal,receipt_contact) VALUES
  ('00000000-0000-4000-8000-0000000000c1','00000000-0000-4000-8000-0000000000b1','tbank','card','0000111122','terminal','boris@people.example');
+INSERT INTO commerce_prodamus_reviews(attempt_id,outcome,author_id)
+ VALUES ('00000000-0000-4000-8000-0000000000c1','closed','synthetic-operator');
 INSERT INTO commerce_payments(connection,external_id,attempt_id,amount)
  VALUES ('tbank','0000111122','00000000-0000-4000-8000-0000000000c1',1000);
 INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,parent_payment,rebill_id,card_key,last_four)
@@ -175,6 +177,7 @@ esac
         self.assertEqual(sql('SELECT name,email FROM identity."user" WHERE id=\'anna\'', "copied"),
                          "Ученик 1|student-1@copy.example.test")
         self.assertEqual(sql("SELECT email FROM commerce_orders", "copied"), "student-1@copy.example.test")
+        self.assertEqual(sql("SELECT count(*) FROM commerce_prodamus_reviews", "copied"), "0")
         # The author's own text is the content of the school.
         self.assertIn("help@service.example", text)
         self.assertEqual(sql("SELECT count(*) FROM learning_bookmarks", "copied"), "1")

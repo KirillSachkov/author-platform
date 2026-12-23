@@ -53,6 +53,7 @@ import {
   offerInput,
   renewalConsent,
   type Part,
+  type Method,
   commerceBodyBytes,
   courseSale,
   memberSale,
@@ -64,7 +65,8 @@ import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-n
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
-import { enabledMethods } from "./adapters/methods.js";
+import { payformNotice } from "./adapters/prodamus.js";
+import { canResume, enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
@@ -77,6 +79,7 @@ export async function requestRefund(input: {
   connection: z.infer<typeof methods>;
   external_id: string;
 }) {
+  if (input.connection === "prodamus") return null;
   const refund = await db.startRefund(input.connection, input.external_id);
   if (!refund) return null;
   return {
@@ -189,6 +192,12 @@ export async function handleCommerce(
   checkCourses: db.CheckCourses,
 ) {
   const path = new URL(req.url).pathname;
+  if (path === "/integrations/payments/prodamus" && req.method === "POST") {
+    const event = await payformNotice(req);
+    return event && (await acceptNotice("prodamus", event))
+      ? new Response("success")
+      : fail(400);
+  }
   const callback =
     path === "/billing/tbank/notification"
       ? "tbank"
@@ -327,6 +336,7 @@ export async function handleCommerce(
       amount: number,
       order?: string,
       restoration?: typeof edition,
+      pendingMethods: Method[] = [],
     ) => {
       const restoring = restoration !== undefined;
       const document = restoring ? restoration : edition;
@@ -368,18 +378,27 @@ export async function handleCommerce(
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
-            : enabledMethods(parts).filter(
+            : enabledMethods(parts, amount).filter(
                 (method) =>
-                  !pending?.permanent ||
-                  order !== pending.order_id ||
-                  method === pending.connection,
+                  canResume(
+                    method,
+                    pendingMethods,
+                    parts.some((p) => p.kind === "course"),
+                  ) &&
+                  (!club ||
+                    !pending ||
+                    (order === pending.order_id &&
+                      method === pending.connection) ||
+                    (!pending.permanent &&
+                      pending.connection !== "prodamus" &&
+                      method !== "prodamus")),
               ),
         ...courseDestination(
           parts,
           access,
           configured &&
             memberOffers.has(offer) &&
-            enabledMethods(parts).length > 0,
+            enabledMethods(parts, amount).length > 0,
         ),
         ...(club && expiry
           ? {
@@ -543,6 +562,7 @@ export async function handleCommerce(
             editable,
             restore_parent,
             clubControls,
+            pendingMethods,
             ...order
           }) => {
             const restoring =
@@ -563,7 +583,7 @@ export async function handleCommerce(
               ...(extendedPlans && restoring
                 ? { restoration: prior.restoration }
                 : {}),
-              methods: enabledMethods(order.parts),
+              methods: enabledMethods(order.parts, order.amount),
               ...(!order.paid
                 ? terms(
                     order.parts,
@@ -572,6 +592,7 @@ export async function handleCommerce(
                     order.amount,
                     order.id,
                     restoring ? restoration : undefined,
+                    pendingMethods,
                   )
                 : {}),
               ...(!selling && !order.paid

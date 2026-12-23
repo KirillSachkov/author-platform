@@ -310,7 +310,7 @@ jobs:
       - name: Подготовить редакционный клиент
         run: |
           npm ci --no-audit --no-fund && npm run build
-          python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env"
+          python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env" --prodamus-review
           python3 tests/community-profile.py "$RUNNER_TEMP/author-bank.env"
           echo "STAND_BANK_CONFIG_FILE=$RUNNER_TEMP/author-bank.env" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/editorial"

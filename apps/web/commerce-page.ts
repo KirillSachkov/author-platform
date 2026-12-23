@@ -157,7 +157,8 @@ function listPage(
 }
 
 const methodNames = {
-  tbank: "Карта · Т-Банк",
+  tbank: "Карта РФ · Т-Банк",
+  prodamus: "Иностранная карта · Prodamus",
   test: "Тестовая разовая оплата",
 };
 type Payable = Pick<
@@ -219,6 +220,12 @@ function terms(o: Payable, view?: ClubPresentation) {
     existing +
     member +
     method +
+    (o.methods.includes("prodamus")
+      ? '<p class="fine">Иностранные карты – через Prodamus, без автосписаний. Проверьте сумму после конвертации на странице оплаты.</p>' +
+        (club
+          ? '<p class="fine">Открытая ссылка Prodamus приостановит автосписание до сверки. Чтобы закрыть неоплаченную ссылку, обратитесь в поддержку.</p>'
+          : "")
+      : "") +
     (club?.discount && !view?.calendar
       ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
       : "") +
@@ -303,7 +310,7 @@ function offerPage(
         : "Оформление заказа";
   const periods =
     club && clubOffers.length > 1
-      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const contact = cabinet
     ? receiptField(cabinet.email, !!club)
@@ -705,7 +712,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Cache-Control", "private, no-store");
   const callback =
     path === "/billing/tbank/notification" ||
-    path === "/integrations/payments/test";
+    path === "/integrations/payments/test" ||
+    path === "/integrations/payments/prodamus";
   const api = path.startsWith("/api/v1/commerce/");
   const get = (route: string) => {
     const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
@@ -773,6 +781,12 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       method: req.method,
       headers: {
         "content-type": "application/json",
+        ...(path === "/integrations/payments/prodamus"
+          ? {
+              "content-type": req.headers["content-type"] ?? "",
+              sign: String(req.headers.sign ?? ""),
+            }
+          : {}),
         ...(callback
           ? {
               "x-payment-signature": String(

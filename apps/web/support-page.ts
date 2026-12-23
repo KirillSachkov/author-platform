@@ -108,7 +108,11 @@ function timestamp(value: string) {
   return `<time datetime="${escapeHtml(value)}">${timestampFormat.format(new Date(value))} UTC</time>`;
 }
 
-const connectionName = { tbank: "Т-Банк", test: "Тестовый платёж" };
+const connectionName = {
+  prodamus: "Prodamus",
+  tbank: "Т-Банк",
+  test: "Тестовый платёж",
+};
 
 function attemptLabel(status: string) {
   const labels = new Map([
@@ -165,9 +169,26 @@ function records(title: string, entries: string[], empty: string, id = "") {
   }</section>`;
 }
 
+function payformReview(attempt: string, amount: number, external?: string) {
+  const message = external
+    ? "В кабинете Prodamus подтверждён полный возврат " +
+      money(amount) +
+      ". Отозвать доступ по этой оплате."
+    : "В Prodamus проверено, что ссылка закрыта и платежа нет. Разрешить новую оплату.";
+  return `<details><summary class="btn sm line">${external ? "Сверить возврат Prodamus" : "Сверить закрытую ссылку"}</summary>
+ <form class="refund-form adm-form" method="post">
+ <p class="fine">Сначала проверь результат в Prodamus. Эта форма только записывает результат. Если платёж прошёл, а заказа нет, повтори отправку уведомления в Prodamus.</p>
+ <input type="hidden" name="attempt" value="${escapeHtml(attempt)}">
+ <input type="hidden" name="amount" value="${amount}">
+ ${external ? `<input type="hidden" name="external_id" value="${escapeHtml(external)}">` : ""}
+ <label class="adm-check"><input type="checkbox" name="verified" required>${message}</label>
+ <button class="btn pri" type="submit">Записать результат</button><p class="fine" role="status"></p></form></details>`;
+}
 function refundControls(payment: SupportDetail["payments"][number]) {
   if (payment.refundStatus === "confirmed" || payment.refundStatus === "failed")
     return "";
+  if (payment.connection === "prodamus")
+    return payformReview(payment.attemptId, payment.amount, payment.externalId);
   if (payment.refundStatus === "pending") {
     return '<button class="btn sm sec" type="button" data-refresh>Проверить статус</button>';
   }
@@ -216,9 +237,11 @@ function detailPage(detail: SupportDetail) {
         "Способ оплаты",
         attempt.method === "card"
           ? "Карта"
-          : attempt.method === "test-once"
-            ? "Тестовая разовая оплата"
-            : escapeHtml(attempt.method),
+          : attempt.method === "foreign-card"
+            ? "Иностранная карта"
+            : attempt.method === "test-once"
+              ? "Тестовая разовая оплата"
+              : escapeHtml(attempt.method),
       ],
       ["Статус", escapeHtml(attemptLabel(attempt.status))],
       ["Номер попытки", escapeHtml(attempt.id)],
@@ -227,6 +250,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
+    ${attempt.connection === "prodamus" && attempt.status === "pending" ? payformReview(attempt.id, order.amount) : ""}
     ${attempt.binding ? emailRefusal(order.id, attempt.binding) : ""}
     ${attempt.acceptance ? `<details class="purchase-terms"><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,

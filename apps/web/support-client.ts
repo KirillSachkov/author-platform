@@ -313,11 +313,26 @@ for (const form of document.querySelectorAll<HTMLFormElement>(".refund-form")) {
   bindForm(
     form,
     async (fields) => {
-      const reply = await post("/api/v1/support", {
-        action: "refund",
-        connection: readField(fields, "connection"),
-        external_id: readField(fields, "external_id"),
-      });
+      const attempt = readField(fields, "attempt");
+      const external = readField(fields, "external_id");
+      const reply = await post(
+        "/api/v1/support",
+        attempt
+          ? {
+              action: "verifyProdamus",
+              attempt,
+              amount: Number(readField(fields, "amount")),
+              verified: fields.has("verified"),
+              ...(external
+                ? { outcome: "refunded", externalId: external }
+                : { outcome: "closed" }),
+            }
+          : {
+              action: "refund",
+              connection: readField(fields, "connection"),
+              external_id: readField(fields, "external_id"),
+            },
+      );
       if (!reply.ok) {
         showStatus(
           feedback,

@@ -172,6 +172,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
         case "preferences":
           return ["settings"];
         case "refuseCharges":
+        case "verifyProdamus":
         case "refund":
           return ["support", "payments"];
         default:

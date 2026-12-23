@@ -192,6 +192,7 @@
       "support.read",
       "support.refund",
       "support.refuseCharges",
+      "support.verifyProdamus",
       "support.revoke",
       "support.remind",
       "support.recover",

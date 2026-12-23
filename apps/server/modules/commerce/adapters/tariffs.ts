@@ -36,6 +36,20 @@ export function publishTariff(
      SELECT id FROM commerce_offers WHERE id<>$1 AND parts @> $2::jsonb ON CONFLICT DO NOTHING`,
       [id, JSON.stringify([{ kind: "club", months }])],
     );
+    if (command.withPrepayment) {
+      // Both immutable offers share the publication lock and retire together.
+      const parts = input.parts.map((p) =>
+        p.kind === "club" ? { ...p, recurring: false, discount: undefined } : p,
+      );
+      await c.query(
+        "INSERT INTO commerce_offers(title,amount,parts) VALUES($1,$2,$3)",
+        [
+          input.title + " · без автопродления",
+          command.discount?.regularAmount ?? input.amount,
+          JSON.stringify(parts),
+        ],
+      );
+    }
     if (command.notify)
       await c.query(
         `INSERT INTO commerce_tariff_notices(parent_attempt,offer_id)

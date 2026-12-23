@@ -10,6 +10,7 @@ import {
   chargePending,
   blockingStates,
   noUnsettledPrepayment,
+  pendingForeignOrder,
 } from "./renewal-state.js";
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights, tryLockClub } from "../../access/index.js";
@@ -37,7 +38,7 @@ export async function subscription(account: string, agreements = false) {
         `SELECT parent_attempt AS id,${displayedSubscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        ${
          agreements
-           ? `commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
+           ? `(SELECT f.id FROM (${pendingForeignOrder}) f WHERE f.account_id=s.account_id AND s.state='active' LIMIT 1) AS "foreignOrder",commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
        ${currentNotice} AS notice,`
            : ""
        }
@@ -224,7 +225,7 @@ export async function prepareRenewal(terminal: string) {
         [a.id],
       );
       const result = await initialize(job).catch(() => undefined);
-      if (!result) return;
+      if (!result?.external) return;
       if (
         !(await availableReference(c, job.connection, result.external, job.id))
       ) {
@@ -360,11 +361,16 @@ export async function mailClub(
               "Скоро заканчивается доступ в клуб",
               `Клуб оплачен до ${membershipDate(alert.due.toISOString())} (мск). Следующий период можно оплатить в кабинете.`,
             ];
+      const origin =
+        process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
+      const message = origin
+        ? text + "\n" + new URL("/club", origin).href
+        : text;
       let retry = false;
       if (!(await clubRights(account, c)).lifetime) {
         if (contacts.email) {
           try {
-            await send(contacts.email, subject, text);
+            await send(contacts.email, subject, message);
           } catch {
             retry = true;
           }
@@ -374,7 +380,7 @@ export async function mailClub(
             (await sendSupportTelegram(
               randomUUID(),
               contacts.telegram,
-              subject + "\n" + text,
+              subject + "\n" + message,
             )) === "rejected";
         } else retry = true;
       }
