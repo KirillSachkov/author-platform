@@ -115,9 +115,10 @@ export async function serveReports(req: IncomingMessage, res: ServerResponse) {
   }
   const reply = await remote(headers, body);
   if (!form) {
+    const answer = await reply.text();
     res
       .writeHead(reply.status, { "content-type": "application/json" })
-      .end(await reply.text());
+      .end(answer);
     return;
   }
   if (!reply.ok) {

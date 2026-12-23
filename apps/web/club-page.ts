@@ -227,6 +227,7 @@ export async function clubPage(cookie: string) {
         ...extendedClubPlans,
       },
       redirect: "error",
+      signal: AbortSignal.timeout(10000),
     });
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
@@ -305,6 +306,7 @@ export async function clubAdminPage(cookie: string) {
         fetch(new URL("/api/v1/" + path, process.env.API_URL), {
           headers: { cookie },
           redirect: "error",
+          signal: AbortSignal.timeout(10000),
         }),
     ),
   );

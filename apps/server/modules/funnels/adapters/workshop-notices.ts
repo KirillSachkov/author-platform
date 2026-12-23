@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { Pool, type PoolClient } from "pg";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
 import { clubRights } from "../../access/index.js";
@@ -9,7 +10,7 @@ import {
 } from "../../identity/index.js";
 import { workshopLink } from "./workshop-token.js";
 
-const db = new Pool({ allowExitOnIdle: true });
+const db = guarded(new Pool(poolSettings(2)));
 const labels = {
   invitation: "Открыта регистрация",
   moved: "Время изменилось",

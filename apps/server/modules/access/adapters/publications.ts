@@ -1,5 +1,6 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { Pool, type PoolClient } from "pg";
-const pool = new Pool({ allowExitOnIdle: true });
+const pool = guarded(new Pool(poolSettings(3)));
 type Transaction = Pick<PoolClient, "query">;
 export async function preparePublication(
   db: Transaction,

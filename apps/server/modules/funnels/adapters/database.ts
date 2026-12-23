@@ -1,3 +1,4 @@
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { broadcastReport } from "./broadcast-report.js";
 import type { Topics } from "./interests.js";
 import { sourceReport } from "./interests.js";
@@ -27,7 +28,7 @@ import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
-const pool = new Pool({ allowExitOnIdle: true });
+const pool = guarded(new Pool(poolSettings(3)));
 type Db = PoolClient;
 type Command = FunnelCommand;
 type DraftRow = { slug: string; revision: number; content: FunnelDraft };

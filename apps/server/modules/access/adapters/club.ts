@@ -1,7 +1,7 @@
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool, type PoolClient } from "pg";
-const db = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
+const db = guarded(new Pool(poolSettings(4)));
 type Transaction = Pick<PoolClient, "query">;
 // Share the account lock with membership removal, including when no grant exists yet.
 export async function lockClub(

@@ -721,6 +721,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     return fetch(endpoint, {
       headers: { cookie: req.headers.cookie ?? "", ...extendedClubPlans },
       redirect: "error",
+      signal: AbortSignal.timeout(10000),
     });
   };
   if (api || callback) {
@@ -798,13 +799,16 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             : { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
+      // A checkout may wait for its turn and then for the bank.
+      signal: AbortSignal.timeout(body === undefined ? 10000 : 45000),
       redirect: "error",
     });
+    const answer = await r.text();
     res
       .writeHead(r.status, {
         "content-type": callback ? "text/plain" : "application/json",
       })
-      .end(await r.text());
+      .end(answer);
     return;
   }
   if (req.method !== "GET") {
@@ -915,7 +919,11 @@ async function serveOrders(
 ) {
   const reply = await fetch(
     new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
-    { headers: { cookie, ...extendedClubPlans }, redirect: "error" },
+    {
+      headers: { cookie, ...extendedClubPlans },
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    },
   );
   if (!reply.ok) {
     res

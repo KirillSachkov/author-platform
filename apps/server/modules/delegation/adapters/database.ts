@@ -1,9 +1,9 @@
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 
-const database = new Pool({
-  connectionTimeoutMillis: 3000,
-  allowExitOnIdle: true,
-});
+const database = guarded(
+  new Pool({ ...poolSettings(2), connectionTimeoutMillis: 3000 }),
+);
 
 export async function readFingerprint(accountId: string) {
   const result = await database.query<{ fingerprint: string }>(

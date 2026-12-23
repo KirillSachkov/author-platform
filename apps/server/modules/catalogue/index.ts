@@ -43,7 +43,7 @@ import {
   publishedMaterial,
   publishLessons,
   syncVideoPrivacy,
-  publicationAsset,
+  editionAsset,
   attachmentSizes,
 } from "../materials/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
@@ -525,6 +525,16 @@ async function readLesson(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
+  // A picture needs the rights of the lesson, not its text.
+  if (key && resource === "assets")
+    return (
+      (await editionAsset(
+        mid,
+        edition.info.generation,
+        key,
+        headers.get("if-none-match"),
+      )) ?? error(409, "edition_changed")
+    );
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
   // Posters and range requests are not lesson visits.
@@ -538,7 +548,6 @@ async function readLesson(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
-  if (key) return publicationAsset(material, key);
   const targets = material.blocks.flatMap(({ body }) =>
     body.kind === "reference" ? [body.target] : [],
   );

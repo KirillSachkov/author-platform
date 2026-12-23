@@ -45,9 +45,8 @@ export async function serveFunnels(
       const value = reply.headers.get(key);
       if (value) response.setHeader(key, value);
     }
-    response
-      .writeHead(reply.status)
-      .end(Buffer.from(await reply.arrayBuffer()));
+    const answer = Buffer.from(await reply.arrayBuffer());
+    response.writeHead(reply.status).end(answer);
     return;
   }
   if (request.url === funnelPath && request.method === "POST") {
@@ -66,12 +65,13 @@ export async function serveFunnels(
       redirect: "error",
       signal: AbortSignal.timeout(7000),
     });
+    const answer = Buffer.from(await reply.arrayBuffer());
     response
       .writeHead(reply.status, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
       })
-      .end(Buffer.from(await reply.arrayBuffer()));
+      .end(answer);
     return;
   }
   if (request.method === "GET" && request.url === stats)

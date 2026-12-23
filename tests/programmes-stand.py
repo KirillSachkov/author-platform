@@ -228,6 +228,16 @@ def check():
     row=command("save",courseId=a,version=row["version"],entries=[module])
     command("publishProgramme",courseId=a,version=row["version"])
     assert "Третья редакция" in page(route)
+    # A file replaced in the draft is served until the release and stops with it.
+    draft=material("read",materialId=common)["draft"]
+    attached=next(b for b in draft["blocks"] if b["body"]["kind"]=="file")
+    renewed=material("upload",materialId=common,mime="application/octet-stream",data="ZGVm")["assetId"]
+    material("edit",materialId=common,blockId=attached["id"],version=attached["version"],body={"kind":"file","text":"Тетрадь","assetId":renewed})
+    assert page(file)=="abc"
+    page(file.replace(asset,renewed),code=404)
+    command("publishLessons",lessons=[{"materialId":common,"version":material("read",materialId=common)["publication"]["version"]}])
+    page(file,code=404)
+    assert page(file.replace(asset,renewed))=="def"
     assert sql("SELECT count(*) FROM access_course_grants WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)=="1"
 
 

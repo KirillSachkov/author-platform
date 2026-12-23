@@ -82,6 +82,7 @@ import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
 import { guideSource, lessonSource } from "./lesson-source.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
+import { sendAsset } from "./lesson-asset.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
 export const summaries = z.array(courseSummary);
 // A state without its own screen in the design: the nearest approved card.
@@ -281,6 +282,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       headers,
       ...(body === undefined ? {} : { method: "POST", body }),
       redirect: "error",
+      signal: AbortSignal.timeout(body === undefined ? 10000 : 30000),
     });
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -303,6 +305,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       res.writeHead(405).end();
       return;
     }
+    if (req.method === "GET" && /\/assets\/[^/]+$/.test(url.pathname)) {
+      await sendAsset(req, res, url.pathname + url.search, headers);
+      return;
+    }
     const r = await request(url.pathname + url.search, body);
     res.setHeader(
       "Content-Type",
@@ -312,7 +318,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     if (policy) res.setHeader("Content-Security-Policy", policy);
     const disposition = r.headers.get("content-disposition");
     if (disposition) res.setHeader("Content-Disposition", disposition);
-    res.writeHead(r.status).end(Buffer.from(await r.arrayBuffer()));
+    const answer = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status).end(answer);
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");

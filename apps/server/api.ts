@@ -36,7 +36,13 @@ import {
   authorizationPath,
 } from "../../packages/contracts/video.js";
 import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type RequestListener,
+  type ServerResponse,
+} from "node:http";
+import { shareReads } from "../../packages/runtime/request-reads.js";
+import { drainOnStop } from "../../packages/runtime/shutdown.js";
 import { reportsPath } from "../../packages/contracts/check-reports.js";
 import {
   getStandSample,
@@ -82,7 +88,14 @@ const identity = toNodeHandler((request: Request) =>
 const reports = toNodeHandler(handleReports);
 import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import { formerLessonFor } from "./modules/transfer/index.js";
-export const apiServer = createServer((req, res) => {
+function unavailable(res: ServerResponse) {
+  if (res.headersSent) res.destroy();
+  else
+    res
+      .writeHead(503, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ error: "unavailable" }));
+}
+const serve: RequestListener = (req, res) => {
   if (req.method === "GET" && req.url?.startsWith(formerLessonPath)) {
     res.setHeader("Cache-Control", "private, no-store");
     formerLessonFor(req.url.slice(formerLessonPath.length))
@@ -93,12 +106,12 @@ export const apiServer = createServer((req, res) => {
             .writeHead(200, { "Content-Type": "application/json" })
             .end(JSON.stringify(lesson));
       })
-      .catch(() => res.writeHead(503).end());
+      .catch(() => unavailable(res));
     return;
   }
   if (req.url === reportsPath) {
     res.setHeader("cache-control", "private, no-store");
-    reports(req, res).catch(() => res.writeHead(503).end());
+    reports(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.url?.startsWith("/internal/scenarios/")) {
@@ -127,24 +140,22 @@ export const apiServer = createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    communities(req, res).catch(() => res.writeHead(503).end());
+    communities(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.url === diagnosticsPath) {
     res.setHeader("Cache-Control", "private, no-store");
-    toNodeHandler(handleDiagnostics)(req, res).catch(() =>
-      res.writeHead(503).end(),
-    );
+    toNodeHandler(handleDiagnostics)(req, res).catch(() => unavailable(res));
     return;
   }
   if (eventRoutes.includes(req.url?.split("?")[0] ?? "")) {
     res.setHeader("Cache-Control", "private, no-store");
-    events(req, res).catch(() => res.writeHead(503).end());
+    events(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.url === workshopPath) {
     res.setHeader("Cache-Control", "private, no-store");
-    workshop(req, res).catch(() => res.writeHead(503).end());
+    workshop(req, res).catch(() => unavailable(res));
     return;
   }
   const funnel =
@@ -192,11 +203,7 @@ export const apiServer = createServer((req, res) => {
                     ? delegation
                     : req.url === localRolePath
                       ? localRole
-                      : identity)(req, res).catch(() => {
-      res
-        .writeHead(503, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ error: "unavailable" }));
-    });
+                      : identity)(req, res).catch(() => unavailable(res));
     return;
   }
   if (
@@ -213,5 +220,12 @@ export const apiServer = createServer((req, res) => {
         .end(JSON.stringify(sample)),
     () => res.writeHead(503).end(),
   );
-});
-if (!process.env.SCENARIO_CHILD) apiServer.listen(8080);
+};
+// A command reads afresh around its writes. Only a page shares what it has read.
+export const apiServer = createServer((req, res) =>
+  req.method === "GET" ? shareReads(() => serve(req, res)) : serve(req, res),
+);
+if (!process.env.SCENARIO_CHILD) {
+  drainOnStop(apiServer);
+  apiServer.listen(8080);
+}

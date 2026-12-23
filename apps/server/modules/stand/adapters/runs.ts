@@ -1,11 +1,12 @@
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { z } from "zod";
 import { createHmac, randomUUID } from "node:crypto";
 import {
   isSituation,
   type Situation,
 } from "../../../../../packages/contracts/scenarios.js";
-const pool = new Pool({ max: 2, connectionTimeoutMillis: 5000 });
+const pool = guarded(new Pool(poolSettings(2)));
 export type Run = {
   id: string;
   owner_id: string;

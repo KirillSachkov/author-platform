@@ -1,7 +1,7 @@
 import { Pool } from "pg";
+import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransferCommand } from "../../../../../packages/contracts/transfer.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { removeImportedBuyer } from "../../identity/index.js";
 import { removeImportedGrant } from "../../access/index.js";
 import type { Change, RecordEntry } from "../changes.js";
@@ -10,7 +10,7 @@ import { removeAlias } from "./library.js";
 import { removeImportedProgress } from "../../learning/index.js";
 import { planImport } from "./plan.js";
 
-const database = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
+const database = guarded(new Pool(poolSettings(2)));
 
 async function applyChange(query: TransactionQuery, row: Change) {
   const { id, handle, decision, insert, digest, stamp } = row;

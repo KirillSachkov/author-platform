@@ -284,16 +284,18 @@ export async function serveMaterials(
       method: write ? "POST" : "GET",
       ...(body === undefined ? {} : { body }),
       redirect: "error",
+      signal: AbortSignal.timeout(write ? 60000 : 30000),
     });
     const policy = reply.headers.get("content-security-policy");
     if (policy) res.setHeader("Content-Security-Policy", policy);
     const disposition = reply.headers.get("content-disposition");
     if (disposition) res.setHeader("Content-Disposition", disposition);
+    const answer = Buffer.from(await reply.arrayBuffer());
     res
       .writeHead(reply.status, {
         "Content-Type": reply.headers.get("content-type") ?? "application/json",
       })
-      .end(Buffer.from(await reply.arrayBuffer()));
+      .end(answer);
     return;
   }
   if (req.method !== "GET") {
@@ -313,6 +315,7 @@ export async function serveMaterials(
     body: JSON.stringify(
       id ? { action: "read", materialId: id } : { action: "search", query },
     ),
+    signal: AbortSignal.timeout(15000),
   });
   res.statusCode = reply.status;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -376,6 +379,7 @@ export async function serveMaterials(
           headers,
           method: "POST",
           body: JSON.stringify({ action: "read", courseId }),
+          signal: AbortSignal.timeout(15000),
         },
       );
       if (!response.ok) {
@@ -408,6 +412,7 @@ export async function serveMaterials(
       headers,
       method: "POST",
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
     })
       .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
       .catch(() => null);
@@ -423,6 +428,7 @@ export async function serveMaterials(
     publication?.released
       ? fetch(new URL("/api/v1/lessons/" + id, process.env.API_URL), {
           headers,
+          signal: AbortSignal.timeout(15000),
         })
           .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
           .catch(() => null)

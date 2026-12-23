@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readFile, writeFile, stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 
 // The API alone mounts the private object directory. All keys are generated UUIDs.
@@ -41,6 +43,24 @@ export async function objectExists(material: string, id: string) {
 export async function objectSize(material: string, id: string) {
   const info = await stat(join(root, material, id), { throwIfNoEntry: false });
   return info?.size ?? null;
+}
+// A lesson may carry a file of many megabytes. Several readers at once must not
+// hold whole copies of it in the memory of the process.
+export async function openObject(material: string, id: string) {
+  const path = join(root, material, id);
+  const file = await open(path);
+  try {
+    const { size } = await file.stat();
+    const head = Buffer.alloc(Math.min(size, 2048));
+    await file.read(head, 0, head.length, 0);
+    return {
+      size,
+      type: imageType(head),
+      stream: () => Readable.toWeb(createReadStream(path)) as ReadableStream,
+    };
+  } finally {
+    await file.close();
+  }
 }
 export function readObject(material: string, id: string) {
   return readFile(join(root, material, id));

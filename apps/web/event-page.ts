@@ -110,12 +110,14 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
   const result = await fetch(target, {
     headers,
     redirect: "error",
+    signal: AbortSignal.timeout(15000),
     ...(payload !== undefined ? { method: "POST", body: payload } : {}),
   });
   if (!screen) {
+    const answer = await result.text();
     res
       .writeHead(result.status, { "Content-Type": "application/json" })
-      .end(await result.text());
+      .end(answer);
     return;
   }
   if (!result.ok) {

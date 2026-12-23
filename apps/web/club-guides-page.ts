@@ -184,6 +184,7 @@ export async function editorPage(cookie: string, id: string | null) {
     method: "POST",
     headers: { cookie, "content-type": "application/json" },
     body: command("list"),
+    signal: AbortSignal.timeout(10000),
   });
   if (!r.ok) return notice(r.status, "Доступ к редактору закрыт");
   const workspace = guideWorkspace.parse(await r.json());
