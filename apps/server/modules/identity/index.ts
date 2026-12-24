@@ -109,7 +109,17 @@ export async function handleIdentity(
   prepare?: PrepareAccountMerge,
   hasClub?: (account: string) => Promise<boolean>,
   closeAgents?: CloseAgents,
+  claim?: (telegramId: string) => Promise<RosterPlace>,
 ): Promise<Response> {
+  // The greeting and the sign-in work even when the club place cannot be checked.
+  const claimPlace = async (telegramId: string) => {
+    try {
+      return (await claim?.(telegramId)) ?? null;
+    } catch {
+      console.error("Roster place delayed");
+      return null;
+    }
+  };
   const path = new URL(request.url).pathname;
   if (
     request.method === "POST" &&
@@ -170,6 +180,7 @@ export async function handleIdentity(
     if (path.endsWith("/access")) {
       const sender = telegramPerson.safeParse(body);
       if (!sender.success) return error(400, "invalid_update");
+      const place = await claimPlace(sender.data);
       const active = await identityTransaction(async (db) => {
         const account = await readLinkedAccount(
           (sql, args) => db.query(sql, args),
@@ -178,7 +189,7 @@ export async function handleIdentity(
         );
         return account && hasClub ? await hasClub(account) : false;
       });
-      return Response.json({ active: active === true });
+      return Response.json({ active: active === true, place });
     }
     if (path.endsWith("/ack")) {
       const ack = telegramAcknowledgement.safeParse(body);
@@ -187,6 +198,10 @@ export async function handleIdentity(
       return Response.json({ ok: true });
     }
     const event = telegramEvent.safeParse(body);
+    const place =
+      event.success && event.data.action === "material"
+        ? await claimPlace(event.data.telegramId)
+        : null;
     return event.success
       ? Response.json(
           await receiveTelegram(
@@ -196,6 +211,7 @@ export async function handleIdentity(
               device: request.headers.get("x-telegram-sign-in-device") === "1",
             },
             closeAgents,
+            place ? rosterWelcome : undefined,
           ),
         )
       : error(400, "invalid_update");
@@ -228,13 +244,20 @@ export async function handleIdentity(
     const proof = telegramProof.safeParse(body);
     if (!proof.success) return error(400, "invalid_request");
     const account = await resolveAccount(request.headers);
-    return browserTelegram(
+    let person: string | undefined;
+    const response = await browserTelegram(
       action,
       proof.data.attemptId,
       proof.data.browserSecret,
       account?.accountId ?? null,
       issueVerifiedSession,
+      (telegramId) => {
+        person = telegramId;
+      },
     );
+    // Without a visit to /start the place opens with the first sign-in.
+    if (person) await claimPlace(person);
+    return response;
   }
   if (path === "/api/v1/auth/request-code") {
     const parsed = requestCode.safeParse(body);
@@ -435,6 +458,14 @@ export function removeImportedBuyer(
 ) {
   return transferIdentity.removeImportedBuyer(...args);
 }
+import { telegramBuyer as findTelegramBuyer } from "./adapters/telegram.js";
+export function telegramBuyer(...args: Parameters<typeof findTelegramBuyer>) {
+  return findTelegramBuyer(...args);
+}
+import {
+  rosterWelcome,
+  type RosterPlace,
+} from "../../../../packages/contracts/transfer-roster.js";
 export function transferBot(
   ...args: Parameters<typeof transferIdentity.transferBot>
 ) {

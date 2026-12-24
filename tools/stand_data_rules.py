@@ -61,6 +61,8 @@ WIPED = {
     "stand.trial_run": {},
     "transfer_history": {},
     "transfer_ledger": {},
+    "transfer_roster": {"telegram_id": TELEGRAM},
+    "transfer_roster_review": {"telegram_id": TELEGRAM},
 }
 
 # Rows a worker would still send, and rows that belong to an emptied table.
@@ -183,6 +185,7 @@ KEPT = {
     "stand.samples": {"title": CONTENT},
     "transfer_alias": {"slug": KEEP},
     # The seed keys the digests of a private export and stays at the source.
+    "transfer_roster_state": {"digest": Sql("NULL")},
     "transfer_state": {"seed": Sql("gen_random_uuid()"), "boundary": Sql("NULL"), "digest": Sql("NULL"),
                        "inventory": Sql("'[]'")},
 }

@@ -367,6 +367,11 @@ export function importGrant(
 ) {
   return transferAccess.importGrant(...args);
 }
+export function issueRosterPlace(
+  ...args: Parameters<typeof transferAccess.issueRosterPlace>
+) {
+  return transferAccess.issueRosterPlace(...args);
+}
 export type { GrantHandle, GrantWindow } from "./transfer.js";
 export function openedPublication(token: string, id: string) {
   return publications.openedPublication(token, id);

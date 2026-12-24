@@ -1,5 +1,6 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { lockClub } from "./club.js";
+import { clubId } from "../../../../../packages/contracts/club-id.js";
+import { clubRights, lockClub } from "./club.js";
 
 import type { GrantHandle, GrantWindow } from "../transfer.js";
 
@@ -66,4 +67,27 @@ export async function importGrant(
     [...coordinates(key), window.startsAt, window.expiresAt, window.cohort],
   );
   return result.rows[0]!.stamp;
+}
+
+// An existing lifetime membership stays the only one. Nobody needs a second.
+export async function issueRosterPlace(
+  query: TransactionQuery,
+  account: string,
+  basis: string,
+  communities: string[],
+) {
+  await lockClub({ query }, account);
+  if ((await clubRights(account, { query } as never)).lifetime) return;
+  await query(
+    `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,starts_at,migration_title)
+     SELECT $1,$2,kind,id,now(),'Клуб участнику на дату переезда' FROM jsonb_to_recordset($3) AS p(kind text,id uuid)`,
+    [
+      basis,
+      account,
+      JSON.stringify([
+        { kind: "club", id: clubId },
+        ...communities.map((id) => ({ kind: "community", id })),
+      ]),
+    ],
+  );
 }
