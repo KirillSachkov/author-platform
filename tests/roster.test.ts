@@ -112,7 +112,7 @@ await test("the snapshot names refunds, revocations and blocks, a valid right ou
     expiresAt: null,
     revokedAt,
   });
-  const names = ["21", "22", "23", "24", "25"];
+  const names = ["21", "22", "23", "24", "25", "26", "27"];
   const refusals = snapshotRefusals({
     directory: {
       issuer: "https://login.example.test",
@@ -132,8 +132,14 @@ await test("the snapshot names refunds, revocations and blocks, a valid right ou
           subject: id,
           telegram: id,
         })),
-      links: [{ ref: "r-22", identity: "i", version: 1, state: "verified" }],
+      links: [
+        { ref: "r-22", identity: "i", version: 1, state: "verified" },
+        // This contact left the revoked cabinet before the move.
+        { ref: "r-22", identity: "gone", version: 1, state: "verified" },
+        { ref: "r-22", identity: "gone", version: 2, state: "revoked" },
+      ],
       contacts: [
+        { identity: "gone", bot: "1", telegram: "28", delivery: "allowed" },
         { identity: "i", bot: "1", telegram: "22", delivery: "allowed" },
       ],
     },
@@ -144,12 +150,16 @@ await test("the snapshot names refunds, revocations and blocks, a valid right ou
       payments: [
         { id: "p21", account: "21", state: "refunded" },
         { id: "p24", account: "24", state: "refunded" },
+        { id: "p26", account: "26", state: "refunded" },
+        { id: "p27", account: "27", state: "refunded" },
       ],
       rights: [
         right("21", "p21", cutover),
         right("22", undefined, cutover),
         right("24", "p24", cutover),
         right("24"),
+        // Another course was refunded. The payment of 26 has no right at all.
+        { ...right("27", "p27", cutover), target: "other" },
       ],
     },
   });
@@ -157,5 +167,6 @@ await test("the snapshot names refunds, revocations and blocks, a valid right ou
     21: "refund",
     22: "revoked",
     23: "blocked",
+    26: "refund",
   });
 });

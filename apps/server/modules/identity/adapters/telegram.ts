@@ -139,9 +139,35 @@ export type CloseAgents = (
 ) => Promise<void>;
 export type ReleasePlace = (
   query: TransactionQuery,
+  accounts: string[],
+  telegramId: string,
+) => Promise<boolean>;
+async function releaseFrom(
+  db: TelegramTransaction,
   account: string,
   telegramId: string,
-) => Promise<void>;
+  releasePlace: ReleasePlace,
+) {
+  // A cabinet may have been merged since then.
+  const owners = await query<{ id: string }>(
+    db,
+    `WITH RECURSIVE owners(id) AS (
+       SELECT $1::text
+       UNION SELECT m.destination_id FROM identity.account_merge m JOIN owners o ON m.source_id=o.id
+     ) SELECT u.id FROM identity."user" u JOIN owners USING(id) ORDER BY u.id FOR UPDATE OF u`,
+    [account],
+  );
+  const run: TransactionQuery = async (sql, args) =>
+    (await query(db, sql, args)) as never;
+  await lockTelegram(run, telegramId);
+  // Other modules keep their tables in the public schema.
+  await run("SET LOCAL search_path=public,identity");
+  return releasePlace(
+    run,
+    owners.rows.map(({ id }) => id),
+    telegramId,
+  );
+}
 // Somebody talked the holder of this chat into confirming a stranger's request. The stranger
 // may hold several of them, so every open one is cancelled and every session is closed. A
 // chat tied to a cabinet that is not theirs is separated from it.
@@ -173,6 +199,12 @@ async function revokeApproval(
   );
   const cancelled = message("Запрос отменён. Доступ по нему закрыт.");
   if (row.purpose === "link" && row.state !== "consumed") return cancelled;
+  // The cabinet of the request answers for the place even if the contact has
+  // already left it. Otherwise a stranger could keep the place by unlinking first.
+  const released =
+    row.purpose === "link" && row.account_id && releasePlace
+      ? await releaseFrom(db, row.account_id, event.telegramId, releasePlace)
+      : false;
   const linked = await query<{ account_id: string }>(
     db,
     "SELECT account_id FROM identity.telegram_link WHERE bot=$1 AND telegram_id=$2",
@@ -181,7 +213,8 @@ async function revokeApproval(
   const account = linked.rows[0]?.account_id;
   if (!account) return cancelled;
   // The contact may have moved to another cabinet since then. That one is not touched.
-  if (row.state === "consumed" && row.account_id !== account) return outdated;
+  if (row.state === "consumed" && row.account_id !== account)
+    return released ? cancelled : outdated;
   const owner = await query<{ reachable: boolean }>(
     db,
     'SELECT "emailVerified" AS reachable FROM identity."user" WHERE id=$1 FOR UPDATE',
@@ -204,16 +237,6 @@ async function revokeApproval(
       db,
       'UPDATE identity."user" SET contact_version=contact_version+1 WHERE id=$1',
       [account],
-    );
-  }
-  // What this Telegram brought into a stranger's cabinet returns to its owner.
-  if (unlink && releasePlace) {
-    // Other modules keep their tables in the public schema.
-    await query(db, "SET LOCAL search_path=public,identity");
-    await releasePlace(
-      async (sql, args) => (await query(db, sql, args)) as never,
-      account,
-      event.telegramId,
     );
   }
   await query(db, 'DELETE FROM identity.session WHERE "userId"=$1', [account]);

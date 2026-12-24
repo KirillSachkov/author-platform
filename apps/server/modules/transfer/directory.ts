@@ -26,7 +26,7 @@ export function byKey<T>(items: T[], key: (item: T) => string) {
 
 type Account = SourceDirectory["accounts"][number];
 
-function currentBindings(links: SourceDirectory["links"]) {
+export function currentBindings(links: SourceDirectory["links"]) {
   const current: SourceDirectory["links"] = [];
   const ambiguous = new Set<string>();
   for (const history of byKey(links, (l) =>

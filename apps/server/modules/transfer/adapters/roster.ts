@@ -272,17 +272,18 @@ export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {
 // The place leaves that cabinet and waits for its owner again.
 export async function releaseRosterPlace(
   query: TransactionQuery,
-  account: string,
+  accounts: string[],
   telegram: string,
 ) {
   const row = await readPlace(query, telegram, " FOR UPDATE");
-  if (!row?.basis || (await rosterPlaceHolder(query, row.basis)) !== account)
-    return;
+  const holder = row?.basis && (await rosterPlaceHolder(query, row.basis));
+  if (!row?.basis || !holder || !accounts.includes(holder)) return false;
   await withdrawRosterPlace(query, row.basis);
   await query(
     "UPDATE transfer_roster SET basis=NULL,claimed_at=NULL WHERE bot=$1 AND telegram_id=$2",
     [transferBot().id, telegram],
   );
+  return true;
 }
 
 // Somebody in the club chat without a place or any club right may have been

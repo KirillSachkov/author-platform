@@ -1,6 +1,6 @@
 import type { TransferSnapshot } from "../../../../packages/contracts/transfer.js";
 import type { TransferRoster } from "../../../../packages/contracts/transfer-roster.js";
-import { byKey } from "./directory.js";
+import { byKey, currentBindings } from "./directory.js";
 
 type Refusal = TransferRoster["refused"][number]["reason"];
 type Reason = Refusal | "monthly" | "monthly-in-course";
@@ -19,9 +19,17 @@ export function snapshotRefusals({
   const { cutover, original } = entitlements;
   const payments = new Map(entitlements.payments.map((p) => [p.id, p.state]));
   const contacts = byKey(directory.contacts, (c) => c.identity);
-  const links = byKey(
-    directory.links.filter((l) => l.state === "verified"),
-    (l) => l.ref,
+  const links = byKey(currentBindings(directory.links).current, (l) => l.ref);
+  // A refund of another product says nothing about the course.
+  const otherPayments = new Set(
+    entitlements.rights
+      .filter((r) => r.kind !== "course" || r.target !== original)
+      .map((r) => r.payment),
+  );
+  const refunds = new Set(
+    entitlements.payments
+      .filter((p) => p.state === "refunded" && !otherPayments.has(p.id))
+      .map((p) => p.account),
   );
   const logins = byKey(directory.logins, (l) => l.account);
   const rights = byKey(
@@ -34,9 +42,9 @@ export function snapshotRefusals({
   const holders = new Set<string>();
   for (const { id, ref, state } of directory.accounts) {
     const own = rights.get(id) ?? [];
-    const refunded = own.some(
-      (r) => r.payment && payments.get(r.payment) === "refunded",
-    );
+    const refunded =
+      refunds.has(id) ||
+      own.some((r) => r.payment && payments.get(r.payment) === "refunded");
     const holds = own.some(
       (r) =>
         r.startsAt <= cutover &&

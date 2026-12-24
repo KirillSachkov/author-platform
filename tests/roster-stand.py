@@ -16,7 +16,7 @@ club = "00000000-0000-4000-8000-000000000040"
 day = "2024-02-29T12:00:00.000Z"
 welcome = "Доступ к клубу открыт навсегда."
 (imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer,
- victim, revoked, guest) = range(user, user + 14)
+ victim, revoked, guest, robbed, lapsed) = range(user, user + 16)
 
 
 def operate(program, value, error=None):
@@ -68,7 +68,7 @@ roster = dict(
     schema=1, revision=1, cutover=day,
     groups=[
         dict(kind="community", chat="-1003802",
-             members=[str(p) for p in (imported, member, monthly, both, refunded, direct, mailed, payer, victim, revoked, guest)]),
+             members=[str(p) for p in (imported, member, monthly, both, refunded, direct, mailed, payer, victim, revoked, guest, robbed, lapsed)]),
         dict(kind="course", chat="-1003900", members=[str(p) for p in (graduate, both)]),
     ],
     monthly=[str(monthly), str(both)],
@@ -104,7 +104,7 @@ wrong = deepcopy(roster)
 wrong["groups"][0]["chat"] = "-1003801"
 operate("roster", dict(action="preview", roster=wrong, snapshot=snapshot), "wrong_transfer_chat")
 plan = apply("roster", roster=roster, snapshot=snapshot)
-assert plan["eligible"] == 8 and plan["review"] == [str(both)]
+assert plan["eligible"] == 10 and plan["review"] == [str(both)]
 assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1, "revoked": 1}
 start_provider_state(dict(members={f"-1003802:{late}": "member"}, events=[]))
 
@@ -145,6 +145,29 @@ assert sql("""SELECT count(*) FROM access_purchase_rights r JOIN transfer_roster
               WHERE r.migration_title IS NOT NULL AND r.kind='club' AND r.revoked_at IS NOT NULL
               AND r.purchase_id<>t.basis""", person=victim) == "1"
 
+# Unlinking first does not let the stranger keep the place.
+_, thief = account()
+proof, token = begin("link", thief)
+start(robbed, token)
+decide(robbed, proof)
+expect(200, prefix + "complete", proof, thief)
+assert rights(robbed) == "1|1|1"
+sql("DELETE FROM identity.telegram_link WHERE telegram_id=:'person'", person=robbed)
+assert expect(200, "community/club", session=thief)[1]["rows"]
+update(robbed, "revoke:" + proof["attemptId"], True)
+assert not expect(200, "community/club", session=thief)[1]["rows"]
+assert text(robbed).startswith(welcome) and rights(robbed) == "1|1|1"
+
+# An expired month does not hide a revoked club right.
+lapsed_account = str(uuid4())
+sql("""INSERT INTO identity."user"(id,name,"createdAt","updatedAt") VALUES(:'id','',now(),now());
+       INSERT INTO identity.telegram_link(bot,telegram_id,account_id) VALUES('controlled',:'person',:'id');
+       INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,revoked_at) VALUES
+        (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',NULL,now()),
+        (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',now()-interval '1 day',NULL)""",
+    id=lapsed_account, person=lapsed)
+assert welcome not in text(lapsed) and rights(lapsed) == "1|0|0"
+
 # Monthly payers, refunds, strangers and those who joined later receive nothing.
 for person in (monthly, both, refunded, stranger, late, revoked):
     assert welcome not in text(person), person
@@ -160,7 +183,8 @@ def reviewed():
 
 wait(lambda: str(late) in reviewed())
 assert reviewed() == {str(monthly): "monthly", str(both): "monthly-in-course",
-                      str(refunded): "refund", str(late): "unlisted", str(revoked): "revoked"}
+                      str(refunded): "refund", str(late): "unlisted", str(revoked): "revoked",
+                      str(lapsed): "revoked"}
 
 # An unfinished club payment is settled first. Then the same command works.
 sign_in_payer = str(uuid4())
@@ -203,7 +227,7 @@ reverse = operate("transfer", dict(action="preview-rollback", snapshot=delta))
 operate("transfer", dict(action="undo", snapshot=delta, confirmation=reverse["confirmation"]))
 for person in (guest, imported):
     assert text(person).startswith(welcome) and rights(person) == "1|1|1"
-assert operate("roster", dict(action="status"))["claimed"] == 9
+assert operate("roster", dict(action="status"))["claimed"] == 10
 report_passed(
     244,
     "roster.json",
