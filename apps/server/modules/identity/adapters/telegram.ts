@@ -148,25 +148,32 @@ async function releaseFrom(
   telegramId: string,
   releasePlace: ReleasePlace,
 ) {
-  // A cabinet may have been merged since then.
-  const owners = await query<{ id: string }>(
-    db,
-    `WITH RECURSIVE owners(id) AS (
-       SELECT $1::text
-       UNION SELECT m.destination_id FROM identity.account_merge m JOIN owners o ON m.source_id=o.id
-     ) SELECT u.id FROM identity."user" u JOIN owners USING(id) ORDER BY u.id FOR UPDATE OF u`,
-    [account],
-  );
+  // A cabinet may have been merged since then. A merge can also commit while
+  // this waits for its lock, so follow the chain until it stops growing.
+  let accounts: string[] = [account];
+  for (;;) {
+    await query(
+      db,
+      'SELECT 1 FROM identity."user" WHERE id=ANY($1::text[]) ORDER BY id FOR UPDATE',
+      [accounts],
+    );
+    const chain = await query<{ id: string }>(
+      db,
+      `WITH RECURSIVE owners(id) AS (
+         SELECT $1::text
+         UNION SELECT m.destination_id FROM identity.account_merge m JOIN owners o ON m.source_id=o.id
+       ) SELECT id FROM owners ORDER BY id`,
+      [account],
+    );
+    if (chain.rows.length === accounts.length) break;
+    accounts = chain.rows.map(({ id }) => id);
+  }
   const run: TransactionQuery = async (sql, args) =>
     (await query(db, sql, args)) as never;
   await lockTelegram(run, telegramId);
   // Other modules keep their tables in the public schema.
   await run("SET LOCAL search_path=public,identity");
-  return releasePlace(
-    run,
-    owners.rows.map(({ id }) => id),
-    telegramId,
-  );
+  return releasePlace(run, accounts, telegramId);
 }
 // Somebody talked the holder of this chat into confirming a stranger's request. The stranger
 // may hold several of them, so every open one is cancelled and every session is closed. A
