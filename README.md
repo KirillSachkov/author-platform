@@ -12,6 +12,6 @@ Start with the [product brief](docs/product/brief.md). The [release specificatio
 
 ## Shared skills
 
-Skills for development, planning and delivery are installed by the Home library in `.agents/skills`, shared by Codex and Claude Code. Each folder carries its license. Leave the copies unchanged and update them through the library from Matt Pocock or the maintained Home procedures. Project instructions are in [AGENTS.md](AGENTS.md).
+Skills for development, planning and delivery are copies from the owner's skill library, placed in `.agents/skills` by [Skill Library](https://github.com/KirillSachkov/skill-library) and shared by Codex and Claude Code. `.agents/skills.lock.json` records their versions. Each folder carries its license. Change or update a skill through the library. Project instructions are in [AGENTS.md](AGENTS.md).
 
 Запусти `./stand up` из чистой рабочей копии на Linux или macOS с Git, Python 3.11+ и Docker Compose. Команда вернёт адрес. `./stand status` показывает владельца и ревизию. При разработке используй Node из `.node-version`, затем `npm ci && npm run check`. Сквозную проверку приложения запускает `python3 tests/stand-smoke.py`.
