@@ -1,7 +1,6 @@
 ---
 name: ask
-description: "Ask where you are and how best to proceed: which skill or flow fits, what size and shape the work needs, in which order to design, and when DDD, EventStorming or a board helps."
-disable-model-invocation: true
+description: "Recommend the next engineering step or the skill that fits a task when asked for process advice."
 ---
 
 # Ask
