@@ -87,11 +87,28 @@ const identity = toNodeHandler((request: Request) =>
     prepareAccountMerge,
     async (account) => (await clubRights(account)).active,
     revokeAgentsSince,
+    {
+      async claim(person) {
+        const place = await claimRosterPlace(person);
+        // Asks Telegram, so the greeting does not wait for the answer.
+        if (!place)
+          noteUnlisted(person).catch(() =>
+            console.error("Roster review delayed"),
+          );
+        return place;
+      },
+      release: releaseRosterPlace,
+    },
   ),
 );
 const reports = toNodeHandler(handleReports);
 import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
-import { formerLessonFor } from "./modules/transfer/index.js";
+import {
+  claimRosterPlace,
+  formerLessonFor,
+  noteUnlisted,
+  releaseRosterPlace,
+} from "./modules/transfer/index.js";
 function unavailable(res: ServerResponse) {
   if (res.headersSent) res.destroy();
   else

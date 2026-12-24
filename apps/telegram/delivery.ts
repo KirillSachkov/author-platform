@@ -9,6 +9,11 @@ import {
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
+import {
+  rosterPlace,
+  rosterWelcome,
+  type RosterPlace,
+} from "../../packages/contracts/transfer-roster.js";
 import { readUpdate, transferChat } from "./update.js";
 
 class RefusedRequest extends Error {
@@ -45,6 +50,7 @@ async function internal(
 // and a live server-side check can change the greeting.
 async function greeting(chat: string) {
   let active = false;
+  let place: RosterPlace = null;
   try {
     const response = await internal(
       "/api/v1/auth/internal/telegram/access",
@@ -57,15 +63,22 @@ async function greeting(chat: string) {
       typeof status === "object" &&
       "active" in status &&
       status.active === true;
+    place =
+      status && typeof status === "object" && "place" in status
+        ? (rosterPlace.safeParse(status.place).data ?? null)
+        : null;
   } catch {
     // The website remains available even if this optional check fails.
   }
   return {
     kind: "message" as const,
     platform: true as const,
-    text: active
-      ? "Доступ к платформе открыт."
-      : "Войди на платформу через Telegram.",
+    place,
+    text: place
+      ? rosterWelcome
+      : active
+        ? "Доступ к платформе открыт."
+        : "Войди на платформу через Telegram.",
   };
 }
 
@@ -75,7 +88,7 @@ export async function processUpdate(raw: unknown) {
     return {
       chat,
       reply: await greeting(chat),
-      // No queued delivery, account creation or subscription at this stage.
+      // Nothing is queued. The answer repeats on the next command.
       acknowledge: () => Promise.resolve(),
     };
   const event = readUpdate(raw);
@@ -88,6 +101,16 @@ export async function processUpdate(raw: unknown) {
     event.action === "choose"
   ) {
     await internal(funnelBotPath + "event", event);
+    // A member may return through any link of the bot. Tell them once.
+    if (event.action === "workshop" || event.action === "entry") {
+      const reply = await greeting(event.telegramId);
+      if (reply.place === "granted")
+        return {
+          chat: event.telegramId,
+          reply,
+          acknowledge: () => Promise.resolve(),
+        };
+    }
     return { queued: true as const };
   }
   const identityPath = "/api/v1/auth/internal/telegram";

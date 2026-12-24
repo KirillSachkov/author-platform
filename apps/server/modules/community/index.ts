@@ -496,6 +496,21 @@ export async function supportGroups(
   );
 }
 
+// Reads Telegram only. An unavailable answer is not a membership.
+export async function clubMember(person: string) {
+  const chats = new Set(
+    settings()
+      .targets.filter((t) => t.scope === "club")
+      .map((t) => t.chat),
+  );
+  for (const chat of chats)
+    if (
+      (await telegram({ action: "observe", chat, person })).state === "member"
+    )
+      return true;
+  return false;
+}
+
 export function transferCommunities() {
   return settings().targets.map(({ id, chat, scope }) => ({
     target: id,

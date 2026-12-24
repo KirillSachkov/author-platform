@@ -13,10 +13,10 @@ DOCUMENT = re.compile(r"(?:docs/.+|\.agents/.+|[^/]+)\.md")
 HEAVY = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.node-version|package(?:-lock)?\.json|\.github/.+"
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
-    r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/worker\.ts|apps/server/modules/[^/]+/migrations/.+"
+    r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts"
     r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|reliability|scenario-|stand-"
-    r"|test-callback|transfer|video-privacy).*")
+    r"|test-callback|roster|transfer|video-privacy).*")
 
 
 def route(paths):
