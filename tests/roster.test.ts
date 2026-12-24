@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planRoster } from "../apps/server/modules/transfer/index.js";
+import {
+  planRoster,
+  snapshotRefusals,
+} from "../apps/server/modules/transfer/index.js";
 import {
   rosterCommand,
   rosterWelcome,
@@ -90,4 +93,69 @@ await test("a funnel link announces the place only when it opens", async (t) => 
       assert.equal(result.reply.text, rosterWelcome);
     } else assert.deepEqual(result, { queued: true });
   }
+});
+
+await test("the snapshot names refunds, revocations and blocks, a valid right outweighs a refund", () => {
+  const cutover = "2026-01-10T12:00:00.000Z";
+  const right = (
+    account: string,
+    payment?: string,
+    revokedAt: string | null = null,
+  ) => ({
+    id: account + (payment ?? "hand"),
+    account,
+    kind: "course" as const,
+    target: "legacy",
+    basis: payment ? ("purchase" as const) : ("manual" as const),
+    ...(payment ? { payment } : {}),
+    startsAt: "2025-01-10T12:00:00.000Z",
+    expiresAt: null,
+    revokedAt,
+  });
+  const names = ["21", "22", "23", "24", "25"];
+  const refusals = snapshotRefusals({
+    directory: {
+      issuer: "https://login.example.test",
+      oldBot: "1",
+      newBot: "2",
+      accounts: names.map((id) => ({
+        id,
+        ref: "r-" + id,
+        state: id === "23" ? ("blocked" as const) : ("active" as const),
+      })),
+      // 22 is known only through the previous bot.
+      logins: names
+        .filter((id) => id !== "22")
+        .map((id) => ({
+          account: id,
+          issuer: "https://login.example.test",
+          subject: id,
+          telegram: id,
+        })),
+      links: [{ ref: "r-22", identity: "i", version: 1, state: "verified" }],
+      contacts: [
+        { identity: "i", bot: "1", telegram: "22", delivery: "allowed" },
+      ],
+    },
+    entitlements: {
+      original: "legacy",
+      cutover,
+      subscriptions: [],
+      payments: [
+        { id: "p21", account: "21", state: "refunded" },
+        { id: "p24", account: "24", state: "refunded" },
+      ],
+      rights: [
+        right("21", "p21", cutover),
+        right("22", undefined, cutover),
+        right("24", "p24", cutover),
+        right("24"),
+      ],
+    },
+  });
+  assert.deepEqual(Object.fromEntries(refusals), {
+    21: "refund",
+    22: "revoked",
+    23: "blocked",
+  });
 });

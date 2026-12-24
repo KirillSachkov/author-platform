@@ -15,9 +15,8 @@ server = status["project"] + "-api-1"
 club = "00000000-0000-4000-8000-000000000040"
 day = "2024-02-29T12:00:00.000Z"
 welcome = "Доступ к клубу открыт навсегда."
-(imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer) = range(
-    user, user + 11
-)
+(imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer,
+ victim, revoked, guest) = range(user, user + 14)
 
 
 def operate(program, value, error=None):
@@ -33,11 +32,11 @@ def operate(program, value, error=None):
     return json.loads(result.stdout)
 
 
-def apply(program, field, value):
-    plan = operate(program, {"action": "preview", field: value})
-    operate(program, {"action": "apply", field: value, "confirmation": "0" * 64},
+def apply(program, **values):
+    plan = operate(program, dict(action="preview", **values))
+    operate(program, dict(action="apply", confirmation="0" * 64, **values),
             "transfer_confirmation_changed")
-    return operate(program, {"action": "apply", field: value, "confirmation": plan["confirmation"]})
+    return operate(program, dict(action="apply", confirmation=plan["confirmation"], **values))
 
 
 def rights(person):
@@ -60,11 +59,16 @@ def text(person, command="/start"):
     return update(person, command)["text"]
 
 
+def grant(name, owner, ended=None):
+    return dict(id=name, account=owner, kind="course", target="legacy", basis="manual",
+                startsAt="2024-02-01T10:00:00.000Z", expiresAt=None, revokedAt=ended)
+
+
 roster = dict(
     schema=1, revision=1, cutover=day,
     groups=[
         dict(kind="community", chat="-1003802",
-             members=[str(p) for p in (imported, member, monthly, both, refunded, direct, mailed, payer)]),
+             members=[str(p) for p in (imported, member, monthly, both, refunded, direct, mailed, payer, victim, revoked, guest)]),
         dict(kind="course", chat="-1003900", members=[str(p) for p in (graduate, both)]),
     ],
     monthly=[str(monthly), str(both)],
@@ -72,40 +76,43 @@ roster = dict(
 )
 # Nothing changes for a visitor until the owner applies the list.
 assert welcome not in text(stranger)
-operate("roster", dict(action="preview", roster=roster), "transfer_required_first")
 
 snapshot = dict(
     schema=1, series=str(uuid4()), revision=1, asOf=day,
     directory=dict(
         issuer="https://login.example.test", oldBot="800001", newBot="controlled",
-        accounts=[dict(id="first", ref="cabinet-first", state="active")],
-        logins=[dict(account="first", issuer="https://login.example.test", subject="s-1",
-                     telegram=str(imported))],
+        accounts=[dict(id=name, ref="cabinet-" + name, state="active")
+                  for name in ("first", "revoked", "guest")],
+        logins=[dict(account=name, issuer="https://login.example.test", subject="s-" + name,
+                     telegram=str(person))
+                for name, person in [("first", imported), ("revoked", revoked), ("guest", guest)]],
         links=[], contacts=[],
     ),
     entitlements=dict(
         original="legacy", cutover=day, subscriptions=[], payments=[],
-        rights=[dict(id="hand", account="first", kind="course", target="legacy", basis="manual",
-                     startsAt="2024-02-01T10:00:00.000Z", expiresAt=None, revokedAt=None)],
+        rights=[grant("hand", "first"), grant("taken", "revoked", "2024-02-10T10:00:00.000Z")],
     ),
     destinations=dict(courses=[], materials=[], recordings=[], communities=[],
                       club=[dict(target=club, chat="-1003802")]),
     progress=[],
 )
-apply("transfer", "snapshot", snapshot)
+operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_required_first")
+apply("transfer", snapshot=snapshot)
+stale = dict(deepcopy(snapshot), series=str(uuid4()))
+operate("roster", dict(action="preview", roster=roster, snapshot=stale), "transfer_snapshot_changed")
 wrong = deepcopy(roster)
 wrong["groups"][0]["chat"] = "-1003801"
-operate("roster", dict(action="preview", roster=wrong), "wrong_transfer_chat")
-plan = apply("roster", "roster", roster)
-assert plan["eligible"] == 6 and plan["review"] == [str(both)]
-assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1}
+operate("roster", dict(action="preview", roster=wrong, snapshot=snapshot), "wrong_transfer_chat")
+plan = apply("roster", roster=roster, snapshot=snapshot)
+assert plan["eligible"] == 8 and plan["review"] == [str(both)]
+assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1, "revoked": 1}
 start_provider_state(dict(members={f"-1003802:{late}": "member"}, events=[]))
 
 # One visit opens everything, whichever entry a person uses. A repeat adds nothing.
 assert text(member).startswith(welcome) and rights(member) == "1|1|1"
 assert text(member).startswith(welcome) and rights(member) == "1|1|1"
 assert text(graduate, "/start transfer").startswith(welcome) and rights(graduate) == "1|1|1"
-assert text(imported).startswith(welcome) and rights(imported) == "1|1|1"
+assert text(imported).startswith(welcome) and rights(imported) == "1|2|2"
 session = sign_in(member)
 rooms = expect(200, "community/club", session=session)[1]["rows"]
 assert [room["id"] for room in rooms] == [club]
@@ -123,10 +130,25 @@ expect(200, prefix + "complete", proof, mail_session)
 assert rights(mailed) == "1|1|1"
 assert expect(200, "account", session=mail_session)[1]["email"] == address
 
+# A stranger links the victim's Telegram by deceit. «Это не я» returns the place to its owner.
+_, thief = account()
+proof, token = begin("link", thief)
+start(victim, token)
+decide(victim, proof)
+expect(200, prefix + "complete", proof, thief)
+assert rights(victim) == "1|1|1"
+assert expect(200, "community/club", session=thief)[1]["rows"]
+update(victim, "revoke:" + proof["attemptId"], True)
+assert rights(victim) == "0|0|0"
+assert text(victim).startswith(welcome) and rights(victim) == "1|1|1"
+assert sql("""SELECT count(*) FROM access_purchase_rights r JOIN transfer_roster t ON t.telegram_id=:'person'
+              WHERE r.migration_title IS NOT NULL AND r.kind='club' AND r.revoked_at IS NOT NULL
+              AND r.purchase_id<>t.basis""", person=victim) == "1"
+
 # Monthly payers, refunds, strangers and those who joined later receive nothing.
-for person in (monthly, both, refunded, stranger, late):
+for person in (monthly, both, refunded, stranger, late, revoked):
     assert welcome not in text(person), person
-    assert rights(person) == "0|0|0"
+    assert rights(person) == ("1|0|0" if person == revoked else "0|0|0")
 sign_in(late)
 assert rights(late) == "1|0|0"
 
@@ -138,7 +160,7 @@ def reviewed():
 
 wait(lambda: str(late) in reviewed())
 assert reviewed() == {str(monthly): "monthly", str(both): "monthly-in-course",
-                      str(refunded): "refund", str(late): "unlisted"}
+                      str(refunded): "refund", str(late): "unlisted", str(revoked): "revoked"}
 
 # An unfinished club payment is settled first. Then the same command works.
 sign_in_payer = str(uuid4())
@@ -161,16 +183,27 @@ assert str(payer) not in reviewed()
 
 # The owner corrects the list. The day of the move stays, and nobody loses received access.
 shifted = dict(deepcopy(roster), revision=2, cutover="2024-03-01T12:00:00.000Z")
-operate("roster", dict(action="preview", roster=shifted), "stale_roster")
+operate("roster", dict(action="preview", roster=shifted, snapshot=snapshot), "stale_roster")
 corrected = dict(deepcopy(roster), revision=2)
 corrected["monthly"] = [str(monthly)]
 corrected["groups"][0]["members"].remove(str(member))
-correction = apply("roster", "roster", corrected)
+correction = apply("roster", roster=corrected, snapshot=snapshot)
 assert correction["added"] == [str(both)] and correction["alreadyClaimed"] == [str(member)]
 assert text(both).startswith(welcome) and rights(both) == "1|1|1"
 assert text(member).startswith(welcome) and rights(member) == "1|1|1"
-operate("roster", dict(action="preview", roster=roster), "stale_roster")
-assert operate("roster", dict(action="status"))["claimed"] == 7
+operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "stale_roster")
+
+# A later transfer accepts somebody who already used the list. A rollback keeps the place.
+assert text(guest).startswith(welcome) and rights(guest) == "1|1|1"
+delta = dict(deepcopy(snapshot), revision=2)
+delta["entitlements"]["rights"].append(grant("late-hand", "guest"))
+assert apply("transfer", snapshot=delta)["canApply"]
+assert rights(guest) == "1|2|2"
+reverse = operate("transfer", dict(action="preview-rollback", snapshot=delta))
+operate("transfer", dict(action="undo", snapshot=delta, confirmation=reverse["confirmation"]))
+for person in (guest, imported):
+    assert text(person).startswith(welcome) and rights(person) == "1|1|1"
+assert operate("roster", dict(action="status"))["claimed"] == 9
 report_passed(
     244,
     "roster.json",
@@ -179,6 +212,7 @@ report_passed(
         "Вход с сайта и привязка Telegram к кабинету с почтой открыли тот же доступ.",
         "Помесячные подписчики, возврат, посторонний и вступивший позже доступа не получили. Участник вне списка попал на разбор.",
         "Незавершённая оплата клуба остановила выдачу до сверки.",
+        "Кнопка «Это не я» вернула место владельцу Telegram. Повторный перенос прошёл, откат оставил доступ.",
         "Исправление списка не сдвинуло дату переезда и не отняло полученный доступ.",
     ],
 )

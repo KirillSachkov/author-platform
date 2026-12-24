@@ -372,6 +372,21 @@ export function issueRosterPlace(
 ) {
   return transferAccess.issueRosterPlace(...args);
 }
+export function rosterPlaceHolder(
+  ...args: Parameters<typeof transferAccess.rosterPlaceHolder>
+) {
+  return transferAccess.rosterPlaceHolder(...args);
+}
+export function withdrawRosterPlace(
+  ...args: Parameters<typeof transferAccess.withdrawRosterPlace>
+) {
+  return transferAccess.withdrawRosterPlace(...args);
+}
+export function clubRevoked(
+  ...args: Parameters<typeof transferAccess.clubRevoked>
+) {
+  return transferAccess.clubRevoked(...args);
+}
 export type { GrantHandle, GrantWindow } from "./transfer.js";
 export function openedPublication(token: string, id: string) {
   return publications.openedPublication(token, id);

@@ -71,6 +71,12 @@ export async function planImport(
   const active = byKey(rights.active, (r) => r.account);
   const holders = new Set(rights.members);
   const imported: Buyer[] = [];
+  // A place from the list is a separate basis and never conflicts with import.
+  const roster = (
+    await query<{ basis: string }>(
+      "SELECT basis FROM transfer_roster WHERE basis IS NOT NULL",
+    )
+  ).rows.map((row) => row.basis);
   const buyers: { source: string; account: string; member: boolean }[] = [];
   const protectedAccounts = new Set<string>();
   const retained = new Set<string>();
@@ -94,6 +100,7 @@ export async function planImport(
       prepared.id("lifetime", buyer.source),
       previous,
       writing && Boolean(prior),
+      roster,
     );
     const billing = await inspectTransferBilling(query, account);
     const workshop = await inspectTransferWorkshop(

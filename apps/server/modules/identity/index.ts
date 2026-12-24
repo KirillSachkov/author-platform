@@ -109,12 +109,15 @@ export async function handleIdentity(
   prepare?: PrepareAccountMerge,
   hasClub?: (account: string) => Promise<boolean>,
   closeAgents?: CloseAgents,
-  claim?: (telegramId: string) => Promise<RosterPlace>,
+  roster?: {
+    claim: (telegramId: string) => Promise<RosterPlace>;
+    release: ReleasePlace;
+  },
 ): Promise<Response> {
   // The greeting and the sign-in work even when the club place cannot be checked.
   const claimPlace = async (telegramId: string) => {
     try {
-      return (await claim?.(telegramId)) ?? null;
+      return (await roster?.claim(telegramId)) ?? null;
     } catch {
       console.error("Roster place delayed");
       return null;
@@ -211,7 +214,10 @@ export async function handleIdentity(
               device: request.headers.get("x-telegram-sign-in-device") === "1",
             },
             closeAgents,
-            place ? rosterWelcome : undefined,
+            {
+              greeting: place ? rosterWelcome : undefined,
+              releasePlace: roster?.release,
+            },
           ),
         )
       : error(400, "invalid_update");
@@ -458,9 +464,17 @@ export function removeImportedBuyer(
 ) {
   return transferIdentity.removeImportedBuyer(...args);
 }
-import { telegramBuyer as findTelegramBuyer } from "./adapters/telegram.js";
-export function telegramBuyer(...args: Parameters<typeof findTelegramBuyer>) {
-  return findTelegramBuyer(...args);
+import * as telegramIdentity from "./adapters/telegram.js";
+import type { ReleasePlace } from "./adapters/telegram.js";
+export function ensureTelegramBuyer(
+  ...args: Parameters<typeof telegramIdentity.ensureTelegramBuyer>
+) {
+  return telegramIdentity.ensureTelegramBuyer(...args);
+}
+export function lockTelegram(
+  ...args: Parameters<typeof telegramIdentity.lockTelegram>
+) {
+  return telegramIdentity.lockTelegram(...args);
 }
 import {
   rosterWelcome,

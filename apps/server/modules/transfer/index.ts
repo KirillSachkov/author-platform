@@ -19,7 +19,7 @@ export function formerLessonFor(value: string) {
     : Promise.resolve(null);
 }
 
-export { planRoster } from "./roster.js";
+export { planRoster, snapshotRefusals } from "./roster.js";
 import * as rosterStore from "./adapters/roster.js";
 export function executeRoster(
   ...args: Parameters<typeof rosterStore.executeRoster>
@@ -28,6 +28,11 @@ export function executeRoster(
 }
 export function claimRosterPlace(telegram: string) {
   return rosterStore.claimRosterPlace(telegram);
+}
+export function releaseRosterPlace(
+  ...args: Parameters<typeof rosterStore.releaseRosterPlace>
+) {
+  return rosterStore.releaseRosterPlace(...args);
 }
 export function noteUnlisted(telegram: string) {
   return rosterStore.noteUnlisted(telegram);

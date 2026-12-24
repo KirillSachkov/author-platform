@@ -137,6 +137,11 @@ export type CloseAgents = (
   account: string,
   since: Date,
 ) => Promise<void>;
+export type ReleasePlace = (
+  query: TransactionQuery,
+  account: string,
+  telegramId: string,
+) => Promise<void>;
 // Somebody talked the holder of this chat into confirming a stranger's request. The stranger
 // may hold several of them, so every open one is cancelled and every session is closed. A
 // chat tied to a cabinet that is not theirs is separated from it.
@@ -144,6 +149,7 @@ async function revokeApproval(
   db: TelegramTransaction,
   event: { attemptId: string; telegramId: string },
   closeAgents?: CloseAgents,
+  releasePlace?: ReleasePlace,
 ): Promise<BotReply> {
   const message = (text: string): BotReply => ({ kind: "message", text });
   const found = await query<Attempt & { started: Date }>(
@@ -200,6 +206,16 @@ async function revokeApproval(
       [account],
     );
   }
+  // What this Telegram brought into a stranger's cabinet returns to its owner.
+  if (unlink && releasePlace) {
+    // Other modules keep their tables in the public schema.
+    await query(db, "SET LOCAL search_path=public,identity");
+    await releasePlace(
+      async (sql, args) => (await query(db, sql, args)) as never,
+      account,
+      event.telegramId,
+    );
+  }
   await query(db, 'DELETE FROM identity.session WHERE "userId"=$1', [account]);
   if (row.purpose === "login") {
     // Requests of one deception come together. An earlier sign-in is the owner's own.
@@ -253,10 +269,12 @@ async function decide(
   event: TelegramEvent,
   supportsChanges: boolean,
   closeAgents?: CloseAgents,
+  releasePlace?: ReleasePlace,
 ): Promise<BotReply> {
   // Keep the existing private-chat event name for older bot processes.
   if (event.action === "material") return welcome;
-  if (event.action === "revoke") return revokeApproval(db, event, closeAgents);
+  if (event.action === "revoke")
+    return revokeApproval(db, event, closeAgents, releasePlace);
   const lookup =
     event.action === "start"
       ? await query<Attempt>(
@@ -330,7 +348,13 @@ export async function receiveTelegram(
   event: TelegramEvent,
   supports: { changes: boolean; device: boolean },
   closeAgents?: CloseAgents,
-  greeting?: string,
+  {
+    greeting,
+    releasePlace,
+  }: {
+    greeting?: string | undefined;
+    releasePlace?: ReleasePlace | undefined;
+  } = {},
 ) {
   const answer = (db: TelegramTransaction, reply: BotReply) =>
     supports.device ? describe(db, event, reply) : reply;
@@ -373,7 +397,13 @@ export async function receiveTelegram(
         ? updateBot
         : answer(db, reply);
     }
-    const decided = await decide(db, event, supports.changes, closeAgents);
+    const decided = await decide(
+      db,
+      event,
+      supports.changes,
+      closeAgents,
+      releasePlace,
+    );
     const reply: BotReply =
       greeting && event.action === "material"
         ? { kind: "message", text: greeting }
@@ -430,17 +460,18 @@ async function registerTelegramBuyer(
 }
 
 // The caller has proof of this Telegram ID: a private message or a sign-in.
-export async function telegramBuyer(
+export async function ensureTelegramBuyer(
   run: TransactionQuery,
   telegramId: string,
-  create: boolean,
 ) {
-  if (create) return (await registerTelegramBuyer(run, telegramId)).id;
-  const linked = await run<{ account_id: string }>(
-    "SELECT account_id FROM identity.telegram_link WHERE bot=$1 AND telegram_id=$2",
-    [botIdentity(), telegramId],
-  );
-  return linked.rows[0]?.account_id;
+  return (await registerTelegramBuyer(run, telegramId)).id;
+}
+// Take it before locks of any other module, as unlinking does.
+export async function lockTelegram(run: TransactionQuery, telegramId: string) {
+  await run("SELECT pg_advisory_xact_lock(identity.telegram_link_key($1,$2))", [
+    botIdentity(),
+    telegramId,
+  ]);
 }
 
 export async function browserTelegram(

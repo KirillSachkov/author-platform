@@ -7,11 +7,23 @@ import type {
   RosterPlace,
   TransferRoster,
 } from "../../../../../packages/contracts/transfer-roster.js";
-import { telegramBuyer, transferBot } from "../../identity/index.js";
-import { clubRights, issueRosterPlace } from "../../access/index.js";
+import {
+  confirmedTelegramAccount,
+  ensureTelegramBuyer,
+  lockTelegram,
+  transferBot,
+} from "../../identity/index.js";
+import {
+  clubRevoked,
+  clubRights,
+  issueRosterPlace,
+  rosterPlaceHolder,
+  withdrawRosterPlace,
+} from "../../access/index.js";
 import { inspectTransferBilling } from "../../commerce/index.js";
 import { clubMember, transferCommunities } from "../../community/index.js";
-import { planRoster } from "../roster.js";
+import type { TransferSnapshot } from "../../../../../packages/contracts/transfer.js";
+import { planRoster, snapshotRefusals } from "../roster.js";
 import { privateHash, TransferError } from "../snapshot.js";
 
 const database = guarded(new Pool(poolSettings(2)));
@@ -41,22 +53,26 @@ type State = {
   clock: Date;
   seed: string;
   transferred: boolean;
+  source: string | null;
 };
 async function change(
   query: TransactionQuery,
   roster: TransferRoster,
+  snapshot: TransferSnapshot,
   confirmation: string | undefined,
 ) {
   const state = (
     await query<State>(
       `SELECT r.revision,r.digest,r.cutover,transaction_timestamp() AS clock,t.seed,
-         t.revision>0 AND NOT t.reversed AS transferred
+         t.revision>0 AND NOT t.reversed AS transferred,t.digest AS source
        FROM transfer_roster_state r CROSS JOIN transfer_state t${confirmation ? " FOR UPDATE OF r" : ""}`,
     )
   ).rows[0]!;
   // Cabinets of the previous platform come first. Otherwise a visitor would
   // open a second cabinet and block the import of the real one.
   if (!state.transferred) throw new TransferError("transfer_required_first");
+  if (privateHash(state.seed, [snapshot.series, snapshot]) !== state.source)
+    throw new TransferError("transfer_snapshot_changed");
   const club = new Set(
     transferCommunities()
       .filter((c) => c.club)
@@ -65,6 +81,7 @@ async function change(
   if (roster.groups.some((g) => (g.kind === "community") !== club.has(g.chat)))
     throw new TransferError("wrong_transfer_chat");
   const digest = privateHash(state.seed, roster);
+  const entries = planRoster(roster, snapshotRefusals(snapshot));
   if (
     new Date(roster.cutover) > state.clock ||
     roster.revision < state.revision ||
@@ -74,7 +91,6 @@ async function change(
   )
     throw new TransferError("stale_roster");
   const bot = transferBot().id;
-  const entries = planRoster(roster);
   const previous = new Map(
     (
       await query<{ telegram_id: string; state: string; claimed: boolean }>(
@@ -115,27 +131,31 @@ async function change(
     state.revision,
     state.digest,
     digest,
+    state.source,
     report,
   ]);
   if (confirmation !== undefined) {
     if (confirmation !== expected)
       throw new TransferError("transfer_confirmation_changed");
-    if (digest !== state.digest) {
-      await query(
-        "DELETE FROM transfer_roster WHERE bot=$1 AND claimed_at IS NULL",
-        [bot],
-      );
-      await query(
-        `INSERT INTO transfer_roster(bot,telegram_id,state,reason)
-         SELECT $1,telegram,state,reason FROM jsonb_to_recordset($2) AS e(telegram text,state text,reason text)
-         ON CONFLICT DO NOTHING`,
-        [bot, JSON.stringify(entries)],
-      );
-      await query(
-        "UPDATE transfer_roster_state SET revision=$1,digest=$2,cutover=$3,applied_at=now()",
-        [roster.revision, digest, roster.cutover],
-      );
-    }
+    // Repeat even an unchanged list: a newer transfer may refuse more people.
+    // A received place stays, and its row follows the list in case of a release.
+    await query("DELETE FROM transfer_roster WHERE bot=$1 AND basis IS NULL", [
+      bot,
+    ]);
+    await query(
+      "UPDATE transfer_roster SET state='excluded',reason='withdrawn' WHERE bot=$1",
+      [bot],
+    );
+    await query(
+      `INSERT INTO transfer_roster(bot,telegram_id,state,reason)
+       SELECT $1,telegram,state,reason FROM jsonb_to_recordset($2) AS e(telegram text,state text,reason text)
+       ON CONFLICT(bot,telegram_id) DO UPDATE SET state=excluded.state,reason=excluded.reason`,
+      [bot, JSON.stringify(entries)],
+    );
+    await query(
+      "UPDATE transfer_roster_state SET revision=$1,digest=$2,cutover=$3,applied_at=now()",
+      [roster.revision, digest, roster.cutover],
+    );
   }
   return { ...report, confirmation: expected };
 }
@@ -169,6 +189,7 @@ export function executeRoster(command: RosterCommand) {
         : change(
             query,
             command.roster,
+            command.snapshot,
             command.action === "apply" ? command.confirmation : undefined,
           ),
   );
@@ -182,55 +203,62 @@ function review(query: TransactionQuery, telegram: string, reason: string) {
   );
 }
 
+type Place = { state: string; reason: string | null; basis: string | null };
+async function readPlace(query: TransactionQuery, telegram: string, lock = "") {
+  const { rows } = await query<Place>(
+    `SELECT state,reason,basis FROM transfer_roster WHERE bot=$1 AND telegram_id=$2${lock}`,
+    [transferBot().id, telegram],
+  );
+  return rows[0];
+}
+const direct: TransactionQuery = (sql, args) => database.query(sql, args);
+
 // The sender of a private message or a completed sign-in proves the Telegram ID.
 export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {
   const bot = transferBot().id;
-  const find = async (query: TransactionQuery, lock = "") =>
-    (
-      await query<{
-        state: string;
-        reason: string | null;
-        claimed: boolean;
-      }>(
-        `SELECT state,reason,claimed_at IS NOT NULL AS claimed FROM transfer_roster
-         WHERE bot=$1 AND telegram_id=$2${lock}`,
-        [bot, telegram],
-      )
-    ).rows[0];
-  const direct: TransactionQuery = (sql, args) => database.query(sql, args);
-  const known = await find(direct);
+  const known = await readPlace(direct, telegram);
   if (!known) return null;
-  if (known.reason) {
+  if (known.reason && !known.basis) {
     await review(direct, telegram, known.reason);
     return null;
   }
   return transaction("BEGIN", async (query) => {
-    // Repeated commands of one person wait here. The link lock comes second.
-    const row = await find(query, " FOR UPDATE");
-    if (row?.state !== "eligible") return null;
-    if (row.claimed) {
-      const account = await telegramBuyer(query, telegram, false);
-      return account && (await clubRights(account, { query } as never)).lifetime
-        ? "open"
-        : null;
-    }
-    const account = (await telegramBuyer(query, telegram, true))!;
-    // A lifetime place does not stop somebody's automatic payments.
-    if ((await inspectTransferBilling(query, account)).blocking) {
-      await review(query, telegram, "active-billing");
+    // Unlinking takes the same two locks in the same order.
+    await lockTelegram(query, telegram);
+    const row = await readPlace(query, telegram, " FOR UPDATE");
+    if (!row) return null;
+    if (row.basis) {
+      const holder = await rosterPlaceHolder(query, row.basis);
+      const linked = await confirmedTelegramAccount(query, bot, telegram);
+      if (holder && holder === linked) return "open";
+      // The right stayed in another cabinet, or somebody revoked it.
+      await review(query, telegram, holder ? "other-cabinet" : "revoked");
       return null;
     }
+    if (row.state !== "eligible") return null;
+    const account = await ensureTelegramBuyer(query, telegram);
+    const obstacle = (await clubRevoked(query, account))
+      ? "revoked"
+      : // A lifetime place does not stop somebody's automatic payments.
+        (await inspectTransferBilling(query, account)).blocking
+        ? "active-billing"
+        : null;
+    if (obstacle) {
+      await review(query, telegram, obstacle);
+      return null;
+    }
+    const basis = randomUUID();
     await issueRosterPlace(
       query,
       account,
-      randomUUID(),
+      basis,
       transferCommunities()
         .filter((c) => c.club)
         .map((c) => c.target),
     );
     await query(
-      "UPDATE transfer_roster SET account_id=$3,claimed_at=now() WHERE bot=$1 AND telegram_id=$2",
-      [bot, telegram, account],
+      "UPDATE transfer_roster SET basis=$3,claimed_at=now() WHERE bot=$1 AND telegram_id=$2",
+      [bot, telegram, basis],
     );
     await query(
       "DELETE FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2",
@@ -240,27 +268,35 @@ export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {
   });
 }
 
+// «Это не я» proves that a stranger's cabinet received this Telegram by deceit.
+// The place leaves that cabinet and waits for its owner again.
+export async function releaseRosterPlace(
+  query: TransactionQuery,
+  account: string,
+  telegram: string,
+) {
+  const row = await readPlace(query, telegram, " FOR UPDATE");
+  if (!row?.basis || (await rosterPlaceHolder(query, row.basis)) !== account)
+    return;
+  await withdrawRosterPlace(query, row.basis);
+  await query(
+    "UPDATE transfer_roster SET basis=NULL,claimed_at=NULL WHERE bot=$1 AND telegram_id=$2",
+    [transferBot().id, telegram],
+  );
+}
+
 // Somebody in the club chat without a place or any club right may have been
 // missed by the export. Ask Telegram, remember them, grant nothing.
 export async function noteUnlisted(telegram: string) {
   const bot = transferBot().id;
-  const { rows } = await database.query(
+  const { rows } = await direct(
     `SELECT FROM transfer_roster_state WHERE revision>0
       AND NOT EXISTS(SELECT FROM transfer_roster WHERE bot=$1 AND telegram_id=$2)
       AND NOT EXISTS(SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2)`,
     [bot, telegram],
   );
   if (!rows.length) return;
-  const account = await telegramBuyer(
-    (sql, args) => database.query(sql, args),
-    telegram,
-    false,
-  );
+  const account = await confirmedTelegramAccount(direct, bot, telegram);
   if (account && (await clubRights(account)).active) return;
-  if (await clubMember(telegram))
-    await review(
-      (sql, args) => database.query(sql, args),
-      telegram,
-      "unlisted",
-    );
+  if (await clubMember(telegram)) await review(direct, telegram, "unlisted");
 }

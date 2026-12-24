@@ -88,7 +88,7 @@ export async function processUpdate(raw: unknown) {
     return {
       chat,
       reply: await greeting(chat),
-      // No queued delivery, account creation or subscription at this stage.
+      // Nothing is queued. The answer repeats on the next command.
       acknowledge: () => Promise.resolve(),
     };
   const event = readUpdate(raw);

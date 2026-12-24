@@ -5,10 +5,11 @@ CREATE TABLE transfer_roster (
   telegram_id text NOT NULL,
   state text NOT NULL CHECK (state IN ('eligible', 'excluded')),
   reason text,
-  account_id text,
+  -- The issued right. A merge of cabinets moves the right itself.
+  basis uuid,
   claimed_at timestamptz,
   PRIMARY KEY (bot, telegram_id),
-  CHECK ((account_id IS NULL) = (claimed_at IS NULL)),
+  CHECK ((basis IS NULL) = (claimed_at IS NULL)),
   CHECK ((state = 'excluded') = (reason IS NOT NULL))
 );
 CREATE TABLE transfer_roster_state (

@@ -35,15 +35,15 @@ def identifiers(path):
 
 
 def refusals(path):
-    """Lines like «123456 refund». Reasons: refund, blocked, service."""
+    """Lines like «123456 refund». Reasons: refund, revoked, blocked, service."""
     result = {}
     for number, line in enumerate(Path(path).read_text().splitlines(), 1):
         line = line.split("#")[0].strip()
         if not line:
             continue
-        match = re.fullmatch(r"([1-9]\d{0,15})\s+(refund|blocked|service)", line)
+        match = re.fullmatch(r"([1-9]\d{0,15})\s+(refund|revoked|blocked|service)", line)
         if not match:
-            raise SystemExit(f"{path}, строка {number}: нужен Telegram ID и причина refund, blocked или service")
+            raise SystemExit(f"{path}, строка {number}: нужен Telegram ID и причина refund, revoked, blocked или service")
         result[match[1]] = match[2]
     return [dict(telegram=key, reason=reason) for key, reason in sorted(result.items())]
 

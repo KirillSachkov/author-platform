@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { telegramId } from "./telegram.js";
+import { transferSnapshot } from "./transfer.js";
 
 // Private offline exchange. It fixes who belonged to the groups on the day of
 // the move. Later membership of the same chat never makes anybody eligible.
@@ -8,7 +9,7 @@ const people = z
   .refine((ids) => new Set(ids).size === ids.length);
 const refusal = z.strictObject({
   telegram: telegramId,
-  reason: z.enum(["refund", "blocked", "service"]),
+  reason: z.enum(["refund", "revoked", "blocked", "service"]),
 });
 export const transferRoster = z.strictObject({
   schema: z.literal(1),
@@ -36,10 +37,16 @@ export const transferRoster = z.strictObject({
 export type TransferRoster = z.infer<typeof transferRoster>;
 export const rosterCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
-  z.strictObject({ action: z.literal("preview"), roster: transferRoster }),
+  z.strictObject({
+    action: z.literal("preview"),
+    roster: transferRoster,
+    // The applied snapshot names refunds, revocations and blocked cabinets.
+    snapshot: transferSnapshot,
+  }),
   z.strictObject({
     action: z.literal("apply"),
     roster: transferRoster,
+    snapshot: transferSnapshot,
     confirmation: z.hash("sha256"),
   }),
 ]);
