@@ -442,7 +442,7 @@ select.inp {
   display: grid;
   gap: 8px;
   line-height: 1.6;
-  scroll-margin-top: 100px;
+  scroll-margin-top: calc(100px + env(safe-area-inset-top, 0px));
 }
 .club-document .link, .club-conditions .link {
   display: inline;

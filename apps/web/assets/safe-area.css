@@ -24,7 +24,11 @@
 .work .vp > .nav {
   bottom: max(10px, env(safe-area-inset-bottom, 0px));
 }
-.work .cbar {
+.work .sticky {
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 0px));
+}
+.app.solo > .main > .bars,
+.work :is(.cbar, .ebar) {
   top: env(safe-area-inset-top, 0px);
 }
 @media (width < 960px) {
@@ -46,7 +50,10 @@
   .app .sheet:not(#programme-sheet) {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  .app .sheet:not(#programme-sheet, .short) {
-    top: calc(64px + env(safe-area-inset-top, 0px));
+}
+@media (width >= 700px) {
+  :is(.app.app, .work) .toast {
+    right: calc(24px + env(safe-area-inset-right, 0px));
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -297,6 +297,8 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
         received:funnel && !i ? [{source:"sample",active:true,expires:null,renewable:false}] : [],
       })) : [] });
     if (state.news && url === "/api/v1/courses/announcements") return json(res, 200, { items: state.news });
+    if (url.startsWith("/api/v1/courses/live/"))
+      return json(res, 200, { items: state.lives.filter((live) => url.endsWith(live.id)) });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: state.lives });
     if (url.endsWith("/progress")) {
       const body = await readJson(req);

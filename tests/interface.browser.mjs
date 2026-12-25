@@ -2352,7 +2352,7 @@ for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its 
 });
 
 test("a phone keeps the mark named, the way back in the bar and no empty strip over the text", async t => {
-  const { page, go, path } = await openCourse(t, {lessonCards: true, isMobile: true, hasTouch: true, viewport: {width: 390, height: 844}});
+  const { page, go, path, state } = await openCourse(t, {lessonCards: true, isMobile: true, hasTouch: true, viewport: {width: 390, height: 844}});
   const top = { top: 59, bottom: 34, left: 0, right: 0 };
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: top });
@@ -2378,6 +2378,38 @@ test("a phone keeps the mark named, the way back in the bar and no empty strip o
     await page.waitForFunction((y) => document.elementFromPoint(200, y)?.closest(".view"), bar.y + 20);
     await scroll(300);
     await page.waitForFunction((y) => document.elementFromPoint(24, y)?.closest(".lbk"), bar.y + 20);
+  }
+  // A session ahead has no reading progress, its bar leaves all the same.
+  state.lives = [{ id: id(602), courseId: null, title: "Разбор выпуска", at: "2099-06-01T10:00:00Z", link: "https://example.test/live", version: 1, announced: true, started: false, materials: [], remind: false }];
+  await page.setViewportSize({ width: 390, height: 360 });
+  await go("/courses/live/" + id(602));
+  await page.locator(".await").waitFor();
+  assert.ok((await box(".lbar")).y >= top.top);
+  await page.locator(".view").evaluate((view) => view.scrollTo({ top: 150, behavior: "instant" }));
+  await page.locator(".lbar.hid").waitFor({ state: "attached" });
+  // A short sheet keeps the height of its list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go("/account");
+  await page.getByRole("button", { name: "Настроить уведомления" }).tap();
+  const sheet = page.locator("#notifications");
+  await sheet.waitFor();
+  assert.equal(await sheet.evaluate((e) => e.scrollHeight - e.clientHeight), 0);
+  await page.waitForFunction(() => document.querySelector("#notifications").getBoundingClientRect().top > 300);
+});
+
+test("the sticky bars of a page that scrolls as a document stay below the notch", async t => {
+  const { page, web } = await open(t);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
+  for (const [path, bar] of [["/author/courses/" + course, ".ebar"], ["/author/guides/" + guide, ".cbar"]]) {
+    await page.goto(web.url + path);
+    await page.evaluate(() => scrollTo({ top: 300, behavior: "instant" }));
+    await page.waitForFunction(() => scrollY > 100);
+    assert.ok((await page.locator(bar).boundingBox()).y >= 59, path);
+    const tabs = page.locator(".vp > .nav");
+    if (!(await tabs.count())) continue;
+    const nav = await tabs.boundingBox();
+    assert.ok(nav.y + nav.height <= page.viewportSize().height - 34, path);
   }
 });
 
