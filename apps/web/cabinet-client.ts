@@ -566,7 +566,9 @@ function fitLessonActions(viewport: HTMLElement, signal: AbortSignal) {
     const height =
       content.getBoundingClientRect().bottom -
       article.getBoundingClientRect().top;
-    footer.hidden = height <= viewport.getBoundingClientRect().height;
+    // The bar of a phone lies over the padding of the viewport.
+    const bar = parseFloat(getComputedStyle(viewport).paddingTop) || 0;
+    footer.hidden = height <= viewport.getBoundingClientRect().height - bar;
   };
   fit();
   const observer = new ResizeObserver(fit);
@@ -578,21 +580,22 @@ let scrollControls: AbortController | undefined;
 function mountScrollControls() {
   const reading = document.querySelector<HTMLElement>(".rprog");
   const chips = [...document.querySelectorAll<HTMLAnchorElement>(".anb")];
-  if (!reading && !chips.length) return;
+  const bar = document.querySelector<HTMLElement>(".lbar");
+  if (!reading && !bar && !chips.length) return;
   scrollControls = new AbortController();
   const { signal } = scrollControls;
   const viewport = scrollWorkspace();
   const target = viewport === document.documentElement ? window : viewport;
-  if (reading) {
-    fitLessonActions(viewport, signal);
-    const bar = document.querySelector<HTMLElement>(".lbar");
-    const line = reading.querySelector<HTMLElement>("i");
+  if (reading || bar) {
+    if (reading) fitLessonActions(viewport, signal);
+    const line = reading?.querySelector<HTMLElement>("i");
     let last = viewport.scrollTop;
     const update = () => {
-      const y = viewport.scrollTop;
       const max = viewport.scrollHeight - viewport.clientHeight;
+      // The bounce of iOS at both ends is not a change of direction.
+      const y = Math.max(0, Math.min(viewport.scrollTop, max));
       const percent = max > 0 ? Math.min(100, Math.round((y * 100) / max)) : 0;
-      reading.setAttribute("aria-valuenow", String(percent));
+      reading?.setAttribute("aria-valuenow", String(percent));
       if (line) line.style.width = percent + "%";
       if (y > last + 6 && y > 80) bar?.classList.add("hid");
       else if (y < last - 6 || y < 40) bar?.classList.remove("hid");

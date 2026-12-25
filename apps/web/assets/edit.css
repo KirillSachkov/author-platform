@@ -320,7 +320,7 @@
   max-width: none;
   max-height: calc(86dvh / var(--scale));
   margin: 0;
-  padding: 8px 16px 24px;
+  padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   border: 0;
   border-radius: 26px 26px 0 0;
   background: var(--bg);

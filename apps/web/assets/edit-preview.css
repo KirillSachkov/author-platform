@@ -38,6 +38,6 @@
 }
 @media (max-width: 1199.98px) {
   .app .abar {
-    bottom: 86px;
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   }
 }

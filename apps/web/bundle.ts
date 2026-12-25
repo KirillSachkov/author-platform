@@ -168,6 +168,7 @@ style(
   "sessions.css",
   "home.css",
   "material.css",
+  "safe-area.css",
 );
 style(
   "/author.css",
@@ -179,5 +180,6 @@ style(
   "admin.css",
   "local-roles.css",
   "mist.css",
+  "safe-area.css",
 );
 writeFileSync(target + "manifest.json", JSON.stringify(manifest));

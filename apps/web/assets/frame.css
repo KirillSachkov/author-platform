@@ -22,8 +22,8 @@
 
   .app.app.app.app.app.nf.nv-top > .side {
     display: flex;
-    top: var(--edge);
-    bottom: var(--edge);
+    top: calc(var(--edge) + env(safe-area-inset-top, 0px));
+    bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
     left: var(--edge);
     width: calc(var(--rail) - var(--edge));
     padding: 12px 10px;

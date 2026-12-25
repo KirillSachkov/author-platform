@@ -1,0 +1,60 @@
+/* The notch, the rounded corners and the home indicator of a phone. The pages ask for the
+   whole screen (viewport-fit=cover), so every edge has to step aside by itself. */
+:is(.app, .work) {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
+    env(safe-area-inset-left, 0px);
+}
+/* A page that scrolls as a document would pass under the clock. */
+:is(.app.solo, .work)::before {
+  content: "";
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+}
+.app.solo > .main {
+  min-height: calc(100dvh / var(--scale) - env(safe-area-inset-top, 0px));
+}
+.app.solo > .main > .view {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* A sticky bar keeps its own margin only at the end of the page. */
+.work .vp > .nav {
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+.work .sticky {
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 0px));
+}
+.app.solo > .main > .bars,
+.work :is(.cbar, .ebar) {
+  top: env(safe-area-inset-top, 0px);
+}
+@media (width < 960px) {
+  .app.nv-top:not(.solo) > .nav {
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    right: calc(16px + env(safe-area-inset-right, 0px));
+  }
+  .app.nv-top #programme-sheet {
+    box-sizing: border-box;
+    width: min(320px + env(safe-area-inset-left, 0px), 86%);
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+}
+@media (width < 700px) {
+  :is(.app, .work) .toast,
+  .work .estat {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .app .sheet:not(#programme-sheet) {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+@media (width >= 700px) {
+  :is(.app.app, .work) .toast,
+  .work .estat {
+    right: calc(24px + env(safe-area-inset-right, 0px));
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+}
