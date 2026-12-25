@@ -394,6 +394,10 @@ def load_data(light, lock, owner, revision):
     state = current_state()
     return stand_data.load(DATA, state, compose, lock, remember, lambda: start_services(state, lease, lock))
 
+def refuse_open_mail(profile):
+    if re.search(r"POSTBOX_RECIPIENT\W+any\b", profile):
+        raise SystemExit("Стенд пишет только на один адрес: POSTBOX_RECIPIENT=any предназначено для действующего сайта")
+
 def refuse_external_providers(kinescope, others):
     # Source records on a local stand must never reach real people, money or recordings.
     if any(others):
@@ -627,6 +631,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None, c
     postbox = private_binding("POSTBOX")
     if postbox and not releasing:
         raise SystemExit("Профиль Postbox требует --release")
+    if postbox:
+        refuse_open_mail(Path(postbox["path"]).read_text())
     binding = private_binding("SMTP")
     telegram = private_binding("TELEGRAM")
     if (restoring or (state and state.get("recovery"))) and (binding or telegram or bank or postbox):

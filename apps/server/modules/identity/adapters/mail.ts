@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { createTransport } from "nodemailer";
 import { z } from "zod";
+import { postboxRecipient, receives } from "./postbox.js";
 
 const smtpSettings = z.strictObject({
   host: z.hostname(),
@@ -47,7 +48,7 @@ function createPostbox() {
   const settings = z
     .object({
       POSTBOX_FROM: z.email(),
-      POSTBOX_RECIPIENT: z.email(),
+      POSTBOX_RECIPIENT: postboxRecipient,
       POSTBOX_ACCESS_KEY_ID: z.string().min(1),
       POSTBOX_SECRET_ACCESS_KEY: z.string().min(1),
     })
@@ -103,15 +104,13 @@ async function sendMail(
     return;
   }
   if (postbox && !email.toLowerCase().endsWith(".test")) {
-    if (
-      email.toLowerCase() !== postbox.settings.POSTBOX_RECIPIENT.toLowerCase()
-    ) {
+    if (!receives(postbox.settings.POSTBOX_RECIPIENT, email)) {
       throw new Error("Адресат отсутствует в почтовом профиле стенда");
     }
     await postbox.client.send(
       new SendEmailCommand({
         FromEmailAddress: postbox.settings.POSTBOX_FROM,
-        Destination: { ToAddresses: [postbox.settings.POSTBOX_RECIPIENT] },
+        Destination: { ToAddresses: [email] },
         Content: {
           Simple: {
             Subject: { Data: subject, Charset: "UTF-8" },
