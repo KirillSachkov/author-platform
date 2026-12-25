@@ -496,12 +496,6 @@
 .app.nv-top .cpb .les.here .sti.done { color: var(--acct); }
 .app.nv-top .fmi.on svg { color: var(--accd); }
 @media (min-width: 960px) {
-  .app.nv-top .side .cpb .ltt {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
-  }
   .app.nv-top .side .les:focus-visible .ltt { -webkit-line-clamp: unset; }
 }
 .app.nv-top .fmi {

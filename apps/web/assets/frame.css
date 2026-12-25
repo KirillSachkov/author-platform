@@ -7,8 +7,9 @@
 
 @media (width >= 960px) {
   .app.app.app.nf.nv-top:not(.solo) {
-    /* One width at every size and inside a course, so the page never jumps. */
-    --rail: 276px;
+    /* One width on every page, so nothing jumps. A wide window gives the names of
+       chapters and lessons more room. */
+    --rail: clamp(276px, 24vw, 344px);
     --head: 64px;
   }
 
@@ -392,8 +393,8 @@
     display: block;
     padding-top: 0;
     overflow-y: auto;
-    /* The height of a chapter's name in four lines. */
-    scroll-padding-top: 124px;
+    /* The height of a chapter's name in two lines. */
+    scroll-padding-top: 84px;
   }
   .app .nc-tree .cpt {
     position: sticky;

@@ -115,14 +115,17 @@ export function chapterBlock(
           }`;
     return `<div class="cps" data-chapter="${h(chapter.id)}"${open ? "" : " hidden"} data-place="${h(placeOf(chapter))}" data-title="${h(titleOf(chapter))}">${progress}<nav class="cpl" aria-label="${only ? "Уроки курса" : "Уроки главы"}">${chapter.lessons.map(row).join("")}</nav></div>`;
   }
-  const heading = `<span class="cptt"><span class="mono mutc" data-chapter-place>${h(placeOf(current))}</span><b data-chapter-title>${h(titleOf(current))}</b></span>`;
+  const heading = `<span class="cptt"><span class="mono mutc" data-chapter-place>${h(placeOf(current))}</span><b data-chapter-title title="${h(titleOf(current))}">${h(titleOf(current))}</b></span>`;
   if (only)
     return `<div class="cpb" data-chapters="${scope}">${current.title ? `<div class="cpt">${heading}</div>` : ""}${list(current)}</div><!--/chapters-->`;
+  // Two lines hold the name, the rest is in the hint. The facts stand under it.
+  const name = (c: Chapter, facts: string) =>
+    `<span class="cpct"><span class="cpcn" title="${h(titleOf(c))}">${h(titleOf(c))}</span><span class="cpcf">${facts}</span></span>`;
   const pick = all
     .map((c) =>
       !c.lessons.length
-        ? `<div class="cpc soon">${moduleNumber(c.number, false)}<span class="cpct">${h(titleOf(c))}</span><span class="mono mutc">Скоро</span></div>`
-        : `<button type="button" class="cpc${c === current ? " here" : ""}" data-choose-chapter="${h(c.id)}"${c === current ? ' aria-current="true"' : ""}>${moduleNumber(c.number, c === current)}<span class="cpct">${h(titleOf(c))}${c === current ? '<span class="mono curm">ты здесь</span>' : ""}</span>${count(c, "count")}</button>`,
+        ? `<div class="cpc soon">${moduleNumber(c.number, false)}${name(c, '<span class="mono mutc">Скоро</span>')}</div>`
+        : `<button type="button" class="cpc${c === current ? " here" : ""}" data-choose-chapter="${h(c.id)}"${c === current ? ' aria-current="true"' : ""}>${moduleNumber(c.number, c === current)}${name(c, count(c, "count") + (c === current ? '<span class="mono curm">ты здесь</span>' : ""))}</button>`,
     )
     .join("");
   return `<div class="cpb" data-chapters="${scope}" data-current="${h(current.id)}"><button type="button" class="cpt" data-chapter-toggle aria-expanded="false" aria-controls="${scope}-chapters">${heading}${icon("down", 20, { cls: "chev" })}</button><div class="cppick" id="${scope}-chapters" role="navigation" aria-label="Главы курса" data-place="${plural(modules, ["глава", "главы", "глав"])}" data-title="Выбери главу" hidden>${pick}</div>${chapters.map(list).join("")}</div><!--/chapters-->`;

@@ -889,6 +889,8 @@ await test("a visible delivery reports opening and copies only the released Mark
           },
         ],
       },
+      author: false,
+      completed: null,
     });
   });
   t.after(web.close);
@@ -896,12 +898,12 @@ await test("a visible delivery reports opening and copies only the released Mark
   for (const width of ["390", "1440"]) {
     await browser("set", "viewport", width, "850");
     await browser("open", web.url + path + "?delivery=" + token);
-    await browser("wait", "#copy");
+    await browser("wait", "[data-copy-delivery]");
     await browser(
       "eval",
       'Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.copied=text}}});true',
     );
-    await browser("click", "#copy");
+    await browser("click", "[data-copy-delivery]");
     await browser("wait", "--text", "Скопировано");
     assert.equal(
       await browser(
@@ -914,12 +916,12 @@ await test("a visible delivery reports opening and copies only the released Mark
       "eval",
       "navigator.clipboard.writeText=async()=>{throw Error()};true",
     );
-    await browser("click", "#copy");
-    await browser("wait", "textarea");
+    await browser("click", "[data-copy-delivery]");
+    await browser("wait", "[data-delivery-text]");
     assert.equal(
       await browser(
         "eval",
-        'document.querySelector("textarea").selectionEnd===window.copied.length',
+        'document.querySelector("[data-delivery-text]").selectionEnd===window.copied.length',
       ),
       "true",
     );

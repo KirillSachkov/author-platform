@@ -1,0 +1,46 @@
+import type { Draft } from "../../packages/contracts/materials.js";
+
+// The text a reader hands to an agent. Personal and signed links stay out of it.
+export function deliveryText(material: Draft) {
+  return [
+    "# " + material.title,
+    ...material.blocks.map(({ body }) => {
+      const text = body.text;
+      if (body.kind === "diagram") return "~~~~\n" + text + "\n~~~~";
+      if (body.kind === "interactive") return text + "\n\n" + body.answer;
+      if (body.kind === "text") {
+        if (body.style === "heading" || body.style === "step")
+          return "## " + text;
+        if (body.style === "quote") return text.replace(/^/gm, "> ");
+      }
+      return text;
+    }),
+  ]
+    .join("\n\n")
+    .replace(/(?:https?:\/\/|\/)[^\s)<>]+/gi, (link) => {
+      try {
+        const url = new URL(link, "https://local.invalid");
+        if (
+          url.username ||
+          url.password ||
+          /^(?:\/account|\/auth|\/orders|\/checkout|\/workshop)(?:\/|$)/i.test(
+            url.pathname,
+          )
+        )
+          return "";
+        for (const key of url.searchParams.keys()) {
+          if (
+            /delivery|token|key|signature|secret|credential|session|auth|password|recipient|^sig$|^start$/i.test(
+              key,
+            )
+          )
+            return "";
+        }
+        if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash))
+          return "";
+        return link;
+      } catch {
+        return "";
+      }
+    });
+}

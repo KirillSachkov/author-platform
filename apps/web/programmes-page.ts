@@ -112,6 +112,7 @@ function noticePage(
     scripts: ["/learning-sign-in.js"],
   });
 }
+const receivedRoute = "/courses/library?filter=received";
 const retry = '<a class="btn btn-pri" href="">Повторить</a>';
 const byId = (cards: KnowledgeCard[]) => new Map(cards.map((c) => [c.id, c]));
 export async function readWorkspace(
@@ -220,7 +221,7 @@ export function programmeEditor(
     );
   return `${editorBar({ label: "Курсы", route: "/author/materials" }, state, `${authorModes(base, false)}<button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button>`)}<div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
 }
-import { deliveryPage } from "./delivery-page.js";
+import { deliveryText } from "./delivery-text.js";
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
   const delivery = url.searchParams.get("delivery");
@@ -328,28 +329,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(405).end();
     return;
   }
-  if (received) {
-    res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", lessonPolicy);
-    const response = token
-      ? await request("/api/v1" + url.pathname).catch(() => null)
-      : null;
-    if (!response?.ok) {
-      res.writeHead(response?.status ?? 410).end(deliveryPage());
-      return;
-    }
-    const { material, sizes } = z
-      .object({
-        material: draft,
-        sizes: z.record(z.string(), z.number().nullable()).optional(),
-      })
-      .parse(await response.json());
-    material.blocks = material.blocks.filter(
-      (b) => b.body.kind !== "reference",
-    );
-    res.end(deliveryPage(material, sizes));
-    return;
-  }
+  if (received) res.setHeader("Referrer-Policy", "no-referrer");
   const cookie = req.headers.cookie ?? "";
   const isAuthor = async () =>
     (await readAuthorAccess(req.headers.cookie)) === 200;
@@ -366,9 +346,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   ) {
     res
       .writeHead(303, {
-        Location:
-          "/account?returnTo=" +
-          encodeURIComponent("/courses/library?filter=received"),
+        Location: "/account?returnTo=" + encodeURIComponent(receivedRoute),
       })
       .end();
     return;
@@ -376,8 +354,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const signIn =
     "/account?returnTo=" +
     encodeURIComponent(
-      url.pathname +
-        (url.searchParams.get("published") === "1" ? "?published=1" : ""),
+      received
+        ? receivedRoute
+        : url.pathname +
+            (url.searchParams.get("published") === "1" ? "?published=1" : ""),
     );
   const notice = (
     status: number,
@@ -523,9 +503,35 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const isCourse = id && z.uuid().safeParse(id).success;
   const navigation = isCourse && url.pathname === `/courses/${id}/navigation`;
-  const r = await request(
-    "/api/v1" + (navigation ? `/courses/${id}` : url.pathname),
-  ).catch(() => new Response(null, { status: 503 }));
+  const load = () =>
+    request("/api/v1" + (navigation ? `/courses/${id}` : url.pathname)).catch(
+      () => new Response(null, { status: 503 }),
+    );
+  let r =
+    received && !token ? new Response(null, { status: 410 }) : await load();
+  if (received && !r.ok) {
+    if (r.status >= 500)
+      notice(r.status, "Материал временно недоступен", retry, "home");
+    else
+      notice(
+        r.status,
+        "Ссылка недоступна",
+        `<p>Запроси материал снова в Telegram по ссылке под роликом.</p><a class="btn btn-pri" href="${receivedRoute}">Мои материалы</a>`,
+        "home",
+      );
+    return;
+  }
+  // A link from the bot opens for anyone. A reader who has the material in the cabinet
+  // gets it there, with the bookmark and the mark.
+  let forwarded = Boolean(received);
+  if (received && cabinet && !cabinet.unavailable) {
+    headers.set("cookie", cookie);
+    const own = await load();
+    if (own.ok) {
+      r = own;
+      forwarded = false;
+    }
+  }
   // An author's link to a programme that is not published yet opens its editor.
   if (r.status === 404 && isCourse && (await isAuthor())) {
     res.writeHead(303, { Location: authorCourse(id) }).end();
@@ -693,13 +699,18 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       })
       .parse(data);
     const { material, fact } = reply;
+    const readable = material.blocks.filter((b) => b.body.kind !== "reference");
+    if (forwarded) material.blocks = readable;
     if (material.blocks.some(({ body }) => body.kind === "video"))
       res.setHeader("Content-Security-Policy", lessonPolicy);
     const standalone = url.pathname.startsWith("/lessons/");
-    const source = lessonSource(
-      url.searchParams.get("from"),
-      url.pathname.startsWith("/lessons/") ? null : (id ?? null),
-    );
+    const source =
+      received && cabinet
+        ? { route: receivedRoute, label: "К полученным" }
+        : lessonSource(
+            url.searchParams.get("from"),
+            url.pathname.startsWith("/lessons/") ? null : (id ?? null),
+          );
     const fromGuide = z.uuid().safeParse(url.searchParams.get("fromGuide"));
     const guideCourse = z.uuid().safeParse(url.searchParams.get("guideCourse"));
     const guide = fromGuide.success
@@ -746,7 +757,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const cards =
       standalone && cabinet ? await knowledgeCards(cookie).catch(() => []) : [];
     const card = cards.find((c) => c.id === material.id);
-    const recording = recordingIn(material);
+    const recording =
+      recordingIn(material) ??
+      material.blocks.find((b) => b.body.kind === "video");
     // Outside a course the recording is the material, so it comes first.
     const blocks =
       standalone && recording
@@ -766,13 +779,17 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           reply.programme?.materials.find((m) => m.id === material.id)?.fact ??
             fact,
           reply.sizes,
+          forwarded ? "delivery" : "reader",
         ),
         signIn,
         completed: reply.completed,
         markable: !standalone || reply.inCourse,
         saved: reply.saved ?? null,
         deferPlayback: reply.deferPlayback,
-        needsTelegramLink: reply.needsTelegramLink ?? false,
+        needsTelegramLink: forwarded || (reply.needsTelegramLink ?? false),
+        delivered: received
+          ? deliveryText({ ...material, blocks: readable })
+          : undefined,
         fact,
         club: reply.club,
         received: reply.received[0],
