@@ -63,13 +63,13 @@ textarea {
    tall as the curve. Such a clear border keeps the box round and the bar between
    its corners. A phone's bar takes no room and needs none of this. */
 @supports not selector(::-webkit-scrollbar) {
-  @media (pointer: fine) {
+  @media (pointer: fine) and (forced-colors: none) {
     .app .lpad .prose :is(.linked-recording nav, .timecodes),
     .app .kf .kf-menu[data-scrolls],
-    .kc-courses ul:has(> :nth-child(4)),
+    .kc-courses ul:has(> :nth-child(3)),
     .reading-zoom,
     .local-states,
-    .work .edlg,
+    .work .edlg:modal,
     :is(.app, .work) :is(textarea, [role="textbox"]).inp {
       padding-block: 0;
       border: 0 solid transparent;
@@ -85,7 +85,7 @@ textarea {
         0 12px 38px #0002,
         0 2px 6px #0001;
     }
-    .kc-courses ul:has(> :nth-child(4)) {
+    .kc-courses ul:has(> :nth-child(3)) {
       --bend: 18px;
       box-shadow:
         0 0 0 1px var(--line),
@@ -98,12 +98,23 @@ textarea {
     .local-states {
       --bend: 22px;
     }
-    .work .edlg {
+    .work .edlg:modal {
       --bend: 26px;
     }
     :is(.app, .work) :is(textarea, [role="textbox"]).inp {
       --bend: 14px;
       box-shadow: 0 0 0 1px var(--bd);
+    }
+  }
+  /* The menu of the site fits a taller window and keeps its place there. */
+  @media (pointer: fine) and (forced-colors: none) and (width >= 960px) and (height < 560px) {
+    .app.app.app.app.app.nf.nv-top:not(.in-course) > .side {
+      padding-block: 0;
+      border: 0 solid transparent;
+      border-block-width: var(--panel);
+      box-shadow:
+        0 0 0 1px var(--line),
+        var(--lift);
     }
   }
 }
