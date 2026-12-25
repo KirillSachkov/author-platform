@@ -26,6 +26,8 @@ type AppleVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 export function mountControls(video: AppleVideo) {
   const box = document.createElement("div");
   box.className = "rec";
+  // A press on the picture gives the keys to the player.
+  box.tabIndex = -1;
   video.before(box);
   const bar = document.createElement("div");
   bar.className = "rec-bar";
@@ -58,6 +60,7 @@ export function mountControls(video: AppleVideo) {
   }
   const toggle = () => {
     // A failed start is reported by the error event of the video.
+    if (video.error) video.load();
     if (video.paused) void video.play().catch(() => undefined);
     else video.pause();
   };
@@ -66,7 +69,11 @@ export function mountControls(video: AppleVideo) {
       void document.exitFullscreen().catch(() => undefined);
     else if (document.fullscreenEnabled)
       void box.requestFullscreen().catch(() => undefined);
-    else video.webkitEnterFullscreen?.();
+    else if (video.webkitEnterFullscreen) {
+      // iPhone refuses until the length of the video is known.
+      if (video.readyState) video.webkitEnterFullscreen();
+      else toggle();
+    }
   };
 
   const seek = range("seek", "Перемотка");
@@ -75,8 +82,11 @@ export function mountControls(video: AppleVideo) {
   const time = document.createElement("span");
   time.className = "rec-time";
   const mute = button("mute", "Выключить звук", icons.sound, () => {
-    video.muted = !video.muted;
+    const silent = video.muted || !video.volume;
+    if (silent && !video.volume) video.volume = loud;
+    video.muted = !silent;
   });
+  let loud = video.volume || 1;
   const volume = range("volume", "Громкость");
   volume.max = "1";
   volume.step = "0.05";
@@ -116,12 +126,14 @@ export function mountControls(video: AppleVideo) {
     }
   }
   function showState() {
-    box.classList.toggle("paused", video.paused);
-    if (video.paused) relabel(play, "Смотреть", icons.play);
+    const still = video.paused || !!video.error;
+    box.classList.toggle("paused", still);
+    if (still) relabel(play, "Смотреть", icons.play);
     else relabel(play, "Пауза", icons.pause);
   }
   function showSound() {
     const silent = video.muted || video.volume === 0;
+    if (video.volume) loud = video.volume;
     volume.value = String(silent ? 0 : video.volume);
     fill(volume, silent ? 0 : video.volume);
     if (silent) relabel(mute, "Включить звук", icons.muted);
@@ -142,20 +154,49 @@ export function mountControls(video: AppleVideo) {
 
   // The bar leaves a playing video and returns with a movement, a touch or a key.
   let idle = 0;
+  let held = false;
   const wake = () => {
     box.classList.remove("idle");
     clearTimeout(idle);
-    idle = window.setTimeout(() => box.classList.add("idle"), idleAfter);
+    idle = window.setTimeout(() => {
+      if (!held) box.classList.add("idle");
+    }, idleAfter);
   };
-  let asleep = false;
-  box.addEventListener("pointerdown", () => {
-    asleep = !video.paused && box.classList.contains("idle");
+  // The first touch only brings the bar back. Until the finger is up the bar takes
+  // no presses, or the same touch would land on a button nobody saw.
+  let waking = false;
+  const release = (event: Event) => {
+    held = false;
+    if (event.type === "pointercancel") waking = false;
+    if (!waking) wake();
+  };
+  box.addEventListener("pointerdown", (event) => {
+    held = true;
+    // The finger or the mouse may leave the player before it is up.
+    for (const type of ["pointerup", "pointercancel"])
+      window.addEventListener(type, release, { once: true });
+    waking =
+      event.pointerType === "touch" &&
+      !video.paused &&
+      box.classList.contains("idle");
   });
+  box.addEventListener(
+    "click",
+    (event) => {
+      if (!waking) return;
+      waking = false;
+      event.stopPropagation();
+      event.preventDefault();
+      wake();
+    },
+    { capture: true },
+  );
   for (const type of ["pointermove", "pointerdown", "focusin", "keydown"])
-    box.addEventListener(type, wake);
-  video.onclick = (event) => {
-    // The first touch only brings the bar back.
-    if (asleep && event.pointerType === "touch") return;
+    box.addEventListener(type, () => {
+      if (!waking) wake();
+    });
+  video.onclick = () => {
+    box.focus({ preventScroll: true });
     toggle();
   };
   video.ondblclick = fullscreen;
@@ -169,7 +210,11 @@ export function mountControls(video: AppleVideo) {
           end,
           Math.max(0, video.currentTime + step),
         );
-    } else if (event.key === " " && event.target === seek) toggle();
+    } else if (
+      event.key === " " &&
+      (event.target === seek || event.target === box)
+    )
+      toggle();
     else return;
     event.preventDefault();
   };
@@ -182,12 +227,17 @@ export function mountControls(video: AppleVideo) {
     ["timeupdate", "seeking", "seeked", "durationchange", "emptied"],
     showTime,
   );
-  on(["play", "pause", "ended"], showState);
+  on(["play", "pause", "ended", "error", "loadstart"], showState);
+  for (const type of ["waiting", "playing", "canplay", "pause", "error"])
+    video.addEventListener(type, () =>
+      box.classList.toggle("waiting", type === "waiting"),
+    );
   on(["volumechange"], showSound);
   on(["ratechange"], showSpeed);
   video.addEventListener("play", wake);
   box.addEventListener("fullscreenchange", () => {
     const open = document.fullscreenElement === box;
     relabel(full, open ? "Свернуть" : "На весь экран", icons.full);
+    if (open) box.focus();
   });
 }

@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import {
   chromium,
   course,
+  firefox,
   guide,
   id,
   learner,
@@ -2309,8 +2310,9 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   assert.equal(await page.locator(".linked-recording video").evaluate(video => video.currentTime), 95);
 });
 
-for (const width of [320, 1360]) test("a recording has the timeline of the site at " + width, async t => {
-  const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+// Firefox paints its own timeline blue and lets nobody change it.
+for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(`a recording has the timeline of the site in ${engine.name()} at ${width}`, async t => {
+  const { page, go, path } = await openCourse(t, {engine, hasTouch: width === 320, lessonCards: true, rich: true, viewport: {width, height: 800}});
   page.setDefaultTimeout(3000);
   // Twenty seconds of silence play in every browser build.
   const sound = Buffer.alloc(44 + 160000, 128);
@@ -2364,8 +2366,34 @@ for (const width of [320, 1360]) test("a recording has the timeline of the site 
   await page.getByRole("button", {name: "Смотреть", exact: true}).click();
   await page.getByRole("button", {name: "Пауза", exact: true}).waitFor();
   await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle"), null, {timeout: 5000});
-  await page.getByRole("button", {name: "Пауза", exact: true}).press("Space");
-  assert.equal(await video.evaluate(v => v.paused), true);
+  const paused = () => video.evaluate(v => v.paused);
+  if (width === 320) {
+    // A touch where a hidden button lies brings the bar back and presses nothing.
+    await video.evaluate(v => { v.currentTime = 0; });
+    for (const name of ["mute", "play", "seek"]) {
+      await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle") &&
+        getComputedStyle(document.querySelector(".rec-bar")).opacity === "0", null, {timeout: 5000});
+      const spot = await page.locator(".rec-" + name).boundingBox();
+      const from = await video.evaluate(v => v.currentTime);
+      await page.touchscreen.tap(spot.x + spot.width / 4, spot.y + spot.height / 2);
+      await page.waitForFunction(() => !document.querySelector(".rec").classList.contains("idle"));
+      assert.deepEqual(await video.evaluate((v, from) => [v.paused, v.muted, v.currentTime - from < 3], from), [false, false, true]);
+    }
+    return;
+  }
+  // After a press on the picture the keys belong to the player.
+  await video.click({position: {x: 200, y: 100}});
+  assert.equal(await paused(), true);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !document.querySelector(".rec video").paused);
+  await page.getByRole("slider", {name: "Громкость"}).fill("0");
+  await page.getByRole("button", {name: "Включить звук"}).click();
+  assert.deepEqual(await video.evaluate(v => [v.muted, v.volume]), [false, 1]);
+  // A recording that fails does not look like one that plays.
+  await video.evaluate(v => { v.src = "/recordings/absent.mp4"; void v.play().catch(() => {}); });
+  await page.waitForFunction(() => document.querySelector(".rec video").error);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).waitFor();
+  assert.ok(await page.locator(".rec").evaluate(rec => rec.classList.contains("paused")));
 });
 
 for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {
