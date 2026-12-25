@@ -2386,7 +2386,13 @@ for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(
   assert.equal(await paused(), true);
   await page.keyboard.press("Space");
   await page.waitForFunction(() => !document.querySelector(".rec video").paused);
-  await page.getByRole("slider", {name: "Громкость"}).fill("0");
+  const volume = page.getByRole("slider", {name: "Громкость"});
+  const level = await volume.boundingBox();
+  await page.mouse.move(level.x + level.width - 8, level.y + level.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(level.x - 20, level.y + level.height / 2, {steps: 8});
+  await page.mouse.up();
+  assert.equal(await video.evaluate(v => v.volume), 0);
   await page.getByRole("button", {name: "Включить звук"}).click();
   assert.deepEqual(await video.evaluate(v => [v.muted, v.volume]), [false, 1]);
   // A recording that fails does not look like one that plays.
@@ -2394,6 +2400,10 @@ for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(
   await page.waitForFunction(() => document.querySelector(".rec video").error);
   await page.getByRole("button", {name: "Смотреть", exact: true}).waitFor();
   assert.ok(await page.locator(".rec").evaluate(rec => rec.classList.contains("paused")));
+  // The next press tries again.
+  const again = page.waitForRequest("**/recordings/absent.mp4");
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await again;
 });
 
 for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {

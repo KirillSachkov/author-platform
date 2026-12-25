@@ -60,7 +60,13 @@ export function mountControls(video: AppleVideo) {
   }
   const toggle = () => {
     // A failed start is reported by the error event of the video.
-    if (video.error) video.load();
+    if (video.error) {
+      // A new load forgets the place and the speed.
+      const { currentTime, playbackRate } = video;
+      video.load();
+      video.currentTime = currentTime;
+      video.playbackRate = playbackRate;
+    }
     if (video.paused) void video.play().catch(() => undefined);
     else video.pause();
   };
@@ -72,7 +78,7 @@ export function mountControls(video: AppleVideo) {
     else if (video.webkitEnterFullscreen) {
       // iPhone refuses until the length of the video is known.
       if (video.readyState) video.webkitEnterFullscreen();
-      else toggle();
+      else if (video.paused || video.error) toggle();
     }
   };
 
@@ -133,7 +139,6 @@ export function mountControls(video: AppleVideo) {
   }
   function showSound() {
     const silent = video.muted || video.volume === 0;
-    if (video.volume) loud = video.volume;
     volume.value = String(silent ? 0 : video.volume);
     fill(volume, silent ? 0 : video.volume);
     if (silent) relabel(mute, "Включить звук", icons.muted);
@@ -147,6 +152,11 @@ export function mountControls(video: AppleVideo) {
     video.currentTime = Number(seek.value);
     showTime();
   };
+  // The level before the slider moves is the one to return to.
+  for (const type of ["pointerdown", "focus"])
+    volume.addEventListener(type, () => {
+      if (video.volume) loud = video.volume;
+    });
   volume.oninput = () => {
     video.volume = Number(volume.value);
     video.muted = false;
@@ -169,6 +179,13 @@ export function mountControls(video: AppleVideo) {
     held = false;
     if (event.type === "pointercancel") waking = false;
     if (!waking) wake();
+    // A long press or two fingers end without a click.
+    else
+      window.setTimeout(() => {
+        if (!waking) return;
+        waking = false;
+        wake();
+      }, 400);
   };
   box.addEventListener("pointerdown", (event) => {
     held = true;
@@ -177,7 +194,7 @@ export function mountControls(video: AppleVideo) {
       window.addEventListener(type, release, { once: true });
     waking =
       event.pointerType === "touch" &&
-      !video.paused &&
+      !box.classList.contains("paused") &&
       box.classList.contains("idle");
   });
   box.addEventListener(
