@@ -24,15 +24,9 @@ async function copy(text: HTMLTextAreaElement) {
   text.hidden = true;
   notify("Скопировано");
 }
-let reported = "";
 function opened() {
-  if (
-    document.visibilityState !== "visible" ||
-    reported === location.pathname ||
-    !document.querySelector("[data-delivery-text]")
-  )
-    return;
-  reported = location.pathname;
+  if (document.visibilityState !== "visible") return;
+  document.removeEventListener("visibilitychange", opened);
   void fetch("/api/v1" + location.pathname + "/opened", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -41,6 +35,5 @@ function opened() {
   }).catch(() => undefined);
 }
 document.addEventListener("visibilitychange", opened);
-document.addEventListener("cabinet:visit", opened);
 opened();
 export {};

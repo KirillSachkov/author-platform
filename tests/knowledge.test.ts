@@ -265,11 +265,13 @@ await test("a delivered material opens as the reader's own page once the cabinet
   assert.match(own.html, /Скопировать для агента/);
   assert.match(own.html, /Соседний урок/);
   assert.doesNotMatch(own.html, /Сохрани материал в кабинете/);
-  // Outside a course the recording comes first, the copied text keeps the author's order.
-  assert.ok(
-    own.html.indexOf("data-player") < own.html.lastIndexOf("Вступление"),
-  );
   assert.match(own.html, /# Рецепт\n\nВступление\n\nЗапись</);
+  for (const old of ["", `; publication_${id}=${crypto.randomUUID()}`])
+    assert.match(
+      (await open("session=reader" + old)).html,
+      /data-bookmark/,
+      "the cabinet keeps the material after the link expires",
+    );
   owned = false;
   const unlinked = await open("session=reader; " + link);
   assert.match(unlinked.html, /Проверить кабинет/);

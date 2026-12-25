@@ -507,9 +507,20 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     request("/api/v1" + (navigation ? `/courses/${id}` : url.pathname)).catch(
       () => new Response(null, { status: 503 }),
     );
+  // A link from the bot opens for anyone. A reader who has the material in the cabinet
+  // gets it there, with the bookmark and the mark, even when the link is too old.
   let r =
     received && !token ? new Response(null, { status: 410 }) : await load();
-  if (received && !r.ok) {
+  let forwarded = Boolean(received);
+  if (received && cabinet && !cabinet.unavailable) {
+    headers.set("cookie", cookie);
+    const own = await load();
+    if (own.ok) {
+      r = own;
+      forwarded = false;
+    }
+  }
+  if (forwarded && !r.ok) {
     if (r.status >= 500)
       notice(r.status, "Материал временно недоступен", retry, "home");
     else
@@ -520,17 +531,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         "home",
       );
     return;
-  }
-  // A link from the bot opens for anyone. A reader who has the material in the cabinet
-  // gets it there, with the bookmark and the mark.
-  let forwarded = Boolean(received);
-  if (received && cabinet && !cabinet.unavailable) {
-    headers.set("cookie", cookie);
-    const own = await load();
-    if (own.ok) {
-      r = own;
-      forwarded = false;
-    }
   }
   // An author's link to a programme that is not published yet opens its editor.
   if (r.status === 404 && isCourse && (await isAuthor())) {
@@ -757,9 +757,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const cards =
       standalone && cabinet ? await knowledgeCards(cookie).catch(() => []) : [];
     const card = cards.find((c) => c.id === material.id);
-    const recording =
-      recordingIn(material) ??
-      material.blocks.find((b) => b.body.kind === "video");
+    const recording = recordingIn(material);
     // Outside a course the recording is the material, so it comes first.
     const blocks =
       standalone && recording
