@@ -1851,6 +1851,71 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 
+for (const defer of [true, false]) await test("times in the text lead into the protected recording, deferred=" + defer, async t => {
+  const path = "/lessons/" + id(64);
+  const video = n => ({id:id(n),version:1,body:{kind:"video",text:"Запись "+n},alternatives:[]});
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:defer,material:{id:id(64),title:"Запись",blocks:[video(1),
+        {id:id(9),version:1,body:{kind:"text",style:"markdown",text:"[1:05](<#t=65>) [2:00](<#t=120>) [к записи](<#видеозапись>)"},alternatives:[]},video(2)]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
+      window.calls = [];
+      window.Kinescope = {IframePlayer:{async create(target, options){
+        const name = options.url.slice(-1);
+        return {Events:{Play:"play"},on(){},async setPlaylistItemOptions(){},
+          async destroy(){},
+          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused")}};
+      }}};`
+  }));
+  const ready = Promise.withResolvers();
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() !== "GET") return r.fulfill({json:{visitId:id(3)}});
+    await ready.promise;
+    const n = Number(r.request().url().at(-1));
+    return r.fulfill({json:{recording:id(20+n),embed:"https://kinescope.io/embed/"+n,annotations:{chapters:[{position:n === 2 ? 120 : 0,title:"Глава"}],tracks:[]}}});
+  });
+  await page.goto(web.url + path);
+  assert.equal(await page.locator("[id=видеозапись]").count(), 1);
+  assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
+  // The first press comes before the player is there.
+  await page.getByRole("link",{name:"1:05"}).click();
+  ready.resolve();
+  await page.waitForFunction(() => window.calls?.includes("1 play"));
+  assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), ["1 seek 65","1 play"]);
+  if (defer) await page.locator("#video-"+id(2)+" [data-video-cover] button").click();
+  await page.locator("#video-"+id(2)).getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  await page.waitForFunction(d => !d || window.calls.includes("2 play"), defer);
+  await page.evaluate(() => window.calls.splice(0));
+  // The recording that lists the time takes the link, any other time stays with the first one.
+  await page.getByRole("link",{name:"2:00"}).click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.waitForFunction(() => window.calls.length === 4);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["2 seek 120","2 play","1 seek 65","1 play"]);
+  assert.equal(new URL(page.url()).hash, "");
+  if (!defer) return;
+  // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
+  await page.addInitScript(() => { window.refuse = true; });
+  await page.reload();
+  await page.getByRole("link",{name:"1:05"}).click();
+  const retry = page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"});
+  await retry.waitFor();
+  await page.getByRole("link",{name:"к записи"}).click();
+  await page.waitForFunction(() => document.querySelector("[id=видеозапись]").getClientRects().length);
+  await page.getByRole("link",{name:"2:00"}).click();
+  await page.evaluate(() => { window.refuse = false; window.calls.splice(0); });
+  await retry.click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["1 seek 120","1 play"]);
+  assert.equal(await page.locator("#video-"+id(1)).getByRole("navigation",{name:"Таймкоды"}).count(), 1);
+});
+
 test("studio author keeps the sidebar and visible content across reader pages", async (t) => {
   const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, localRoles: true, viewport: {width: 1360,height: 800} });
   await go("/");

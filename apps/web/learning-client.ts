@@ -89,6 +89,13 @@ async function refreshProgramme(article: HTMLElement) {
     }
   }
 }
+interface Mounted {
+  positions: number[];
+  jump: (seconds: number) => Promise<void>;
+}
+const players = new WeakMap<HTMLElement, Mounted>();
+// A time chosen before the player is there waits for it.
+const wanted = new WeakMap<HTMLElement, number>();
 async function mount(
   section: HTMLElement,
   visitId: string | null,
@@ -180,6 +187,7 @@ async function mount(
         facade.hidden = false;
         if (!play) return;
         listeners.abort();
+        players.delete(section);
         await player.destroy().catch(() => undefined);
         fail("Видео не загрузилось");
       }
@@ -191,6 +199,8 @@ async function mount(
     let playing = false;
     player.on(player.Events.Play, () => {
       playing = true;
+      // Until the recording plays, a repeated attempt starts from the same place.
+      wanted.delete(section);
       if (facade) facade.hidden = true;
     });
     let follow: ((seconds: number) => void) | undefined;
@@ -254,8 +264,21 @@ async function mount(
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (Number.isFinite(currentTime)) follow?.(currentTime);
     });
+    const jump = async (seconds: number) => {
+      await player.seekTo(seconds);
+      await startPlayback();
+    };
+    players.set(section, { positions: chapters.map((c) => c.position), jump });
+    const begin = async () => {
+      const seconds = wanted.get(section);
+      if (seconds !== undefined)
+        await player
+          .seekTo(seconds)
+          .catch(() => notify("Не удалось перейти к этому месту записи."));
+      if (play || seconds !== undefined) await startPlayback();
+    };
     if (!visitId) {
-      if (play) await startPlayback();
+      await begin();
       return;
     }
     let latest = session.seconds;
@@ -332,7 +355,7 @@ async function mount(
       },
       { signal: listeners.signal },
     );
-    if (play) await startPlayback();
+    await begin();
   } catch {
     fail("Видео не загрузилось");
   }
@@ -383,6 +406,40 @@ async function startLesson(article: HTMLElement) {
     ),
   );
 }
+// A time in the text need not be the start of a part of the recording.
+function followTimes(article: HTMLElement) {
+  const sections = Array.from(
+    article.querySelectorAll<HTMLElement>("[data-recording-player]"),
+  );
+  for (const link of article.querySelectorAll<HTMLAnchorElement>(
+    '.prose a[href^="#t="]',
+  )) {
+    const time = /^#t=(\d{1,6})$/.exec(link.hash)?.[1];
+    if (!time || !sections[0]) continue;
+    const seconds = Number(time);
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      // With several recordings the one that lists this time takes the link.
+      const section =
+        sections.find((s) => players.get(s)?.positions.includes(seconds)) ??
+        sections[0]!;
+      const mounted = players.get(section);
+      if (mounted) {
+        mounted
+          .jump(seconds)
+          .catch(() => notify("Не удалось перейти к этому месту записи."));
+        return;
+      }
+      wanted.set(section, seconds);
+      const failure = section.querySelector<HTMLElement>("[data-video-error]");
+      if (failure && !failure.hidden)
+        failure.scrollIntoView({ block: "center" });
+      section
+        .querySelector<HTMLButtonElement>("[data-video-cover] button")
+        ?.click();
+    });
+  }
+}
 let currentArticle: HTMLElement | null = null;
 function visit() {
   const article = document.querySelector<HTMLElement>(
@@ -392,6 +449,7 @@ function visit() {
   currentArticle = article;
   if (!article) return;
   mountCompletions(article);
+  followTimes(article);
   startLesson(article).catch(() => {
     if (article.isConnected) notify("Не удалось загрузить урок.");
   });
