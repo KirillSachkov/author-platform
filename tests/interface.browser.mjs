@@ -1244,7 +1244,7 @@ test("lesson context keeps the selected library topic after reload", async t => 
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
-  const back=page.locator(".acts .bk");
+  const back=page.locator(".lbar .lbk");
   assert.equal(await back.evaluate(a=>a.href),source);
   await back.click();
   await page.waitForURL(source);
@@ -1265,7 +1265,7 @@ test("the filtered library survives a new tab, next lesson, reload and return", 
   const tab = await page.context().newPage();
   tab.setDefaultTimeout(3500);
   await tab.goto(await target.evaluate(a => a.href));
-  const back = ".acts .bk";
+  const back = ".lbar .lbk";
   assert.equal(await tab.locator(back).getAttribute("href"), url);
   await tab.close();
   await target.click();
@@ -1637,7 +1637,7 @@ test("long titles, both themes, enlargement and reduced motion keep the layout",
         }
         const small = await page
           .locator(
-            ".acts :is(a,button):visible, #programme-sheet :is(a,button):visible",
+            ".acts :is(a,button):visible, .lbar :is(a,button):visible, #programme-sheet :is(a,button):visible",
           )
           .evaluateAll((all) =>
             all
@@ -2080,7 +2080,7 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
-  const back = page.locator('a[data-return][href*="tab=materials"]').first();
+  const back = page.locator('a[data-return][href*="tab=materials"]:visible').first();
   assert.equal(await back.evaluate(a => a.href),filtered);
   await back.click();
   await waitCount(1);
@@ -2351,6 +2351,36 @@ for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its 
   assert.ok(await clear());
 });
 
+test("a phone keeps the mark named, the way back in the bar and no empty strip over the text", async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, isMobile: true, hasTouch: true, viewport: {width: 390, height: 844}});
+  const top = { top: 59, bottom: 34, left: 0, right: 0 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: top });
+  const box = (selector) => page.locator(selector).boundingBox();
+  for (const to of [path(6), `/lessons/${id(401)}?from=%2Fcourses%2Flibrary`]) {
+    await go(to);
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      const word = await box(".acts:not(.end) [data-completed] .abl");
+      const panel = await box(".acts:not(.end)");
+      assert.ok(word.width > 45 && word.x + word.width < panel.x + panel.width, `${to} ${width}`);
+    }
+    const bar = await box(".lbar");
+    assert.ok(bar.y >= top.top, "the bar clears the notch");
+    assert.ok((await box(".acts:not(.end)")).y >= bar.y + bar.height, "the actions stand below the bar");
+    const nav = await box(".nav");
+    assert.ok(nav.y + nav.height <= 844 - top.bottom, "the tabs clear the home indicator");
+    const scroll = (y) => page.locator(".view").evaluate((view, y) => view.scrollTo({ top: y, behavior: "instant" }), y);
+    // The text takes the place of the bar on the way down, and the bar returns on the way up.
+    const under = () => page.evaluate((y) => Boolean(document.elementFromPoint(200, y)?.closest(".view")), bar.y + 20);
+    assert.equal(await under(), false);
+    await scroll(400);
+    await page.waitForFunction((y) => document.elementFromPoint(200, y)?.closest(".view"), bar.y + 20);
+    await scroll(300);
+    await page.waitForFunction((y) => document.elementFromPoint(24, y)?.closest(".lbk"), bar.y + 20);
+  }
+});
+
 test("studio the actions of a lesson stay in one row", async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
   // The first lesson leads to the next one, the last one to the programme.
@@ -2361,7 +2391,7 @@ test("studio the actions of a lesson stay in one row", async t => {
     for (const [from, to] of [[320, 440], [690, 710], [950, 1100], [1360, 1360]])
       for (let width = from; width <= to; width += 3) {
         await page.setViewportSize({width, height: 800});
-        const rows = await page.locator(".acts:not(.end) .ab").evaluateAll(all => new Set(all.map(e => {
+        const rows = await page.locator(".acts:not(.end) .ab:visible").evaluateAll(all => new Set(all.map(e => {
           const box = e.getBoundingClientRect();
           return Math.round((box.top + box.bottom) / 2);
         })).size);

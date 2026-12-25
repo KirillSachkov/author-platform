@@ -3,7 +3,7 @@
   display: none;
 }
 .entry-steps {
-  min-height: calc(100dvh / var(--scale));
+  min-height: calc(100dvh / var(--scale) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: grid;
   align-items: center;
   padding: 24px 20px;
@@ -58,7 +58,7 @@
   z-index: 2;
 }
 .apad {
-  min-height: calc(100dvh / var(--scale));
+  min-height: calc(100dvh / var(--scale) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   padding: 64px 20px 24px;
   display: flex;
   flex-direction: column;
@@ -108,7 +108,7 @@
     display: block;
   }
   .statw {
-    min-height: calc(100dvh / var(--scale));
+    min-height: calc(100dvh / var(--scale) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     display: grid;
     place-items: center;
   }

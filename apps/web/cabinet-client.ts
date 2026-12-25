@@ -566,7 +566,9 @@ function fitLessonActions(viewport: HTMLElement, signal: AbortSignal) {
     const height =
       content.getBoundingClientRect().bottom -
       article.getBoundingClientRect().top;
-    footer.hidden = height <= viewport.getBoundingClientRect().height;
+    // The bar of a phone lies over the padding of the viewport.
+    const bar = parseFloat(getComputedStyle(viewport).paddingTop) || 0;
+    footer.hidden = height <= viewport.getBoundingClientRect().height - bar;
   };
   fit();
   const observer = new ResizeObserver(fit);
@@ -589,8 +591,9 @@ function mountScrollControls() {
     const line = reading.querySelector<HTMLElement>("i");
     let last = viewport.scrollTop;
     const update = () => {
-      const y = viewport.scrollTop;
       const max = viewport.scrollHeight - viewport.clientHeight;
+      // The bounce of iOS at both ends is not a change of direction.
+      const y = Math.max(0, Math.min(viewport.scrollTop, max));
       const percent = max > 0 ? Math.min(100, Math.round((y * 100) / max)) : 0;
       reading.setAttribute("aria-valuenow", String(percent));
       if (line) line.style.width = percent + "%";

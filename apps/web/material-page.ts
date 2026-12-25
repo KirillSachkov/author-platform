@@ -78,6 +78,13 @@ const visits = (view: LessonView) =>
   (view.completed === null ? "" : " data-visit") +
   (view.deferPlayback ? " data-defer-playback" : "");
 
+// A phone keeps the way back in the bar above the page, beside the place in the course,
+// so the actions below have room for their words. A computer hides the bar.
+function topBar(back: Paper["back"], place = "") {
+  const label = h(back.label);
+  return `<div class="lbar"><a class="lbk" data-back data-return href="${h(back.route)}" title="${label}"${place ? ` aria-label="Назад: ${label}"` : ""}>${icon("arrow", 18)}${place ? "" : `<span>${label}</span>`}</a>${place ? `<button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button>` : ""}</div>`;
+}
+
 interface Belongs {
   title: string;
   route: string;
@@ -182,7 +189,7 @@ function materialPage(view: LessonView) {
     ...(courseContext
       ? { panelCourse: coursePanel(courseContext.programme) }
       : {}),
-    bars: reading + (view.preview ?? ""),
+    bars: reading + topBar(back) + (view.preview ?? ""),
     menu: courseContext
       ? courseMenu(courseContext.programme, {
           active: source?.guide ? "navigation" : "lives",
@@ -233,6 +240,7 @@ export function lessonPage(view: LessonView) {
   const skipped = ordered.find((m) => m.id === p?.missing && m.id !== id);
   // Steps inside the course keep the page the reader came from.
   const source = view.source;
+  const back = source ?? { label: "К программе", route: programmeRoute };
   const address = (m: Lesson) => {
     const route = m.route ?? `/courses/${routeCourse}/lessons/${m.id}`;
     return previewing
@@ -275,13 +283,13 @@ export function lessonPage(view: LessonView) {
     cabinet,
     section: "courses",
     screen: "lesson",
-    // A phone has no sidebar, so the bar names the place and opens the programme.
-    bars: `${reading}${programme ? `<div class="lbar"><button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button></div>` : ""}${preview}`,
+    // A phone has no sidebar, so the bar also names the place and opens the programme.
+    bars: reading + topBar(back, place) + preview,
     ...context,
     body: () =>
       paper({
         title: view.title,
-        back: source ?? { label: "К программе", route: programmeRoute },
+        back,
         tools: tools(view),
         forward,
         about: [],
@@ -329,6 +337,7 @@ export function sessionPage(view: {
           guide: context.guide,
         })
       : knowledgeMenu(cabinet, "lives"),
+    bars: topBar(view.back),
     body: () =>
       paper({
         title: event.title,
