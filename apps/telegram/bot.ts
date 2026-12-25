@@ -78,6 +78,14 @@ async function run(file: string) {
         reply.description?.includes("HIDE_REQUESTER_MISSING")
       )
         return false;
+      // Telegram found no such participant. An unknown person or group is a
+      // different error and stays unavailable.
+      if (
+        method === "getChatMember" &&
+        reply.error_code === 400 &&
+        reply.description?.includes("member not found")
+      )
+        return { status: "left" };
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") &&
@@ -209,17 +217,20 @@ async function run(file: string) {
               "callback_query",
               "chat_join_request",
               "chat_member",
+              "my_chat_member",
             ],
           }),
         ),
       );
       for (const update of updates) {
         const join = joinRequest.safeParse(update.chat_join_request);
-        const membership = membershipUpdate.safeParse(update.chat_member);
+        const membership = membershipUpdate.safeParse(
+          update.chat_member ?? update.my_chat_member,
+        );
         const communityEvent = join.success
           ? { event: join.data }
           : membership.success
-            ? { membership: membership.data }
+            ? { membership: membership.data, own: !!update.my_chat_member }
             : undefined;
         if (
           communityEvent &&

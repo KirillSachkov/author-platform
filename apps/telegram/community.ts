@@ -1,5 +1,13 @@
 import { z } from "zod";
 type Call = (method: string, body: Record<string, unknown>) => Promise<unknown>;
+const admin = z.object({
+  status: z.literal("administrator"),
+  can_invite_users: z.literal(true),
+});
+async function administers(call: Call, bot: string, chat: string) {
+  const own = await call("getChatMember", { chat_id: chat, user_id: bot });
+  return admin.safeParse(own).success;
+}
 export async function observeCommunity(
   call: Call,
   bot: string,
@@ -8,11 +16,7 @@ export async function observeCommunity(
 ) {
   const member = (user_id: string) =>
     call("getChatMember", { chat_id: chat, user_id });
-  const admin = z.object({
-    status: z.literal("administrator"),
-    can_invite_users: z.literal(true),
-  });
-  if (!admin.safeParse(await member(bot)).success) return "unavailable";
+  if (!(await administers(call, bot, chat))) return "unavailable";
   const current = z
     .object({
       status: z.enum([
@@ -43,6 +47,12 @@ export async function communityOperation(
   bot: string,
   command: z.infer<typeof communityCommand>,
 ) {
+  if (command.action === "ready")
+    return {
+      state: (await administers(call, bot, command.chat))
+        ? "member"
+        : "unavailable",
+    };
   const { chat, person, action } = command;
   if (command.action === "approve") {
     if (command.expires <= Date.now() / 1000) return { state: "outside" };

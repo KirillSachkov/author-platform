@@ -9,7 +9,9 @@ const events = toNodeHandler((request: Request) =>
 );
 import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
-const communities = toNodeHandler(handleCommunity);
+const communities = toNodeHandler((request: Request) =>
+  handleCommunity(request, recordRosterJoin),
+);
 import {
   funnelPath,
   funnelBotPath,
@@ -88,15 +90,7 @@ const identity = toNodeHandler((request: Request) =>
     async (account) => (await clubRights(account)).active,
     revokeAgentsSince,
     {
-      async claim(person) {
-        const place = await claimRosterPlace(person);
-        // Asks Telegram, so the greeting does not wait for the answer.
-        if (!place)
-          noteUnlisted(person).catch(() =>
-            console.error("Roster review delayed"),
-          );
-        return place;
-      },
+      claim: claimRosterPlace,
       release: releaseRosterPlace,
     },
   ),
@@ -106,7 +100,7 @@ import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import {
   claimRosterPlace,
   formerLessonFor,
-  noteUnlisted,
+  recordRosterJoin,
   releaseRosterPlace,
 } from "./modules/transfer/index.js";
 function unavailable(res: ServerResponse) {

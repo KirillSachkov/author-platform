@@ -63,6 +63,8 @@ WIPED = {
     "transfer_ledger": {},
     "transfer_roster": {"telegram_id": TELEGRAM},
     "transfer_roster_review": {"telegram_id": TELEGRAM},
+    "transfer_roster_joins": {"telegram_id": TELEGRAM},
+    "transfer_roster_groups": {},
 }
 
 # Rows a worker would still send, and rows that belong to an emptied table.

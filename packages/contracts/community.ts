@@ -6,6 +6,7 @@ export const inviteUrl = z.string().regex(/^https:\/\/t\.me\/\+[\w-]+$/);
 export const communityCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), chat, person }),
   z.object({ action: z.literal("observe"), chat, person }),
+  z.object({ action: z.literal("ready"), chat }),
   z.object({
     action: z.literal("invite"),
     chat,

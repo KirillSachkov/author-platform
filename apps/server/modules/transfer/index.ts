@@ -29,11 +29,13 @@ export function executeRoster(
 export function claimRosterPlace(telegram: string) {
   return rosterStore.claimRosterPlace(telegram);
 }
+export function recordRosterJoin(
+  ...args: Parameters<typeof rosterStore.recordRosterJoin>
+) {
+  return rosterStore.recordRosterJoin(...args);
+}
 export function releaseRosterPlace(
   ...args: Parameters<typeof rosterStore.releaseRosterPlace>
 ) {
   return rosterStore.releaseRosterPlace(...args);
-}
-export function noteUnlisted(telegram: string) {
-  return rosterStore.noteUnlisted(telegram);
 }
