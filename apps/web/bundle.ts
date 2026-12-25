@@ -169,6 +169,7 @@ style(
   "home.css",
   "material.css",
   "safe-area.css",
+  "scrollbar.css",
 );
 style(
   "/author.css",
@@ -181,5 +182,6 @@ style(
   "local-roles.css",
   "mist.css",
   "safe-area.css",
+  "scrollbar.css",
 );
 writeFileSync(target + "manifest.json", JSON.stringify(manifest));
