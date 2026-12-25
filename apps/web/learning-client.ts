@@ -187,6 +187,7 @@ async function mount(
         facade.hidden = false;
         if (!play) return;
         listeners.abort();
+        players.delete(section);
         await player.destroy().catch(() => undefined);
         fail("Видео не загрузилось");
       }
@@ -198,6 +199,8 @@ async function mount(
     let playing = false;
     player.on(player.Events.Play, () => {
       playing = true;
+      // Until the recording plays, a repeated attempt starts from the same place.
+      wanted.delete(section);
       if (facade) facade.hidden = true;
     });
     let follow: ((seconds: number) => void) | undefined;
@@ -268,9 +271,11 @@ async function mount(
     players.set(section, { positions: chapters.map((c) => c.position), jump });
     const begin = async () => {
       const seconds = wanted.get(section);
-      wanted.delete(section);
-      if (seconds !== undefined) await jump(seconds);
-      else if (play) await startPlayback();
+      if (seconds !== undefined)
+        await player
+          .seekTo(seconds)
+          .catch(() => notify("Не удалось перейти к этому месту записи."));
+      if (play || seconds !== undefined) await startPlayback();
     };
     if (!visitId) {
       await begin();
@@ -426,6 +431,9 @@ function followTimes(article: HTMLElement) {
         return;
       }
       wanted.set(section, seconds);
+      const failure = section.querySelector<HTMLElement>("[data-video-error]");
+      if (failure && !failure.hidden)
+        failure.scrollIntoView({ block: "center" });
       section
         .querySelector<HTMLButtonElement>("[data-video-cover] button")
         ?.click();

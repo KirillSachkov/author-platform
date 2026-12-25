@@ -1869,7 +1869,8 @@ for (const defer of [true, false]) await test("times in the text lead into the p
       window.Kinescope = {IframePlayer:{async create(target, options){
         const name = options.url.slice(-1);
         return {Events:{Play:"play"},on(){},async setPlaylistItemOptions(){},
-          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play")}};
+          async destroy(){},
+          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused")}};
       }}};`
   }));
   const ready = Promise.withResolvers();
@@ -1898,6 +1899,21 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   await page.waitForFunction(() => window.calls.length === 4);
   assert.deepEqual(await page.evaluate(() => window.calls), ["2 seek 120","2 play","1 seek 65","1 play"]);
   assert.equal(new URL(page.url()).hash, "");
+  if (!defer) return;
+  // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
+  await page.addInitScript(() => { window.refuse = true; });
+  await page.reload();
+  await page.getByRole("link",{name:"1:05"}).click();
+  const retry = page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"});
+  await retry.waitFor();
+  await page.getByRole("link",{name:"к записи"}).click();
+  await page.waitForFunction(() => document.querySelector("[id=видеозапись]").getClientRects().length);
+  await page.getByRole("link",{name:"2:00"}).click();
+  await page.evaluate(() => { window.refuse = false; window.calls.splice(0); });
+  await retry.click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["1 seek 120","1 play"]);
+  assert.equal(await page.locator("#video-"+id(1)).getByRole("navigation",{name:"Таймкоды"}).count(), 1);
 });
 
 test("studio author keeps the sidebar and visible content across reader pages", async (t) => {
