@@ -82,6 +82,20 @@ export async function saveInvitation(
     [digest(url), bot, chat, person, account, target, expires],
   );
 }
+export async function unchangedSince(
+  bot: string,
+  person: string,
+  chats: string[],
+  date: Date,
+) {
+  const { rows } = await db.query(
+    `SELECT FROM unnest($3::text[]) AS present(chat) WHERE NOT EXISTS(
+       SELECT FROM community_source_cursor c WHERE c.bot=$1 AND c.person=$2 AND c.chat=present.chat
+         AND c.occurred_at>=floor(extract(epoch FROM $4::timestamptz))) LIMIT 1`,
+    [bot, person, chats, date],
+  );
+  return rows.length > 0;
+}
 // Telegram sends updates in order. A replay must not revive an earlier invitation.
 export async function ingestAdmission(
   bot: string,

@@ -21,7 +21,7 @@ import {
   withdrawRosterPlace,
 } from "../../access/index.js";
 import { inspectTransferBilling } from "../../commerce/index.js";
-import { clubMember, transferCommunities } from "../../community/index.js";
+import { groupMembership, transferCommunities } from "../../community/index.js";
 import type { TransferSnapshot } from "../../../../../packages/contracts/transfer.js";
 import { planRoster, snapshotRefusals } from "../roster.js";
 import { privateHash, TransferError } from "../snapshot.js";
@@ -91,15 +91,24 @@ async function change(
   )
     throw new TransferError("stale_roster");
   const bot = transferBot().id;
+  const next = new Map(entries.map((e) => [e.telegram, e]));
+  // A place found by the bot is not missing from the list. Only an explicit
+  // refusal in the list concerns it.
   const previous = new Map(
     (
-      await query<{ telegram_id: string; state: string; claimed: boolean }>(
-        "SELECT telegram_id,state,claimed_at IS NOT NULL AS claimed FROM transfer_roster WHERE bot=$1",
+      await query<{
+        telegram_id: string;
+        state: string;
+        claimed: boolean;
+        observed: boolean;
+      }>(
+        "SELECT telegram_id,state,observed,claimed_at IS NOT NULL AS claimed FROM transfer_roster WHERE bot=$1",
         [bot],
       )
-    ).rows.map((row) => [row.telegram_id, row]),
+    ).rows
+      .filter((row) => !row.observed || next.has(row.telegram_id))
+      .map((row) => [row.telegram_id, row]),
   );
-  const next = new Map(entries.map((e) => [e.telegram, e]));
   const eligible = entries.filter((e) => e.state === "eligible");
   const reasons: Record<string, number> = {};
   for (const { reason } of entries)
@@ -143,18 +152,23 @@ async function change(
       bot,
     ]);
     await query(
-      "UPDATE transfer_roster SET state='excluded',reason='withdrawn' WHERE bot=$1",
+      "UPDATE transfer_roster SET state='excluded',reason='withdrawn' WHERE bot=$1 AND NOT observed",
       [bot],
     );
     await query(
       `INSERT INTO transfer_roster(bot,telegram_id,state,reason)
        SELECT $1,telegram,state,reason FROM jsonb_to_recordset($2) AS e(telegram text,state text,reason text)
-       ON CONFLICT(bot,telegram_id) DO UPDATE SET state=excluded.state,reason=excluded.reason`,
+       ON CONFLICT(bot,telegram_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,observed=false`,
       [bot, JSON.stringify(entries)],
     );
     await query(
-      "UPDATE transfer_roster_state SET revision=$1,digest=$2,cutover=$3,applied_at=now()",
-      [roster.revision, digest, roster.cutover],
+      "UPDATE transfer_roster_state SET revision=$1,digest=$2,cutover=$3,course=$4,applied_at=now()",
+      [
+        roster.revision,
+        digest,
+        roster.cutover,
+        roster.groups.filter((g) => g.kind === "course").map((g) => g.chat),
+      ],
     );
   }
   return { ...report, confirmation: expected };
@@ -178,8 +192,22 @@ async function status(query: TransactionQuery) {
   return { ...totals, review: review.rows };
 }
 
-export function executeRoster(command: RosterCommand) {
-  return transaction(
+export async function executeRoster(command: RosterCommand) {
+  // The bot itself must see every group, or a missing right goes unnoticed.
+  const blind =
+    command.action === "status"
+      ? []
+      : (
+          await Promise.all(
+            command.roster.groups.map(async ({ chat }) => ({
+              chat,
+              seen: (await groupMembership(transferBot().id, [chat])).member,
+            })),
+          )
+        )
+          .filter((group) => !group.seen)
+          .map((group) => group.chat);
+  const result = await transaction(
     command.action === "apply"
       ? "BEGIN ISOLATION LEVEL SERIALIZABLE"
       : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
@@ -193,6 +221,7 @@ export function executeRoster(command: RosterCommand) {
             command.action === "apply" ? command.confirmation : undefined,
           ),
   );
+  return command.action === "status" ? result : { ...result, blind };
 }
 
 function review(query: TransactionQuery, telegram: string, reason: string) {
@@ -201,6 +230,43 @@ function review(query: TransactionQuery, telegram: string, reason: string) {
      ON CONFLICT(bot,telegram_id) DO UPDATE SET reason=excluded.reason`,
     [transferBot().id, telegram, reason],
   );
+}
+
+// A person the list does not know proves the membership on the spot. A later
+// member of the same group is left to the owner and to the paid terms.
+async function observePlace(telegram: string) {
+  const bot = transferBot().id;
+  const state = (
+    await direct<{ cutover: Date; course: string[] }>(
+      "SELECT cutover,course FROM transfer_roster_state WHERE revision>0",
+    )
+  ).rows[0];
+  if (!state) return false;
+  const club = transferCommunities().filter((c) => c.club);
+  const groups = await groupMembership(telegram, [
+    ...new Set([...club.map((c) => c.chat), ...state.course]),
+  ]);
+  if (groups.member && (await groups.since(state.cutover))) {
+    await direct(
+      `INSERT INTO transfer_roster(bot,telegram_id,state,observed) VALUES($1,$2,'eligible',true)
+       ON CONFLICT DO NOTHING`,
+      [bot, telegram],
+    );
+    return true;
+  }
+  if (!groups.complete) await review(direct, telegram, "unchecked");
+  else {
+    const account =
+      groups.member && (await confirmedTelegramAccount(direct, bot, telegram));
+    if (groups.member && !(account && (await clubRights(account)).active))
+      await review(direct, telegram, "unlisted");
+    else
+      await direct(
+        "DELETE FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
+        [bot, telegram],
+      );
+  }
+  return false;
 }
 
 type Place = { state: string; reason: string | null; basis: string | null };
@@ -217,8 +283,8 @@ const direct: TransactionQuery = (sql, args) => database.query(sql, args);
 export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {
   const bot = transferBot().id;
   const known = await readPlace(direct, telegram);
-  if (!known) return null;
-  if (known.reason && !known.basis) {
+  if (!known && !(await observePlace(telegram))) return null;
+  if (known?.reason && !known.basis) {
     await review(direct, telegram, known.reason);
     return null;
   }
@@ -284,20 +350,4 @@ export async function releaseRosterPlace(
     [transferBot().id, telegram],
   );
   return true;
-}
-
-// Somebody in the club chat without a place or any club right may have been
-// missed by the export. Ask Telegram, remember them, grant nothing.
-export async function noteUnlisted(telegram: string) {
-  const bot = transferBot().id;
-  const { rows } = await direct(
-    `SELECT FROM transfer_roster_state WHERE revision>0
-      AND NOT EXISTS(SELECT FROM transfer_roster WHERE bot=$1 AND telegram_id=$2)
-      AND NOT EXISTS(SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2)`,
-    [bot, telegram],
-  );
-  if (!rows.length) return;
-  const account = await confirmedTelegramAccount(direct, bot, telegram);
-  if (account && (await clubRights(account)).active) return;
-  if (await clubMember(telegram)) await review(direct, telegram, "unlisted");
 }

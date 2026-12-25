@@ -23,6 +23,7 @@ import {
 import {
   type Admission,
   observeMembership,
+  unchangedSince,
   awaitMembership,
   dispatchApproval,
   transferAdmission,
@@ -61,7 +62,10 @@ export function clubCommunityIds() {
 const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
-async function telegram(command: z.infer<typeof communityCommand>) {
+async function telegram(
+  command: z.infer<typeof communityCommand>,
+  timeout = command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
+) {
   let origin = "http://telegram:8081";
   if (
     process.env.SCENARIO_CHILD === "1" &&
@@ -80,9 +84,7 @@ async function telegram(command: z.infer<typeof communityCommand>) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(command),
-    signal: AbortSignal.timeout(
-      command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
-    ),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new Error("Community provider unavailable");
   return communityResult.parse(await response.json());
@@ -117,10 +119,9 @@ async function receive(request: Request) {
   const person = String(
     "from" in event ? event.from.id : event.new_chat_member.user.id,
   );
-  if (
-    !targets.length &&
-    ("from" in event || !(await hasManagedAdmission(botId, chat, person)))
-  )
+  // Changes of membership are remembered in every chat the bot administers:
+  // the move to the club asks who joined after its date.
+  if (!targets.length && "from" in event)
     return Response.json({ handled: false });
   const handled = await ingestAdmission(
     botId,
@@ -496,19 +497,29 @@ export async function supportGroups(
   );
 }
 
-// Reads Telegram only. An unavailable answer is not a membership.
-export async function clubMember(person: string) {
-  const chats = new Set(
-    settings()
-      .targets.filter((t) => t.scope === "club")
-      .map((t) => t.chat),
+// Reads Telegram only. An unavailable answer is not a membership. The bot
+// greeting waits for this check, so it is short.
+export async function groupMembership(person: string, chats: string[]) {
+  const states = await Promise.all(
+    chats.map(async (chat) => {
+      try {
+        const { state } = await telegram(
+          { action: "observe", chat, person },
+          2000,
+        );
+        return { chat, state };
+      } catch {
+        return { chat, state: "unavailable" as const };
+      }
+    }),
   );
-  for (const chat of chats)
-    if (
-      (await telegram({ action: "observe", chat, person })).state === "member"
-    )
-      return true;
-  return false;
+  const present = states.filter((s) => s.state === "member").map((s) => s.chat);
+  return {
+    // Somebody whose membership changed after the date may have joined after it.
+    since: (date: Date) => unchangedSince(bot(), person, present, date),
+    member: present.length > 0,
+    complete: states.every((s) => s.state !== "unavailable"),
+  };
 }
 
 export function transferCommunities() {

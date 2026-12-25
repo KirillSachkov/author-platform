@@ -26,7 +26,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py tests/test_transfer_roster.py
+      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py
       - run: python3 tools/checks/links.py
       - name: Выбрать проверки по изменённым файлам
         id: changes

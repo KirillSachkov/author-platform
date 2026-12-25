@@ -64,7 +64,9 @@ export function serveTelegramOperations(
         return;
       }
       const command = communityCommand.parse(body);
-      if (!chats.has(command.chat)) {
+      // Reading a membership changes nothing. The former course group is known
+      // to the application only.
+      if (command.action !== "observe" && !chats.has(command.chat)) {
         const allowed =
           command.action === "remove" &&
           (

@@ -34,6 +34,3 @@ export function releaseRosterPlace(
 ) {
   return rosterStore.releaseRosterPlace(...args);
 }
-export function noteUnlisted(telegram: string) {
-  return rosterStore.noteUnlisted(telegram);
-}

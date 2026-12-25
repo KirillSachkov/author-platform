@@ -5,7 +5,7 @@ import json
 import subprocess
 from uuid import uuid4
 
-from community_purchase import start_provider_state, wait
+from community_purchase import patch_provider_state, start_provider_state
 from controlled_evidence import report_passed
 from identity_fixture import (
     account, begin, cookie, decide, expect, prefix, sql, start, status, update, user,
@@ -16,7 +16,7 @@ club = "00000000-0000-4000-8000-000000000040"
 day = "2024-02-29T12:00:00.000Z"
 welcome = "Доступ к клубу открыт навсегда."
 (imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer,
- victim, revoked, guest, robbed, lapsed) = range(user, user + 16)
+ victim, revoked, guest, robbed, lapsed, unknown, alumnus, joined, unseen, expelled) = range(user, user + 21)
 
 
 def operate(program, value, error=None):
@@ -106,7 +106,37 @@ operate("roster", dict(action="preview", roster=wrong, snapshot=snapshot), "wron
 plan = apply("roster", roster=roster, snapshot=snapshot)
 assert plan["eligible"] == 10 and plan["review"] == [str(both)]
 assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1, "revoked": 1}
-start_provider_state(dict(members={f"-1003802:{late}": "member"}, events=[]))
+start_provider_state(dict(events=[], members={
+    f"-1003802:{late}": "member", f"-1003802:{unknown}": "member", f"-1003900:{alumnus}": "administrator",
+    f"-1003900:{joined}": "member", f"-1003802:{unseen}": "member", f"-1003802:{refunded}": "member",
+    f"-1003900:{expelled}": "kicked"}))
+
+
+def changes(chat, person, before, after, number):
+    body = dict(updateId=number, membership=dict(
+        chat=dict(id=chat), date=1893456000,
+        old_chat_member=dict(status=before, user=dict(id=person)),
+        new_chat_member=dict(status=after, user=dict(id=person))))
+    script = """const r=await fetch('http://api:8080/internal/community/join',{method:'POST',
+      headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},
+      body:process.argv[1]});console.log(r.status)"""
+    answer = subprocess.run(["docker", "exec", status["project"] + "-telegram-1", "node", "--input-type=module",
+                             "-e", script, json.dumps(body)], capture_output=True, text=True, timeout=40)
+    assert answer.stdout.strip() == "200", answer.stdout + answer.stderr[:110]
+
+
+# The bot heard that these two joined after the day of the move, in either group.
+changes(-1003802, late, "left", "member", user + 1)
+changes(-1003900, joined, "left", "member", user + 2)
+# A member whom the list does not name is recognised in the group itself.
+assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
+assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
+assert text(alumnus, "/start transfer").startswith(welcome) and rights(alumnus) == "1|1|1"
+# While Telegram does not answer nobody receives a place. The next command works.
+patch_provider_state(offline=True)
+assert welcome not in text(unseen) and rights(unseen) == "0|0|0"
+patch_provider_state(offline=False)
+assert text(unseen).startswith(welcome) and rights(unseen) == "1|1|1"
 
 # One visit opens everything, whichever entry a person uses. A repeat adds nothing.
 assert text(member).startswith(welcome) and rights(member) == "1|1|1"
@@ -169,7 +199,7 @@ sql("""INSERT INTO identity."user"(id,name,"createdAt","updatedAt") VALUES(:'id'
 assert welcome not in text(lapsed) and rights(lapsed) == "1|0|0"
 
 # Monthly payers, refunds, strangers and those who joined later receive nothing.
-for person in (monthly, both, refunded, stranger, late, revoked):
+for person in (monthly, both, refunded, stranger, late, joined, expelled, revoked):
     assert welcome not in text(person), person
     assert rights(person) == ("1|0|0" if person == revoked else "0|0|0")
 sign_in(late)
@@ -181,9 +211,9 @@ def reviewed():
     return {row["telegram"]: row["reason"] for row in rows}
 
 
-wait(lambda: str(late) in reviewed())
 assert reviewed() == {str(monthly): "monthly", str(both): "monthly-in-course",
-                      str(refunded): "refund", str(late): "unlisted", str(revoked): "revoked",
+                      str(refunded): "refund", str(late): "unlisted", str(joined): "unlisted",
+                      str(revoked): "revoked",
                       str(lapsed): "revoked"}
 
 # An unfinished club payment is settled first. Then the same command works.
@@ -227,7 +257,10 @@ reverse = operate("transfer", dict(action="preview-rollback", snapshot=delta))
 operate("transfer", dict(action="undo", snapshot=delta, confirmation=reverse["confirmation"]))
 for person in (guest, imported):
     assert text(person).startswith(welcome) and rights(person) == "1|1|1"
-assert operate("roster", dict(action="status"))["claimed"] == 10
+# A corrected list does not withdraw a place that the bot found itself.
+assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
+assert str(unknown) not in correction["alreadyClaimed"]
+assert operate("roster", dict(action="status"))["claimed"] == 13
 report_passed(
     244,
     "roster.json",
@@ -235,6 +268,7 @@ report_passed(
         "Участник клуба, выпускник курса и перенесённый ученик получили одно бессрочное членство после первой команды. Повтор ничего не добавил.",
         "Вход с сайта и привязка Telegram к кабинету с почтой открыли тот же доступ.",
         "Помесячные подписчики, возврат, посторонний и вступивший позже доступа не получили. Участник вне списка попал на разбор.",
+        "Участника вне списка бот узнал в самой группе. Вступивший после даты переезда доступа не получил.",
         "Незавершённая оплата клуба остановила выдачу до сверки.",
         "Кнопка «Это не я» вернула место владельцу Telegram. Повторный перенос прошёл, откат оставил доступ.",
         "Исправление списка не сдвинуло дату переезда и не отняло полученный доступ.",
