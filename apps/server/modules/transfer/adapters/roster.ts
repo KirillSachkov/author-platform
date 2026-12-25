@@ -99,6 +99,15 @@ async function change(
   // Without joins recorded since before the day of the move a later member
   // would look like an old one. Such a group proves nothing.
   const watched = await watchedGroups(query);
+  if (
+    watched.some(
+      (w) =>
+        w.since <= new Date(roster.cutover) &&
+        !roster.groups.some((g) => g.chat === w.chat),
+    )
+  )
+    // Its members would receive the club although the list never named it.
+    throw new TransferError("transfer_group_unlisted");
   const unproven = roster.groups
     .map((g) => g.chat)
     .filter(
@@ -267,6 +276,8 @@ async function observePlace(telegram: string) {
          SELECT $1,$2,'eligible',array_agg(chat) FROM unnest($3::text[]) AS seen(chat)
          WHERE NOT EXISTS(SELECT FROM transfer_roster_joins j CROSS JOIN transfer_roster_state s
            WHERE j.bot=$1 AND j.telegram_id=$2 AND j.chat=seen.chat AND j.joined_at>=date_trunc('second',s.cutover))
+           AND EXISTS(SELECT FROM transfer_roster_groups g CROSS JOIN transfer_roster_state s
+             WHERE g.bot=$1 AND g.chat=seen.chat AND g.since<=s.cutover)
          HAVING count(*)>0
          ON CONFLICT DO NOTHING`,
         [bot, telegram, proving],
@@ -276,7 +287,7 @@ async function observePlace(telegram: string) {
     });
     if (found) return true;
   }
-  if (!complete) await review(direct, telegram, "unchecked");
+  if (!complete && !present.length) await review(direct, telegram, "unchecked");
   else {
     const account =
       present.length && (await confirmedTelegramAccount(direct, bot, telegram));

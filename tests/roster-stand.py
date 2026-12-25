@@ -115,6 +115,11 @@ assert len(operate("roster", groups)["groups"]) == 2
 assert len(operate("roster", draft)["unproven"]) == 2
 sql("UPDATE transfer_roster_groups SET since=:'day'::timestamptz-interval '1 day'", day=day)
 assert len(operate("roster", groups)["groups"]) == 2
+extra = dict(action="watch", chats=[*groups["chats"], "-1003801"])
+operate("roster", extra)
+sql("UPDATE transfer_roster_groups SET since=:'day'::timestamptz-interval '1 day'", day=day)
+operate("roster", draft, "transfer_group_unlisted")
+assert len(operate("roster", groups)["groups"]) == 2
 plan = apply("roster", roster=roster, snapshot=snapshot)
 assert plan["unseen"] == plan["unproven"] == []
 assert plan["eligible"] == 10 and plan["review"] == [str(both)]
