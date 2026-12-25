@@ -98,8 +98,13 @@ function checkMembership(
     () => telegram(command),
   );
 }
-type GroupJoin = { chat: string; person: string; date: Date };
-type RecordJoin = (join: GroupJoin) => Promise<void>;
+export type GroupChange = {
+  chat: string;
+  date: Date;
+  // Without a person the rights of the bot itself have changed.
+  person: string | null;
+};
+type RecordJoin = (change: GroupChange) => Promise<void>;
 const present = (m: z.infer<typeof membershipUpdate>["new_chat_member"]) =>
   ["creator", "administrator", "member"].includes(m.status) ||
   (m.status === "restricted" && !!m.is_member);
@@ -113,6 +118,7 @@ async function receive(request: Request, recordJoin?: RecordJoin) {
       z.object({
         updateId: z.int().nonnegative(),
         membership: membershipUpdate,
+        own: z.boolean().default(false),
       }),
     ])
     .parse(await readJson(request));
@@ -120,6 +126,11 @@ async function receive(request: Request, recordJoin?: RecordJoin) {
   const chat = String(event.chat.id);
   const targets = settings().targets.filter((t) => t.chat === chat);
   const botId = bot();
+  if ("membership" in body && body.own) {
+    const date = new Date(body.membership.date * 1000);
+    await recordJoin?.({ chat, person: null, date });
+    return Response.json({ handled: false });
+  }
   const person = String(
     "from" in event ? event.from.id : event.new_chat_member.user.id,
   );

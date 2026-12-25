@@ -17,7 +17,7 @@ club = "00000000-0000-4000-8000-000000000040"
 day = "2024-02-29T12:00:00.000Z"
 welcome = "Доступ к клубу открыт навсегда."
 (imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer,
- victim, revoked, guest, robbed, lapsed, unknown, alumnus, joined, unseen, expelled, queued, twice, returned) = range(user, user + 24)
+ victim, revoked, guest, robbed, lapsed, unknown, alumnus, joined, unseen, expelled, queued, twice, returned, missed) = range(user, user + 25)
 
 
 def operate(program, value, error=None):
@@ -109,24 +109,25 @@ wrong = deepcopy(roster)
 wrong["groups"][0]["chat"] = "-1003801"
 operate("roster", dict(action="preview", roster=wrong, snapshot=snapshot), "wrong_transfer_chat")
 # Joins must be recorded since before the day of the move.
-operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_groups_unwatched")
+draft = dict(action="preview", roster=roster, snapshot=snapshot)
+assert len(operate("roster", draft)["unproven"]) == 2
 assert len(operate("roster", groups)["groups"]) == 2
-operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_groups_unwatched")
+assert len(operate("roster", draft)["unproven"]) == 2
 sql("UPDATE transfer_roster_groups SET since=:'day'::timestamptz-interval '1 day'", day=day)
 assert len(operate("roster", groups)["groups"]) == 2
 plan = apply("roster", roster=roster, snapshot=snapshot)
-assert plan.get("unseen", []) == []
+assert plan["unseen"] == plan["unproven"] == []
 assert plan["eligible"] == 10 and plan["review"] == [str(both)]
 assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1, "revoked": 1}
 start_provider_state(dict(events=[], members={
     f"-1003802:{late}": "member", f"-1003802:{unknown}": "member", f"-1003900:{alumnus}": "administrator",
     f"-1003900:{joined}": "member", f"-1003802:{unseen}": "member", f"-1003802:{refunded}": "member",
     f"-1003900:{expelled}": "kicked", f"-1003802:{queued}": "member",
-    f"-1003802:{twice}": "member", f"-1003900:{twice}": "member", f"-1003802:{returned}": "member"}))
+    f"-1003802:{twice}": "member", f"-1003900:{twice}": "member", f"-1003802:{returned}": "member", f"-1003802:{missed}": "member"}))
 
 
-def changes(chat, person, before, after, number, date=None):
-    body = dict(updateId=number, membership=dict(
+def changes(chat, person, before, after, number, date=None, own=False):
+    body = dict(updateId=number, own=own, membership=dict(
         chat=dict(id=chat), date=int(time.time()) if date is None else date,
         old_chat_member=dict(status=before, user=dict(id=person)),
         new_chat_member=dict(status=after, user=dict(id=person))))
@@ -287,6 +288,12 @@ reverse = operate("transfer", dict(action="preview-rollback", snapshot=delta))
 operate("transfer", dict(action="undo", snapshot=delta, confirmation=reverse["confirmation"]))
 for person in (guest, imported):
     assert text(person).startswith(welcome) and rights(person) == "1|1|1"
+# After a change of the bot's rights a group proves nothing. The person is not lost.
+changes(-1003802, 100, "member", "administrator", user + 8, own=True)
+assert welcome not in text(missed) and rights(missed) == "0|0|0"
+assert reviewed()[str(missed)] == "unlisted"
+since = {g["chat"]: g["since"] for g in operate("roster", dict(action="status"))["groups"]}
+assert since["-1003802"] > day > since["-1003900"]
 # A corrected list does not withdraw a place that the bot found itself.
 assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
 assert str(unknown) not in correction["alreadyClaimed"]
