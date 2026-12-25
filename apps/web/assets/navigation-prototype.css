@@ -1421,6 +1421,25 @@ dialog.chapter-dialog {
 .app .prose a[href^="#t="], .linked-recording button[data-seek] {scroll-margin-top:120px}
 .linked-recording video {display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:16px;object-fit:contain}
 .linked-recording video:fullscreen {border-radius:0;height:100%}
+.rec {position:relative;color:#fff;font-size:14px;line-height:1}
+.rec:fullscreen :is(video,.rec-bar) {border-radius:0}
+.rec:fullscreen video {height:100%}
+.rec-bar {position:absolute;inset:auto 0 0;padding:36px 10px 4px;border-radius:0 0 22px 22px;background:linear-gradient(transparent,#000b);transition:opacity .2s}
+.rec.idle:not(.paused) {cursor:none}
+.rec.idle:not(.paused) .rec-bar:not(:has(:focus-visible)) {opacity:0;pointer-events:none}
+.rec-bar > div {display:flex;align-items:center}
+.app .prose .rec-bar button {display:grid;place-items:center;flex:none;min-width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;color:inherit;font:inherit;font-weight:650;cursor:pointer}
+.app .prose .rec-bar button:hover {background:#fff2}
+.app .prose .rec-bar :is(button,input):focus-visible {outline:2px solid #fff;outline-offset:-3px}
+.rec-time {margin:0 auto 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rec-bar input {--line:4px;display:block;appearance:none;height:20px;margin:0;background:none;cursor:pointer}
+.rec-seek {width:calc(100% - 20px);margin-inline:10px!important}
+.rec-volume {width:80px}
+.rec-bar input::-webkit-slider-runnable-track {height:var(--line);border-radius:4px;background:linear-gradient(to right,var(--acc) var(--done,0%),#fff6 0)}
+.rec-bar input::-moz-range-track {height:var(--line);border-radius:4px;background:linear-gradient(to right,var(--acc) var(--done,0%),#fff6 0)}
+.rec-bar input::-webkit-slider-thumb {appearance:none;width:14px;height:14px;margin-top:calc((var(--line) - 14px)/2);border-radius:50%;background:var(--acc)}
+.rec-bar input::-moz-range-thumb {width:14px;height:14px;border:0;border-radius:50%;background:var(--acc)}
+@media (max-width:640px),(pointer:coarse) {.rec-bar input.rec-volume,.app .prose .rec-bar .rec-window {display:none}}
 .linked-recording nav {max-height:15rem;overflow:auto;margin-top:10px;font-size:.88em}
 .app .prose .linked-recording button[data-seek] {display:flex;align-items:baseline;gap:16px;width:100%;min-height:44px;padding:10px 14px;text-align:left;background:transparent;color:var(--fg);border:0;border-radius:10px;cursor:pointer;font:inherit;line-height:1.5}
 .app .prose .linked-recording button[data-seek]:is(:hover,:focus-visible,[aria-current]) {background:var(--paper)}

@@ -1,3 +1,4 @@
+import { mountControls } from "./recording-controls.js";
 import { followCodes } from "./video-time.js";
 function openStory(index: number) {
   const cards = document.querySelectorAll<HTMLElement>(".story");
@@ -524,6 +525,7 @@ function mountRecordings(prose: Element) {
     const video = section.querySelector("video");
     if (!video || video.dataset.ready) continue;
     video.dataset.ready = "1";
+    mountControls(video);
     const error = section.querySelector<HTMLElement>("[data-video-error]");
     video.onerror = () => {
       if (error) error.hidden = false;

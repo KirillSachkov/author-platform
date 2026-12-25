@@ -2309,6 +2309,65 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   assert.equal(await page.locator(".linked-recording video").evaluate(video => video.currentTime), 95);
 });
 
+for (const width of [320, 1360]) test("a recording has the timeline of the site at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // Twenty seconds of silence play in every browser build.
+  const sound = Buffer.alloc(44 + 160000, 128);
+  sound.write("RIFF", 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write("WAVEfmt ", 8);
+  sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
+  sound.writeUInt32LE(8000, 24); sound.writeUInt32LE(8000, 28); sound.writeUInt16LE(1, 32);
+  sound.writeUInt16LE(8, 34); sound.write("data", 36); sound.writeUInt32LE(160000, 40);
+  await page.route("**/recordings/silence.wav", route =>
+    route.fulfill({contentType: "audio/wav", headers: {"accept-ranges": "bytes"}, body: sound}));
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls playsinline preload="auto" src="/recordings/silence.wav"></video></section>`);
+    await route.fulfill({response: reply, body});
+  });
+  await go(path(1));
+  const video = page.locator(".rec video");
+  const seek = page.getByRole("slider", {name: "Перемотка"});
+  await page.waitForFunction(() => document.querySelector(".rec-seek")?.disabled === false);
+  assert.equal(await video.evaluate(v => v.controls), false);
+  assert.deepEqual(await overflow(page), []);
+  assert.equal(await page.locator(".rec").evaluate(rec => {
+    const edge = rec.getBoundingClientRect();
+    return [...rec.querySelectorAll("button,input")].every(el => el.getBoundingClientRect().right <= edge.right);
+  }), true);
+  const box = await seek.boundingBox();
+  await seek.click({position: {x: box.width / 2, y: box.height / 2}});
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - 10) < 1);
+  assert.match(await page.locator(".rec-time").innerText(), /^0:(09|10) \/ 0:20$/);
+  // The played part takes the orange of the site, not a colour of the browser.
+  const shot = [...await seek.screenshot()];
+  const [played, left, site] = await seek.evaluate(async (input, shot) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(shot)], {type: "image/png"}));
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const paint = canvas.getContext("2d");
+    paint.drawImage(image, 0, 0);
+    const pixel = part => [...paint.getImageData(image.width * part, image.height / 2, 1, 1).data];
+    const seen = [pixel(0.25), pixel(0.75)];
+    paint.fillStyle = getComputedStyle(input).getPropertyValue("--acc");
+    paint.fillRect(0, 0, image.width, image.height);
+    return [...seen, pixel(0.25)];
+  }, shot);
+  const far = (a, b) => Math.max(...a.map((part, i) => Math.abs(part - b[i])));
+  assert.ok(far(played, site) < 12, `${played} instead of ${site}`);
+  assert.ok(far(left, site) > 40);
+  await page.screenshot({path: join(args.out, `recording-${width}.png`)});
+  const at = await video.evaluate(v => v.currentTime);
+  await seek.press("ArrowRight");
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - at - 5) < 0.1);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await page.getByRole("button", {name: "Пауза", exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle"), null, {timeout: 5000});
+  await page.getByRole("button", {name: "Пауза", exact: true}).press("Space");
+  assert.equal(await video.evaluate(v => v.paused), true);
+});
+
 for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {
   const { page, go, path } = await openCourse(t, {viewport: {width: 1280, height}});
   page.setDefaultTimeout(3000);
