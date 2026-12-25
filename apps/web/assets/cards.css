@@ -95,6 +95,10 @@
   background: var(--sec);
   color: var(--acct);
 }
+.kc-art,
+.app .libArt {
+  position: relative;
+}
 .kc-art {
   display: block;
   flex: none;
@@ -107,6 +111,25 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* The length lies on the cover, as on any video. One badge for every card. */
+.art-badge {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: #1c1d1bd9;
+  box-shadow: 0 0 0 1px #ffffff2e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .kc-info {
   display: flex;
@@ -218,8 +241,12 @@ a.kc:hover .kc-title {
     padding-right: 24px;
     font-size: 12px;
   }
-  .kc-kind > svg:first-child {
-    display: none;
+  .kc-art > .art-badge {
+    right: 4px;
+    bottom: 4px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    font-size: 11px;
   }
   .kc-title {
     font-size: 14px;

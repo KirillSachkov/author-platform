@@ -23,6 +23,7 @@ import {
 } from "./cabinet-shell.js";
 import {
   inGeneralFeed,
+  artBadge,
   previewTile,
   materialCard,
   materialsCount,
@@ -71,7 +72,7 @@ export function receipt(card: KnowledgeCard) {
     .join("<br>");
 }
 function fileCard(file: BotFile) {
-  return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", fallbackCover(file.title, file.id ?? file.title, "file"), "download")}</a>`;
+  return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), fallbackCover(file.title, file.id ?? file.title, "file") + artBadge("Файл", "TXT"))}</a>`;
 }
 export interface KnowledgeData {
   cabinet: Cabinet;

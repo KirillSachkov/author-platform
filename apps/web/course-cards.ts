@@ -7,10 +7,11 @@ import type {
   LearnerProgramme,
   PublicationFact,
 } from "../../packages/contracts/learning.js";
-import { clock, plural, progressOf } from "./cabinet-shell.js";
+import { clock, plural, progressOf, shortDate } from "./cabinet-shell.js";
 import { courseTree } from "./chapter-block.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { moment } from "./video-time.js";
 
 export function inGeneralFeed(card: KnowledgeCard) {
   return !card.funnel;
@@ -125,42 +126,40 @@ export function kindLabel({ id, fact }: Pick<KnowledgeCard, "id" | "fact">) {
 export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
-function formatBadge(card: KnowledgeCard) {
-  if (card.live) return "Запись эфира";
-  if (card.fact?.kind === "file") return "Файл";
-  return card.fact?.kind === "video" ? "Видео" : "Текст";
-}
-export function cardLabel(card: KnowledgeCard) {
+// What a card holds: its format and its length, 9:42 for a recording, 20 мин for a text.
+function cardFacts(card: KnowledgeCard): [format: string, length: string] {
   const fact = card.fact;
   const linked = recordingFor(card.id, fact?.publishedAt);
-  if (linked && card.live)
-    return (
-      "Запись эфира" + (linked.seconds ? " · " + clock(linked.seconds) : "")
-    );
+  const time = (seconds?: number | null) => (seconds ? moment(seconds) : "");
+  if (linked && card.live) return ["Запись эфира", time(linked.seconds)];
   if (linked && fact?.kind === "text")
     return linked.seconds
-      ? "Видео · " + clock(linked.seconds)
-      : "Текст + видео";
-  const detail =
-    fact?.kind === "file"
-      ? fileExtension(fact)
-      : fact?.kind === "video"
-        ? fact.seconds
-          ? clock(fact.seconds)
-          : ""
-        : fact?.minutes
-          ? `${fact.minutes} мин`
-          : "";
-  return [formatBadge(card), detail].filter(Boolean).join(" · ");
+      ? ["Видео", time(linked.seconds)]
+      : ["Текст + видео", ""];
+  if (fact?.kind === "file") return ["Файл", fileExtension(fact) ?? ""];
+  const video = fact?.kind === "video";
+  return [
+    card.live ? "Запись эфира" : video ? "Видео" : "Текст",
+    video ? time(fact.seconds) : fact?.minutes ? `${fact.minutes} мин` : "",
+  ];
 }
+// The cover carries the length alone. The format stays in words for a screen reader, and
+// for everybody where the length is unknown.
+export const artBadge = (format: string, length = "") =>
+  `<span class="art-badge">${length ? `<span class="sr">${h(format)}, </span>` : ""}${h(length || format)}</span>`;
+export const cardBadge = (card: KnowledgeCard) => artBadge(...cardFacts(card));
+export const cardDate = ({ fact, live }: KnowledgeCard) =>
+  [live ? "Эфир" : "", fact?.publishedAt ? shortDate(fact.publishedAt) : ""]
+    .filter(Boolean)
+    .join(" · ");
 export function previewTile(
   title: string,
-  label: string,
-  image: string,
-  symbol: string,
-  status = "",
+  // The cover with its badge.
+  art: string,
+  // The quiet line over the title. A card with a bookmark always keeps it.
+  line?: string,
 ) {
-  return `<span class="kc-art">${image}</span><span class="kc-info"><span class="kc-kind">${icon(symbol, 15)}<span>${h(label)}</span>${status}</span><span class="kc-title">${title}</span></span>`;
+  return `<span class="kc-art">${art}</span><span class="kc-info">${line === undefined ? "" : `<span class="kc-kind">${line}</span>`}<span class="kc-title">${title}</span></span>`;
 }
 export function materialCard(
   card: KnowledgeCard,
@@ -201,16 +200,8 @@ export function materialCard(
     "kc",
     previewTile(
       `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-      cardLabel(card),
-      cover,
-      card.live
-        ? "radio"
-        : kind === "video"
-          ? "video"
-          : kind === "file"
-            ? "clip"
-            : "book",
-      status + progress,
+      cover + cardBadge(card),
+      `<span>${cardDate(card)}</span>${status}${progress}`,
     ),
   );
   return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;

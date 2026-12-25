@@ -9,10 +9,10 @@ import {
   isMember,
   longDate,
   progressOf,
-  shortDate,
 } from "./cabinet-shell.js";
 import {
-  cardLabel,
+  cardBadge,
+  cardDate,
   courseInProgress,
   courseMeta,
   courseRoute,
@@ -22,7 +22,6 @@ import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { finishedCurrentProgramme, lessonPlace } from "./learner-page.js";
 import { renderSteps, onboarding } from "./onboarding.js";
-import { materialKind } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
 type Courses = HomeData["cabinet"]["courses"];
@@ -118,12 +117,10 @@ function material(
   received: boolean,
 ) {
   const f = c.fact;
-  const video = materialKind(c.id, f) === "video";
-  const label = cardLabel(c);
   const img = cardArt(c, !!c.route);
   // An excerpt that only repeats the title says nothing new.
   const excerpt = f?.excerpt?.includes(c.title.trim()) ? "" : f?.excerpt;
-  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${received}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + shortDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${excerpt ? `<span>${h(excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
+  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${received}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}${cardBadge(c)}</span><span class="libText"><small>${cardDate(c)}</small><strong>${h(c.title)}</strong>${excerpt ? `<span>${h(excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
 }
 export function library(data: HomeData) {
   const available = (data.cards ?? [])
