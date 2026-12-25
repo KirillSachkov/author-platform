@@ -78,8 +78,8 @@ async function run(file: string) {
         reply.description?.includes("HIDE_REQUESTER_MISSING")
       )
         return false;
-      // The bot knows this person, and the group does not. An unknown person
-      // or group is a different error and stays unavailable.
+      // Telegram found no such participant. An unknown person or group is a
+      // different error and stays unavailable.
       if (
         method === "getChatMember" &&
         reply.error_code === 400 &&

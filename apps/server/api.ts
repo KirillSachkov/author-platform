@@ -9,7 +9,9 @@ const events = toNodeHandler((request: Request) =>
 );
 import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
-const communities = toNodeHandler(handleCommunity);
+const communities = toNodeHandler((request: Request) =>
+  handleCommunity(request, recordRosterJoin),
+);
 import {
   funnelPath,
   funnelBotPath,
@@ -98,6 +100,7 @@ import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import {
   claimRosterPlace,
   formerLessonFor,
+  recordRosterJoin,
   releaseRosterPlace,
 } from "./modules/transfer/index.js";
 function unavailable(res: ServerResponse) {

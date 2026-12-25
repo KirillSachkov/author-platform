@@ -7,6 +7,7 @@ import { transferSnapshot } from "./transfer.js";
 const people = z
   .array(telegramId)
   .refine((ids) => new Set(ids).size === ids.length);
+const chat = z.string().regex(/^-[1-9]\d{0,15}$/);
 const refusal = z.strictObject({
   telegram: telegramId,
   reason: z.enum(["refund", "revoked", "blocked", "service"]),
@@ -19,7 +20,7 @@ export const transferRoster = z.strictObject({
     .array(
       z.strictObject({
         kind: z.enum(["community", "course"]),
-        chat: z.string().regex(/^-[1-9]\d{0,15}$/),
+        chat,
         members: people.min(1),
       }),
     )
@@ -37,6 +38,16 @@ export const transferRoster = z.strictObject({
 export type TransferRoster = z.infer<typeof transferRoster>;
 export const rosterCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
+  // Precedes the day of the move. The full set of groups whose joins the bot
+  // remembers. After a gap in its work the count starts again.
+  z.strictObject({
+    action: z.literal("watch"),
+    chats: z
+      .array(chat)
+      .min(1)
+      .refine((ids) => new Set(ids).size === ids.length),
+    restart: z.boolean().default(false),
+  }),
   z.strictObject({
     action: z.literal("preview"),
     roster: transferRoster,

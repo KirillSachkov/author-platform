@@ -23,7 +23,6 @@ import {
 import {
   type Admission,
   observeMembership,
-  unchangedSince,
   awaitMembership,
   dispatchApproval,
   transferAdmission,
@@ -92,14 +91,19 @@ async function telegram(
 function checkMembership(
   account: string,
   target: string,
-  command: z.infer<typeof communityCommand>,
+  command: Exclude<z.infer<typeof communityCommand>, { action: "ready" }>,
 ) {
   return observeMembership(
     { account, target, bot: bot(), person: command.person, chat: command.chat },
     () => telegram(command),
   );
 }
-async function receive(request: Request) {
+type GroupJoin = { chat: string; person: string; date: Date };
+type RecordJoin = (join: GroupJoin) => Promise<void>;
+const present = (m: z.infer<typeof membershipUpdate>["new_chat_member"]) =>
+  ["creator", "administrator", "member"].includes(m.status) ||
+  (m.status === "restricted" && !!m.is_member);
+async function receive(request: Request, recordJoin?: RecordJoin) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
     return fail(403);
@@ -119,9 +123,16 @@ async function receive(request: Request) {
   const person = String(
     "from" in event ? event.from.id : event.new_chat_member.user.id,
   );
-  // Changes of membership are remembered in every chat the bot administers:
-  // the move to the club asks who joined after its date.
-  if (!targets.length && "from" in event)
+  if (
+    "new_chat_member" in event &&
+    present(event.new_chat_member) &&
+    !present(event.old_chat_member)
+  )
+    await recordJoin?.({ chat, person, date: new Date(event.date * 1000) });
+  if (
+    !targets.length &&
+    ("from" in event || !(await hasManagedAdmission(botId, chat, person)))
+  )
     return Response.json({ handled: false });
   const handled = await ingestAdmission(
     botId,
@@ -144,17 +155,14 @@ async function receive(request: Request) {
               account &&
             (await lockedCommunityExpiry(query, account, target)) !== undefined,
         );
-      const member = (m: typeof event.new_chat_member) =>
-        ["creator", "administrator", "member"].includes(m.status) ||
-        (m.status === "restricted" && !!m.is_member);
-      if (member(event.old_chat_member) === member(event.new_chat_member))
+      if (present(event.old_chat_member) === present(event.new_chat_member))
         return false;
       return applyMembershipSource(
         query,
         botId,
         chat,
         person,
-        member(event.new_chat_member),
+        present(event.new_chat_member),
         event.invite_link?.invite_link,
         !!event.via_join_request || !!event.via_chat_folder_invite_link,
       );
@@ -247,7 +255,10 @@ export async function processCommunityRequest() {
   if (result.state !== "unavailable")
     await finishRequest(bot(), request.update_id);
 }
-export async function handleCommunity(request: Request) {
+export async function handleCommunity(
+  request: Request,
+  recordJoin?: RecordJoin,
+) {
   const path = new URL(request.url).pathname;
   if (path === "/internal/community/managed" && request.method === "POST") {
     const secret = process.env.TELEGRAM_INTERNAL_SECRET;
@@ -267,7 +278,7 @@ export async function handleCommunity(request: Request) {
     return new Response(null, { status: 204 });
   }
   if (path === "/internal/community/join" && request.method === "POST")
-    return receive(request);
+    return receive(request, recordJoin);
   const account = await resolveAccount(request.headers);
   if (!account) return fail(401);
   const [, scope, id] =
@@ -499,27 +510,33 @@ export async function supportGroups(
 
 // Reads Telegram only. An unavailable answer is not a membership. The bot
 // greeting waits for this check, so it is short.
-export async function groupMembership(person: string, chats: string[]) {
+async function groupState(
+  command: Extract<
+    z.infer<typeof communityCommand>,
+    { action: "observe" | "ready" }
+  >,
+) {
+  try {
+    return (await telegram(command, 2000)).state;
+  } catch {
+    return "unavailable";
+  }
+}
+export async function groupsOf(person: string, chats: string[]) {
   const states = await Promise.all(
-    chats.map(async (chat) => {
-      try {
-        const { state } = await telegram(
-          { action: "observe", chat, person },
-          2000,
-        );
-        return { chat, state };
-      } catch {
-        return { chat, state: "unavailable" as const };
-      }
-    }),
+    chats.map((chat) => groupState({ action: "observe", chat, person })),
   );
-  const present = states.filter((s) => s.state === "member").map((s) => s.chat);
   return {
-    // Somebody whose membership changed after the date may have joined after it.
-    since: (date: Date) => unchangedSince(bot(), person, present, date),
-    member: present.length > 0,
-    complete: states.every((s) => s.state !== "unavailable"),
+    present: chats.filter((_, i) => states[i] === "member"),
+    complete: !states.includes("unavailable"),
   };
+}
+// The bot sees members and joins only while it administers a group.
+export async function unseenGroups(chats: string[]) {
+  const states = await Promise.all(
+    chats.map((chat) => groupState({ action: "ready", chat })),
+  );
+  return chats.filter((_, i) => states[i] !== "member");
 }
 
 export function transferCommunities() {

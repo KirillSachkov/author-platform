@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 import subprocess
+import time
 from uuid import uuid4
 
 from community_purchase import patch_provider_state, start_provider_state
@@ -16,7 +17,7 @@ club = "00000000-0000-4000-8000-000000000040"
 day = "2024-02-29T12:00:00.000Z"
 welcome = "Доступ к клубу открыт навсегда."
 (imported, member, graduate, monthly, both, refunded, late, stranger, direct, mailed, payer,
- victim, revoked, guest, robbed, lapsed, unknown, alumnus, joined, unseen, expelled) = range(user, user + 21)
+ victim, revoked, guest, robbed, lapsed, unknown, alumnus, joined, unseen, expelled, queued, twice, returned) = range(user, user + 24)
 
 
 def operate(program, value, error=None):
@@ -96,6 +97,10 @@ snapshot = dict(
                       club=[dict(target=club, chat="-1003802")]),
     progress=[],
 )
+start_provider_state(dict(members={}, events=[], noAdmin=True))
+groups = dict(action="watch", chats=["-1003802", "-1003900"])
+operate("roster", groups, "transfer_groups_unseen")
+patch_provider_state(noAdmin=False)
 operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_required_first")
 apply("transfer", snapshot=snapshot)
 stale = dict(deepcopy(snapshot), series=str(uuid4()))
@@ -103,18 +108,26 @@ operate("roster", dict(action="preview", roster=roster, snapshot=stale), "transf
 wrong = deepcopy(roster)
 wrong["groups"][0]["chat"] = "-1003801"
 operate("roster", dict(action="preview", roster=wrong, snapshot=snapshot), "wrong_transfer_chat")
+# Joins must be recorded since before the day of the move.
+operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_groups_unwatched")
+assert len(operate("roster", groups)["groups"]) == 2
+operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_groups_unwatched")
+sql("UPDATE transfer_roster_groups SET since=:'day'::timestamptz-interval '1 day'", day=day)
+assert len(operate("roster", groups)["groups"]) == 2
 plan = apply("roster", roster=roster, snapshot=snapshot)
+assert plan.get("unseen", []) == []
 assert plan["eligible"] == 10 and plan["review"] == [str(both)]
 assert plan["excluded"] == {"monthly": 1, "monthly-in-course": 1, "refund": 1, "revoked": 1}
 start_provider_state(dict(events=[], members={
     f"-1003802:{late}": "member", f"-1003802:{unknown}": "member", f"-1003900:{alumnus}": "administrator",
     f"-1003900:{joined}": "member", f"-1003802:{unseen}": "member", f"-1003802:{refunded}": "member",
-    f"-1003900:{expelled}": "kicked"}))
+    f"-1003900:{expelled}": "kicked", f"-1003802:{queued}": "member",
+    f"-1003802:{twice}": "member", f"-1003900:{twice}": "member", f"-1003802:{returned}": "member"}))
 
 
-def changes(chat, person, before, after, number):
+def changes(chat, person, before, after, number, date=None):
     body = dict(updateId=number, membership=dict(
-        chat=dict(id=chat), date=1893456000,
+        chat=dict(id=chat), date=int(time.time()) if date is None else date,
         old_chat_member=dict(status=before, user=dict(id=person)),
         new_chat_member=dict(status=after, user=dict(id=person))))
     script = """const r=await fetch('http://api:8080/internal/community/join',{method:'POST',
@@ -132,6 +145,23 @@ changes(-1003900, joined, "left", "member", user + 2)
 assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
 assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
 assert text(alumnus, "/start transfer").startswith(welcome) and rights(alumnus) == "1|1|1"
+# A promotion is not a join. A join from before the day of the move is an old one.
+changes(-1003802, returned, "member", "administrator", user + 3)
+changes(-1003802, returned, "left", "member", user + 4, 1700000000)
+assert text(returned).startswith(welcome) and rights(returned) == "1|1|1"
+# The command overtook the join in the queue. The join takes the place back.
+assert text(queued).startswith(welcome) and rights(queued) == "1|1|1"
+changes(-1003802, queued, "left", "member", user + 5)
+changes(-1003802, queued, "left", "member", user + 5)
+assert rights(queued) == "1|0|0"
+assert welcome not in text(queued) and rights(queued) == "1|0|0"
+# An old member of one group keeps the place after joining the other one.
+assert text(twice).startswith(welcome)
+changes(-1003802, twice, "left", "member", user + 6)
+assert text(twice).startswith(welcome) and rights(twice) == "1|1|1"
+# Leaving and coming back later changes nothing for somebody who has the place.
+changes(-1003900, alumnus, "left", "member", user + 7, int(time.time()) + 3600)
+assert text(alumnus).startswith(welcome) and rights(alumnus) == "1|1|1"
 # While Telegram does not answer nobody receives a place. The next command works.
 patch_provider_state(offline=True)
 assert welcome not in text(unseen) and rights(unseen) == "0|0|0"
@@ -173,7 +203,7 @@ assert rights(victim) == "0|0|0"
 assert text(victim).startswith(welcome) and rights(victim) == "1|1|1"
 assert sql("""SELECT count(*) FROM access_purchase_rights r JOIN transfer_roster t ON t.telegram_id=:'person'
               WHERE r.migration_title IS NOT NULL AND r.kind='club' AND r.revoked_at IS NOT NULL
-              AND r.purchase_id<>t.basis""", person=victim) == "1"
+              AND r.purchase_id<>t.basis""", person=victim) == "2"  # the stranger's one and the overtaken join
 
 # Unlinking first does not let the stranger keep the place.
 _, thief = account()
@@ -199,9 +229,9 @@ sql("""INSERT INTO identity."user"(id,name,"createdAt","updatedAt") VALUES(:'id'
 assert welcome not in text(lapsed) and rights(lapsed) == "1|0|0"
 
 # Monthly payers, refunds, strangers and those who joined later receive nothing.
-for person in (monthly, both, refunded, stranger, late, joined, expelled, revoked):
+for person in (monthly, both, refunded, stranger, late, joined, queued, expelled, revoked):
     assert welcome not in text(person), person
-    assert rights(person) == ("1|0|0" if person == revoked else "0|0|0")
+    assert rights(person) == ("1|0|0" if person in (revoked, queued) else "0|0|0")
 sign_in(late)
 assert rights(late) == "1|0|0"
 
@@ -212,7 +242,7 @@ def reviewed():
 
 
 assert reviewed() == {str(monthly): "monthly", str(both): "monthly-in-course",
-                      str(refunded): "refund", str(late): "unlisted", str(joined): "unlisted",
+                      str(refunded): "refund", str(late): "unlisted", str(joined): "unlisted", str(queued): "unlisted",
                       str(revoked): "revoked",
                       str(lapsed): "revoked"}
 
@@ -260,7 +290,7 @@ for person in (guest, imported):
 # A corrected list does not withdraw a place that the bot found itself.
 assert text(unknown).startswith(welcome) and rights(unknown) == "1|1|1"
 assert str(unknown) not in correction["alreadyClaimed"]
-assert operate("roster", dict(action="status"))["claimed"] == 13
+assert operate("roster", dict(action="status"))["claimed"] == 15
 report_passed(
     244,
     "roster.json",
@@ -268,7 +298,7 @@ report_passed(
         "Участник клуба, выпускник курса и перенесённый ученик получили одно бессрочное членство после первой команды. Повтор ничего не добавил.",
         "Вход с сайта и привязка Telegram к кабинету с почтой открыли тот же доступ.",
         "Помесячные подписчики, возврат, посторонний и вступивший позже доступа не получили. Участник вне списка попал на разбор.",
-        "Участника вне списка бот узнал в самой группе. Вступивший после даты переезда доступа не получил.",
+        "Участника вне списка бот узнал в самой группе. Вступивший после даты переезда доступа не получил, даже если его команда обогнала запись о вступлении.",
         "Незавершённая оплата клуба остановила выдачу до сверки.",
         "Кнопка «Это не я» вернула место владельцу Telegram. Повторный перенос прошёл, откат оставил доступ.",
         "Исправление списка не сдвинуло дату переезда и не отняло полученный доступ.",
