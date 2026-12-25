@@ -52,7 +52,8 @@
   }
 }
 @media (width >= 700px) {
-  :is(.app.app, .work) .toast {
+  :is(.app.app, .work) .toast,
+  .work .estat {
     right: calc(24px + env(safe-area-inset-right, 0px));
     bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
