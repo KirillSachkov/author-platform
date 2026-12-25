@@ -72,7 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/browser-tools" && cd "$RUNNER_TEMP/browser-tools"
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
-          npx playwright install chromium
+          npx playwright install --with-deps chromium firefox
           echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
       - name: Проверить касание, клавиатуру и фокус в браузере
         run: node tests/interface.browser.mjs --out .evidence/interface

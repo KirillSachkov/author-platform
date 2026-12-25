@@ -2,13 +2,14 @@
 // usage: node tests/interface.browser.mjs [--out DIR] (after npm run build)
 // The playwright package is taken from BROWSER_TOOLS and stays outside the product.
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
 import {
   chromium,
   course,
+  firefox,
   guide,
   id,
   learner,
@@ -2307,6 +2308,98 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   // A time in the text plays from its second, also between the parts of the list.
   await page.locator('.prose a[href="#t=95"]').click();
   assert.equal(await page.locator(".linked-recording video").evaluate(video => video.currentTime), 95);
+});
+
+// Firefox paints its own timeline blue and lets nobody change it.
+for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(`a recording has the timeline of the site in ${engine.name()} at ${width}`, async t => {
+  const { page, go, path } = await openCourse(t, {engine, hasTouch: width === 320, lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // Twenty seconds without sound: a build machine has no audio device, and Firefox needs one for a track.
+  const blank = await readFile(new URL("blank-20s.webm", import.meta.url));
+  await page.route("**/recordings/blank.webm", route =>
+    route.fulfill({contentType: "video/webm", headers: {"accept-ranges": "bytes"}, body: blank}));
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls playsinline preload="auto" src="/recordings/blank.webm"></video></section>`);
+    await route.fulfill({response: reply, body});
+  });
+  await go(path(1));
+  const video = page.locator(".rec video");
+  const seek = page.getByRole("slider", {name: "Перемотка"});
+  await page.waitForFunction(() => document.querySelector(".rec-seek")?.disabled === false);
+  assert.equal(await video.evaluate(v => v.controls), false);
+  assert.deepEqual(await overflow(page), []);
+  assert.equal(await page.locator(".rec").evaluate(rec => {
+    const edge = rec.getBoundingClientRect();
+    return [...rec.querySelectorAll("button,input")].every(el => el.getBoundingClientRect().right <= edge.right);
+  }), true);
+  const box = await seek.boundingBox();
+  await seek.click({position: {x: box.width / 2, y: box.height / 2}});
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - 10) < 1);
+  assert.match(await page.locator(".rec-time").innerText(), /^0:(09|10) \/ 0:20$/);
+  // The played part takes the orange of the site, not a colour of the browser.
+  const shot = [...await seek.screenshot()];
+  const [played, left, site] = await seek.evaluate(async (input, shot) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(shot)], {type: "image/png"}));
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const paint = canvas.getContext("2d");
+    paint.drawImage(image, 0, 0);
+    const pixel = part => [...paint.getImageData(image.width * part, image.height / 2, 1, 1).data];
+    const seen = [pixel(0.25), pixel(0.75)];
+    paint.fillStyle = getComputedStyle(input).getPropertyValue("--acc");
+    paint.fillRect(0, 0, image.width, image.height);
+    return [...seen, pixel(0.25)];
+  }, shot);
+  const far = (a, b) => Math.max(...a.map((part, i) => Math.abs(part - b[i])));
+  assert.ok(far(played, site) < 12, `${played} instead of ${site}`);
+  assert.ok(far(left, site) > 40);
+  await page.screenshot({path: join(args.out, `recording-${width}.png`)});
+  const at = await video.evaluate(v => v.currentTime);
+  await seek.press("ArrowRight");
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - at - 5) < 0.1);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await page.getByRole("button", {name: "Пауза", exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle"), null, {timeout: 5000});
+  const paused = () => video.evaluate(v => v.paused);
+  if (width === 320) {
+    // A touch where a hidden button lies brings the bar back and presses nothing.
+    await video.evaluate(v => { v.currentTime = 0; });
+    for (const name of ["mute", "play", "seek"]) {
+      await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle") &&
+        getComputedStyle(document.querySelector(".rec-bar")).opacity === "0", null, {timeout: 5000});
+      const spot = await page.locator(".rec-" + name).boundingBox();
+      const from = await video.evaluate(v => v.currentTime);
+      await page.touchscreen.tap(spot.x + spot.width / 4, spot.y + spot.height / 2);
+      await page.waitForFunction(() => !document.querySelector(".rec").classList.contains("idle"));
+      assert.deepEqual(await video.evaluate((v, from) => [v.paused, v.muted, v.currentTime - from < 3], from), [false, false, true]);
+    }
+    return;
+  }
+  // After a press on the picture the keys belong to the player.
+  await video.click({position: {x: 200, y: 100}});
+  assert.equal(await paused(), true);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !document.querySelector(".rec video").paused);
+  const volume = page.getByRole("slider", {name: "Громкость"});
+  const level = await volume.boundingBox();
+  await page.mouse.move(level.x + level.width - 8, level.y + level.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(level.x - 20, level.y + level.height / 2, {steps: 8});
+  await page.mouse.up();
+  assert.equal(await video.evaluate(v => v.volume), 0);
+  await page.getByRole("button", {name: "Включить звук"}).click();
+  assert.deepEqual(await video.evaluate(v => [v.muted, v.volume]), [false, 1]);
+  // A recording that fails does not look like one that plays.
+  await video.evaluate(v => { v.src = "/recordings/absent.mp4"; void v.play().catch(() => {}); });
+  await page.waitForFunction(() => document.querySelector(".rec video").error);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).waitFor();
+  assert.ok(await page.locator(".rec").evaluate(rec => rec.classList.contains("paused")));
+  // The next press tries again.
+  const again = page.waitForRequest("**/recordings/absent.mp4");
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await again;
 });
 
 for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {

@@ -9,7 +9,7 @@ import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 export const need = createRequire(
   join(process.env.BROWSER_TOOLS ?? ".", "package.json"),
 );
-export const { chromium } = need("playwright");
+export const { chromium, firefox } = need("playwright");
 export const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const course = id(1);
 export const guide = id(2);
@@ -167,7 +167,7 @@ export const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, engine = chromium, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -353,8 +353,8 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       digest:createHash("sha256").update("Запись урока").digest("hex"),
       chapters:[{start:75,title:"Настройки"}]
     }} : {}) });
-  const browser = await chromium.launch(
-    process.env.CHROME ? { executablePath: process.env.CHROME } : {},
+  const browser = await engine.launch(
+    engine === chromium && process.env.CHROME ? { executablePath: process.env.CHROME } : {},
   );
   t.after(async () => {
     await browser.close();
