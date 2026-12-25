@@ -182,6 +182,7 @@
 }
 
 .app .nh .libText small {
+  min-height: 20px;
   padding-right: 32px;
 }
 

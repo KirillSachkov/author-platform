@@ -2413,6 +2413,21 @@ test("the sticky bars of a page that scrolls as a document stay below the notch"
   }
 });
 
+test("cards without a date keep the title clear of the bookmark and carry a badge", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, funnel: true, viewport: {width: 1320, height: 900}});
+  for (const [path, card, title, save] of [["/", ".libItem", "strong", ".libMark"], ["/courses/library", ".kc-item", ".kc-title", ".kc-save"]]) {
+    await go(path);
+    const cards = page.locator(card + ":visible");
+    await cards.first().waitFor();
+    const bad = await cards.evaluateAll((all, [title, save]) => all.filter((e) => {
+      const button = e.querySelector(save);
+      return !e.querySelector(".art-badge") ||
+        (button && button.getBoundingClientRect().bottom > e.querySelector(title).getBoundingClientRect().top + 6);
+    }).map((e) => e.textContent), [title, save]);
+    assert.deepEqual(bad, [], path);
+  }
+});
+
 test("studio the actions of a lesson stay in one row", async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
   // The first lesson leads to the next one, the last one to the programme.

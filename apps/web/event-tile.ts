@@ -2,8 +2,9 @@
 // a recording with a cover and a length.
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import type { LiveItem } from "../../packages/contracts/live.js";
-import { clock, longDate, shortDate } from "./cabinet-shell.js";
+import { longDate, shortDate } from "./cabinet-shell.js";
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
+import { artBadge } from "./course-cards.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { recordingFor } from "./linked-recording.js";
@@ -14,6 +15,7 @@ import {
   recordingRoute,
   whenSession,
 } from "./live-parts.js";
+import { moment } from "./video-time.js";
 
 // The coming session wears the same cover as a material, only with its date.
 export function posterTile(event: LiveItem, source = "") {
@@ -34,7 +36,7 @@ export function recordingTile(r: Recorded, from = "") {
   const art = r.card?.route
     ? cardArt({ ...r.card, live: true }, true)
     : fallbackCover(r.title, r.id, "live");
-  return `<article class="ne"><a class="ne-art" href="${h(recordingRoute(r.id, from))}" tabindex="-1" aria-hidden="true">${art}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Запись${seconds ? " · " + clock(seconds) : ""}${r.at ? " · " + shortDate(r.at) : ""}</span><a class="ne-title" href="${h(recordingRoute(r.id, from))}">${h(r.title)}</a></div></article>`;
+  return `<article class="ne"><a class="ne-art" href="${h(recordingRoute(r.id, from))}" tabindex="-1" aria-hidden="true">${art}${artBadge("Запись", seconds ? moment(seconds) : "")}</a><div class="ne-body"><span class="ne-kind"><span class="sr">Запись${seconds ? ", " + moment(seconds) : ""}, </span>${r.at ? shortDate(r.at) : ""}</span><a class="ne-title" href="${h(recordingRoute(r.id, from))}">${h(r.title)}</a></div></article>`;
 }
 // Recordings of the schedule, then those published without a session.
 export function recordedOf(
