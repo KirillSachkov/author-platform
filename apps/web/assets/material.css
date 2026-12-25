@@ -64,6 +64,35 @@
     font-size: 13px;
   }
 }
+/* On a phone the button takes the whole row, alone it needs no panel. */
+@media (width < 700px) {
+  .app .lpad .acts [data-copy-delivery] {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .app .lpad .acts:has([data-copy-delivery]):not(:has(.st, .sv)) {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .acts:has([data-copy-delivery]):not(:has(.st, .sv)) .acl {
+    display: none;
+  }
+}
+/* The text for an agent appears when the browser refuses to copy it. */
+.lpad .dtext {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 24px;
+  padding: 14px 16px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--sec);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
 @media (960px <= width < 1080px) {
   .lpad .acts:not(.end) .ab[data-share] .abl {
     position: absolute;

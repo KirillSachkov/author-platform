@@ -30,14 +30,16 @@ await test("imported media requires current lesson access and an unchanged block
       },
     }),
   };
+  const token = crypto.randomUUID();
   const web = await startWebFixture((req, res) => {
-    if (!allowed || req.headers.cookie !== "session=yes")
+    const forwarded = req.headers.cookie === "publication_delivery=" + token;
+    if (!allowed || (!forwarded && req.headers.cookie !== "session=yes"))
       return json(res, 403, {});
     const path = "/api/v1/lessons/" + id;
     if (req.url === path + "/recordings/" + block)
       return json(res, 200, { text });
     if (req.url !== path) return json(res, 404, {});
-    visits++;
+    if (!forwarded) visits++;
     return json(res, 200, {
       material: {
         id,
@@ -56,20 +58,11 @@ await test("imported media requires current lesson access and an unchanged block
     });
   }, environment);
   t.after(web.close);
-  Object.assign(process.env, environment);
-  const { deliveryPage } = await import("../apps/web/delivery-page.js");
-  const delivered = deliveryPage({
-    id,
-    title: "Свет",
-    blocks: [
-      {
-        id: block,
-        version: 1,
-        body: { kind: "text", style: "markdown", text },
-        alternatives: [],
-      },
-    ],
-  });
+  const delivered = await (
+    await fetch(web.url + "/lessons/" + id + "?received=1", {
+      headers: { Cookie: `publication_${id}=${token}` },
+    })
+  ).text();
   assert.match(delivered, /href="https:\/\/example.org\/lesson"/);
   assert.doesNotMatch(delivered, /<video/);
   const headers = { Cookie: "session=yes" };

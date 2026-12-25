@@ -1595,6 +1595,33 @@ test("the module choice and its lessons are one block for the keyboard and the t
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
 });
 
+for (const width of [390, 1000, 1440]) test("names in the course sidebar take two lines at most at " + width, async (t) => {
+  const { page, path, go } = await openCourse(t, { viewport: { width, height: 850 } });
+  const long = "Проектирование до кода: предметная область, границы модулей, общий язык команды и решения, которые дорого менять";
+  await page.route("**" + path(4), async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, body: (await reply.text())
+      .replaceAll("Запись дома: чистый звук и ровный свет без студии", long)
+      .replaceAll(lessonTitles[4], long) });
+  });
+  await go(path(4));
+  if (width < 960) await page.locator('[data-open-sheet="programme-sheet"]').click();
+  const block = page.locator(width < 960 ? "#programme-sheet" : ".side");
+  // How many lines a name shows, whether it is cut and whether its whole text is at hand.
+  const lines = (names) => names.evaluateAll((all) => all.filter((e) => e.offsetParent).map((e) => ({
+    lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)),
+    cut: e.scrollHeight > e.clientHeight + 1,
+    named: Boolean(e.closest("[title]")?.title),
+  })));
+  const check = (rows) => {
+    assert.ok(rows.some((row) => row.cut), JSON.stringify(rows));
+    for (const row of rows) assert.ok(row.lines <= 2 && (!row.cut || row.named), JSON.stringify(rows));
+  };
+  check(await lines(block.locator(".ltt")));
+  await block.locator("[data-chapter-toggle]").click();
+  check(await lines(block.locator(".cpcn")));
+});
+
 test("long titles, both themes, enlargement and reduced motion keep the layout", async (t) => {
   for (const flat of [false, true])
     for (const [width, height, isMobile] of [
@@ -2358,7 +2385,10 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
   assert.deepEqual([state.left, state.scrolls], [1, true]);
   assert.ok(state.height < 320);
   assert.deepEqual(await overflow(page), []);
-  if (width >= 960) assert.equal((await page.locator(".side").boundingBox()).width, 264);
+  if (width >= 960) {
+    const side = (await page.locator(".side").boundingBox()).width;
+    assert.ok(side >= 264 && side <= width / 3, "sidebar " + side);
+  }
   // A chosen part plays where it is: the page stays where the reader left it.
   const place = () => page.evaluate(() => [scrollY, document.querySelector(".view").scrollTop]);
   await list.evaluate(nav => {

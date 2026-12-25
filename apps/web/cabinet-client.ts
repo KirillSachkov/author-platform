@@ -217,9 +217,11 @@ function seat(list: HTMLElement | null, row: HTMLElement | null | undefined) {
 }
 function name(block: HTMLElement, place = "", title = "") {
   const at = block.querySelector("[data-chapter-place]");
-  const head = block.querySelector("[data-chapter-title]");
+  const head = block.querySelector<HTMLElement>("[data-chapter-title]");
   if (at) at.textContent = place;
-  if (head) head.textContent = title;
+  if (!head) return;
+  head.textContent = title;
+  head.title = title;
 }
 function pickChapter(block: HTMLElement, choosing: boolean) {
   const toggle = block.querySelector<HTMLElement>("[data-chapter-toggle]");
