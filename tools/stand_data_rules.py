@@ -184,7 +184,7 @@ KEPT = {
     "platform_migrations": {"name": KEEP},
     "stand.samples": {"title": CONTENT},
     "transfer_alias": {"slug": KEEP},
-    "transfer_roster_state": {"digest": Sql("NULL")},
+    "transfer_roster_state": {"digest": Sql("NULL"), "course": Sql("'{}'")},
     # The seed keys the digests of a private export and stays at the source.
     "transfer_state": {"seed": Sql("gen_random_uuid()"), "boundary": Sql("NULL"), "digest": Sql("NULL"),
                        "inventory": Sql("'[]'")},
