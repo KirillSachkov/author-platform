@@ -393,6 +393,13 @@ esac
         with self.assertRaisesRegex(SystemExit, "только с локальной почтой"):
             refuse(None, (None, dict(path="bank")))
 
+    def test_stand_never_takes_the_open_mail_of_the_working_site(self):
+        refuse = self.run_stand.__globals__["refuse_open_mail"]
+        refuse("POSTBOX_FROM=any@example.test\nPOSTBOX_RECIPIENT=owner@example.test\n")
+        for line in ("POSTBOX_RECIPIENT=any", "export POSTBOX_RECIPIENT='any'", "POSTBOX_RECIPIENT: any"):
+            with self.subTest(line), self.assertRaisesRegex(SystemExit, "один адрес"):
+                refuse(line + "\n")
+
     def test_public_source_settings_are_refused(self):
         self.config.chmod(0o640)
         with self.assertRaisesRegex(SystemExit, "0600"):
