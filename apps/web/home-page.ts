@@ -46,7 +46,7 @@ function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
   return [
     ...(data.files ?? []).map(
       (f) =>
-        `<a class="kc" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), fallbackCover(f.title, f.id ?? f.title, "file") + artBadge("Файл"))}</a>`,
+        `<a class="kc" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), fallbackCover(f.title, f.id ?? f.title, "file") + artBadge("Файл", "TXT"))}</a>`,
     ),
     ...own.map((c) => materialCard(c, { source })),
   ];

@@ -11,6 +11,7 @@ import {
   progressOf,
 } from "./cabinet-shell.js";
 import {
+  artBadge,
   cardBadge,
   cardDate,
   courseInProgress,
@@ -139,7 +140,7 @@ export function library(data: HomeData) {
   const files = (data.files ?? [])
     .map(
       (f) =>
-        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
+        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}${artBadge("Файл", "TXT")}</span><span class="libText"><strong>${h(f.title)}</strong></span></a></article>`,
     )
     .join("");
   return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${Object.entries(

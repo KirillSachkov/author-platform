@@ -196,12 +196,16 @@ export function materialCard(
     (fact?.files.length && kind !== "file"
       ? icon("clip", 15, { label: "Есть вложения" })
       : "");
+  const date = cardDate(card);
+  const line = date || status || progress;
   const tile = open(
     "kc",
     previewTile(
       `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
       cover + cardBadge(card),
-      `<span>${cardDate(card)}</span>${status}${progress}`,
+      line || (href && bookmark)
+        ? `<span>${date}</span>${status}${progress}`
+        : undefined,
     ),
   );
   return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
