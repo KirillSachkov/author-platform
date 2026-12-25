@@ -2,7 +2,7 @@
 // usage: node tests/interface.browser.mjs [--out DIR] (after npm run build)
 // The playwright package is taken from BROWSER_TOOLS and stays outside the product.
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
@@ -2314,18 +2314,14 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
 for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(`a recording has the timeline of the site in ${engine.name()} at ${width}`, async t => {
   const { page, go, path } = await openCourse(t, {engine, hasTouch: width === 320, lessonCards: true, rich: true, viewport: {width, height: 800}});
   page.setDefaultTimeout(3000);
-  // Twenty seconds of silence play in every browser build.
-  const sound = Buffer.alloc(44 + 160000, 128);
-  sound.write("RIFF", 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write("WAVEfmt ", 8);
-  sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
-  sound.writeUInt32LE(8000, 24); sound.writeUInt32LE(8000, 28); sound.writeUInt16LE(1, 32);
-  sound.writeUInt16LE(8, 34); sound.write("data", 36); sound.writeUInt32LE(160000, 40);
-  await page.route("**/recordings/silence.wav", route =>
-    route.fulfill({contentType: "audio/wav", headers: {"accept-ranges": "bytes"}, body: sound}));
+  // Twenty seconds without sound: a build machine has no audio device, and Firefox needs one for a track.
+  const blank = await readFile(new URL("blank-20s.webm", import.meta.url));
+  await page.route("**/recordings/blank.webm", route =>
+    route.fulfill({contentType: "video/webm", headers: {"accept-ranges": "bytes"}, body: blank}));
   await page.route("**" + path(1), async route => {
     const reply = await route.fetch();
     const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
-      `$1<video controls playsinline preload="auto" src="/recordings/silence.wav"></video></section>`);
+      `$1<video controls playsinline preload="auto" src="/recordings/blank.webm"></video></section>`);
     await route.fulfill({response: reply, body});
   });
   await go(path(1));
