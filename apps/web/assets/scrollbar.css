@@ -1,0 +1,109 @@
+/* A field of one or two lines still needs room for the bar. */
+textarea {
+  --track: 6px;
+}
+/* The bar of a rounded box stops before its corners. A browser that cannot shape
+   the bar gets the thin one. */
+:is(
+  .side,
+  .nc-tree,
+  .edlg,
+  .picker [data-choices],
+  .kc-courses ul,
+  .linked-recording nav,
+  .timecodes,
+  .reading-code pre,
+  .reading-zoom,
+  .local-states,
+  .kf-menu,
+  [role="textbox"],
+  textarea
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb, var(--bd)) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  :is(
+    .side,
+    .nc-tree,
+    .edlg,
+    .picker [data-choices],
+    .kc-courses ul,
+    .linked-recording nav,
+    .timecodes,
+    .reading-code pre,
+    .reading-zoom,
+    .local-states,
+    .kf-menu,
+    [role="textbox"],
+    textarea
+  ) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+
+    &::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    &::-webkit-scrollbar-track {
+      margin: var(--track, 14px);
+      background: none;
+    }
+    &::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 99px;
+      background: var(--thumb, var(--bd)) content-box;
+    }
+    &::-webkit-scrollbar-corner {
+      background: none;
+    }
+  }
+}
+/* Gecko squares the corners beside a bar, unless the border above and below is as
+   tall as the curve. Such a clear border keeps the box round and the bar between
+   its corners. A phone's bar takes no room and needs none of this. */
+@supports not selector(::-webkit-scrollbar) {
+  @media (pointer: fine) {
+    .app .lpad .prose :is(.linked-recording nav, .timecodes),
+    .app .kf .kf-menu[data-scrolls],
+    .kc-courses ul:has(> :nth-child(4)),
+    .reading-zoom,
+    .local-states,
+    .work .edlg,
+    :is(.app, .work) :is(textarea, [role="textbox"]).inp {
+      padding-block: 0;
+      border: 0 solid transparent;
+      border-block-width: var(--bend);
+    }
+    .app .lpad .prose :is(.linked-recording nav, .timecodes) {
+      --bend: 20px;
+    }
+    .app .kf .kf-menu[data-scrolls] {
+      --bend: 20px;
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 12px 38px #0002,
+        0 2px 6px #0001;
+    }
+    .kc-courses ul:has(> :nth-child(4)) {
+      --bend: 18px;
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 12px 38px #0002,
+        0 2px 6px #0001;
+    }
+    .reading-zoom {
+      --bend: 18px;
+    }
+    .local-states {
+      --bend: 22px;
+    }
+    .work .edlg {
+      --bend: 26px;
+    }
+    :is(.app, .work) :is(textarea, [role="textbox"]).inp {
+      --bend: 14px;
+      box-shadow: 0 0 0 1px var(--bd);
+    }
+  }
+}

@@ -171,6 +171,11 @@ function mountLibrary() {
         const flip = below < menu.scrollHeight && above > below;
         menu.style.maxHeight =
           Math.max(80, Math.min(340, flip ? above : below)) + "px";
+        menu.removeAttribute("data-scrolls");
+        menu.toggleAttribute(
+          "data-scrolls",
+          menu.scrollHeight > menu.clientHeight,
+        );
         menu.style.left =
           Math.max(
             10,
