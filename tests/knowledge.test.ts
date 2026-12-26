@@ -212,11 +212,9 @@ await test("forwarded delivery reads only its publication, with Markdown and wit
   assert.match(html, /Скопировать для агента/);
   assert.match(html, /# Рецепт\n\n## Пример/);
   assert.ok(!html.includes(token) && !html.includes("Купить"));
-  assert.match(html, /class="app[^>]*>.*<article class="lpad"/s);
-  assert.match(html, /returnTo=%2Fcourses%2Flibrary%3Ffilter%3Dreceived/);
-  assert.doesNotMatch(html, /data-bookmark|data-share|data-completed/);
+  assert.match(html, /class="app[^>]*>.*<article class="lpad alone"/s);
 });
-await test("a delivered material opens as the reader's own page once the cabinet has it, and an expired link says so", async (t) => {
+await test("a material from the bot opens alone for everyone, and an expired link leads its owner to the cabinet", async (t) => {
   const id = crypto.randomUUID(),
     target = crypto.randomUUID(),
     token = crypto.randomUUID();
@@ -248,40 +246,44 @@ await test("a delivered material opens as the reader's own page once the cabinet
       author: false,
       completed: forwarded ? null : false,
       saved: forwarded ? null : true,
-      needsTelegramLink: forwarded,
     });
   });
   t.after(web.close);
   const open = async (cookie: string) => {
     const reply = await fetch(web.url + `/lessons/${id}?received=1`, {
       headers: { cookie },
+      redirect: "manual",
     });
     return { reply, html: await reply.text() };
   };
   const link = `publication_${id}=${token}`;
-  const own = await open("session=reader; " + link);
-  assert.match(own.html, /data-bookmark[^>]*aria-pressed="true"/);
-  assert.match(own.html, /data-completed="false"/);
-  assert.match(own.html, /Скопировать для агента/);
-  assert.match(own.html, /Соседний урок/);
-  assert.doesNotMatch(own.html, /Сохрани материал в кабинете/);
-  assert.match(own.html, /# Рецепт\n\nВступление\n\nЗапись</);
-  for (const old of ["", `; publication_${id}=${crypto.randomUUID()}`])
-    assert.match(
-      (await open("session=reader" + old)).html,
-      /data-bookmark/,
-      "the cabinet keeps the material after the link expires",
-    );
+  // Neither a guest nor a signed-in reader gets a way to the rest of the site.
+  for (const cookie of [link, "session=reader; " + link]) {
+    const { reply, html } = await open(cookie);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers.get("referrer-policy"), "no-referrer");
+    assert.match(html, /Скопировать для агента/);
+    assert.match(html, /# Рецепт\n\nВступление\n\nЗапись</);
+    assert.doesNotMatch(html.replace(/<head>.*<\/head>/s, ""), /<a\b|<nav\b/);
+    assert.doesNotMatch(html, /data-bookmark|data-completed|Соседний урок/);
+  }
+  const old = `publication_${id}=${crypto.randomUUID()}`;
+  for (const cookie of ["session=reader", "session=reader; " + old]) {
+    const { reply } = await open(cookie);
+    assert.equal(reply.status, 303);
+    assert.equal(reply.headers.get("location"), "/lessons/" + id);
+  }
   owned = false;
-  const unlinked = await open("session=reader; " + link);
-  assert.match(unlinked.html, /Проверить кабинет/);
-  assert.doesNotMatch(unlinked.html, /data-bookmark|Соседний урок/);
-  assert.equal(unlinked.reply.headers.get("referrer-policy"), "no-referrer");
-  const expired = await open(`publication_${id}=${crypto.randomUUID()}`);
-  assert.equal(expired.reply.status, 403);
-  assert.match(expired.html, /Запроси материал снова в Telegram/);
-  assert.match(expired.html, /class="app/);
-  assert.equal((await open("")).reply.status, 410);
+  for (const [cookie, status] of [
+    ["session=reader; " + old, 403],
+    [old, 403],
+    ["", 410],
+  ] as const) {
+    const { reply, html } = await open(cookie);
+    assert.equal(reply.status, status);
+    assert.match(html, /Запроси материал снова в Telegram/);
+    assert.doesNotMatch(html.replace(/<head>.*<\/head>/s, ""), /<a\b|<nav\b/);
+  }
 });
 import { messageTarget } from "../packages/contracts/communications.js";
 await test("author can narrow a broadcast to recipients of a release outside the club", () => {

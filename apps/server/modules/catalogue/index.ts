@@ -640,7 +640,6 @@ async function readLesson(
     inCourse: edition.courses.length > 0,
     author: account?.role === "author",
     ...(sessionTickets() && !edition.info.open ? { deferPlayback: true } : {}),
-    needsTelegramLink: !edition.allowed,
     saved:
       account && edition.allowed
         ? (await bookmarks(account.accountId)).some(

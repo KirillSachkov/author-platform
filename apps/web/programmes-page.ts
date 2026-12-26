@@ -14,7 +14,7 @@ import {
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { courseLives, livePage, liveRoute, readLives } from "./live-page.js";
 import { recordingRoute } from "./live-parts.js";
-import { lessonPage, sessionPage } from "./material-page.js";
+import { deliveredPage, lessonPage, sessionPage } from "./material-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
 import { changedParts } from "./draft-programme.js";
 import {
@@ -48,6 +48,7 @@ import {
   personalMenu,
   knowledgeMenu,
   longDate,
+  shortDate,
   lessonPolicy,
   pagePolicy,
   plural,
@@ -112,7 +113,14 @@ function noticePage(
     scripts: ["/learning-sign-in.js"],
   });
 }
-const receivedRoute = "/courses/library?filter=received";
+// A link from the bot shows its material or this, never the rest of the site.
+const lonePage = (title: string, body: string) =>
+  cabinetPage({
+    title,
+    cabinet: null,
+    screen: "solo",
+    body: `<div class="lwrap"><article class="lpad alone"><div class="emptycard"><h1 class="bt">${h(title)}</h1>${body}</div></article></div>`,
+  });
 const retry = '<a class="btn btn-pri" href="">Повторить</a>';
 const byId = (cards: KnowledgeCard[]) => new Map(cards.map((c) => [c.id, c]));
 export async function readWorkspace(
@@ -346,7 +354,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   ) {
     res
       .writeHead(303, {
-        Location: "/account?returnTo=" + encodeURIComponent(receivedRoute),
+        Location:
+          "/account?returnTo=" +
+          encodeURIComponent("/courses/library?filter=received"),
       })
       .end();
     return;
@@ -354,10 +364,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const signIn =
     "/account?returnTo=" +
     encodeURIComponent(
-      received
-        ? receivedRoute
-        : url.pathname +
-            (url.searchParams.get("published") === "1" ? "?published=1" : ""),
+      url.pathname +
+        (url.searchParams.get("published") === "1" ? "?published=1" : ""),
     );
   const notice = (
     status: number,
@@ -507,28 +515,26 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     request("/api/v1" + (navigation ? `/courses/${id}` : url.pathname)).catch(
       () => new Response(null, { status: 503 }),
     );
-  // A link from the bot opens for anyone. A reader who has the material in the cabinet
-  // gets it there, with the bookmark and the mark, even when the link is too old.
-  let r =
+  const r =
     received && !token ? new Response(null, { status: 410 }) : await load();
-  let forwarded = Boolean(received);
-  if (received && cabinet && !cabinet.unavailable) {
-    headers.set("cookie", cookie);
-    const own = await load();
-    if (own.ok) {
-      r = own;
-      forwarded = false;
+  if (received && !r.ok) {
+    // The link is too old, but the reader may have the material in the cabinet.
+    if (cabinet && !cabinet.unavailable) {
+      headers.set("cookie", cookie);
+      if ((await load()).ok) {
+        res.writeHead(303, { Location: url.pathname }).end();
+        return;
+      }
     }
-  }
-  if (forwarded && !r.ok) {
-    if (r.status >= 500)
-      notice(r.status, "Материал временно недоступен", retry, "home");
-    else
-      notice(
-        r.status,
-        "Ссылка недоступна",
-        `<p>Запроси материал снова в Telegram по ссылке под роликом.</p><a class="btn btn-pri" href="${receivedRoute}">Мои материалы</a>`,
-        "home",
+    res
+      .writeHead(r.status)
+      .end(
+        r.status >= 500
+          ? lonePage("Материал временно недоступен", retry)
+          : lonePage(
+              "Ссылка недоступна",
+              "<p>Запроси материал снова в Telegram по ссылке под роликом.</p>",
+            ),
       );
     return;
   }
@@ -688,7 +694,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         completed: z.boolean().nullable(),
         saved: z.boolean().nullable().optional(),
         deferPlayback: z.boolean().default(false),
-        needsTelegramLink: z.boolean().optional(),
         fact: publicationFact.optional(),
         club: z.boolean().default(false),
         received: z
@@ -699,18 +704,36 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       })
       .parse(data);
     const { material, fact } = reply;
-    const readable = material.blocks.filter((b) => b.body.kind !== "reference");
-    if (forwarded) material.blocks = readable;
+    if (received) {
+      // Only the material itself: its reader has no other page of the site.
+      material.blocks = material.blocks.filter(
+        (b) => b.body.kind !== "reference",
+      );
+      if (material.blocks.some(({ body }) => body.kind === "video"))
+        res.setHeader("Content-Security-Policy", lessonPolicy);
+      res.end(
+        deliveredPage({
+          title: material.title,
+          about: fact?.publishedAt ? shortDate(fact.publishedAt) : "",
+          content: lessonContent(
+            material,
+            "/api/v1/lessons",
+            fact,
+            reply.sizes,
+            "delivery",
+          ),
+          text: deliveryText(material),
+        }),
+      );
+      return;
+    }
     if (material.blocks.some(({ body }) => body.kind === "video"))
       res.setHeader("Content-Security-Policy", lessonPolicy);
     const standalone = url.pathname.startsWith("/lessons/");
-    const source =
-      received && cabinet
-        ? { route: receivedRoute, label: "К полученным" }
-        : lessonSource(
-            url.searchParams.get("from"),
-            url.pathname.startsWith("/lessons/") ? null : (id ?? null),
-          );
+    const source = lessonSource(
+      url.searchParams.get("from"),
+      url.pathname.startsWith("/lessons/") ? null : (id ?? null),
+    );
     const fromGuide = z.uuid().safeParse(url.searchParams.get("fromGuide"));
     const guideCourse = z.uuid().safeParse(url.searchParams.get("guideCourse"));
     const guide = fromGuide.success
@@ -777,17 +800,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           reply.programme?.materials.find((m) => m.id === material.id)?.fact ??
             fact,
           reply.sizes,
-          forwarded ? "delivery" : "reader",
         ),
         signIn,
         completed: reply.completed,
         markable: !standalone || reply.inCourse,
         saved: reply.saved ?? null,
         deferPlayback: reply.deferPlayback,
-        needsTelegramLink: forwarded || (reply.needsTelegramLink ?? false),
-        delivered: received
-          ? deliveryText({ ...material, blocks: readable })
-          : undefined,
         fact,
         club: reply.club,
         received: reply.received[0],
