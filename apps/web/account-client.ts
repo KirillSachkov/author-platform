@@ -100,6 +100,8 @@ const order = [
   "contact-step",
   "contact-review",
 ];
+// A reader without the site has no menu to come back to.
+const alone = document.body.classList.contains("solo");
 function show(next: string, focus = true) {
   const steps = document.querySelector<HTMLElement>("[data-steps]");
   const pageView = document.querySelector<HTMLElement>(".view");
@@ -113,7 +115,7 @@ function show(next: string, focus = true) {
   const bar = find(next)?.dataset.view;
   for (const part of bars) part.hidden = part.dataset.bar !== bar;
   if (find("signed-in"))
-    document.body.classList.toggle("solo", next !== "signed-in");
+    document.body.classList.toggle("solo", alone || next !== "signed-in");
   if (previous !== next && pageView) {
     const back =
       next === fallbackScreen() ||
