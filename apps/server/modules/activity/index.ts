@@ -14,7 +14,8 @@ export function recordVisit(
   return appendVisit(type, objects, clubCourses);
 }
 
-/** Every way a person reaches a bot leaves a contact in the journal. */
+/** Whether this person is in the journal of the bot: by an entry, a plain start,
+    a linked cabinet or a group. An unfinished sign-in leaves no contact. */
 export function knownContact(
   query: TransactionQuery,
   bot: string,

@@ -307,15 +307,17 @@ await test("the start notice fits Telegram and is replaced only when it differs"
       method === "getMyDescription" ? { description } : true,
     );
   };
-  assert.equal(await publishNotice(telegram(startNotice.text)), 0);
-  assert.deepEqual(calls.splice(0), ["getMyDescription"]);
   const before = Math.floor(Date.now() / 1000);
   assert.ok((await publishNotice(telegram("Другой текст")))! >= before);
-  assert.deepEqual(calls, ["getMyDescription", "setMyDescription"]);
-  assert.equal(
-    await publishNotice(() => Promise.reject(new Error("offline"))),
-    undefined,
-  );
+  assert.deepEqual(calls.splice(0), ["getMyDescription", "setMyDescription"]);
+  // A restart does not know how long the text has been there.
+  assert.ok((await publishNotice(telegram(startNotice.text)))! >= before);
+  assert.equal(await publishNotice(telegram(startNotice.text), 7), 7);
+  assert.deepEqual(calls, ["getMyDescription", "getMyDescription"]);
+  assert.ok((await publishNotice(telegram("Чужая правка"), 7))! >= before);
+  const offline = () => Promise.reject(new Error("offline"));
+  assert.equal(await publishNotice(offline), undefined);
+  assert.equal(await publishNotice(offline, 7), 7);
 });
 
 await test("only an entry sent after the notice appeared carries it", async (t) => {

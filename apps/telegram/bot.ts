@@ -205,10 +205,17 @@ async function run(file: string) {
     }
   }
   sendPending().catch(() => console.error("Funnel delivery stopped"));
-  let noticeSince: number | undefined;
+  let noticeSince = await publishNotice(call);
+  // An edit in BotFather is put back within the hour.
+  async function keepNotice() {
+    for (;;) {
+      await delay(noticeSince === undefined ? 300_000 : 3_600_000);
+      noticeSince = await publishNotice(call, noticeSince);
+    }
+  }
+  keepNotice().catch(() => console.error("Telegram start notice stopped"));
   for (;;) {
     try {
-      noticeSince ??= await publishNotice(call);
       const updates = z.array(incoming).parse(
         await call(
           "getUpdates",

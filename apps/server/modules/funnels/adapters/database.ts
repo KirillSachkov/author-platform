@@ -189,10 +189,11 @@ async function enqueueStep(
 }
 
 async function registerContact(db: Db, bot: string, id: string) {
-  await db.query(
+  const { rowCount } = await db.query(
     "INSERT INTO funnels.contact(bot,id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
     [bot, id],
   );
+  return !!rowCount;
 }
 
 async function subscribe(db: Db, bot: string, id: string) {
@@ -504,11 +505,14 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         : undefined;
     // Telegram shows the notice only in an empty chat, so it counts as consent
     // for a person this bot has never met.
+    const known = await knownContact(
+      (q, p) => db.query(q, p),
+      bot,
+      event.telegramId,
+    );
+    const fresh = await registerContact(db, bot, event.telegramId);
     const consents =
-      event.action === "entry" &&
-      !!event.notice &&
-      !(await knownContact((q, p) => db.query(q, p), bot, event.telegramId));
-    await registerContact(db, bot, event.telegramId);
+      event.action === "entry" && !!event.notice && fresh && !known;
     const preference =
       event.action === "subscribe" || event.action === "unsubscribe";
     const last = preference
