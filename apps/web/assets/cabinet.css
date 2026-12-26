@@ -259,6 +259,12 @@ summary::-webkit-details-marker {
   flex-direction: column;
   gap: 8px;
 }
+.entry-steps .fine {
+  text-align: center;
+}
+.entry-steps .fine a {
+  text-decoration: underline;
+}
 .expired .fine a {
   color: var(--acct);
 }
