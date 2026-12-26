@@ -1955,6 +1955,29 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 
+await test("automatic poster leaves a long title clear of Play on a phone", async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Инструменты рисования в мастерской",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Запись"},alternatives:[]}
+        ]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:680}});
+  await page.goto(web.url+path);
+  await page.evaluate(()=>document.fonts.ready);
+  const play = await page.getByRole("button",{name:"Воспроизвести"}).boundingBox();
+  const lines = await page.locator("[data-video-cover] svg text").all();
+  assert.equal(lines.length,2);
+  for (const line of lines) {
+    const box = await line.boundingBox();
+    assert.ok(box.width > 0 && box.x + box.width < play.x);
+  }
+});
+
 for (const defer of [true, false]) await test("times in the text lead into the protected recording, deferred=" + defer, async t => {
   const path = "/lessons/" + id(64);
   const video = n => ({id:id(n),version:1,body:{kind:"video",text:"Запись "+n},alternatives:[]});
@@ -1985,11 +2008,6 @@ for (const defer of [true, false]) await test("times in the text lead into the p
     return r.fulfill({json:{recording:id(20+n),embed:"https://kinescope.io/embed/"+n,annotations:{chapters:[{position:n === 2 ? 120 : 0,title:"Глава"}],tracks:[]}}});
   });
   await page.goto(web.url + path);
-  const fallback = page.locator("#video-"+id(1)+" [data-video-cover]");
-  assert.ok(await fallback.locator(":scope > svg").isVisible());
-  // Leave the left half for the title, even on a narrow phone.
-  const box = await fallback.boundingBox();
-  assert.ok((await fallback.locator("button").boundingBox()).x >= box.x + box.width/2);
   assert.equal(await page.locator("[id=видеозапись]").count(), 1);
   assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
   // The first press comes before the player is there.
