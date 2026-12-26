@@ -29,6 +29,7 @@ import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  hasSite,
   profileMenu,
   longDate,
 } from "./cabinet-shell.js";
@@ -292,7 +293,11 @@ export async function clubPage(cookie: string) {
     section: "home",
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
-    bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
+    bars: !cabinet
+      ? backBar("Главная", "/")
+      : hasSite(cabinet)
+        ? backBar("Кабинет", "/account")
+        : backBar("Твои материалы", "/"),
     body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${payments(orders)}${data?.lifetime ? "" : sales}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });

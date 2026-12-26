@@ -57,6 +57,7 @@ const entries = {
   "video-client": "video-client",
   materials: "materials-client",
   delivery: "delivery-client",
+  reader: "reader-client",
   knowledge: "knowledge-client",
   learning: "learning-client",
   "learning-sign-in": "learning-sign-in",

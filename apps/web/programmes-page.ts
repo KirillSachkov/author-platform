@@ -14,7 +14,7 @@ import {
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { courseLives, livePage, liveRoute, readLives } from "./live-page.js";
 import { recordingRoute } from "./live-parts.js";
-import { deliveredPage, lessonPage, sessionPage } from "./material-page.js";
+import { alonePage, lessonPage, sessionPage } from "./material-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
 import { changedParts } from "./draft-programme.js";
 import {
@@ -44,7 +44,9 @@ import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  hasSite,
   hero,
+  outsideSite,
   personalMenu,
   knowledgeMenu,
   longDate,
@@ -103,8 +105,9 @@ function noticePage(
     ...(cabinet && section === "home"
       ? { menu: personalMenu("overview") }
       : {}),
-    bars:
-      section === "knowledge"
+    bars: !hasSite(cabinet)
+      ? backBar(cabinet ? "Твои материалы" : "Главная", "/")
+      : section === "knowledge"
         ? backBar("Знания", "/courses/library")
         : section === "courses"
           ? backBar("Курсы", "/courses")
@@ -347,6 +350,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
+  const elsewhere = outsideSite(cabinet, url.pathname);
+  if (elsewhere) {
+    res.writeHead(303, { Location: elsewhere }).end();
+    return;
+  }
   if (
     !cabinet &&
     url.pathname === "/courses/library" &&
@@ -571,7 +579,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           ? "Войди, чтобы открыть материалы"
           : "Войди, чтобы открыть курс"
         : r.status === 403
-          ? "Нужен доступ к курсу"
+          ? hasSite(cabinet)
+            ? "Нужен доступ к курсу"
+            : "Материал открыт по подписке"
           : r.status === 404
             ? "Публикация не найдена"
             : library
@@ -581,7 +591,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         ? `<a class="btn btn-pri" data-learning-sign-in href="${signIn}">Войти</a>`
         : r.status >= 500
           ? '<a class="btn btn-pri" href="">Повторить</a>'
-          : "",
+          : r.status === 403 && !hasSite(cabinet)
+            ? '<a class="btn btn-pri" href="/club">О подписке</a>'
+            : "",
       library ? "knowledge" : "courses",
     );
     return;
@@ -704,7 +716,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       })
       .parse(data);
     const { material, fact } = reply;
-    if (received) {
+    if (received || !hasSite(cabinet)) {
       // Only the material itself: its reader has no other page of the site.
       material.blocks = material.blocks.filter(
         (b) => b.body.kind !== "reference",
@@ -712,7 +724,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       if (material.blocks.some(({ body }) => body.kind === "video"))
         res.setHeader("Content-Security-Policy", lessonPolicy);
       res.end(
-        deliveredPage({
+        alonePage({
           title: material.title,
           about: fact?.publishedAt ? shortDate(fact.publishedAt) : "",
           content: lessonContent(
@@ -723,6 +735,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             "delivery",
           ),
           text: deliveryText(material),
+          delivered: Boolean(received),
+          own: !received && Boolean(cabinet),
           deferPlayback: reply.deferPlayback,
         }),
       );

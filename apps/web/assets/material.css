@@ -70,12 +70,14 @@
   justify-content: space-between;
   padding-left: 16px;
 }
-.lpad.alone .wordmark {
+.lpad.alone .wordmark,
+.reader-top .wordmark {
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.04em;
 }
-.lpad.alone .wordmark span {
+.lpad.alone .wordmark span,
+.reader-top .wordmark span {
   color: var(--acct);
 }
 /* The text for an agent appears when the browser refuses to copy it. */
@@ -735,4 +737,24 @@ html[data-scheme="dark"] .app .lpad .acts.end {
   .app .lpad .await-do .btn {
     width: 100%;
   }
+}
+/* The page of a reader without the site has the frame of a material that stands alone. */
+.reader-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-bottom: 20px;
+}
+.app .reader-home > :is(.kc-grid, .lapse, .rows, .errcard, .pstrip) {
+  margin-top: 20px;
+}
+.app .reader-home > .kc-grid {
+  align-items: start;
+}
+.app .reader-home > .lapse b {
+  font-weight: 600;
+}
+.app .reader-home > .fine {
+  margin-top: 24px;
 }

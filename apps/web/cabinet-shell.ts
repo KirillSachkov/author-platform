@@ -89,6 +89,18 @@ export const homeRole = (cabinet: Cabinet | null) =>
 export const isPublic = (cabinet: Cabinet | null) =>
   !cabinet ||
   (!cabinet.author && !isMember(cabinet) && !cabinet.courses.length);
+// The site belongs to subscribers and owners of courses. Everyone else reads single
+// pages without its navigation. Rights that could not be read do not take it away.
+export const hasSite = (cabinet: Reader | null) =>
+  Boolean(cabinet?.unavailable) || !isPublic(cabinet);
+// The sections of the site. A lesson keeps its own address and its own answer.
+const siteSection =
+  /^\/(?:account|courses(?:\/.*)?|club\/(?:navigation|collections\/.*))$/;
+// Where a signed-in reader without the site goes from its address.
+export function outsideSite(cabinet: Reader | null, path: string) {
+  if (!cabinet || hasSite(cabinet) || !siteSection.test(path)) return;
+  return /^\/courses\/[^/]+(\/lessons\/[^/]+)$/.exec(path)?.[1] ?? "/";
+}
 const timeZone = "Europe/Moscow";
 const calendarYear = new Intl.DateTimeFormat("ru", {
   timeZone,
@@ -136,6 +148,8 @@ function avatar(cabinet: Cabinet, cls: string, tag = "span", attributes = "") {
   const member = isMember(cabinet);
   return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h(cabinet.email?.charAt(0).toUpperCase() ?? "У")}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
 }
+export const wordmark =
+  '<span class="wordmark">sachkov<span>.dev</span></span>';
 export const profileAvatar = (cabinet: Cabinet) => avatar(cabinet, "pava");
 
 // The course to come back to stays at hand outside Home.
@@ -242,7 +256,7 @@ export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
   const signedIn = cabinet && !cabinet.unavailable;
-  const solo = screen === "solo";
+  const solo = screen === "solo" || !hasSite(cabinet);
   const publicPage = isPublic(cabinet);
   const panel =
     page.panelCourse && !publicPage

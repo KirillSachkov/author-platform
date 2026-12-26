@@ -11,6 +11,7 @@ import { accountPage } from "./account-page.js";
 import { openedNews, readNews } from "./announcements-page.js";
 import {
   canPreviewClub,
+  hasSite,
   homeRole,
   isMember,
   pagePolicy,
@@ -20,6 +21,7 @@ import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
 import { readLives } from "./live-page.js";
+import { readerPage } from "./reader-page.js";
 
 async function api(path: string, cookie: string): Promise<unknown> {
   const reply = await fetch(new URL("/api/v1/" + path, process.env.API_URL), {
@@ -49,6 +51,32 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   }
   // One unavailable part never hides the rest of the page.
   const part = <T>(value: Promise<T>) => value.catch(() => null);
+  if (!hasSite(cabinet)) {
+    const [cards, files, community, orders] = await Promise.all([
+      part(
+        api("courses/knowledge?filter=received", cookie).then(
+          (v) => knowledgeView.parse(v).cards,
+        ),
+      ),
+      part(
+        api("courses/library", cookie).then(
+          (v) => libraryReply.parse(v).botFiles,
+        ),
+      ),
+      part(api("community/mine", cookie).then((v) => communityView.parse(v))),
+      part(readOrders(cookie)),
+    ]);
+    res.end(
+      readerPage({
+        cabinet,
+        cards,
+        files,
+        community,
+        payment: paymentStrip(orders),
+      }),
+    );
+    return;
+  }
   if (tab === "courses") {
     res.end(personalHomePage(cabinet, tab));
     return;

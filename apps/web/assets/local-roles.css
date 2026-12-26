@@ -151,3 +151,9 @@
 [data-role-path][aria-busy] button {
   cursor: wait;
 }
+/* The role button of the stand must not cover the way out. */
+@media (width < 1200px) {
+  .app.solo:has(> .local-roles) .reader-top {
+    padding-right: 84px;
+  }
+}

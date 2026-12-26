@@ -29,6 +29,7 @@ import {
   backBar,
   readCabinet,
   cabinetPage,
+  hasSite,
   isMember,
   pagePolicy,
   progressOf,
@@ -151,7 +152,10 @@ function listPage(
     cabinet,
     section: "home",
     profile,
-    bars: backBar(profile ? "Кабинет" : "Главная", profile ? "/account" : "/"),
+    bars:
+      profile && hasSite(cabinet)
+        ? backBar("Кабинет", "/account")
+        : backBar("Главная", "/"),
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${body}</div>`,
   });
 }
@@ -675,7 +679,9 @@ function ordersPage(orders: OrderView[], cabinet: Cabinet | null) {
     cabinet,
     section: "home",
     profile: true,
-    bars: backBar("Кабинет", "/account"),
+    bars: hasSite(cabinet)
+      ? backBar("Кабинет", "/account")
+      : backBar("Главная", "/"),
     body: `<div class="page cpage narrow clubp"><h1 class="h1">Мои покупки</h1>${orders.length ? `<div class="rows" style="margin-top: 18px">${orders.map(paymentRow).join("")}</div>` : '<p class="empty">Пока пусто</p>'}<a class="link" href="/offers">Предложения${icon("arrowsmall", 16)}</a></div>`,
   });
 }

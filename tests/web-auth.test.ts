@@ -553,7 +553,7 @@ await test("root offers both sign-in methods to a guest and opens Home for an ac
   assert.match(form, /Получить код/);
   assert.match(form, /Войти через Telegram/);
   const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
-  assert.match(await home.text(), /data-home="dashboard"/);
+  assert.match(await home.text(), /data-reader-home/);
 });
 
 await test("a restricted lesson keeps its return address on the sign-in link", async (t) => {
@@ -585,7 +585,10 @@ await test("Home and account expose personal tabs, all received files and profil
           email: "reader@example.test",
         });
       case "/api/v1/courses/cabinet":
-        return json(res, 200, cabinet);
+        return json(res, 200, {
+          ...cabinet,
+          club: { ...cabinet.club, lifetime: true },
+        });
       case "/api/v1/commerce/orders":
         return json(res, 200, []);
       case "/api/v1/courses/knowledge?filter=mine":
@@ -712,10 +715,6 @@ await test("the profile keeps the way to a limited subscription and shows none f
     [
       { expires: date, previous: null },
       /class="row" href="\/club">.*?Подписка<.*?>До 10 марта 2099/,
-    ],
-    [
-      { expires: null, previous: "2025-03-10T10:00:00.000Z" },
-      /class="row" href="\/club">.*?Подписка<.*?>Закончилась 10 марта 2025/,
     ],
     [{ lifetime: true, expires: null, previous: null }, null],
   ] as const) {
@@ -877,7 +876,7 @@ await test("new club members can open precisely their own programmes from an oth
   assert.deepEqual(await links("other", "/"), []);
 });
 
-await test("home shares one dashboard across course, author, member and empty accounts", async (t) => {
+await test("home shares one dashboard across course, author and member accounts", async (t) => {
   const materials = ["Введение", "Микрофон", "Дубль"].map((title, i) => ({
     id: "00000168-0000-4000-8000-00000000001" + i,
     title,
@@ -916,35 +915,32 @@ await test("home shares one dashboard across course, author, member and empty ac
             ...cabinet,
             author: session === "session=author",
             club: { ...cabinet.club, lifetime: member || undefined },
-            courses:
-              session === "session=empty"
-                ? []
-                : member
-                  ? [
-                      course,
-                      {
-                        ...course,
-                        progress: {
-                          ...progress,
-                          visitedAt: "2026-02-01T00:00:00Z",
-                          completedAt: "2026-01-31T00:00:00Z",
-                          resume: {
-                            ...current,
-                            title: "Новый урок",
-                            route: `/courses/00000168-0000-4000-8000-000000000002/lessons/${current.id}`,
-                          },
-                        },
-                        id: "00000168-0000-4000-8000-000000000002",
-                        title: "Свет",
+            courses: member
+              ? [
+                  course,
+                  {
+                    ...course,
+                    progress: {
+                      ...progress,
+                      visitedAt: "2026-02-01T00:00:00Z",
+                      completedAt: "2026-01-31T00:00:00Z",
+                      resume: {
+                        ...current,
+                        title: "Новый урок",
+                        route: `/courses/00000168-0000-4000-8000-000000000002/lessons/${current.id}`,
                       },
-                      ...Array.from({ length: 5 }, (_, i) => ({
-                        ...course,
-                        id: "00000168-0000-4000-8000-00000000000" + (i + 3),
-                        title: "Камера " + i,
-                        progress: undefined,
-                      })),
-                    ]
-                  : [course],
+                    },
+                    id: "00000168-0000-4000-8000-000000000002",
+                    title: "Свет",
+                  },
+                  ...Array.from({ length: 5 }, (_, i) => ({
+                    ...course,
+                    id: "00000168-0000-4000-8000-00000000000" + (i + 3),
+                    title: "Камера " + i,
+                    progress: undefined,
+                  })),
+                ]
+              : [course],
           });
         case "/api/v1/courses/" + courseId:
           return json(res, 200, {
@@ -1026,7 +1022,7 @@ await test("home shares one dashboard across course, author, member and empty ac
     { STAND_ROLE_KEY: "" },
   );
   t.after(web.close);
-  for (const account of ["reader", "author", "member", "empty"]) {
+  for (const account of ["reader", "author", "member"]) {
     const body = await (
       await fetch(web.url, { headers: { cookie: "session=" + account } })
     ).text();
@@ -1076,23 +1072,18 @@ await test("home shares one dashboard across course, author, member and empty ac
       assert.match(dashboard, /clubPanel.*clubSteps.*Подписка/s);
     } else if (account !== "author")
       assert.doesNotMatch(dashboard, /data-pick|clubPanel|navtiles/);
-    if (account === "empty") {
-      assert.doesNotMatch(dashboard, /i-study|hp-stack/);
-      assert.match(dashboard, /Здесь появятся твои курсы/);
-    } else {
-      if (account === "member")
-        assert.match(
-          dashboard,
-          /i-study.*Новый урок.*href="\/courses\/00000168-0000-4000-8000-000000000002\/lessons\//s,
-        );
-      else assert.ok(dashboard.includes(progress.resume.route));
-      if (account !== "member")
-        assert.doesNotMatch(dashboard, /data-block="next"/);
-      assert.match(dashboard, /i-study.*Звук в студии/s);
-      assert.ok(
-        dashboard.includes('href="/courses/' + course.id + '?published=1"'),
+    if (account === "member")
+      assert.match(
+        dashboard,
+        /i-study.*Новый урок.*href="\/courses\/00000168-0000-4000-8000-000000000002\/lessons\//s,
       );
-    }
+    else assert.ok(dashboard.includes(progress.resume.route));
+    if (account !== "member")
+      assert.doesNotMatch(dashboard, /data-block="next"/);
+    assert.match(dashboard, /i-study.*Звук в студии/s);
+    assert.ok(
+      dashboard.includes('href="/courses/' + course.id + '?published=1"'),
+    );
   }
 });
 

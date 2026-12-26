@@ -13,6 +13,7 @@ import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  outsideSite,
   longDate,
   pagePolicy,
   profileAvatar,
@@ -462,6 +463,11 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
       readPreference(cookie ?? "", p.route).catch(() => null),
     ),
   ]);
+  const elsewhere = outsideSite(cabinet, url.pathname);
+  if (elsewhere) {
+    res.writeHead(303, { Location: elsewhere }).end();
+    return;
+  }
   res.end(
     profilePage(
       {

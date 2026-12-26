@@ -27,7 +27,7 @@ import { startWebFixture, json } from "./web-auth.fixture.js";
 const cabinet = {
   email: "reader@example.test",
   author: false,
-  club: { expires: null, previous: null },
+  club: { lifetime: true, expires: null, previous: null },
   mine: 0,
   lives: false,
   navigator: false,

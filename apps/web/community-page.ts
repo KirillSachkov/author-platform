@@ -9,6 +9,7 @@ import {
   canPreviewClub,
   cabinetPage,
   knowledgeMenu,
+  outsideSite,
   personalMenu,
   pagePolicy,
   readCabinet,
@@ -53,6 +54,11 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
       .end(
         messagePage("Клуб", "Войди, чтобы открыть раздел клуба", null, path),
       );
+    return;
+  }
+  const elsewhere = outsideSite(cabinet, path);
+  if (elsewhere) {
+    res.writeHead(303, { Location: elsewhere }).end();
     return;
   }
   const guides = await readGuides(cookie);

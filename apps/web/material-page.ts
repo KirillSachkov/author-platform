@@ -9,6 +9,7 @@ import type {
 import type { LiveItem } from "../../packages/contracts/live.js";
 import {
   cabinetPage,
+  wordmark,
   type CabinetPage,
   knowledgeMenu,
   longDate,
@@ -78,20 +79,27 @@ function topBar(back: Paper["back"], place = "") {
   return `<div class="lbar"><a class="lbk" data-back data-return href="${h(back.route)}" title="${label}"${place ? ` aria-label="Назад: ${label}"` : ""}>${icon("arrow", 18)}${place ? "" : `<span>${label}</span>`}</a>${place ? `<button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button>` : ""}</div>`;
 }
 
-// A material from the bot stands alone: whoever opens the link reads it without the site.
-export function deliveredPage(view: {
+// A material stands alone for everyone without the site: a link from the bot opens it for
+// whoever has the link, a reader's own page leads to it and takes back.
+export function alonePage(view: {
   title: string;
   about: string;
   content: string;
   text: string;
   deferPlayback: boolean;
+  // The link of the bot reports that its material was shown.
+  delivered?: boolean;
+  own?: boolean;
 }) {
+  const place = view.own
+    ? `<a class="ab" href="/">${icon("arrow", 18)}<span>Назад</span></a>`
+    : wordmark;
   return cabinetPage({
     title: view.title,
     cabinet: null,
     screen: "solo",
     bars: reading,
-    body: `<div class="lwrap"><article class="lpad alone"${view.deferPlayback ? " data-defer-playback" : ""}><div class="acts"><span class="wordmark">sachkov<span>.dev</span></span><button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
+    body: `<div class="lwrap"><article class="lpad alone"${view.delivered ? " data-delivered" : ""}${view.own ? " data-visit" : ""}${view.deferPlayback ? " data-defer-playback" : ""}><div class="acts">${place}<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
     scripts: ["/learning.js", "/delivery.js"],
   });
 }
