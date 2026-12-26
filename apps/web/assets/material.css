@@ -64,21 +64,19 @@
     font-size: 13px;
   }
 }
-/* On a phone the button takes the whole row, alone it needs no panel. */
-@media (width < 700px) {
-  .app .lpad .acts [data-copy-delivery] {
-    flex: 1 1 100%;
-    justify-content: center;
-    min-height: 44px;
-  }
-  .app .lpad .acts:has([data-copy-delivery]):not(:has(.st, .sv)) {
-    padding: 0;
-    background: none;
-    box-shadow: none;
-  }
-  .acts:has([data-copy-delivery]):not(:has(.st, .sv)) .acl {
-    display: none;
-  }
+/* A material from the bot has the name of the site instead of its navigation. */
+.app .lpad.alone .acts {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-left: 16px;
+}
+.lpad.alone .wordmark {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.lpad.alone .wordmark span {
+  color: var(--acct);
 }
 /* The text for an agent appears when the browser refuses to copy it. */
 .lpad .dtext {

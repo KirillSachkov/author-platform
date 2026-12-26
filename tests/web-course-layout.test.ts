@@ -33,7 +33,6 @@ async function pages(
     entries?: LearnerProgramme["entries"];
     withCover?: boolean;
     guest?: boolean;
-    botDelivery?: boolean;
     recorded?: boolean;
     at?: string;
     parts?: number[];
@@ -194,7 +193,6 @@ async function pages(
             : [],
         },
         author: false,
-        needsTelegramLink: Boolean(options.botDelivery),
         completed: options.guest ? null : n === 2,
         saved: options.guest ? null : n === 4,
       });
@@ -624,20 +622,6 @@ await test("a guest of an open lesson has neither marks nor bookmarks", async (t
   for (const panel of [top, end])
     assert.doesNotMatch(panel, /data-bookmark|data-completed/);
   assert.match(html, /data-learning-sign-in/);
-});
-
-await test("a guest can return to a material delivered by the bot without an email", async (t) => {
-  const open = await pages(t, { guest: true, botDelivery: true });
-  const route = "/lessons/" + id(201);
-  const html = await open(route);
-  assert.doesNotMatch(html, /Подтверди почту/);
-  assert.ok(
-    html.includes(
-      'data-learning-sign-in href="/account?returnTo=' +
-        encodeURIComponent(route) +
-        '"',
-    ),
-  );
 });
 
 await test("guest club links preserve the destination after sign-in", async (t) => {

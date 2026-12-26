@@ -49,7 +49,6 @@ export interface LessonView {
   completed: boolean | null;
   saved: boolean | null;
   deferPlayback?: boolean;
-  needsTelegramLink?: boolean;
   fact?: PublicationFact | undefined;
   club?: boolean;
   received?: { at: string; personal: boolean } | undefined;
@@ -61,19 +60,9 @@ export interface LessonView {
   courses?: { id: string; title: string }[];
   live?: boolean;
   discuss?: string;
-  // The text for an agent, when the reader opened a link from the bot.
-  delivered?: string | undefined;
-}
-function telegramCard(view: LessonView) {
-  if (!view.needsTelegramLink) return "";
-  const action = view.cabinet
-    ? '<a class="btn btn-pri" href="/account">Проверить кабинет</a>'
-    : `<a class="btn btn-pri" data-learning-sign-in href="${h(view.signIn)}">Войти через Telegram</a>`;
-  return `<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Сохрани материал в кабинете</div><div class="bx">Используй тот Telegram, в который бот прислал материал.</div></div>${action}</div>`;
 }
 function signInCard(view: LessonView) {
-  if (view.completed !== null || view.needsTelegramLink || view.preview)
-    return telegramCard(view);
+  if (view.completed !== null || view.preview) return "";
   return `<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Прогресс сохранится после входа</div></div><a class="btn btn-pri" data-learning-sign-in href="${h(view.signIn)}">Войти</a></div>`;
 }
 
@@ -87,6 +76,24 @@ const visits = (view: LessonView) =>
 function topBar(back: Paper["back"], place = "") {
   const label = h(back.label);
   return `<div class="lbar"><a class="lbk" data-back data-return href="${h(back.route)}" title="${label}"${place ? ` aria-label="Назад: ${label}"` : ""}>${icon("arrow", 18)}${place ? "" : `<span>${label}</span>`}</a>${place ? `<button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button>` : ""}</div>`;
+}
+
+// A material from the bot stands alone: whoever opens the link reads it without the site.
+export function deliveredPage(view: {
+  title: string;
+  about: string;
+  content: string;
+  text: string;
+  deferPlayback: boolean;
+}) {
+  return cabinetPage({
+    title: view.title,
+    cabinet: null,
+    screen: "solo",
+    bars: reading,
+    body: `<div class="lwrap"><article class="lpad alone"${view.deferPlayback ? " data-defer-playback" : ""}><div class="acts"><span class="wordmark">sachkov<span>.dev</span></span><button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
+    scripts: ["/learning.js", "/delivery.js"],
+  });
 }
 
 interface Belongs {
@@ -115,6 +122,8 @@ function belongs(courses: Belongs[]) {
     return `<a class="mc" href="${h(first.route)}" title="Открыть в курсе">${art(first)}<b>${h(first.title)}</b>${icon("chevron", 15)}</a>`;
   return `<details class="mc-many"><summary class="mc"><span class="mc-pile">${courses.slice(0, 3).map(art).join("")}</span><b>В ${courses.length} курсах</b>${icon("down", 15)}</summary><nav aria-label="Курсы с этим материалом">${courses.map((c) => `<a href="${h(c.route)}">${art(c)}<b>${h(c.title)}</b>${icon("chevron", 15)}</a>`).join("")}</nav></details>`;
 }
+const heading = (title: string, line: string) =>
+  `<header class="mhd"><h1 class="h1${title.length > 50 ? " long" : ""}">${h(title)}</h1>${line ? `<div class="mline">${line}</div>` : ""}</header>`;
 // The way back, the actions, the title and one quiet line about the material.
 function paper(p: Paper) {
   const about = p.about
@@ -123,7 +132,7 @@ function paper(p: Paper) {
     .join("");
   const line =
     (about ? `<p class="mabout">${about}</p>` : "") + belongs(p.courses ?? []);
-  return `<div class="lwrap"><article class="lpad"${p.attributes ?? ""}><nav class="acts" aria-label="Действия с материалом"><div class="acl"><a class="ab ico bk" data-back data-return href="${h(p.back.route)}" title="${h(p.back.label)}">${icon("arrow", 18)}<span class="abl">Назад</span></a>${p.tools ?? ""}</div>${p.forward ?? ""}</nav><header class="mhd"><h1 class="h1${p.title.length > 50 ? " long" : ""}">${h(p.title)}</h1>${line ? `<div class="mline">${line}</div>` : ""}</header>${p.content}${p.end ?? ""}</article></div>`;
+  return `<div class="lwrap"><article class="lpad"${p.attributes ?? ""}><nav class="acts" aria-label="Действия с материалом"><div class="acl"><a class="ab ico bk" data-back data-return href="${h(p.back.route)}" title="${h(p.back.label)}">${icon("arrow", 18)}<span class="abl">Назад</span></a>${p.tools ?? ""}</div>${p.forward ?? ""}</nav>${heading(p.title, line)}${p.content}${p.end ?? ""}</article></div>`;
 }
 const coverOf = (cabinet: Cabinet | null, id: string) =>
   cabinet?.courses.find((c) => c.id === id)?.cover ?? "first";
@@ -145,11 +154,9 @@ function tools(view: LessonView) {
     view.saved === null
       ? ""
       : `<button type="button" class="ab ico sv${view.saved ? " on" : ""}" data-bookmark="${id}" aria-pressed="${view.saved}">${icon("mark", 18)}<span class="abl" data-label>${view.saved ? "Сохранено" : "Сохранить"}</span></button>`;
-  // The address of a delivered material opens only for its reader.
-  const share =
-    preview || view.delivered !== undefined
-      ? ""
-      : `<button type="button" class="ab ico" data-share="/lessons/${id}">${linkIcon}<span class="abl" data-label>Поделиться</span></button>`;
+  const share = preview
+    ? ""
+    : `<button type="button" class="ab ico" data-share="/lessons/${id}">${linkIcon}<span class="abl" data-label>Поделиться</span></button>`;
   return save + studied(view) + share;
 }
 function studied(view: LessonView) {
@@ -168,12 +175,7 @@ const scripts = (view: LessonView) => [
   view.preview ? "/video-client.js" : "/learning.js",
   "/knowledge.js",
   "/learning-sign-in.js",
-  ...(view.delivered === undefined ? [] : ["/delivery.js"]),
 ];
-const deliveredText = (view: LessonView) =>
-  view.delivered === undefined
-    ? ""
-    : `<textarea class="inp dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.delivered)}</textarea>`;
 const prose = (view: LessonView) => `<div class="prose">${view.content}</div>`;
 
 function materialPage(view: LessonView) {
@@ -217,11 +219,6 @@ function materialPage(view: LessonView) {
         title: view.title,
         back,
         tools: tools(view),
-        ...(view.delivered === undefined
-          ? {}
-          : {
-              forward: `<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button>`,
-            }),
         about: aboutMaterial(view),
         // Inside a course the sidebar already names it.
         courses:
@@ -235,7 +232,7 @@ function materialPage(view: LessonView) {
                 ),
                 cover: coverOf(cabinet, c.id),
               })),
-        content: deliveredText(view) + prose(view),
+        content: prose(view),
         end: ending(view, "Конец материала", view.title) + signInCard(view),
         attributes: visits(view),
       }),
