@@ -86,6 +86,7 @@ function videoBlock(
   id: string,
   title: string,
   named: boolean,
+  poster: string,
   fact?: PublicationFact,
 ) {
   const position = fact?.position ?? 0;
@@ -93,10 +94,8 @@ function videoBlock(
   const percent = total
     ? Math.min(100, Math.round((100 * position) / total))
     : 0;
-  const tag = position
-    ? `<span class="mono vtag">Остановился на ${clock(position)}</span>`
-    : `<span class="mono" style="color: oklch(0.85 0.01 115)">Видео${total ? " · " + clock(total) : ""}</span>`;
-  return `<section class="video-block" id="video-${id}" data-recording-player data-block="${id}" aria-label="${title}">${named ? '<span id="видеозапись"></span>' : ""}<div class="video"><div data-player></div><div data-video-cover>${tag}<button type="button" class="vplay" aria-label="Воспроизвести">${icon("play", 24)}</button><div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: ${percent}%"></span></span><div class="mono vtime"><span>${clock(position)}</span><span>${total ? clock(total) : ""}</span></div></div></div></div><div class="verr" data-video-error role="alert" hidden>${icon("alert", 28)}<div class="bt">Видео не загрузилось</div><button type="button" class="btn btn-acc">Повторить</button></div><p class="sr" data-player-status role="status"></p></section>`;
+  const elapsed = position ? `Остановился на ${clock(position)}` : clock(0);
+  return `<section class="video-block" id="video-${id}" data-recording-player data-block="${id}" aria-label="${title}">${named ? '<span id="видеозапись"></span>' : ""}<div class="video"><div data-player></div><div data-video-cover>${poster}<button type="button" class="vplay" aria-label="Воспроизвести">${icon("play", 34)}</button><div class="vfoot"><div class="mono vtime"><span>${elapsed}</span><span>${total ? clock(total) : ""}</span></div><span class="vbar"><span style="width: ${percent}%"></span></span></div></div></div><div class="verr" data-video-error role="alert" hidden>${icon("alert", 28)}<div class="bt">Видео не загрузилось</div><button type="button" class="btn btn-acc">Повторить</button></div><p class="sr" data-player-status role="status"></p></section>`;
 }
 function lessonImage(
   body: Extract<BlockBody, { kind: "image" }>,
@@ -136,6 +135,13 @@ export function lessonContent(
     ),
   );
   const firstVideo = material.blocks.find((b) => b.body.kind === "video")?.id;
+  const cover = material.blocks.find(
+    ({ body }) => body.kind === "image" && body.cover,
+  )?.body;
+  const image = cover?.kind === "image" ? cover.assetId : fact?.image;
+  const poster = image
+    ? `<img alt="" fetchpriority="high" ${imageSizes(`${assetBase}/${material.id}/assets/${image}`, "(max-width: 800px) 100vw, 800px")}>`
+    : "";
   const out: string[] = [];
   let files: string[] = [];
   const single =
@@ -156,7 +162,7 @@ export function lessonContent(
         out.push(
           preview
             ? `<div class="video-block" aria-label="${h(body.text)}"><span class="sr">${h(body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover><span class="mono" style="color: oklch(0.85 0.01 115)">Видео</span><button type="button" class="vplay" data-draft-player="${id}" data-lesson="${material.id}" aria-label="Открыть видеозапись">${icon("play", 24)}</button><div class="vfoot"></div></div></div></div>`
-            : videoBlock(id, text, id === firstVideo, fact),
+            : videoBlock(id, text, id === firstVideo, poster, fact),
         );
         break;
       case "file": {

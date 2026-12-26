@@ -16,5 +16,8 @@ export function sdk() {
       reject(new Error("sdk_unavailable"));
     };
     document.head.append(script);
+  }).catch((error: unknown) => {
+    loading = undefined;
+    throw error;
   }));
 }

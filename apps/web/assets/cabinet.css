@@ -138,9 +138,13 @@ summary::-webkit-details-marker {
 .iconbtn[data-bookmark].on svg {
   fill: currentColor;
 }
-/* The provider's player lives inside the drawn frame; the cover leaves on play. */
+/* Let the provider use the entire 16:9 box. Only the overlay needs padding. */
+.video-block .video {
+  padding: 0;
+}
 .video [data-player],
-.video [data-player] iframe {
+.video [data-player] iframe,
+.video [data-player] > div {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -155,6 +159,57 @@ summary::-webkit-details-marker {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+[data-video-cover] > img,
+[data-video-cover]:has(> img)::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+[data-video-cover]:has(> img)::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(to top, #000c, transparent 64px);
+}
+[data-recording-player] .vfoot {
+  margin-top: auto;
+  padding: 0 6px;
+}
+[data-recording-player] .vbar {
+  position: absolute;
+  inset: auto 0 0;
+  background: #ffffff52;
+}
+[data-video-cover] .vtime {
+  color: white;
+}
+[data-video-cover] .vplay:disabled {
+  cursor: progress;
+}
+[data-video-cover] .vplay:disabled svg {
+  display: none;
+}
+[data-video-cover] .vplay:disabled::after {
+  content: "";
+  width: 22px;
+  height: 22px;
+  border: 3px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: video-loading 0.8s linear infinite;
+}
+@keyframes video-loading {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-video-cover] .vplay:disabled::after {
+    animation: none;
+  }
 }
 .video:has([data-video-cover]:not([hidden])) [data-player] {
   visibility: hidden;

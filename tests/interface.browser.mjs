@@ -1791,6 +1791,75 @@ test("the states of a lesson differ without colour on every width and in both th
 
 // Someone with the site. Everyone else reads a single page without its navigation.
 const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
+await test("lesson poster fills the player until playback and starts in one click", async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:true,
+        fact:{kind:"video",excerpt:null,files:[],minutes:3,publishedAt:null,seconds:180,position:30,topic:null,image:id(8)},
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(7),version:1,body:{kind:"image",text:"Обложка",cover:true,assetId:id(8)},alternatives:[]},
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const width of [390,1280]) {
+    const page = await browser.newPage({viewport:{width,height:840}});
+    page.setDefaultTimeout(3500);
+    const permit = Promise.withResolvers();
+    const requests = [];
+    let offline = width === 390;
+    await page.route("**/api/v1/lessons/**", async r => {
+      if (r.request().url().includes("/assets/")) return r.fulfill({
+        contentType:"image/svg+xml",
+        body:'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="orange"/></svg>'
+      });
+      requests.push("session");
+      await permit.promise;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:30}});
+    });
+    await page.route("https://player.kinescope.io/latest/iframe.player.js", r => {
+      requests.push("sdk");
+      if (offline) {
+        offline = false;
+        return r.abort();
+      }
+      return r.fulfill({contentType:"application/javascript",body:`
+        window.Kinescope = {IframePlayer:{async create(target){
+          const frame = document.createElement("iframe");
+          target.replaceWith(frame);
+          return {Events:{Play:"play"},on(){},async seekTo(s){window.position=s},
+            async play(){window.started=window.position}};
+        }}};
+      `});
+    });
+    await page.goto(web.url+path);
+    const video = page.locator(".video");
+    const poster = video.locator("img");
+    assert.equal(await poster.count(),1);
+    assert.ok(await poster.evaluate(img => img.naturalWidth > 0));
+    assert.ok((await poster.evaluate(img=>img.currentSrc)).includes("/assets/"+id(8)+"?w="));
+    assert.deepEqual(await poster.boundingBox(),await video.boundingBox());
+    assert.match(await video.innerText(),/Остановился на 00:30/);
+    assert.deepEqual(requests,[]);
+    const play = page.getByRole("button",{name:"Воспроизвести"});
+    try {
+      const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
+      await play.click();
+      await both;
+      if (width === 390) {
+        await page.getByRole("button",{name:"Повторить"}).click();
+      }
+      assert.ok(await poster.isVisible());
+    } finally { permit.resolve() }
+    await page.waitForFunction(()=>window.started===30);
+    assert.ok(await poster.isHidden());
+    assert.deepEqual(await video.locator("iframe").boundingBox(),await video.boundingBox());
+    await page.close();
+  }
+});
+
 for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
