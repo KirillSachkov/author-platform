@@ -125,7 +125,10 @@ async function mount(
     { once: true },
   );
   try {
-    const response = await fetch("/api/v1" + path + "/playback/" + block);
+    const [response, factory] = await Promise.all([
+      fetch("/api/v1" + path + "/playback/" + block),
+      sdk(),
+    ]);
     if (!response.ok) {
       const failure: unknown = await response.json();
       if (
@@ -140,7 +143,6 @@ async function mount(
       throw new Error("playback_unavailable");
     }
     const session = playbackReply.parse(await response.json());
-    const factory = await sdk();
     const chapters = session.annotations?.chapters ?? [];
     const tracks = session.annotations?.tracks ?? [];
     const item = {
@@ -156,7 +158,10 @@ async function mount(
           }
         : {}),
     };
-    const player = await factory.create(target, {
+    // Keep a stable host even when the SDK replaces the supplied node.
+    const slot = document.createElement("div");
+    target.replaceChildren(slot);
+    const player = await factory.create(slot, {
       url: session.embed,
       size: { height: "100%", width: "100%" },
       behavior: {
@@ -180,9 +185,9 @@ async function mount(
     const listeners = new AbortController();
     async function startPlayback() {
       if (!facade) return;
-      facade.hidden = true;
       try {
         await player.play();
+        facade.hidden = true;
       } catch {
         facade.hidden = false;
         if (!play) return;
