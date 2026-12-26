@@ -723,6 +723,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             "delivery",
           ),
           text: deliveryText(material),
+          deferPlayback: reply.deferPlayback,
         }),
       );
       return;

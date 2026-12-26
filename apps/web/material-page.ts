@@ -84,13 +84,14 @@ export function deliveredPage(view: {
   about: string;
   content: string;
   text: string;
+  deferPlayback: boolean;
 }) {
   return cabinetPage({
     title: view.title,
     cabinet: null,
     screen: "solo",
     bars: reading,
-    body: `<div class="lwrap"><article class="lpad alone"><div class="acts"><span class="wordmark">sachkov<span>.dev</span></span><button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
+    body: `<div class="lwrap"><article class="lpad alone"${view.deferPlayback ? " data-defer-playback" : ""}><div class="acts"><span class="wordmark">sachkov<span>.dev</span></span><button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
     scripts: ["/learning.js", "/delivery.js"],
   });
 }

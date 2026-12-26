@@ -244,6 +244,7 @@ await test("a material from the bot opens alone for everyone, and an expired lin
         ],
       },
       author: false,
+      deferPlayback: true,
       completed: forwarded ? null : false,
       saved: forwarded ? null : true,
     });
@@ -263,6 +264,7 @@ await test("a material from the bot opens alone for everyone, and an expired lin
     assert.equal(reply.status, 200);
     assert.equal(reply.headers.get("referrer-policy"), "no-referrer");
     assert.match(html, /Скопировать для агента/);
+    assert.match(html, /<article[^>]* data-defer-playback/);
     assert.match(html, /# Рецепт\n\nВступление\n\nЗапись</);
     assert.doesNotMatch(html.replace(/<head>.*<\/head>/s, ""), /<a\b|<nav\b/);
     assert.doesNotMatch(html, /data-bookmark|data-completed|Соседний урок/);
