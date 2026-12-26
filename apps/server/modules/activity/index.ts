@@ -1,13 +1,26 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { eventPage } from "../../../../packages/contracts/event-feed.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { readEvents, recordVisit as appendVisit } from "./adapters/database.js";
+import {
+  hasContact,
+  readEvents,
+  recordVisit as appendVisit,
+} from "./adapters/database.js";
 export function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
   objects: Record<string, string | null | { kind: "course"; id: string }[]>,
   clubCourses: string[] = [],
 ) {
   return appendVisit(type, objects, clubCourses);
+}
+
+/** Every way a person reaches a bot leaves a contact in the journal. */
+export function knownContact(
+  query: TransactionQuery,
+  bot: string,
+  person: string,
+) {
+  return hasContact(query, bot, person);
 }
 
 export async function handleEvents(request: Request) {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readUpdate } from "../apps/telegram/update.js";
-import { funnelEvent } from "../packages/contracts/funnels.js";
+import { publishNotice } from "../apps/telegram/notice.js";
+import { processUpdate } from "../apps/telegram/delivery.js";
+import { funnelEvent, startNotice } from "../packages/contracts/funnels.js";
 import { telegramEvent } from "../packages/contracts/telegram.js";
 const message = {
   chat: { type: "private", id: 123 },
@@ -294,4 +296,51 @@ await test("newsletter opt-in is an explicit private command, separate from a ma
     updateId: 77,
   });
   assert.ok(funnelEvent.safeParse(event).success);
+});
+
+await test("the start notice fits Telegram and is replaced only when it differs", async () => {
+  assert.ok(startNotice.text.length <= 512);
+  const calls: string[] = [];
+  const telegram = (description: string) => (method: string) => {
+    calls.push(method);
+    return Promise.resolve(
+      method === "getMyDescription" ? { description } : true,
+    );
+  };
+  assert.equal(await publishNotice(telegram(startNotice.text)), 0);
+  assert.deepEqual(calls.splice(0), ["getMyDescription"]);
+  const before = Math.floor(Date.now() / 1000);
+  assert.ok((await publishNotice(telegram("Другой текст")))! >= before);
+  assert.deepEqual(calls, ["getMyDescription", "setMyDescription"]);
+  assert.equal(
+    await publishNotice(() => Promise.reject(new Error("offline"))),
+    undefined,
+  );
+});
+
+await test("only an entry sent after the notice appeared carries it", async (t) => {
+  const sent: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", (url: URL, { body }: { body: string }) => {
+    if (url.pathname.endsWith("/event"))
+      sent.push(JSON.parse(body) as Record<string, unknown>);
+    return Promise.resolve(Response.json({ place: "none" }));
+  });
+  process.env.API_URL = "http://127.0.0.1:1";
+  t.after(() => delete process.env.API_URL);
+  const entry = (text: string, date?: number) => ({
+    update_id: 90,
+    message: { ...message, text, date },
+  });
+  for (const [raw, since] of [
+    [entry("/start f_video_demo", 101), 100],
+    [entry("/start f_video_demo", 100), 100],
+    [entry("/start f_video_demo"), 0],
+    [entry("/start f_video_demo", 101), undefined],
+    [entry("/subscribe", 101), 100],
+  ] as const)
+    await processUpdate(raw, since);
+  assert.deepEqual(
+    sent.map(({ notice }) => notice),
+    [startNotice.edition, undefined, undefined, undefined, undefined],
+  );
 });

@@ -183,12 +183,20 @@ const update = {
   updateId: z.number().int().nonnegative(),
   telegramId: contactId,
 };
+/** Shown above the start button. A changed meaning needs a new edition. */
+export const startNotice = {
+  edition: 2,
+  text: `Здесь я выдаю материалы к своим роликам и пишу о новых.
+
+Нажимая «Старт», ты соглашаешься получать мои сообщения, включая новости и предложения, и принимаешь политику данных: sachkov.dev/legal/privacy. Отписаться – /stop.`,
+} as const;
 export const funnelEvent = z.discriminatedUnion("action", [
   z.strictObject({
     ...update,
     action: z.literal("entry"),
     source: sourceTag,
     messageDate: telegramMessageDate.optional(),
+    notice: z.literal(startNotice.edition).optional(),
   }),
   z.strictObject({ ...update, action: z.literal("workshop") }),
   z.strictObject({ ...update, action: z.literal("subscribe") }),

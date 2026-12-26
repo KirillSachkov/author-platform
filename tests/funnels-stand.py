@@ -123,6 +123,26 @@ assert enter(31002, "demo_new")["document"] == "Вторая версия"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
 assert tick()["kind"] == "idle"
 
+# A first start under the notice is consent. A known contact still needs /subscribe.
+def consent(contact):
+    return sql("""SELECT (c.subscribed_at IS NOT NULL)::text||':'||coalesce(max(e.preference_revision)::text,'-')
+        FROM funnels.contact c JOIN funnels.event e ON e.bot=c.bot AND e.contact_id=c.id AND e.action='entry'
+        WHERE c.id=:'contact' GROUP BY c.subscribed_at""", contact=str(contact))
+for contact, noticed, expected in ((31003, True, "true:-"), (31008, True, "true:2"), (31009, False, "false:-")):
+    assert update(contact, "/start f_demo_old", notice=noticed)["kind"] == "queued"
+    assert tick()["document"] == "Первая версия"
+    assert consent(contact) == expected, (contact, consent(contact))
+    if contact == 31008: assert tick()["text"] == "Первая версия"
+    assert tick()["kind"] == "idle"
+assert update(31009, "/start f_demo_old", notice=True)["kind"] == "queued"
+assert tick()["document"] == "Первая версия" and tick()["kind"] == "idle"
+assert consent(31009) == "false:-"
+update(31008, "/stop")
+assert tick()["text"] == "Рассылка отключена."
+assert update(31008, "/start f_demo_old", notice=True)["kind"] == "queued"
+assert tick()["document"] == "Первая версия" and tick()["kind"] == "idle"
+assert consent(31008) == "false:2"
+
 proof, token = begin("link", owner)
 start(31004, token)
 decide(31004, proof)
@@ -231,5 +251,5 @@ output("docker", "exec", "-i", status["project"] + "-api-1",
 print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
     "parallelVersions": True, "repeatMaterial": True, "duplicateUpdate": True,
     "branchAfterUnknown": True, "foreignBranchRefused": True, "branchDelay": True,
-    "invalidDraftRefused": True, "stop": True, "unsubscribe": True,
+    "invalidDraftRefused": True, "stop": True, "unsubscribe": True, "startConsent": True,
     "ownerTestSkipsOneHour": True, "massBroadcast": True, "broadcast": True, "mcpRevocation": True}))

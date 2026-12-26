@@ -76,7 +76,7 @@ export async function sourceReport(
  SELECT source_tag,count(distinct t.contact_id)::int AS received,count(*)::int AS delivered FROM touches t JOIN funnels.delivery d ON d.bot=t.bot AND d.entry_update_id=t.update_id
  WHERE d.kind='material' AND d.state='delivered' GROUP BY source_tag
  ), preferences AS (
- SELECT source_tag,count(distinct contact_id) FILTER(WHERE action='subscribe')::int AS subscriptions,
+ SELECT source_tag,count(distinct contact_id) FILTER(WHERE preference_revision IS NOT NULL AND action<>'unsubscribe')::int AS subscriptions,
  count(distinct contact_id) FILTER(WHERE action='unsubscribe')::int AS stops
  FROM funnels.event WHERE bot=$1 GROUP BY source_tag
  )

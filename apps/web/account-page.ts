@@ -126,13 +126,15 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
     : "";
   const telegramButton = (id: string) =>
     `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login disabled>${icon("tg", 18)}<span data-login-label="Войти через Telegram">Загружаем вход…</span></button>`;
+  // The documents live on the main domain, before and after the move.
+  const terms = `<p class="fine">Продолжая, ты принимаешь <a href="https://sachkov.dev/legal/terms">условия</a> и <a href="https://sachkov.dev/legal/privacy">политику данных</a>.</p>`;
   const choice = localTelegram
     ? ""
-    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
+    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}${terms}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
   const alternate = localTelegram
     ? '<p class="fine">Вход через Telegram будет доступен после подключения бота стенда.</p>'
     : '<div class="or">или</div>' + telegramButton("telegram-alternate");
-  const email = `<section id="email-step" data-view="email"${unavailable || choice ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${alternate}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
+  const email = `<section id="email-step" data-view="email"${unavailable || choice ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${alternate}${terms}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
   const code = `<section id="code-step" data-view="code" hidden><form class="authw" id="code-form" method="post" novalidate><h1 class="h1" tabindex="-1">Введи код</h1><p class="psub" id="recipient" style="margin: -4px 0 4px; max-width: none"></p>${codeField("code")}${fieldError("code")}${link("resend", "Отправить ещё раз")}${link("edit-email", "Изменить почту")}</form></section>`;
   const states = [
     statusScreen({

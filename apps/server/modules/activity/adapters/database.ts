@@ -162,3 +162,15 @@ export async function combineCourseStarts(
     [source, destination],
   );
 }
+
+export async function hasContact(
+  query: TransactionQuery,
+  bot: string,
+  person: string,
+) {
+  const { rows } = await query(
+    "SELECT id FROM activity.contact WHERE bot=$1 AND person=$2",
+    [bot, person],
+  );
+  return rows.length > 0;
+}

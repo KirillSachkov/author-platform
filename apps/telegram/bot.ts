@@ -18,6 +18,7 @@ import {
   funnelMessage,
 } from "./delivery.js";
 
+import { publishNotice } from "./notice.js";
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
@@ -204,8 +205,10 @@ async function run(file: string) {
     }
   }
   sendPending().catch(() => console.error("Funnel delivery stopped"));
+  let noticeSince: number | undefined;
   for (;;) {
     try {
+      noticeSince ??= await publishNotice(call);
       const updates = z.array(incoming).parse(
         await call(
           "getUpdates",
@@ -254,7 +257,7 @@ async function run(file: string) {
           );
           if (!response.ok) throw new Error("Community admission delayed");
         }
-        const outcome = await processUpdate(update);
+        const outcome = await processUpdate(update, noticeSince);
         if (outcome && !("queued" in outcome)) {
           const message = delivery(outcome.chat, outcome.reply);
           const sent = await call(message.method, message.body);
