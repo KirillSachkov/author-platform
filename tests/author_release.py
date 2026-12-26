@@ -244,7 +244,7 @@ async def assistance(owner, writer, editor, same, course, material, news):
     remind = dict(id=order, idempotencyKey=uid())
     await denied(writer, "support", "remind", **remind)
     assert await request(editor, "support", "remind", **remind) == {"state": "delivered"}
-    assert web + "/account#connect-telegram" in support_message(address, "Подключи Telegram в кабинете")
+    assert web + "/account?connect=telegram#connect-telegram" in support_message(address, "Подключи Telegram в кабинете")
     token = dict(
         id=order,
         email="help-" + uuid4().hex + "@example.test",

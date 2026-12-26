@@ -2,6 +2,13 @@
 .app.solo:has(#signed-in) :is(.side, .nav) {
   display: none;
 }
+/* Without the navigation a narrow page stays in the middle, not across the window. */
+@media (min-width: 700px) {
+  .app.app.app.solo.nv-mix .page.cpage.narrow {
+    max-width: 760px;
+    margin-inline: auto;
+  }
+}
 .entry-steps {
   min-height: calc(100dvh / var(--scale) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: grid;

@@ -13,6 +13,8 @@ import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  hasSite,
+  outsideSite,
   longDate,
   pagePolicy,
   profileAvatar,
@@ -185,6 +187,8 @@ interface Profile {
   telegram: string | null | undefined;
   choices: Record<string, boolean | null>;
   reminded: boolean;
+  // False while the rights of the reader cannot be read.
+  known: boolean;
 }
 // Renewal, tariffs and payments of a limited subscription.
 function subscriptionRow(cabinet: Cabinet) {
@@ -298,14 +302,14 @@ function profilePage(profile: Profile, tab: string | null) {
     : undefined;
   const purchased = purchases(orders, cabinet);
   const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
-  const title =
+  let title =
     active === "purchases"
       ? "Мои покупки"
       : active === "notifications"
         ? "Уведомления"
         : "Кабинет";
   const identity = h(account.email ?? "Вход через Telegram");
-  const heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`;
+  let heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`;
   let content = notifications;
   if (active === "purchases") {
     content =
@@ -314,6 +318,13 @@ function profilePage(profile: Profile, tab: string | null) {
       (ordersLink ? `<a class="link" href="/orders">Заказы</a>` : "");
   } else if (active === "profile") {
     content = `<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
+  }
+  // A paid community needs Telegram even without the site, and nothing else of the cabinet.
+  const outside = profile.known && !hasSite(cabinet);
+  if (outside) {
+    title = "Вход и Telegram";
+    heading = `<h1 class="h1" tabindex="-1" style="margin-bottom: 16px">${title}</h1>`;
+    content = `<div class="rows">${email}${telegramRow}</div>`;
   }
   const body = `<section id="signed-in" data-view="profile">${heading}${content}</section>`;
   const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked && account.email ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
@@ -371,7 +382,8 @@ function profilePage(profile: Profile, tab: string | null) {
     cabinet,
     section: "home",
     profile: true,
-    bars: `<div data-bar="profile"></div>${sideBar("contact", "Кабинет")}`,
+    ...(profile.known ? {} : { site: true }),
+    bars: `<div data-bar="profile">${outside ? backBar("Твои материалы", "/") : ""}</div>${sideBar("contact", outside ? "Назад" : "Кабинет")}`,
     body: `<div class="page cpage" data-steps${controlledTelegram()}>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
@@ -464,12 +476,20 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
       readPreference(cookie ?? "", p.route).catch(() => null),
     ),
   ]);
+  const elsewhere =
+    url.searchParams.get("connect") !== "telegram" &&
+    outsideSite(cabinet, url.pathname);
+  if (elsewhere) {
+    res.writeHead(303, { Location: elsewhere }).end();
+    return;
+  }
   res.end(
     profilePage(
       {
         account: account.data,
         cabinet:
           cabinet && !cabinet.unavailable ? cabinet : bareCabinet(account.data),
+        known: Boolean(cabinet && !cabinet.unavailable),
         orders,
         telegram,
         choices: Object.fromEntries(

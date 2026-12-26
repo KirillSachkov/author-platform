@@ -609,19 +609,14 @@ await test("a programme without chapters shows its lessons at once", async (t) =
   );
 });
 
-await test("a guest of an open lesson has neither marks nor bookmarks", async (t) => {
+await test("a guest reads an open lesson alone, without its course and the site", async (t) => {
   const open = await pages(t, { guest: true });
   const html = await open(route(2));
-  // The sign-in brings the guest back to this lesson.
-  assert.match(
-    part(html, '<nav class="side"', "</nav>"),
-    /<a[^>]*href="\/account"[^>]*data-guest-sign-in[^>]*>.*?Войти/,
+  assert.match(html, /<article class="lpad alone">/);
+  assert.doesNotMatch(
+    html,
+    /<nav|<header class="ghead"|data-bookmark|data-completed|data-delivered|href="\/courses/,
   );
-  const [top = "", end = ""] = panels(html);
-  assert.match(top, /data-share/);
-  for (const panel of [top, end])
-    assert.doesNotMatch(panel, /data-bookmark|data-completed/);
-  assert.match(html, /data-learning-sign-in/);
 });
 
 await test("guest club links preserve the destination after sign-in", async (t) => {

@@ -1,4 +1,5 @@
-// A material the bot delivered: the page reports that it was shown and copies its text.
+// A material that stands alone: its text can be copied, and a page opened by the link of
+// the bot reports that it was shown.
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }
@@ -34,6 +35,8 @@ function opened() {
     keepalive: true,
   }).catch(() => undefined);
 }
-document.addEventListener("visibilitychange", opened);
-opened();
+if (document.querySelector("[data-delivered]")) {
+  document.addEventListener("visibilitychange", opened);
+  opened();
+}
 export {};

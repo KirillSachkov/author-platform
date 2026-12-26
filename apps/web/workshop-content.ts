@@ -81,7 +81,7 @@ export function workshopContent(view: WorkshopView) {
     list +
     wait +
     (view.identity === "telegram"
-      ? '<p class="fine">Для резервных писем подтверди почту и привяжи Telegram в <a class="link" href="/account">кабинете</a>. Затем открой практикум на сайте и включи резервную почту.</p>'
+      ? '<p class="fine">Для резервных писем подтверди почту и привяжи Telegram в <a class="link" href="/account?connect=telegram">кабинете</a>. Затем открой практикум на сайте и включи резервную почту.</p>'
       : "")
   );
 }

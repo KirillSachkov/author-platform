@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { normalizedEmail } from "./identity.js";
 
+// The step of an invitation or a letter. The site answers the query to a reader without
+// the cabinet, the fragment starts the linking.
+export const connectTelegramRoute =
+  "/account?connect=telegram#connect-telegram";
 export const telegramBegin = z.discriminatedUnion("purpose", [
   z.strictObject({ purpose: z.literal("link") }),
   z.strictObject({

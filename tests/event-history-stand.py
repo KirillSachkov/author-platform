@@ -527,12 +527,10 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     assert [r["source"] for r in recent] == [last_source, first_source]
     assert all(r["file"] and "content" not in r for r in recent)
     assert expect(200, "courses/knowledge?filter=recent", session=other)[1]["cards"] == []
+    # Nobody here has bought yet: Home holds the received files, the library leads to it.
     home, library_page = http("/", cookie=buyer), http("/courses/library?filter=received", cookie=buyer)
-    general = http("/courses/library", cookie=buyer)
     for row in recent:
-        assert f'href="/courses/library?filter=received#file-{row["id"]}"' in home
-        assert f'id="file-{row["id"]}"' in library_page
-        assert f'file-{row["id"]}' not in general
+        assert f'id="file-{row["id"]}"' in home and f'id="file-{row["id"]}"' in library_page
         assert f'file-{row["id"]}' not in http("/courses/library?filter=received", cookie=other)
     for source, item in ((first_source, first_file), (last_source, last_file)):
         link_url = urlsplit(item["document"].splitlines()[-1])

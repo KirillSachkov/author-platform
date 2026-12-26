@@ -35,7 +35,7 @@ import {
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
-const failed = (text: string, route = "/") =>
+export const failed = (text: string, route = "/") =>
   `<div class="errcard" role="status"><div class="bt">${text}</div><a class="btn btn-pri" href="${h(route)}">Повторить</a></div>`;
 
 function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
@@ -51,7 +51,7 @@ function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
     ...own.map((c) => materialCard(c, { source })),
   ];
 }
-function communityLinks(community: HomeData["community"]) {
+export function communityLinks(community: HomeData["community"]) {
   if (!community?.rows.length) return "";
   const links = community.rows.map((chat) => {
     const link = communityLink(chat);
@@ -69,7 +69,7 @@ function communityLinks(community: HomeData["community"]) {
   });
   return `<div class="rows home-communities">${links.join("")}</div>`;
 }
-function renewal(cabinet: Cabinet) {
+export function renewal(cabinet: Cabinet) {
   return !isMember(cabinet) && cabinet.club.previous && !cabinet.author
     ? `<div class="lapse">${icon("crown", 20)}<b>Клуб закончился</b><a class="btn sm btn-acc" href="/club">Продлить</a></div>`
     : "";

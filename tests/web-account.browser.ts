@@ -625,9 +625,9 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   assert.equal(
     await browser(
       "eval",
-      "document.querySelector('.gcab')?.getAttribute('href')",
+      "document.querySelector('[data-learning-sign-in]')?.getAttribute('href')",
     ),
-    JSON.stringify(entry),
+    JSON.stringify(web.url + entry),
   );
   await browser("click", "[data-learning-sign-in]");
   await browser("wait", "#telegram-login");

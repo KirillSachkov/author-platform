@@ -71,7 +71,17 @@ export function receipt(card: KnowledgeCard) {
     )
     .join("<br>");
 }
-function fileCard(file: BotFile) {
+// An expired material stays in the list with the way to get it again.
+export function receivedCard(
+  card: KnowledgeCard,
+  options: Parameters<typeof materialCard>[1],
+) {
+  const body = materialCard(card, options);
+  return card.route
+    ? body
+    : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
+}
+export function fileCard(file: BotFile) {
   return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), fallbackCover(file.title, file.id ?? file.title, "file") + artBadge("Файл", "TXT"))}</a>`;
 }
 export interface KnowledgeData {
@@ -185,12 +195,7 @@ export function knowledgePage(data: KnowledgeData) {
         type: materialKind(card.id, card.fact),
         title: card.title,
         course: card.courses[0]?.title ?? "",
-        html: () => {
-          const body = materialCard(card, { source });
-          return card.route
-            ? body
-            : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
-        },
+        html: () => receivedCard(card, { source }),
       })),
     ...(state ? [] : files).map((f) => ({
       topic: "Без темы",

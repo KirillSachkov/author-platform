@@ -1789,6 +1789,8 @@ test("the states of a lesson differ without colour on every width and in both th
     }
 });
 
+// Someone with the site. Everyone else reads a single page without its navigation.
+const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
 for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
@@ -1798,11 +1800,11 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
           {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
         ]}
       })
-    : json(res,404,{}));
+    : req.url === "/api/v1/courses/cabinet" ? json(res,200,subscriber) : json(res,404,{}));
   t.after(web.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({extraHTTPHeaders:{cookie:"session=subscriber"}});
   page.setDefaultTimeout(4000);
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
@@ -2666,7 +2668,7 @@ test("studio club shows only available steps and checks membership again on retu
   await go("/");
   page.setDefaultTimeout(3000);
   const panel = page.locator(".clubPanel");
-  await panel.locator('a[href="/account#connect-telegram"]').waitFor();
+  await panel.locator('a[href="/account?connect=telegram#connect-telegram"]').waitFor();
   assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
   assert.equal(await panel.locator(".clubToggle").count(),0);

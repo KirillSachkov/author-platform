@@ -7,6 +7,16 @@ await test("a lesson in a course links back to its published programme", async (
   const material = "00000000-0000-4000-8000-000000000046";
   const path = "/courses/" + course + "/lessons/" + material;
   const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet")
+      return json(res, 200, {
+        email: null,
+        author: false,
+        club: { lifetime: true, expires: null, previous: null },
+        mine: 0,
+        lives: false,
+        navigator: false,
+        courses: [],
+      });
     assert.equal(req.url, "/api/v1" + path);
     return json(res, 200, {
       material: { id: material, title: "Свет", blocks: [] },
@@ -15,7 +25,9 @@ await test("a lesson in a course links back to its published programme", async (
     });
   });
   t.after(web.close);
-  const response = await fetch(web.url + path);
+  const response = await fetch(web.url + path, {
+    headers: { cookie: "session=member" },
+  });
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.ok(html.includes('href="/courses/' + course + '?published=1"'));
