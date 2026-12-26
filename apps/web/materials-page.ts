@@ -93,7 +93,7 @@ function videoPoster(
   );
   const image =
     images.find((i) => i.cover)?.assetId ?? fact?.image ?? images[0]?.assetId;
-  if (!image) return fallbackCover(material.title, material.id, "video");
+  if (!image) return fallbackCover(material.title, material.id, "player");
   const url = `${assetBase}/${material.id}/assets/${image}`;
   // Drafts have only the original. Reader URLs keep the current lesson's access checks.
   const source = preview

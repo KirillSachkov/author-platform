@@ -11,6 +11,8 @@ const palette = [
   "#f5d9df",
 ];
 const icons = {
+  // On the player the real play button takes the place of the illustration.
+  player: "",
   video:
     '<rect x="198" y="52" width="100" height="76" rx="9" fill="#fffef9"/><path d="M239 74L264 90 239 106Z" fill="#202934"/>',
   file: '<path d="M197 62H233L244 74H297V127H197Z" fill="#fffef9"/><path d="M245 85V113M233 101L245 113 257 101"/>',

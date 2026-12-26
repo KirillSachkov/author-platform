@@ -1985,7 +1985,11 @@ for (const defer of [true, false]) await test("times in the text lead into the p
     return r.fulfill({json:{recording:id(20+n),embed:"https://kinescope.io/embed/"+n,annotations:{chapters:[{position:n === 2 ? 120 : 0,title:"Глава"}],tracks:[]}}});
   });
   await page.goto(web.url + path);
-  assert.ok(await page.locator("#video-"+id(1)+" [data-video-cover] > svg").isVisible());
+  const fallback = page.locator("#video-"+id(1)+" [data-video-cover]");
+  assert.ok(await fallback.locator(":scope > svg").isVisible());
+  // Leave the left half for the title, even on a narrow phone.
+  const box = await fallback.boundingBox();
+  assert.ok((await fallback.locator("button").boundingBox()).x >= box.x + box.width/2);
   assert.equal(await page.locator("[id=видеозапись]").count(), 1);
   assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
   // The first press comes before the player is there.

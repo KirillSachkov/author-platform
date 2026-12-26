@@ -186,6 +186,9 @@ summary::-webkit-details-marker {
 [data-video-cover] .vtime {
   color: white;
 }
+[data-video-cover] > svg + .vplay {
+  left: 77.5%;
+}
 [data-video-cover] .vplay:disabled {
   cursor: progress;
 }
