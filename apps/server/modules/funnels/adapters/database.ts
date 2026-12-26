@@ -24,6 +24,7 @@ import {
   materialStatistics,
 } from "../../access/index.js";
 import { publishedLessonSummaries } from "../../materials/index.js";
+import { knownContact } from "../../activity/index.js";
 import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -188,8 +189,16 @@ async function enqueueStep(
 }
 
 async function registerContact(db: Db, bot: string, id: string) {
-  await db.query(
+  const { rowCount } = await db.query(
     "INSERT INTO funnels.contact(bot,id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+    [bot, id],
+  );
+  return !!rowCount;
+}
+
+async function subscribe(db: Db, bot: string, id: string) {
+  await db.query(
+    "UPDATE funnels.contact SET subscribed_at=clock_timestamp() WHERE bot=$1 AND id=$2",
     [bot, id],
   );
 }
@@ -494,7 +503,16 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
             )
           ).rows[0]
         : undefined;
-    await registerContact(db, bot, event.telegramId);
+    // Telegram shows the notice only in an empty chat, so it counts as consent
+    // for a person this bot has never met.
+    const known = await knownContact(
+      (q, p) => db.query(q, p),
+      bot,
+      event.telegramId,
+    );
+    const fresh = await registerContact(db, bot, event.telegramId);
+    const consents =
+      event.action === "entry" && !!event.notice && fresh && !known;
     const preference =
       event.action === "subscribe" || event.action === "unsubscribe";
     const last = preference
@@ -519,7 +537,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           ? event.source
           : (last?.source_tag ?? null),
         event.action === "entry" ? (event.messageDate ?? null) : null,
-        preference ? 1 : null,
+        consents ? event.notice : preference ? 1 : null,
       ],
     );
     if (!recorded.rowCount) return;
@@ -536,6 +554,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           },
         });
       case "entry":
+        if (consents) await subscribe(db, bot, event.telegramId);
         if (version) await receiveEntry(db, bot, event, version);
         else
           await enqueue(db, {
@@ -546,10 +565,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           });
         return;
       case "subscribe":
-        await db.query(
-          "UPDATE funnels.contact SET subscribed_at=clock_timestamp() WHERE bot=$1 AND id=$2",
-          [bot, event.telegramId],
-        );
+        await subscribe(db, bot, event.telegramId);
         return introduce(db, bot, event.telegramId);
       case "unsubscribe":
         await db.query(

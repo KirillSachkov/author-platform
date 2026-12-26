@@ -1,13 +1,27 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { eventPage } from "../../../../packages/contracts/event-feed.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { readEvents, recordVisit as appendVisit } from "./adapters/database.js";
+import {
+  hasContact,
+  readEvents,
+  recordVisit as appendVisit,
+} from "./adapters/database.js";
 export function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
   objects: Record<string, string | null | { kind: "course"; id: string }[]>,
   clubCourses: string[] = [],
 ) {
   return appendVisit(type, objects, clubCourses);
+}
+
+/** Whether this person is in the journal of the bot: by an entry, a plain start,
+    a linked cabinet or a group. An unfinished sign-in leaves no contact. */
+export function knownContact(
+  query: TransactionQuery,
+  bot: string,
+  person: string,
+) {
+  return hasContact(query, bot, person);
 }
 
 export async function handleEvents(request: Request) {

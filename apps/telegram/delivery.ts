@@ -5,6 +5,7 @@ import {
   funnelBotPath,
   funnelDelivery,
   funnelDispatchResult,
+  startNotice,
   type FunnelDelivery,
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
@@ -82,7 +83,8 @@ async function greeting(chat: string) {
   };
 }
 
-export async function processUpdate(raw: unknown) {
+/** `noticeSince` is the second the start notice appeared, when it is shown. */
+export async function processUpdate(raw: unknown, noticeSince?: number) {
   const chat = transferChat(raw);
   if (chat)
     return {
@@ -100,7 +102,14 @@ export async function processUpdate(raw: unknown) {
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {
-    await internal(funnelBotPath + "event", event);
+    const noticed =
+      event.action === "entry" &&
+      noticeSince !== undefined &&
+      (event.messageDate ?? 0) > noticeSince;
+    await internal(
+      funnelBotPath + "event",
+      noticed ? { ...event, notice: startNotice.edition } : event,
+    );
     // A member may return through any link of the bot. Tell them once.
     if (event.action === "workshop" || event.action === "entry") {
       const reply = await greeting(event.telegramId);

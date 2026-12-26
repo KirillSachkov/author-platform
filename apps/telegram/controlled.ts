@@ -55,6 +55,7 @@ if (command === "reserve" || command === "previous-reserve") {
     chunks.push(chunk);
   const result = await processUpdate(
     JSON.parse(Buffer.concat(chunks).toString("utf8")),
+    process.argv[3] === "notice" ? 0 : undefined,
   );
   if (!result) console.log(JSON.stringify({ kind: "ignored" }));
   else if ("queued" in result) console.log(JSON.stringify({ kind: "queued" }));

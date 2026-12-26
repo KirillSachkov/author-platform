@@ -26,15 +26,17 @@ def begin(purpose, session=None, email=None, agent=None):
     return result, parse_qs(url.query)["start"][0]
 
 def update(sender, text, callback=False, update_id=None, delivery="delivered", *,
-           client="dist/apps/telegram/controlled.js", date=None):
+           client="dist/apps/telegram/controlled.js", date=None, notice=False):
     person = {"id": sender, "is_bot": False}
     chat = {"type": "private", "id": sender}
     event = {"callback_query": {"id": "synthetic", "from": person, "message": {"chat": chat}, "data": text}} if callback else {
         "message": {"chat": chat, "from": person, "text": text}}
     event["update_id"] = next(updates) if update_id is None else update_id
+    if notice and date is None:
+        date = int(time.time())
     if date is not None:
         event["message"]["date"] = date
-    return json.loads(output("docker","exec","-i",bot,"node",client,delivery,data=json.dumps(event)))
+    return json.loads(output("docker","exec","-i",bot,"node",client,delivery,*(["notice"] if notice else []),data=json.dumps(event)))
 
 def start(sender, token):
     return update(sender, "/start " + token)
