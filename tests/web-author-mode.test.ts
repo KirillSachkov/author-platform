@@ -229,6 +229,7 @@ await test("draft preview and published reader share step contents and stable gl
       style: "markdown",
       text: "## Определение {#term-light}\n\n## Свет\n\n[К определению](#term-light)",
     },
+    { kind: "image", text: "Обложка", cover: true, assetId: block },
     { kind: "video", text: "Запись" },
     { kind: "text", style: "step", text: "Закончить" },
   ];
@@ -270,6 +271,10 @@ await test("draft preview and published reader share step contents and stable gl
     );
     assert.equal(html.match(/id="term-light"/g)?.length, 1);
     assert.equal(first.includes("data-draft-player="), preview);
+    const base = preview ? "materials" : "lessons";
+    assert.ok(
+      first.includes(`src="/api/v1/${base}/${lesson}/assets/${block}"`),
+    );
   }
 });
 

@@ -160,8 +160,8 @@ summary::-webkit-details-marker {
   flex-direction: column;
   justify-content: space-between;
 }
-[data-video-cover] > img,
-[data-video-cover]:has(> img)::before {
+[data-video-cover] > :is(img, svg),
+[data-recording-player] [data-video-cover]::before {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -169,7 +169,7 @@ summary::-webkit-details-marker {
   object-fit: cover;
   z-index: -2;
 }
-[data-video-cover]:has(> img)::before {
+[data-recording-player] [data-video-cover]::before {
   content: "";
   z-index: -1;
   background: linear-gradient(to top, #000c, transparent 64px);

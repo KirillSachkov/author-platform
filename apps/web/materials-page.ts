@@ -1,3 +1,4 @@
+import { fallbackCover } from "./catalogue-cover.js";
 import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
 import { lessonPage } from "./material-page.js";
@@ -81,6 +82,26 @@ function formattedText(source: string) {
     .join("");
 }
 
+function videoPoster(
+  material: Draft,
+  assetBase: string,
+  preview: boolean,
+  fact?: PublicationFact,
+) {
+  const images = material.blocks.flatMap(({ body }) =>
+    body.kind === "image" ? [body] : [],
+  );
+  const image =
+    images.find((i) => i.cover)?.assetId ?? fact?.image ?? images[0]?.assetId;
+  if (!image) return fallbackCover(material.title, material.id, "video");
+  const url = `${assetBase}/${material.id}/assets/${image}`;
+  // Drafts have only the original. Reader URLs keep the current lesson's access checks.
+  const source = preview
+    ? `src="${url}"`
+    : imageSizes(url, "(max-width: 800px) 100vw, 800px");
+  return `<img alt="" fetchpriority="high" ${source}>`;
+}
+
 // Texts of lessons lead to their recording by this name, whatever player shows it.
 function videoBlock(
   id: string,
@@ -135,12 +156,8 @@ export function lessonContent(
     ),
   );
   const firstVideo = material.blocks.find((b) => b.body.kind === "video")?.id;
-  const cover = material.blocks.find(
-    ({ body }) => body.kind === "image" && body.cover,
-  )?.body;
-  const image = cover?.kind === "image" ? cover.assetId : fact?.image;
-  const poster = image
-    ? `<img alt="" fetchpriority="high" ${imageSizes(`${assetBase}/${material.id}/assets/${image}`, "(max-width: 800px) 100vw, 800px")}>`
+  const poster = firstVideo
+    ? videoPoster(material, assetBase, preview, fact)
     : "";
   const out: string[] = [];
   let files: string[] = [];
@@ -161,7 +178,7 @@ export function lessonContent(
       case "video":
         out.push(
           preview
-            ? `<div class="video-block" aria-label="${h(body.text)}"><span class="sr">${h(body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover><span class="mono" style="color: oklch(0.85 0.01 115)">Видео</span><button type="button" class="vplay" data-draft-player="${id}" data-lesson="${material.id}" aria-label="Открыть видеозапись">${icon("play", 24)}</button><div class="vfoot"></div></div></div></div>`
+            ? `<div class="video-block" aria-label="${h(body.text)}"><span class="sr">${h(body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover>${poster}<button type="button" class="vplay" data-draft-player="${id}" data-lesson="${material.id}" aria-label="Открыть видеозапись">${icon("play", 34)}</button><div class="vfoot"></div></div></div></div>`
             : videoBlock(id, text, id === firstVideo, poster, fact),
         );
         break;

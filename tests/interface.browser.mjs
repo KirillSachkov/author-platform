@@ -1830,7 +1830,10 @@ await test("lesson poster fills the player until playback and starts in one clic
           const frame = document.createElement("iframe");
           target.replaceWith(frame);
           return {Events:{Play:"play"},on(){},async seekTo(s){window.position=s},
-            async play(){window.started=window.position}};
+            async play(){
+              await new Promise(resolve=>window.releasePlay=resolve);
+              window.started=window.position;
+            }};
         }}};
       `});
     });
@@ -1853,6 +1856,9 @@ await test("lesson poster fills the player until playback and starts in one clic
       }
       assert.ok(await poster.isVisible());
     } finally { permit.resolve() }
+    await page.waitForFunction(()=>Boolean(window.releasePlay));
+    assert.ok(await poster.isVisible());
+    await page.evaluate(()=>window.releasePlay());
     await page.waitForFunction(()=>window.started===30);
     assert.ok(await poster.isHidden());
     assert.deepEqual(await video.locator("iframe").boundingBox(),await video.boundingBox());
@@ -1979,6 +1985,7 @@ for (const defer of [true, false]) await test("times in the text lead into the p
     return r.fulfill({json:{recording:id(20+n),embed:"https://kinescope.io/embed/"+n,annotations:{chapters:[{position:n === 2 ? 120 : 0,title:"Глава"}],tracks:[]}}});
   });
   await page.goto(web.url + path);
+  assert.ok(await page.locator("#video-"+id(1)+" [data-video-cover] > svg").isVisible());
   assert.equal(await page.locator("[id=видеозапись]").count(), 1);
   assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
   // The first press comes before the player is there.
