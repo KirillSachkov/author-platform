@@ -100,6 +100,8 @@ async function site(
           completed: signed ? false : null,
           saved: signed ? false : null,
         });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId: null });
       case "/api/v1/commerce/offers?enrollment=1":
         return json(res, 200, {
           offers: [],
@@ -189,11 +191,25 @@ await test("a subscriber keeps the site, and so does everyone while rights canno
   assert.match(page, /<nav class="side"/);
   assert.equal((await member("/account")).status, 200);
   const outage = await site(t, { cabinet: null });
-  assert.equal((await outage("/account")).status, 200);
+  assert.match(await (await outage("/account")).text(), /<nav class="side"/);
   assert.match(
     await (await outage("/lessons/" + lesson)).text(),
     /<nav class="side"/,
   );
+});
+
+await test("a buyer of a separate community links Telegram without the rest of the cabinet", async (t) => {
+  const open = await site(t);
+  const reply = await open("/account?connect=telegram");
+  assert.equal(reply.status, 200);
+  const page = await reply.text();
+  assert.match(page, /id="telegram-link"/);
+  assert.match(page, /class="cbar"[^]*href="\/"/);
+  assert.doesNotMatch(
+    page,
+    /<nav class="(?:side|nav|gnav)"|class="section-tabs"/,
+  );
+  assert.doesNotMatch(page, /Мои покупки|data-open-sheet="notifications"/);
 });
 
 await test("an ended subscription is offered again on the reader's page", async (t) => {

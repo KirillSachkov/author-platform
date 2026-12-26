@@ -100,7 +100,7 @@ try:
     assert {b["manual"]: [r["active"] for r in b["rights"]] for b in page["student"]["bases"]}=={True:[False,False],False:[True,True]}
     key=str(uuid4())
     assert support("remind",id=order,idempotencyKey=key)==support("remind",id=order,idempotencyKey=key)=={"state":"delivered"}
-    assert web+"/account#connect-telegram" in support_message(buyer_email, "Подключи Telegram в кабинете")
+    assert web+"/account?connect=telegram#connect-telegram" in support_message(buyer_email, "Подключи Telegram в кабинете")
     future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
     planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
     sign_in(browser_args, web, owner)

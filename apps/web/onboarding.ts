@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { communityView } from "../../packages/contracts/community.js";
+import { connectTelegramRoute } from "../../packages/contracts/telegram.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -137,7 +138,7 @@ function onboardingItems(raw: unknown, options: StepOptions) {
               ? {}
               : {
                   button: (cls: string) =>
-                    `<a class="${cls}" href="/account#connect-telegram" target="_blank" rel="noopener" aria-label="Подключить Telegram">Подключить</a>`,
+                    `<a class="${cls}" href="${connectTelegramRoute}" target="_blank" rel="noopener" aria-label="Подключить Telegram">Подключить</a>`,
                 }),
           },
         ]

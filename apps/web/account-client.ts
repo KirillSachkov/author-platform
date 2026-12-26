@@ -1038,7 +1038,11 @@ function bindProfile() {
   ))
     savePreference(button);
   if (location.hash === "#connect-telegram") {
-    history.replaceState(history.state, "", location.pathname);
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + location.search,
+    );
     if (find("telegram-link"))
       beginTelegram({ purpose: "link" }).catch(connectionError);
   }

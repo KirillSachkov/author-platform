@@ -2668,7 +2668,7 @@ test("studio club shows only available steps and checks membership again on retu
   await go("/");
   page.setDefaultTimeout(3000);
   const panel = page.locator(".clubPanel");
-  await panel.locator('a[href="/account#connect-telegram"]').waitFor();
+  await panel.locator('a[href="/account?connect=telegram#connect-telegram"]').waitFor();
   assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
   assert.equal(await panel.locator(".clubToggle").count(),0);

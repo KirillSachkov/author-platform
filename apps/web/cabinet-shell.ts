@@ -242,6 +242,8 @@ export interface CabinetPage {
     tree?: string;
   };
   screen?: "page" | "lesson" | "solo" | "immersive";
+  // Keeps the navigation when the rights could not be read.
+  site?: true;
   profile?: boolean;
   scripts?: string[];
   status?: string;
@@ -256,7 +258,7 @@ export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
   const signedIn = cabinet && !cabinet.unavailable;
-  const solo = screen === "solo" || !hasSite(cabinet);
+  const solo = screen === "solo" || !(page.site ?? hasSite(cabinet));
   const publicPage = isPublic(cabinet);
   const panel =
     page.panelCourse && !publicPage

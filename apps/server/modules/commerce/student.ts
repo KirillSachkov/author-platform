@@ -1,6 +1,7 @@
 import { activity } from "../learning/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
 import type { SupportCommand } from "../../../../packages/contracts/support.js";
+import { connectTelegramRoute } from "../../../../packages/contracts/telegram.js";
 import { accountAccessBases } from "../access/index.js";
 import { accountHistory } from "../activity/index.js";
 import { supportGroups } from "../community/index.js";
@@ -96,7 +97,7 @@ export async function processSupportMessage(id?: string) {
           )
             return "skipped";
           else {
-            const link = new URL("/account#connect-telegram", url);
+            const link = new URL(connectTelegramRoute, url);
             await sendTransactionalMail(
               contacts.email,
               "Подключи Telegram в кабинете",
