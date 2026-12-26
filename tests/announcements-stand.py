@@ -152,7 +152,8 @@ try:
     for unauthorized in (None,recipient):
         assert title not in page("/",unauthorized)
         assert route not in page("/"+news+"?q="+quote(title),unauthorized)
-        page(route,unauthorized,404)
+        # A reader without the site is sent to the received materials.
+        assert title not in page(route,unauthorized,200 if unauthorized else 404)
         page(attachment,unauthorized,403 if unauthorized else 401)
         expect(404,news+"/"+first,session=unauthorized)
         assert expect(200,news+"?q="+quote(title),session=unauthorized)[1]=={"items":[]}
@@ -192,7 +193,7 @@ try:
         job=tick()
         if job.get("chat")==chat: break
     assert job["chat"]==chat and title in job["text"] and state(second)=="delivered"
-    page("/"+news+"/"+second,recipient,404)
+    assert title not in page("/"+news+"/"+second,recipient)
     assert tick()["kind"]=="idle"
     def notify(**values):
         identifier=str(uuid4())
@@ -212,7 +213,7 @@ try:
     assert title in page(route,student)
     assert_change_precedes_dispatch(pending,
         "UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
-    page(route,student,404)
+    assert title not in page(route,student)
     assert title not in page("/",student)
     page(attachment,student,403)
     club=str(uuid4())

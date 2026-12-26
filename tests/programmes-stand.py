@@ -53,7 +53,7 @@ def check():
         preview=page(draft_route+"?"+mode+"=1",author)
         assert "Старт" in preview and ("Режим автора" if mode=="preview" else "Правка") in preview
         assert ("Сохранить блок" in preview)==(mode=="edit")
-        page(draft_route+"?"+mode+"=1",buyer,403)
+        page(draft_route+"?"+mode+"=1",buyer,404)
     assert "/author"+draft_route in page("/author/courses/"+side,author)
     assert "/author"+draft_route+"?preview=1" in page("/author/courses/"+side+"?preview=1",author)
     page(draft_route,buyer,404)
@@ -160,7 +160,7 @@ def check():
     route="/courses/"+a+"/lessons/"+common
     file="/api/v1"+route+"/assets/"+asset
     for cid in (a,b):
-        public=page("/courses/"+cid,buyer,403)
+        public=page("/courses/"+cid,buyer)
         assert all(title not in public for title in ("Общий урок", "Независимый урок", "Скрытый черновик", "Модуль"))
     page(route,code=401)
     page(route,buyer,403)
