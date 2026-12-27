@@ -15,13 +15,17 @@ export async function planMerge(
     WITH lessons AS (
       SELECT material,completed,account_id FROM learning_lessons
       WHERE account_id IN ($1,$2) FOR UPDATE
+    ), resources AS (
+      SELECT resource_id,account_id FROM learning_resource_bookmarks
+      WHERE account_id IN ($1,$2) FOR UPDATE
     ), saved AS (
       SELECT material_id,account_id FROM learning_bookmarks
       WHERE account_id IN ($1,$2) FOR UPDATE
     )
     SELECT (SELECT count(DISTINCT material)::int FROM lessons WHERE completed) AS lessons,
-           (SELECT count(DISTINCT material_id)::int FROM saved) AS bookmarks,
+           (SELECT count(DISTINCT material_id)::int FROM saved)+(SELECT count(DISTINCT resource_id)::int FROM resources) AS bookmarks,
            jsonb_build_array(
+             (SELECT jsonb_agg(r ORDER BY resource_id,account_id) FROM resources r),
              (SELECT jsonb_agg(l ORDER BY material,account_id) FROM lessons l),
              (SELECT jsonb_agg(b ORDER BY material_id,account_id) FROM saved b)
            )::text AS facts`,
@@ -31,6 +35,12 @@ export async function planMerge(
   return {
     ...counts,
     async apply() {
+      await query(
+        `WITH moved AS (DELETE FROM learning_resource_bookmarks WHERE account_id=$1 RETURNING resource_id)
+        INSERT INTO learning_resource_bookmarks(account_id, resource_id)
+        SELECT $2,resource_id FROM moved ON CONFLICT DO NOTHING`,
+        ids,
+      );
       // A completion wins over a blank visit. Resume the newest lesson visit
       // but never keep its old browser's write capability.
       await query(

@@ -2,7 +2,7 @@
 const id = "[0-9a-f-]{36}";
 const readerPaths = [
   /^\/(?:account|courses|club)?$/,
-  /^\/courses\/library$/,
+  /^\/courses\/(library|resources)$/,
   new RegExp("^/courses/(live|announcements)(/" + id + ")?$"),
   new RegExp("^/courses/" + id + "(/navigation)?$"),
   new RegExp("^(/courses/" + id + ")?/lessons/" + id + "$"),
@@ -13,6 +13,7 @@ const modules = new Set([
   "/home.js",
   "/community.js",
   "/knowledge.js",
+  "/resources.js",
   "/learning-sign-in.js",
   "/learning.js",
   "/account.js",

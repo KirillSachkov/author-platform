@@ -25,12 +25,7 @@ export function matchesMaterialType(
     materialKind(id, fact) === type
   );
 }
-export function libraryTools(
-  params: URLSearchParams,
-  topics: string[],
-  courses: Pair[] | null,
-  types: Pair[] = materialTypes,
-) {
+export function libraryControls(params: URLSearchParams) {
   const value = (key: string) => params.get(key) ?? "";
   const field = (key: string, opts: Pair[]) =>
     `<input type="hidden" name="${key}" value="${h(opts.find(([id]) => id === value(key))?.[0] ?? "")}">`;
@@ -43,14 +38,23 @@ export function libraryTools(
   };
   const group = (key: string, label: string, opts: Pair[]) =>
     `<div class="kf-group" role="group" aria-label="${label}">${opts.map(([id, text]) => `<button type="button" data-key="${key}" value="${h(id)}" aria-pressed="${value(key) === id}">${h(text)}</button>`).join("")}</div>`;
+  const row = (key: string, label: string, opts: Pair[]) =>
+    `<div class="kf-row">${field(key, opts)}<span>${label}</span>${group(key, label, opts)}</div>`;
+  return { value, field, select, group, row };
+}
+export function libraryTools(
+  params: URLSearchParams,
+  topics: string[],
+  courses: Pair[] | null,
+  types: Pair[] = materialTypes,
+) {
+  const { value, select, group, row } = libraryControls(params);
   const themes: Pair[] = [["", "Все темы"], ...topics.map((t): Pair => [t, t])];
   const formats: Pair[] = types.map(([k, t]) => [
     k,
     !k ? "Все форматы" : k === "file" ? "Файлы" : t,
   ]);
   const scope = value("filter");
-  const row = (key: string, label: string, opts: Pair[]) =>
-    `<div class="kf-row">${field(key, opts)}<span>${label}</span>${group(key, label, opts)}</div>`;
   const extra =
     courses === null
       ? row("state", "Просмотр", [

@@ -388,6 +388,7 @@ function mountLibrary() {
       });
     }, delay);
   }
+  form.addEventListener("resource-change", () => refresh());
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
       'a[href="/courses/library?filter=saved"] .fm-label',

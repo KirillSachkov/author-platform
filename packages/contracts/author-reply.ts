@@ -10,6 +10,7 @@ import { authorContext } from "./delegation.js";
 import { currentConnection, operationLog } from "./author-connections.js";
 import { parseCommandReply, delegatedRequestTimeout } from "./command-reply.js";
 import { mediaBytes } from "./communications.js";
+import { resourceWorkspace, resourceRecord } from "./resources.js";
 import { parseGuideReply } from "./club-guides.js";
 import { parseFunnelReply } from "./funnels.js";
 import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
@@ -89,6 +90,14 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
     case "club":
       if (call.command.action === "contents")
         return ok(clubContents.parse(view));
+      if (call.command.action === "resources")
+        return ok(resourceWorkspace.parse(view));
+      if (
+        call.command.action === "saveResource" ||
+        call.command.action === "publishResource" ||
+        call.command.action === "hideResource"
+      )
+        return ok(resourceRecord.parse(view));
       return parseGuideReply(call.command, raw);
     case "funnel":
       return parseFunnelReply(call.command, raw);

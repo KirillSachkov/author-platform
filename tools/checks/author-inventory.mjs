@@ -77,6 +77,8 @@ function browserFamily(file, action) {
   switch (source) {
     case "admin-content-page.ts":
     case "programmes-page.ts":
+    case "resource-editor-page.ts":
+    case "resource-editor-client.ts":
     case "club-client.ts":
     case "club-guides-client.ts":
       return "club";
@@ -135,6 +137,9 @@ function pagesFor(file, command) {
       return ["/author/courses/:course"];
     case "admin-sales-page.ts":
       return ["/author/payments"];
+    case "resource-editor-page.ts":
+    case "resource-editor-client.ts":
+      return ["/author/resources"];
     case "club-client.ts":
       return ["/author/club"];
     case "club-guides-client.ts":

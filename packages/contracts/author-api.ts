@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eventCursor, eventLimit } from "./event-feed.js";
 import { mediaBytes } from "./communications.js";
 import { manualViews } from "./analytics.js";
+import { resourceCommand } from "./resources.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
 import { clubEdition } from "./club-agreement.js";
@@ -43,6 +44,7 @@ export const authorProgrammeCommand = z.discriminatedUnion("action", [
 ]);
 export const authorGuideCommand = z.discriminatedUnion("action", [
   ...guideCommand.options,
+  ...resourceCommand.options,
   action("contents"),
 ]);
 export const salesCommand = z.discriminatedUnion("action", [

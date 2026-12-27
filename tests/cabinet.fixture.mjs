@@ -60,6 +60,18 @@ export async function open(t, options = {}) {
         navigator: false,
         courses: [],
       });
+    if(path==="/api/v1/courses/resources"){
+      const command=await readJson(req);
+      if(command.action==="resources")return json(res,200,{resources:state.resources??[]});
+      if(command.action==="saveResource")state.resources=[{id:id(890),version:1,draft:command.draft,published:null}];
+      else{
+       const row=state.resources[0];
+       assert.equal(row.version,command.version);
+       row.published=command.action==="publishResource"?row.draft:null;
+       row.version++;
+      }
+      return json(res,200,state.resources[0]);
+    }
     if (path === "/api/v1/courses/library")
       return json(res, 200, { courses: [], materials: [], purchases: [] });
     if (path === "/api/v1/courses/knowledge") {
@@ -281,6 +293,17 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       });
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
+    if (url === "/api/v1/courses/resources") {
+      if(req.method==="POST"){
+        const {id:key,saved}=await readJson(req);
+        state.resourceSaved=saved?key:null;
+        return json(res,200,{id:key,saved});
+      }
+      return json(res,200,{resources:[
+        {id:id(890),title:"Студия света",url:"https://example.test/lamp",type:"Приложение",description:"Настроить свет для записи.",topics:["Инструменты автора","Дизайн"],tip:"Проверь свет.",saved:state.resourceSaved===id(890)},
+        {id:id(891),title:"Сценарии",url:"https://github.com/example/demo",type:"CLI",description:"Подготовить окружение.",topics:["Агенты"],saved:false}
+      ]});
+    }
     if (url === "/api/v1/courses/library") {
       if (state.failLibrary) return json(res, 503, { error: "unavailable" });
       return json(res, 200, { courses: [], materials: [], purchases: [],

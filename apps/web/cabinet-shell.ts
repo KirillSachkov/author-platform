@@ -39,6 +39,12 @@ const sections = [
     route: "/courses/library",
     icon: "file",
   },
+  {
+    key: "resources",
+    label: "Ресурсы",
+    route: "/courses/resources",
+    icon: "template",
+  },
 ] as const;
 export type Section = (typeof sections)[number]["key"];
 
@@ -207,8 +213,11 @@ function contextMenu(items: PanelItem[]) {
     : "";
 }
 
-const groupsOf = (signedIn: unknown) => [
-  ...sections.map((s) => ({ ...s, attributes: "" })),
+const groupsOf = (
+  signedIn: unknown,
+  visible: readonly (typeof sections)[number][],
+) => [
+  ...visible.map((s) => ({ ...s, attributes: "" })),
   {
     key: "account",
     route: "/account",
@@ -301,8 +310,11 @@ export function cabinetPage(page: CabinetPage) {
   const author = cabinet?.author
     ? `<a class="gadm" href="/author" aria-label="Админка">${workIcon("edit", 18)}<span>Админка</span></a>`
     : "";
+  const visible = sections.filter(
+    (s) => s.key !== "resources" || cabinet?.author || isMember(cabinet),
+  );
   const globalLinks = (bottom: boolean) =>
-    sections
+    visible
       .map((s) => {
         const symbol = icon(s.icon, bottom ? 22 : 18);
         return `<a class="${bottom ? "tab" : "gitem"}${current(s.key)}" href="${s.route}"${mark(s.key)}>${bottom ? `<span class="tpill">${symbol}</span>` : symbol}<span>${s.label}</span></a>`;
@@ -325,7 +337,7 @@ export function cabinetPage(page: CabinetPage) {
       ? "В клубе до " + longDate(cabinet.club.expires, false)
       : "";
   const active = page.profile ? "account" : (section ?? "home");
-  const groups = groupsOf(signedIn);
+  const groups = groupsOf(signedIn, visible);
   const fold =
     '<button class="fold" type="button" aria-label="Свернуть или развернуть меню" data-fold><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg></button>';
   const items = groups.map((s) => {

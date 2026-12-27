@@ -1,3 +1,9 @@
+import {
+  resourceDraft,
+  resourceRecord,
+  resourceWorkspace,
+  type ResourceCommand,
+} from "../../../../../packages/contracts/resources.js";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { readOnce } from "../../../../../packages/runtime/request-reads.js";
 import {
@@ -248,4 +254,56 @@ export async function publishedProgrammeIds() {
       "SELECT id FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY id",
     )
   ).rows.map((r) => r.id);
+}
+
+export async function publishedResources() {
+  const { rows } = await db.query<{ id: string; published: unknown }>(
+    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL ORDER BY published_at DESC,id",
+  );
+  return rows.map(({ id, published }) => ({
+    id,
+    ...resourceDraft.parse(published),
+  }));
+}
+export async function resourcePublished(id: string) {
+  return (
+    (
+      await db.query(
+        "SELECT id FROM catalogue_resources WHERE id=$1 AND published IS NOT NULL",
+        [id],
+      )
+    ).rowCount === 1
+  );
+}
+export async function resourceList() {
+  return resourceWorkspace.parse({
+    resources: (
+      await db.query(
+        "SELECT id,version,draft,published FROM catalogue_resources ORDER BY created_at DESC,id",
+      )
+    ).rows,
+  });
+}
+export async function writeResource(
+  cmd: Exclude<ResourceCommand, { action: "resources" }>,
+) {
+  const result =
+    cmd.action === "saveResource"
+      ? cmd.current
+        ? await db.query(
+            "UPDATE catalogue_resources SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,version,draft,published",
+            [cmd.current.id, cmd.current.version, cmd.draft],
+          )
+        : await db.query(
+            "INSERT INTO catalogue_resources(draft) VALUES($1) RETURNING id,version,draft,published",
+            [cmd.draft],
+          )
+      : await db.query(
+          `UPDATE catalogue_resources SET
+ published=CASE WHEN $3 THEN draft END,
+ published_at=CASE WHEN $3 THEN coalesce(published_at,now()) END,
+ version=version+1 WHERE id=$1 AND version=$2 RETURNING id,version,draft,published`,
+          [cmd.id, cmd.version, cmd.action === "publishResource"],
+        );
+  return result.rowCount ? resourceRecord.parse(result.rows[0]) : null;
 }

@@ -188,3 +188,25 @@ export async function setBookmark(
     ),
   );
 }
+
+export async function savedResources(account: string) {
+  const { rows } = await db.query<{ resource_id: string }>(
+    "SELECT resource_id FROM learning_resource_bookmarks WHERE account_id=$1",
+    [account],
+  );
+  return new Set(rows.map((r) => r.resource_id));
+}
+export function saveResourceBookmark(
+  account: string,
+  id: string,
+  saved: boolean,
+) {
+  return withCurrentAccount(account, (query) =>
+    query(
+      saved
+        ? "INSERT INTO learning_resource_bookmarks(account_id,resource_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
+        : "DELETE FROM learning_resource_bookmarks WHERE account_id=$1 AND resource_id=$2",
+      [account, id],
+    ),
+  );
+}
