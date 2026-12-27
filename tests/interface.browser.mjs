@@ -3080,7 +3080,7 @@ test("studio standalone material stays in received and uses a full-width title",
 });
 
 for(const width of [390,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
-  const {page,go}=await openCourse(t,{membership:true});
+  const {page,go}=await openCourse(t,{membership:true,hasTouch:width===390});
   page.setDefaultTimeout(2600);
   await page.setViewportSize({width,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
@@ -3091,7 +3091,7 @@ for(const width of [390,1440]) test("resource cards separate link, advice, copy 
   await page.waitForURL(/topic=/);
   assert.equal(await page.locator("article:visible").count(),1);
   const advice=card.getByRole("button",{name:/Совет/});
-  if(width>500) await advice.hover(); else await advice.click();
+  if(width>500) await advice.hover(); else await advice.tap();
   await page.getByText("Проверь свет.",{exact:true}).first().waitFor();
   await page.keyboard.press("Escape");
   await card.getByRole("button",{name:/Скопировать для агента/}).click();
@@ -3113,10 +3113,25 @@ for(const width of [390,1440]) test("resource cards separate link, advice, copy 
   if(!await dialog.isVisible())await card.getByRole("button",{name:/Посмотреть текст/}).click();
   await page.mouse.click(5,5);
   await dialog.waitFor({state:"hidden"});
+  await card.getByRole("button",{name:/Посмотреть текст/}).focus();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  assert.ok(await card.locator('[data-rs="preview"]:focus').count());
+  await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
+  await page.waitForURL(url=>!url.searchParams.has("topic"));
+  await page.getByText("Сценарии",{exact:true}).first().waitFor();
+  await go("/courses/resources?source=repo");
+  assert.equal(await page.locator("article:visible").count(),1);
+  assert.match(await page.locator("article:visible h3").first().innerText(),/Сценарии/);
+  await go("/courses/resources");
   await card.getByRole("button",{name:/В закладки/}).click();
   await card.getByRole("button",{name:/Убрать из закладок/}).waitFor();
   await page.reload();
   await page.locator('a[href="/courses/resources?filter=saved"]:visible').first().click();
+  await page.waitForURL(/filter=saved/);
+  await page.locator("article:visible").nth(1).waitFor({state:"hidden"});
   await card.waitFor();
   assert.equal(await page.locator("article:visible").count(),1);
   await page.evaluate(()=>document.addEventListener("click",event=>{event.preventDefault();window.destination=event.target.closest("a")?.href},{once:true}));

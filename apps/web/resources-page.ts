@@ -6,7 +6,7 @@ import {
   type ResourceCard,
 } from "../../packages/contracts/resources.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { cabinetPage } from "./cabinet-shell.js";
+import { cabinetPage, hero } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { libraryControls } from "./library-tools.js";
@@ -28,7 +28,8 @@ function line(d: string, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 }
 const copy = line("M9 9h12v12H9zM15 5V3H3v12h2", 16);
-function repository(url: string) {
+function repository({ url, type }: ResourceCard) {
+  if (type === "Репозиторий") return true;
   return /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)$/i.test(
     new URL(url).hostname,
   );
@@ -76,7 +77,7 @@ ${select("type", "Тип ресурса", [["", "Все типы"], ...resourceT
 <div class="kf-group rs-topics" role="group" aria-label="Темы">${field(
     "topic",
     topics.map((t) => [t, t]),
-  )}${topics.map((t, i) => `<button type="button" data-key="topic" value="${t}">${icon(topicIcons[i] ?? "book", 16)}${t || "Все темы"}</button>`).join("")}</div>
+  )}${topics.map((t, i) => `<button type="button" data-toggle data-key="topic" value="${t}">${icon(topicIcons[i] ?? "book", 16)}${t || "Все темы"}</button>`).join("")}</div>
 <div class="kf-extra" id="rs-more" hidden>${row("source", "Источник", [
     ["", "Все"],
     ["repo", "Репозитории"],
@@ -115,8 +116,8 @@ export function resourcesPage(
       (!topics.some((t) => t === topic && t) ||
         r.topics.some((t) => t === topic)) &&
       (get("tips") !== "yes" || r.tip) &&
-      (get("source") !== "repo" || repository(r.url)) &&
-      (get("source") !== "other" || !repository(r.url)) &&
+      (get("source") !== "repo" || repository(r)) &&
+      (get("source") !== "other" || !repository(r)) &&
       terms.every((word) =>
         [r.title, r.url, r.description, r.tip, r.type, ...r.topics]
           .join(" ")
@@ -143,7 +144,7 @@ export function resourcesPage(
     : saved && !resources.some((r) => r.saved)
       ? "В закладках пока пусто"
       : "Нет ресурсов с такими фильтрами";
-  const results = `<section class="rs-grid" id="materials" data-count="${n} ресурс${suffix}">${rows.map((r) => card(r, topic)).join("") || `<p>${empty}</p>`}</section>`;
+  const results = `<section class="rs-grid" id="materials" data-count="${n} ресурс${suffix}">${rows.map((r) => card(r, topic)).join("") || `<div><p>${empty}</p>${resources.length ? `<a class="link" href="${saved && resources.some((r) => r.saved) ? route + "?filter=saved" : route}">${saved && !resources.some((r) => r.saved) ? "Все ресурсы" : "Сбросить фильтры"}</a>` : ""}</div>`}</section>`;
   if (get("fragment") === "results") return results;
   const title = saved ? "Закладки" : "Ресурсы";
   return cabinetPage({
@@ -152,14 +153,21 @@ export function resourcesPage(
     section: "resources",
     scripts: ["/resources.js"],
     menu: [
-      { label: "Все ресурсы", route, on: !saved, icon: "template" },
+      {
+        label: "Все ресурсы",
+        route,
+        on: !saved,
+        count: String(resources.length),
+        icon: "template",
+      },
       {
         label: "Закладки",
         route: route + "?filter=saved",
         on: saved,
+        count: String(resources.filter((r) => r.saved).length),
         icon: "mark",
       },
     ],
-    body: `<div class="page kp rs-page"><div class="rs-row"><h1 class="h2">${title}</h1>${cabinet.author ? '<a class="link" href="/author/resources">Управлять ресурсами</a>' : ""}</div><div class="kf-layout">${filters(params)}${results}</div></div>`,
+    body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}<div class="kf-layout">${filters(params)}${results}</div></div>`,
   });
 }

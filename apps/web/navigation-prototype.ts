@@ -388,10 +388,12 @@ function mountLibrary() {
       });
     }, delay);
   }
-  form.addEventListener("resource-change", () => refresh());
+  const isResources = form.closest(".rs-page") !== null;
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
-      'a[href="/courses/library?filter=saved"] .fm-label',
+      isResources
+        ? 'a[href="/courses/resources?filter=saved"] .fm-label'
+        : 'a[href="/courses/library?filter=saved"] .fm-label',
     );
     if (label && e.target instanceof HTMLButtonElement) {
       const node =
@@ -401,7 +403,7 @@ function mountLibrary() {
       const count =
         Number(node.textContent || 0) +
         (e.target.getAttribute("aria-pressed") === "true" ? 1 : -1);
-      node.textContent = count > 0 ? String(count) : "";
+      node.textContent = count > 0 || isResources ? String(count) : "";
       label.after(node);
     }
     if (saved) refresh();
@@ -413,7 +415,10 @@ function mountLibrary() {
   for (const button of chips)
     button.onclick = () => {
       const select = controls.find((c) => c.name === button.dataset.key)!;
-      select.value = button.value;
+      select.value =
+        button.hasAttribute("data-toggle") && select.value === button.value
+          ? ""
+          : button.value;
       refresh();
     };
   clear.onclick = (event) => {

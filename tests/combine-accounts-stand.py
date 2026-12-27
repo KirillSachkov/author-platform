@@ -573,13 +573,23 @@ def combine_purchases(person):
     email, mail = account()
     chat = telegram(person)
     verify = purchase_history(author, email, mail, chat)
+    source, dest = buyer(mail)["accountId"], buyer(chat)["accountId"]
+    shared, first, second = [str(uuid4()) for _ in range(3)]
+    sql("""INSERT INTO learning_resource_bookmarks(account_id,resource_id) VALUES
+        (:'src',:'shared'),(:'dest',:'shared'),(:'src',:'a'),(:'dest',:'b')""",
+        src=source, dest=dest, shared=shared, a=first, b=second)
     result = add_address(chat, person, email)
     command = review(result, email, person)
     preview = result["preview"]
     assert preview["purchases"] == preview["payments"] == 2, preview["purchases"]
-    assert preview["rights"] == 3 and preview["lessons"] == 2 and preview["bookmarks"] == 2
+    assert preview["rights"] == 3 and preview["lessons"] == 2 and preview["bookmarks"] == 5
     assert expect(200, contact + "merge", command, chat)[1]["state"] == "merged"
     verify(telegram(person))
+    def bookmarks(account_id):
+        return set(sql("SELECT resource_id FROM learning_resource_bookmarks WHERE account_id=:'id'",
+                       id=account_id).splitlines())
+    assert bookmarks(buyer(telegram(person))["accountId"]) == {shared, first, second}
+    assert not bookmarks(source)
     print(
         "PASS: combined independent rights, payments, progress and bookmarks without a repeat charge"
     )

@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -134,6 +136,16 @@ def check_resources(mcp):
     draft = dict(title="Редактор света", url="https://example.test/lamp",
                  type="Сайт", topics=["Инструменты автора", "Дизайн"],
                  description="Собрать схему света", tip="Проверь свет.")
+    def direct(route, session):
+        try:
+            with urlopen(Request(web+route, headers={"Cookie":session}), timeout=10) as response:
+                return response.status,urlsplit(response.geturl()).path
+        except HTTPError as err:
+            return err.code,route
+    assert direct("/author/resources", member)[0] == 403
+    assert direct("/author/resources", author) == (200,"/author/resources")
+    assert direct("/courses/resources", visitor)[1] != "/courses/resources"
+    assert direct("/courses/resources", member) == (200,"/courses/resources")
     expect(401, path)
     expect(403, path, session=visitor)
     expect(403, path, {"action":"resources"}, member)

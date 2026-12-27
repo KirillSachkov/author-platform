@@ -40,3 +40,25 @@ await test("only publication grants allow making resources visible or hiding the
     assert.deepEqual(requiredPermissions(call), ["publish"]);
   }
 });
+import { agentText } from "../packages/contracts/resources.js";
+import { learningDestination } from "../apps/web/entry-route.js";
+await test("a resource instruction adds to setup and verification", () => {
+  const text = agentText({
+    title: "Свет",
+    url: "https://example.test/lamp",
+    description: "Настроить свет",
+    topics: ["Дизайн"],
+    type: "CLI",
+    instruction: "Покажи запуск.",
+  });
+  for (const part of [
+    "установить",
+    "Покажи запуск.",
+    "спроси разрешение",
+    "Проверь запуск",
+  ])
+    assert.ok(text.includes(part), part);
+});
+await test("sign-in returns to the resource directory", () => {
+  assert.equal(learningDestination("/courses/resources"), "/courses/resources");
+});

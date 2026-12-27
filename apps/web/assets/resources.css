@@ -24,10 +24,11 @@
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
-.rs-page > .rs-row .h2 {
-  font-size: 29px;
-  letter-spacing: -0.04em;
-  margin: 0;
+.toast .rs-view {
+  pointer-events: auto;
+  margin-left: 10px;
+  color: inherit;
+  text-decoration: underline;
 }
 [data-tools="B"] .app .rs-page .kf .kf-line {
   grid-template-columns: minmax(0, 1fr) 175px 124px;
@@ -133,6 +134,10 @@
   line-height: 1.28;
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
+}
+.rs-card > .rs-head h3 {
+  font-size: 16px;
+  font-weight: 550;
 }
 .rs-card > .rs-head a::after {
   content: "";
@@ -342,6 +347,9 @@
   }
 }
 @media (max-width: 680px) {
+  .rs-card > .rs-head h3 {
+    font-size: 15px;
+  }
   .rs-card {
     padding: 16px;
     gap: 11px;

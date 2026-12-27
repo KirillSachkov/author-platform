@@ -1,8 +1,5 @@
 const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
-const savedOnly = () =>
-  new URLSearchParams(location.search).get("filter") === "saved";
-
 function openTip(button: HTMLButtonElement, tip: HTMLElement) {
   if (tip.matches(":popover-open")) return;
   tip.showPopover();
@@ -132,13 +129,12 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
           card.querySelector("h3")!.textContent,
       );
     });
-    if (savedOnly() && !saved) {
+    button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
+    if (
+      !saved &&
+      new URLSearchParams(location.search).get("filter") === "saved"
+    )
       card.querySelector("dialog")?.close();
-      card
-        .closest(".rs-page")
-        ?.querySelector("form")
-        ?.dispatchEvent(new Event("resource-change"));
-    }
   } catch {
     toast("Не удалось изменить закладку. Попробуй ещё раз.");
   } finally {
@@ -154,8 +150,19 @@ async function copyResource(
   const url = card.dataset.url!;
   try {
     await navigator.clipboard.writeText(link ? url : text.textContent);
+    const preview = !dialog.open;
     dialog.close();
     toast(link ? "Ссылка скопирована" : "Текст для агента скопирован");
+    if (preview && !link) {
+      const action = document.createElement("button");
+      action.className = "rs-view";
+      action.textContent = "Посмотреть";
+      action.onclick = () => {
+        if (dialog.isConnected && !dialog.open) dialog.showModal();
+        action.remove();
+      };
+      document.querySelector("[data-toasts] .toast")?.append(action);
+    }
   } catch {
     if (!dialog.open) dialog.showModal();
     const target = link ? dialog.querySelector<HTMLElement>("small")! : text;

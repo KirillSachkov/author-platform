@@ -26,8 +26,9 @@ export async function resourceEditor(cookie: string, id: string | null) {
       page: closedPage("Ресурс не найден", "Открой список ресурсов."),
     };
   const d = item?.draft;
-  const current =
-    item?.published && JSON.stringify(item.published) === JSON.stringify(d);
+  const published = (r: (typeof resources)[number]) =>
+    JSON.stringify(r.draft) === JSON.stringify(r.published);
+  const current = item && published(item);
   const form = `<form class="card adm-form" id="resource-editor" data-id="${item?.id ?? ""}" data-version="${item?.version ?? ""}">
  <h2 class="h2">${item ? (current ? "Опубликовано" : item.published ? "Есть неопубликованные изменения" : "Черновик") : "Новый ресурс"}</h2>
  <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" required name="url" maxlength="2048" placeholder="https://" value="${h(d?.url ?? "")}"></label>
@@ -35,7 +36,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
  <label class="field"><span class="flab">Краткое описание</span><input class="inp" required name="description" maxlength="280" value="${h(d?.description ?? "")}"></label>
  <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${resourceTypes.map((t) => `<option ${t === (d?.type ?? "Репозиторий") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
  <fieldset class="adm-stack"><legend class="flab">Темы</legend><div class="adm-actions">${resourceTopics.map((t) => `<label class="chip"><input type="checkbox" name="topics" value="${t}" ${d?.topics.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div></fieldset>
- <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Оставь пустым для стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
+ <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
  <label class="field"><span class="flab">Совет участнику и агенту</span><textarea rows="3" class="inp" name="tip" maxlength="1500" placeholder="Необязательно">${h(d?.tip ?? "")}</textarea></label>
  ${d ? `<details><summary>Текст для агента в сохранённой версии</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">${h(agentText(d))}</p></details>` : ""}
  <p role="status"></p><div class="adm-actions"><button class="btn pri" type="submit">Сохранить черновик</button>
@@ -44,7 +45,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
   const entries = resources
     .map(
       (r) =>
-        `<a class="row" href="/author/resources?id=${r.id}"><span class="rt"><b class="rtt">${h(r.draft.title)}</b><span class="rts">${r.draft.type} · ${r.published ? (JSON.stringify(r.draft) === JSON.stringify(r.published) ? "Опубликовано" : "Есть изменения") : "Черновик"}</span></span></a>`,
+        `<a class="row" href="/author/resources?id=${r.id}"><span class="rt"><b class="rtt">${h(r.draft.title)}</b><span class="rts">${r.draft.type} · ${r.published ? (published(r) ? "Опубликовано" : "Есть изменения") : "Черновик"}</span></span></a>`,
     )
     .join("");
   return {

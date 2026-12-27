@@ -301,7 +301,7 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       }
       return json(res,200,{resources:[
         {id:id(890),title:"Студия света",url:"https://example.test/lamp",type:"Приложение",description:"Настроить свет для записи.",topics:["Инструменты автора","Дизайн"],tip:"Проверь свет.",saved:state.resourceSaved===id(890)},
-        {id:id(891),title:"Сценарии",url:"https://github.com/example/demo",type:"CLI",description:"Подготовить окружение.",topics:["Агенты"],saved:false}
+        {id:id(891),title:"Сценарии",url:"https://git.example.test/team/tool",type:"Репозиторий",description:"Подготовить окружение.",topics:["Агенты"],saved:false}
       ]});
     }
     if (url === "/api/v1/courses/library") {
