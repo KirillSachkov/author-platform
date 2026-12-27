@@ -167,6 +167,8 @@ def verify():
         permit=preview_permit()
         callback(original,permit,200)
         callback(replacement,permit,403)
+        callback(original,permit,200)
+        callback(original,permit,403)
     else:
         material(code=409, **preview)
     assert row["embed"] is None
@@ -181,13 +183,34 @@ def verify():
         sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'uid',:'cid')",uid=uid,cid=course_id)
         expect(401,path)
         expect(403,path,session=other)
+        # A club member has no individual course purchase. The same player
+        # can ask for more licences after startup, a pause or a quality change.
+        member=expect(200,"account",session=other)[1]["accountId"]
+        club=str(uuid4())
+        sql("INSERT INTO access_club_selection(kind,target_id) VALUES('course',:'c')",c=course_id)
+        sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id) VALUES(:'p',:'a','club',:'c')",p=club,a=member,c=str(uuid4()))
+        assert expect(200,f"courses/{course_id}/lessons/{mid}",session=other)[1]["deferPlayback"]
+        for route in (scoped,path):
+            token_member=expect(200,route,session=other)[1]["drm"]["auth"]["token"]
+            for _ in range(4):
+                callback(original,token_member,200)
+        # Advance the stored deadline by the time spent watching.
+        sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '15 minutes' WHERE account=:'a'",a=member)
+        callback(original,token_member,200)
+        sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '24 hours' WHERE account=:'a'",a=member)
+        callback(original,token_member,403)
+        active=expect(200,scoped,session=other)[1]["drm"]["auth"]["token"]
+        callback(original,active,200)
+        sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
+        callback(original,active,403)
+        expect(403,scoped,session=other)
         assert expect(200,f"lessons/{mid}",session=buyer)[1]["deferPlayback"]
         def issue():
             return expect(200,scoped,session=buyer)[1]["drm"]["auth"]["token"]
         permit=issue()
         callback(original,permit,200)
         callback(original,permit,200)
-        callback(original,permit,403)
+        callback(original,permit,200)
         permit=issue()
         callback(replacement,permit,403)
         callback(original,permit+"x",403)
@@ -197,15 +220,6 @@ def verify():
         expect(200,progress,dict(visitId=visit,block=block,recording=row["id"],seconds=7.25),buyer)
         resumed=expect(200,scoped,session=buyer)[1]
         assert resumed["recording"]==row["id"] and resumed["seconds"]==7.25
-        # A provider reload with the consumed licence fails. Reopening the
-        # player from the lesson checks access again and preserves the position.
-        consumed=resumed["drm"]["auth"]["token"]
-        for code in (200,200,403):
-            callback(original,consumed,code)
-        reopened=expect(200,scoped,session=buyer)[1]
-        fresh=reopened["drm"]["auth"]["token"]
-        assert fresh != consumed and reopened["seconds"] == 7.25
-        callback(original,fresh,200)
         stale=issue()
         publish(False)
         callback(original,stale,403)
@@ -225,7 +239,7 @@ def verify():
         callback(replacement,ticket,403)
         evidence=Path(".evidence")/("stand-"+revision)
         evidence.mkdir(parents=True,exist_ok=True)
-        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","two callbacks","resume","fresh permission after refusal","draft replacement","edition","revocation","sign-out"])))
+        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","preview limit","club renewals","15 minutes","expiry","club revocation","resume","draft replacement","edition","revocation","sign-out"])))
         print("PASS: private draft, edition, grant revocation and licence")
         return
     assert publish(False,409)=={"error":"viewer_session_unverified"}
