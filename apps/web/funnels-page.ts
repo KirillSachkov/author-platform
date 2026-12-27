@@ -110,8 +110,10 @@ ${field("Доступ на сколько дней", '<input class="inp" type="n
 <label class="adm-check"><input type="checkbox" name="renewable">Разрешить повторную выдачу после окончания срока</label>
 ${field("Название бесплатного материала", '<input class="inp" name="materialTitle" maxlength="100">')}
 ${field("Текст бесплатного материала", '<textarea class="inp big" name="materialContent" maxlength="20000"></textarea>')}
+${field("Кнопка приложения", '<input class="inp" name="appLabel" maxlength="60">')}
+${field("Адрес приложения", '<input class="inp" type="url" name="appUrl" maxlength="2048">', "Кнопка откроет эту страницу внутри Telegram. Отметь «Выдать материал одним сообщением».")}
 <label class="adm-check"><input type="checkbox" name="singleMessage">Выдать материал одним сообщением</label>
-<p class="fine">Для этого режима выбери одну публикацию. В единственном шаге прикрепи MP4 без звука, добавь подпись до 900 знаков с учётом разметки и поставь задержку 0. Бот сам добавит кнопку «Открыть материал». Другие кнопки и переходы не нужны.</p>
+<p class="fine">Для этого режима выбери одну публикацию. В единственном шаге прикрепи MP4 без звука, добавь подпись до 900 знаков с учётом разметки и поставь задержку 0. Бот сам добавит кнопку «Открыть материал». Другие кнопки и переходы не нужны. Для приложения публикация не нужна, а вместо MP4 можно прикрепить одно фото.</p>
 ${field("Первый шаг", '<input class="inp" name="first" required maxlength="32">')}
 <div class="adm-form" id="steps"></div>
 <button class="addb" type="button" id="add-step">${workIcon("plus", 18)}Добавить шаг</button>

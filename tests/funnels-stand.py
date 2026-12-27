@@ -55,6 +55,28 @@ second, new = publish("demo_new", draft("Вторая версия"), first)
 command("entry", 409, source="demo_old", versionId=new)
 assert command("preview", slug="demo")["draft"]["title"] == "Вторая версия"
 
+# One message opens an application. The menu command records the same entry.
+application = {"label": "Открыть", "url": "https://example.test/app/"}
+card = {"title": "Приложение", "singleMessage": True, "material": {"app": application}, "first": "card",
+        "steps": [{"id": "card", "text": "Тир-лист", "delaySeconds": 0}]}
+saved = command("save", slug="models", expectedRevision=0, draft=card)
+assert command("preview", slug="models")["deliveryPreview"] == ["Тир-лист\n[Открыть · https://example.test/app/]"]
+app_version = command("publish", slug="models", expectedRevision=saved["revision"])["versionId"]
+command("entry", source="models", versionId=app_version)
+for text in ("/start f_models", "/models"):
+    assert update(31020, text)["kind"] == "queued"
+    waiting = json.loads(output("docker", "exec", bot, "node", "dist/apps/telegram/controlled.js", "previous-reserve"))
+    assert waiting is None or "app" not in waiting
+    sent = tick()
+    assert (sent["app"], sent["text"], sent["method"]) == (application, "Тир-лист", "sendMessage")
+    assert tick()["kind"] == "idle"
+source = next(s for s in command("list", statistics=True)["sources"] if s["source"] == "models")
+assert (source["starts"], source["entries"], source["delivered"]) == (1, 2, 2), source
+command("stop", versionId=app_version)
+update(31020, "/models")
+assert tick()["text"] == "Выдача этого материала завершена."
+assert tick()["kind"] == "idle"
+
 def enter(contact, source, update_id=None, outcome="delivered"):
     queued = update(contact, "/start f_" + source, update_id=update_id)
     assert queued["kind"] == "queued"
@@ -241,7 +263,7 @@ with TemporaryDirectory() as directory:
     try:
         listed = mcp_list()
         assert not listed["isError"]
-        assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new}
+        assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new, app_version}
     finally:
         expect(200, "delegation/revoke", {}, owner)
     assert mcp_list()["isError"]
@@ -251,5 +273,5 @@ output("docker", "exec", "-i", status["project"] + "-api-1",
 print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
     "parallelVersions": True, "repeatMaterial": True, "duplicateUpdate": True,
     "branchAfterUnknown": True, "foreignBranchRefused": True, "branchDelay": True,
-    "invalidDraftRefused": True, "stop": True, "unsubscribe": True, "startConsent": True,
+    "invalidDraftRefused": True, "stop": True, "unsubscribe": True, "application": True, "startConsent": True,
     "ownerTestSkipsOneHour": True, "massBroadcast": True, "broadcast": True, "mcpRevocation": True}))

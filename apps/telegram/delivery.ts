@@ -26,7 +26,7 @@ async function internal(
   path: string,
   body: unknown,
   timeout = 10000,
-  materialCards = false,
+  current = false,
 ) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
@@ -36,7 +36,9 @@ async function internal(
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
       "X-Telegram-Sign-In-Device": "1",
-      ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
+      ...(current
+        ? { "X-Telegram-Material-Cards": "1", "X-Telegram-Apps": "1" }
+        : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -259,12 +261,12 @@ export function delivery(
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel(legacy = false, materialCards = true) {
+export async function claimFunnel(legacy = false, current = true) {
   const response = await internal(
     funnelBotPath + (legacy ? "claim" : "reserve"),
     {},
     undefined,
-    !legacy && materialCards,
+    !legacy && current,
   );
   return funnelDelivery.nullable().parse(await response.json());
 }
@@ -341,13 +343,17 @@ export function funnelMessage(
   if (!message) throw new Error("Invalid Telegram formatting");
   const offer = funnelOfferUrl(job.offer, job.previewOffer);
   const keyboard: (
-    { text: string; callback_data: string } | { text: string; url: string }
+    | { text: string; callback_data: string }
+    | { text: string; url: string }
+    | { text: string; web_app: { url: string } }
   )[][] =
     job.choices?.map((text, index) => [
       { text, callback_data: "f:" + job.id + ":" + index },
     ]) ?? [];
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
+  if (job.app)
+    keyboard.push([{ text: job.app.label, web_app: { url: job.app.url } }]);
   if (job.materialUrl)
     keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
   if (job.student)

@@ -208,9 +208,13 @@ async function previewDelivery(draft: FunnelDraft) {
   if (draft.singleMessage) {
     const card = draft.steps[0]!;
     const text = card.format ? formatTelegram(card.text)!.text : card.text;
-    return [text + "\n[Открыть материал · личная ссылка]"];
+    const button =
+      "app" in material
+        ? material.app.label + " · " + material.app.url
+        : "Открыть материал · личная ссылка";
+    return [text + "\n[" + button + "]"];
   }
-  if (!("publicationId" in material)) return [material.title];
+  if ("content" in material) return [material.title];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
   return ids.map((id, i) =>
@@ -270,7 +274,7 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
     db,
     bot,
     draft.steps.flatMap((step) => step.media ?? []),
-    draft.singleMessage,
+    draft.singleMessage && !("app" in draft.material),
   );
   return valid ? undefined : error(422, "invalid_media");
 }
@@ -307,6 +311,21 @@ async function enqueueMaterials(
   stopped = false,
 ) {
   const { material } = draft;
+  if ("app" in material) {
+    const { text, format, media } = draft.steps[0]!;
+    return enqueue(db, {
+      ...recipient,
+      ...(stopped
+        ? {
+            kind: "service",
+            body: { text: "Выдача этого материала завершена." },
+          }
+        : {
+            kind: "material",
+            body: { text, format, media, app: material.app },
+          }),
+    });
+  }
   if (!("publicationId" in material)) {
     return enqueue(db, {
       ...recipient,
@@ -875,6 +894,7 @@ export async function claimFunnelDelivery(
   formatting: boolean,
   messages: boolean,
   materialCards: boolean,
+  apps: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -905,10 +925,11 @@ export async function claimFunnelDelivery(
              AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
              AND ($5::boolean OR NOT (body ? 'materialUrl'))
+             AND ($6::boolean OR NOT (body ? 'app'))
              AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting, messages, materialCards],
+        [bot, guarded, formatting, messages, materialCards, apps],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;

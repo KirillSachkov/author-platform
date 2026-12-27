@@ -283,6 +283,9 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
       required<HTMLInputElement>("[name=renewable]", editor).checked = Boolean(
         draft.material.renewable,
       );
+    } else if ("app" in draft.material) {
+      input(editor, "appLabel").value = draft.material.app.label;
+      input(editor, "appUrl").value = draft.material.app.url;
     } else {
       input(editor, "materialTitle").value = draft.material.title;
       input(editor, "materialContent").value = draft.material.content;
@@ -300,22 +303,27 @@ function editDraft(): FunnelDraft {
     .filter(Boolean);
   if (following.length && !input(editor, "publicationId").value)
     throw new Error("Выбери первый материал мини-курса.");
+  const app = input(editor, "appUrl").value.trim();
+  if (app && input(editor, "publicationId").value)
+    throw new Error("Выбери что-то одно: материал или приложение.");
   return {
     title: input(editor, "title").value,
-    material: input(editor, "publicationId").value
-      ? {
-          publicationId: input(editor, "publicationId").value.trim(),
-          ...(following.length ? { following } : {}),
-          ...(input(editor, "days").value
-            ? { days: Number(input(editor, "days").value) }
-            : {}),
-          renewable: required<HTMLInputElement>("[name=renewable]", editor)
-            .checked,
-        }
-      : {
-          title: input(editor, "materialTitle").value,
-          content: input(editor, "materialContent").value,
-        },
+    material: app
+      ? { app: { label: input(editor, "appLabel").value, url: app } }
+      : input(editor, "publicationId").value
+        ? {
+            publicationId: input(editor, "publicationId").value.trim(),
+            ...(following.length ? { following } : {}),
+            ...(input(editor, "days").value
+              ? { days: Number(input(editor, "days").value) }
+              : {}),
+            renewable: required<HTMLInputElement>("[name=renewable]", editor)
+              .checked,
+          }
+        : {
+            title: input(editor, "materialTitle").value,
+            content: input(editor, "materialContent").value,
+          },
     ...(required<HTMLInputElement>("[name=singleMessage]", editor).checked
       ? { singleMessage: true as const }
       : {}),
@@ -447,6 +455,10 @@ editor.onsubmit = (event) => {
   run(async () => {
     const slug = input(editor, "slug").value;
     const draft = editDraft();
+    if ("app" in draft.material && !funnelDraft.safeParse(draft).success)
+      throw new Error(
+        "Для приложения нужны название кнопки, адрес HTTPS, выдача одним сообщением и один шаг без задержки с текстом до 900 знаков и без других действий. Можно прикрепить одно фото.",
+      );
     if (draft.singleMessage && !funnelDraft.safeParse(draft).success)
       throw new Error(
         "Для выдачи одним сообщением нужны одна публикация и один шаг без задержки с MP4, подписью до 900 знаков и без других действий.",

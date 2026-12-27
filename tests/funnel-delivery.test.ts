@@ -360,3 +360,57 @@ await test("one Bot API animation carries the caption and the recipient's link o
   });
   assert.equal(funnelMessage(ordinary, files).method, "sendVideo");
 });
+
+await test("an application entry is one private message with a button that opens it in Telegram", () => {
+  const app = { label: "Открыть", url: "https://example.test/app/" };
+  const step = { id: "card", text: "Приложение", delaySeconds: 0 };
+  const draft = {
+    title: "Приложение",
+    singleMessage: true,
+    material: { app },
+    first: "card",
+    steps: [step],
+  };
+  const photo = {
+    id: crypto.randomUUID(),
+    kind: "photo",
+    mime: "image/png",
+    name: "cover.png",
+    bytes: 8,
+    sha256: "a".repeat(64),
+  };
+  assert.ok(funnelDraft.safeParse(draft).success);
+  const pictured = { ...step, media: [photo] };
+  assert.ok(funnelDraft.safeParse({ ...draft, steps: [pictured] }).success);
+  for (const patch of [
+    { singleMessage: undefined },
+    { material: { app: { ...app, url: "http://example.test/" } } },
+    { material: { app: { ...app, url: "https://a:b@example.test/" } } },
+    { steps: [{ ...pictured, media: [photo, photo] }] },
+    { steps: [{ ...step, next: "card" }] },
+    { steps: [{ ...step, delaySeconds: 1 }] },
+  ])
+    assert.equal(funnelDraft.safeParse({ ...draft, ...patch }).success, false);
+
+  const job = { id: crypto.randomUUID(), chat: "123", text: "Текст", app };
+  const markup = {
+    inline_keyboard: [[{ text: app.label, web_app: { url: app.url } }]],
+  };
+  const plain = funnelMessage(funnelDelivery.parse(job));
+  assert.equal(plain.method, "sendMessage");
+  assert.ok(typeof plain.body === "string");
+  assert.deepEqual(JSON.parse(plain.body), {
+    chat_id: "123",
+    text: "Текст",
+    reply_markup: markup,
+  });
+  const card = funnelMessage(
+    funnelDelivery.parse({ ...job, media: [photo] }),
+    new Map([[photo.id, new Blob(["preview!"])]]),
+  );
+  assert.equal(card.method, "sendPhoto");
+  assert.ok(card.body instanceof FormData);
+  assert.equal(card.body.get("reply_markup"), JSON.stringify(markup));
+  const channel = { ...job, chat: "-1001", channel: "publish" };
+  assert.equal(funnelDelivery.safeParse(channel).success, false);
+});

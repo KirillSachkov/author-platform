@@ -1,4 +1,5 @@
 import {
+  botCommands,
   funnelEvent,
   type FunnelEvent,
 } from "../../packages/contracts/funnels.js";
@@ -63,6 +64,15 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
     const source = /^\/start f_([a-z0-9_-]{1,29})$/.exec(message.text)?.[1];
     if (source)
       return { updateId, telegramId, action: "entry", source, ...entryTime };
+    // The menu opens a known chat. Only a start under the notice is a consent.
+    const command = botCommands.find((c) => "/" + c.command === message.text);
+    if (command && "source" in command)
+      return {
+        updateId,
+        telegramId,
+        action: "entry",
+        source: command.source,
+      };
     const token = /^\/start ([\w-]{32})$/.exec(message.text)?.[1];
     if (token) return { updateId, telegramId, action: "start", token };
   }
