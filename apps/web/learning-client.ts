@@ -100,6 +100,7 @@ async function mount(
   section: HTMLElement,
   visitId: string | null,
   play = false,
+  direct = false,
 ) {
   const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
@@ -109,25 +110,37 @@ async function mount(
   const facade = section.querySelector<HTMLElement>("[data-video-cover]");
   const failure = section.querySelector<HTMLElement>("[data-video-error]");
   const frame = section.querySelector<HTMLElement>(".video");
+  const retry = failure?.querySelector("button");
+  const alternate = document.createElement("button");
+  alternate.type = "button";
+  alternate.className = "btn sec sm";
+  let permitted = false;
+  function restart(useDirect: boolean) {
+    alternate.remove();
+    if (failure) failure.hidden = true;
+    if (frame) frame.hidden = false;
+    if (facade) facade.hidden = false;
+    target?.replaceChildren();
+    mount(section, visitId, play, useDirect).catch(() =>
+      fail("Видео не загрузилось"),
+    );
+  }
   function fail(text: string) {
     if (frame) frame.hidden = true;
     if (failure) failure.hidden = false;
     const title = failure?.querySelector(".bt");
     if (title) title.textContent = text;
+    if (permitted && !direct) {
+      alternate.textContent = "Открыть плеер Kinescope";
+      alternate.onclick = () => restart(true);
+      failure?.append(alternate);
+    }
   }
-  failure?.querySelector("button")?.addEventListener(
-    "click",
-    () => {
-      failure.hidden = true;
-      if (frame) frame.hidden = false;
-      mount(section, visitId, play).catch(() => fail("Видео не загрузилось"));
-    },
-    { once: true },
-  );
+  if (retry) retry.onclick = () => restart(false);
   try {
     const [response, factory] = await Promise.all([
       fetch("/api/v1" + path + "/playback/" + block),
-      sdk(),
+      direct ? null : sdk().catch(() => null),
     ]);
     if (!response.ok) {
       const failure: unknown = await response.json();
@@ -143,6 +156,27 @@ async function mount(
       throw new Error("playback_unavailable");
     }
     const session = playbackReply.parse(await response.json());
+    permitted = true;
+    if (direct) {
+      // The provider can play without its parent-page SDK. Use only a newly
+      // authorized embed, just as in the draft preview.
+      const url = new URL(session.embed);
+      if (session.drm)
+        url.searchParams.set("drmauthtoken", session.drm.auth.token);
+      const player = document.createElement("iframe");
+      player.title = "Видеоплеер Kinescope";
+      player.allow =
+        "autoplay; encrypted-media; fullscreen; picture-in-picture";
+      player.src = url.href;
+      target.replaceChildren(player);
+      if (facade) facade.hidden = true;
+      alternate.textContent = "Перезапустить плеер";
+      alternate.onclick = () => restart(true);
+      section.append(alternate);
+      notify("В этом плеере позиция просмотра не сохраняется.");
+      return;
+    }
+    if (!factory) return fail("Видео не загрузилось");
     const chapters = session.annotations?.chapters ?? [];
     const tracks = session.annotations?.tracks ?? [];
     const item = {

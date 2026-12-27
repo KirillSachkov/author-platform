@@ -1813,7 +1813,7 @@ await test("lesson poster fills the player until playback and starts in one clic
       await permit.promise;
       return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:30}});
     });
-    await page.route("https://player.kinescope.io/latest/iframe.player.js", r => {
+    await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => {
       requests.push("sdk");
       if (offline) {
         offline = false;
@@ -1845,12 +1845,10 @@ await test("lesson poster fills the player until playback and starts in one clic
       const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
       await play.click();
       await both;
-      if (width === 390) {
-        await page.getByRole("button",{name:"Повторить"}).click();
-      }
       assert.ok(await poster.isVisible());
     } finally { permit.resolve() }
     await page.waitForFunction(()=>Boolean(window.releasePlay));
+    assert.equal(requests.filter(x=>x==="sdk").length,width===390 ? 2 : 1);
     assert.ok(await poster.isVisible());
     await page.evaluate(()=>window.releasePlay());
     await page.waitForFunction(()=>window.started===30);
@@ -1858,6 +1856,56 @@ await test("lesson poster fills the player until playback and starts in one clic
     assert.deepEqual(await video.locator("iframe").boundingBox(),await video.boundingBox());
     await page.close();
   }
+});
+
+await test("blocked player script still lets a learner play via Kinescope with fresh permission", async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:840}});
+  page.setDefaultTimeout(3500);
+  let permits = 0;
+  let denied = false;
+  await page.route("**/playback/*", r => denied ? r.fulfill({status:403,json:{}}) :
+    r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",
+      drm:{auth:{token:"attempt-"+(++permits)}}}}));
+  await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => r.abort());
+  const clip = await readFile(new URL("fixtures/chapters.webm",import.meta.url));
+  await page.route("https://kinescope.io/embed/**", r => r.fulfill({
+    contentType:"text/html",body:`<video style="width:60%" muted playsinline src="data:video/webm;base64,${clip.toString("base64")}"></video>
+      <button onclick="document.querySelector('video').play()">Play</button>`
+  }));
+  await page.goto(web.url+path);
+  await page.getByRole("button",{name:"Воспроизвести"}).click();
+  await page.getByText("Видео не загрузилось").waitFor();
+  const alternative = page.getByRole("button",{name:"Открыть плеер Kinescope"});
+  assert.ok(await alternative.isVisible(), "Видео не загрузилось – доступна только повторная попытка");
+  await alternative.click();
+  const frame = page.frameLocator("[data-player] iframe");
+  await frame.getByText("Play").click();
+  await frame.locator("video").evaluate(video => new Promise((resolve,reject) => {
+    const timer = setTimeout(()=>reject(Error("No decoded frame")),3000);
+    function check(_,frame) {
+      if (frame.mediaTime > 0) { clearTimeout(timer); resolve(); }
+      else video.requestVideoFrameCallback(check);
+    }
+    video.requestVideoFrameCallback(check);
+  }));
+  const src = new URL(await page.locator("[data-player] iframe").getAttribute("src"));
+  assert.equal(src.searchParams.get("drmauthtoken"),"attempt-2");
+  assert.match(await page.locator("[data-player] iframe").getAttribute("allow"),/encrypted-media/);
+  denied = true;
+  await page.getByRole("button",{name:"Перезапустить плеер"}).click();
+  await page.getByText("Видео не загрузилось").waitFor();
+  assert.ok(await alternative.isHidden());
+  assert.equal(await page.locator("[data-player] iframe").count(),0);
 });
 
 for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
