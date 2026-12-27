@@ -1900,7 +1900,8 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   t.after(web.close);
   const browser = await engine.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({extraHTTPHeaders:{cookie:"session=subscriber"}});
+  const page = await browser.newPage();
+  await page.context().addCookies([{ name: "session", value: "subscriber", url: web.url }]);
   page.setDefaultTimeout(4000);
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
