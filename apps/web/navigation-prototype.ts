@@ -166,9 +166,15 @@ function mountLibrary() {
       const selected = () =>
         options.find((o) => o.value === input.value) ?? options[0]!;
       function position() {
-        const rect = trigger.getBoundingClientRect();
-        const above = rect.top - 90,
-          below = innerHeight - rect.bottom - (innerWidth < 960 ? 92 : 20);
+        // Wide windows enlarge the page, so the menu counts in enlarged pixels.
+        const box = trigger.getBoundingClientRect();
+        const page = document.body;
+        const scale = page.getBoundingClientRect().width / page.offsetWidth;
+        const top = box.top / scale,
+          bottom = box.bottom / scale,
+          right = box.right / scale;
+        const above = top - 90,
+          below = innerHeight / scale - bottom - (innerWidth < 960 ? 92 : 20);
         const flip = below < menu.scrollHeight && above > below;
         menu.style.maxHeight =
           Math.max(80, Math.min(340, flip ? above : below)) + "px";
@@ -181,12 +187,12 @@ function mountLibrary() {
           Math.max(
             10,
             Math.min(
-              rect.right - menu.offsetWidth,
-              innerWidth - menu.offsetWidth - 10,
+              right - menu.offsetWidth,
+              innerWidth / scale - menu.offsetWidth - 10,
             ),
           ) + "px";
         menu.style.top =
-          (flip ? rect.top - 8 - menu.offsetHeight : rect.bottom + 8) + "px";
+          (flip ? top - 8 - menu.offsetHeight : bottom + 8) + "px";
       }
       function focusOption(option: HTMLButtonElement) {
         option.focus({ preventScroll: true });
