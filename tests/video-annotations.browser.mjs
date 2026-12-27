@@ -48,7 +48,7 @@ async function provider(reader) {
   );
   await reader.route("https://kinescope.io/embed/**", (r) =>
     r.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: `<video controls playsinline style="width:100%" src="data:video/webm;base64,${source.toString("base64")}"></video><script>
       const video=document.querySelector("video");
       const play=document.createElement("button");
