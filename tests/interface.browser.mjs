@@ -2016,9 +2016,10 @@ for (const defer of [true, false]) await test("times in the text lead into the p
       window.calls = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
         const name = options.url.slice(-1);
-        return {Events:{Play:"play"},on(){},async setPlaylistItemOptions(){},
+        let started;
+        return {Events:{Play:"play"},on(event,fn){if(event==="play")started=fn},async setPlaylistItemOptions(){},
           async destroy(){},
-          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused")}};
+          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused");started()}};
       }}};`
   }));
   const ready = Promise.withResolvers();
@@ -2048,6 +2049,10 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   assert.deepEqual(await page.evaluate(() => window.calls), ["2 seek 120","2 play","1 seek 65","1 play"]);
   assert.equal(new URL(page.url()).hash, "");
   if (!defer) return;
+  // A successful earlier start cannot hide a new provider failure.
+  await page.evaluate(() => { window.refuse = true; });
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"}).waitFor();
   // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
   await page.addInitScript(() => { window.refuse = true; });
   await page.reload();

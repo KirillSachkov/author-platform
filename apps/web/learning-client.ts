@@ -186,18 +186,19 @@ async function mount(
         .seekTo(session.seconds)
         .catch(() => notify("Не удалось продолжить с места остановки."));
     const listeners = new AbortController();
-    let started = false;
+    let starts = 0;
     async function startPlayback() {
       if (!facade) return;
       // The first click loaded the iframe. A browser may require another
       // gesture inside it, even while the SDK is still waiting for play().
       facade.hidden = true;
+      const before = starts;
       try {
         await player.play();
       } catch (error) {
         // The SDK forwards errors from another window via postMessage.
         if (
-          started ||
+          starts !== before ||
           (typeof error === "object" &&
             error !== null &&
             "name" in error &&
@@ -218,7 +219,7 @@ async function mount(
       });
     let playing = false;
     player.on(player.Events.Play, () => {
-      started = true;
+      starts++;
       playing = true;
       // Until the recording plays, a repeated attempt starts from the same place.
       wanted.delete(section);
