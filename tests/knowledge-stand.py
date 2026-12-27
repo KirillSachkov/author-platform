@@ -177,6 +177,8 @@ try:
         job = tick()
         if job.get("chat") == str(contact):
             delivered.append(job["text"])
+            # Only a material carries the button to the channel.
+            assert bool(job.get("buttons")) == (job["text"] != "Продолжение"), job
             if len(delivered)==2: update(contact,"/subscribe")
             if len(delivered) == 3:
                 break
@@ -263,7 +265,7 @@ try:
     conflict(version,other)
     author_command("funnels","save",slug=single,expectedRevision=2,draft=rich)
     view=author_command("funnels","preview",slug=single)
-    assert view["deliveryPreview"]==["📄 Анонс\n\nЧто внутри\n• Обзор\n[Открыть материал · личная ссылка]"]
+    assert view["deliveryPreview"]==["📄 Анонс\n\nЧто внутри\n• Обзор\n[Открыть материал · личная ссылка]\n[Канал Кирилла · https://t.me/sachkov_blog]"]
     new=author_command("funnels","publish",slug=single,expectedRevision=3)["versionId"]
     expect(409,"funnels",dict(action="entry",source=single,versionId=new),author)
     conflict(other,new)

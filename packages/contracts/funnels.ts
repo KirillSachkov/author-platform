@@ -193,10 +193,18 @@ const update = {
   updateId: z.number().int().nonnegative(),
   telegramId: contactId,
 };
+/** The author's channel. The bot puts this button under every material. */
+export const channelButton = {
+  label: "Канал Кирилла",
+  url: "https://t.me/sachkov_blog",
+} as const;
+/** Shown in the profile of the bot and next to a shared link to it. */
+export const botAbout =
+  "Материалы к роликам Кирилла Сачкова. Канал: @sachkov_blog";
 /** Shown above the start button. A changed meaning needs a new edition. */
 export const startNotice = {
   edition: 2,
-  text: `Здесь я выдаю материалы к своим роликам и пишу о новых.
+  text: `Здесь я выдаю материалы к своим роликам и пишу о новых. Мой канал – @sachkov_blog.
 
 Нажимая «Старт», ты соглашаешься получать мои сообщения, включая новости и предложения, и принимаешь политику данных: sachkov.dev/legal/privacy. Отписаться – /stop.`,
 } as const;

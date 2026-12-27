@@ -18,7 +18,7 @@ import {
   funnelMessage,
 } from "./delivery.js";
 
-import { publishCommands, publishNotice } from "./notice.js";
+import { publishAbout, publishCommands, publishNotice } from "./notice.js";
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
@@ -207,12 +207,14 @@ async function run(file: string) {
   sendPending().catch(() => console.error("Funnel delivery stopped"));
   await publishCommands(call);
   let noticeSince = await publishNotice(call);
+  await publishAbout(call);
   // An edit in BotFather is put back within the hour.
   async function keepNotice() {
     for (;;) {
       await delay(noticeSince === undefined ? 300_000 : 3_600_000);
       await publishCommands(call);
       noticeSince = await publishNotice(call, noticeSince);
+      await publishAbout(call);
     }
   }
   keepNotice().catch(() => console.error("Telegram start notice stopped"));

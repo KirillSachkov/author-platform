@@ -60,7 +60,7 @@ application = {"label": "Открыть", "url": "https://example.test/app/"}
 card = {"title": "Приложение", "singleMessage": True, "material": {"app": application}, "first": "card",
         "steps": [{"id": "card", "text": "Тир-лист", "delaySeconds": 0}]}
 saved = command("save", slug="models", expectedRevision=0, draft=card)
-assert command("preview", slug="models")["deliveryPreview"] == ["Тир-лист\n[Открыть · https://example.test/app/]"]
+assert command("preview", slug="models")["deliveryPreview"] == ["Тир-лист\n[Открыть · https://example.test/app/]\n[Канал Кирилла · https://t.me/sachkov_blog]"]
 app_version = command("publish", slug="models", expectedRevision=saved["revision"])["versionId"]
 command("entry", source="models", versionId=app_version)
 for text in ("/start f_models", "/models"):

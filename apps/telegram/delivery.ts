@@ -6,6 +6,7 @@ import {
   funnelDelivery,
   funnelDispatchResult,
   startNotice,
+  channelButton,
   type FunnelDelivery,
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
@@ -324,6 +325,8 @@ export async function mediaFor(job: FunnelDelivery) {
   return media;
 }
 
+const channel = [{ text: channelButton.label, url: channelButton.url }];
+
 export function funnelMessage(
   job: FunnelDelivery,
   assets?: ReadonlyMap<string, Blob>,
@@ -337,6 +340,8 @@ export function funnelMessage(
       "material.txt",
     );
     form.set("caption", job.text);
+    if (!job.student)
+      form.set("reply_markup", JSON.stringify({ inline_keyboard: [channel] }));
     return { method: "sendDocument", body: form };
   }
   const message = job.format ? formatTelegram(job.text) : { text: job.text };
@@ -356,6 +361,7 @@ export function funnelMessage(
     keyboard.push([{ text: job.app.label, web_app: { url: job.app.url } }]);
   if (job.materialUrl)
     keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
+  if (job.app || job.materialUrl) keyboard.push(channel);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },

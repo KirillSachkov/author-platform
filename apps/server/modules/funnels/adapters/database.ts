@@ -10,7 +10,10 @@ import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
-import { formatTelegram } from "../../../../../packages/contracts/funnels.js";
+import {
+  channelButton,
+  formatTelegram,
+} from "../../../../../packages/contracts/funnels.js";
 import type {
   FunnelCommand,
   FunnelDraft,
@@ -203,6 +206,9 @@ async function subscribe(db: Db, bot: string, id: string) {
   );
 }
 
+const channelLine =
+  "\n[" + channelButton.label + " · " + channelButton.url + "]";
+
 async function previewDelivery(draft: FunnelDraft) {
   const { material } = draft;
   if (draft.singleMessage) {
@@ -212,18 +218,19 @@ async function previewDelivery(draft: FunnelDraft) {
       "app" in material
         ? material.app.label + " · " + material.app.url
         : "Открыть материал · личная ссылка";
-    return [text + "\n[" + button + "]"];
+    return [text + "\n[" + button + "]" + channelLine];
   }
-  if ("content" in material) return [material.title];
+  if ("content" in material) return [material.title + channelLine];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
-  return ids.map((id, i) =>
-    publicationText(
-      titles.find((t) => t.id === id)?.title,
-      i,
-      ids.length,
-      "[личная ссылка]",
-    ),
+  return ids.map(
+    (id, i) =>
+      publicationText(
+        titles.find((t) => t.id === id)?.title,
+        i,
+        ids.length,
+        "[личная ссылка]",
+      ) + channelLine,
   );
 }
 function publicationText(
@@ -881,10 +888,22 @@ export function applyFunnelCommand(
   });
 }
 
-const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
+// The bot knows a file, a card and an application as materials by their fields.
+// A lesson link is plain text, so its button to the channel is added here.
+const isPlainMaterial = ({ kind, body }: ReservedDelivery) =>
+  kind === "material" &&
+  !body.app &&
+  !body.materialUrl &&
+  body.document === undefined;
+
+const deliveryPayload = (
+  job: ReservedDelivery,
+  messages = true,
+): FunnelDelivery => ({
   id: job.id,
   chat: job.channel_id ?? job.contact_id,
   ...job.body,
+  ...(messages && isPlainMaterial(job) ? { buttons: [channelButton] } : {}),
   ...(job.offer_id && job.offer_source
     ? { offer: { id: job.offer_id, source: job.offer_source } }
     : {}),
@@ -934,7 +953,7 @@ export async function claimFunnelDelivery(
         [bot, guarded, formatting, messages, materialCards, apps],
       )
     ).rows[0];
-    return job ? deliveryPayload(job) : null;
+    return job ? deliveryPayload(job, messages) : null;
   });
 }
 
