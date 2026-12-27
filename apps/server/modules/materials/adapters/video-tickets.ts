@@ -12,6 +12,12 @@ type Viewer = {
   draft: boolean;
 };
 
+// A published player can renew licences throughout a lesson. Drafts and
+// the experimental profile retain the short, two-request preview permit.
+function lessonPlayback(draft: boolean) {
+  return !draft && process.env.KINESCOPE_DRM_MODE === "standard";
+}
+
 function digest(token: string) {
   return createHash("sha256").update(token).digest();
 }
@@ -70,8 +76,8 @@ export async function createTicket(
        DELETE FROM materials_video_tickets WHERE expires_at <= now()
      )
      INSERT INTO materials_video_tickets
-       (digest,account,session_id,course,draft,material,block,generation,recording,external)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       (digest,account,session_id,course,draft,material,block,generation,recording,external,expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp()+$11::interval)`,
     [
       digest(token),
       viewer.account,
@@ -83,6 +89,7 @@ export async function createTicket(
       generation,
       row.id,
       row.external,
+      lessonPlayback(viewer.draft) ? "24 hours" : "60 seconds",
     ],
   );
   return {
@@ -99,8 +106,7 @@ export async function readTicket(token: string, external: string) {
     !z.uuid().safeParse(external).success
   )
     return null;
-  // Kinescope may request two licenses at start. Reserve a slot atomically
-  // before checking current playback eligibility, even for concurrent requests.
+  const key = digest(token);
   const result = await database.query<
     Viewer & {
       material: string;
@@ -109,13 +115,21 @@ export async function readTicket(token: string, external: string) {
       recording: string;
     }
   >(
-    `UPDATE materials_video_tickets SET callbacks=callbacks+1
-     WHERE digest=$1 AND external=$2 AND expires_at>clock_timestamp() AND callbacks<2
-     RETURNING account,session_id AS session,course,draft,material,block,generation,recording`,
-    [digest(token), external],
+    `SELECT account,session_id AS session,course,draft,material,block,generation,recording
+     FROM materials_video_tickets
+     WHERE digest=$1 AND external=$2 AND expires_at>clock_timestamp()`,
+    [key, external],
   );
   const ticket = result.rows[0];
   if (!ticket) return null;
+  if (!lessonPlayback(ticket.draft)) {
+    const reserved = await database.query(
+      `UPDATE materials_video_tickets SET callbacks=callbacks+1
+       WHERE digest=$1 AND expires_at>clock_timestamp() AND callbacks<2`,
+      [key],
+    );
+    if (!reserved.rowCount) return null;
+  }
   const { recording: id, block, ...scope } = ticket;
   const row = await current(
     scope.draft,

@@ -1813,7 +1813,7 @@ await test("lesson poster fills the player until playback and starts in one clic
       await permit.promise;
       return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:30}});
     });
-    await page.route("https://player.kinescope.io/latest/iframe.player.js", r => {
+    await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => {
       requests.push("sdk");
       if (offline) {
         offline = false;
@@ -1845,12 +1845,11 @@ await test("lesson poster fills the player until playback and starts in one clic
       const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
       await play.click();
       await both;
-      if (width === 390) {
-        await page.getByRole("button",{name:"Повторить"}).click();
-      }
       assert.ok(await poster.isVisible());
     } finally { permit.resolve() }
     await page.waitForFunction(()=>Boolean(window.releasePlay));
+    assert.equal(requests.filter(x=>x==="sdk").length,width===390 ? 2 : 1);
+    assert.equal(requests.filter(x=>x==="session").length,1);
     assert.ok(await poster.isVisible());
     await page.evaluate(()=>window.releasePlay());
     await page.waitForFunction(()=>window.started===30);
