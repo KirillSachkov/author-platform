@@ -1,5 +1,30 @@
 # Issue tracker: GitHub
 
+<!-- tasks: common rules, change them in all projects together -->
+A task or an idea is an Issue of this repository. One label says where it stands:
+
+| Label | Meaning |
+| --- | --- |
+| `idea` | Written down. Not decided yet, or not thought through |
+| `todo` | Decided and described: an agent may take it |
+| `in-progress` | An agent is at work |
+| `waiting` | The owner is needed: to answer, to do something, to look at the result |
+| closed | The owner accepted it. Not needed any more: closed as "not planned" |
+
+1. An open Issue has exactly one of these labels; a subtask may go without. Unclear whether it is decided → `idea`.
+2. Change the label to `in-progress` first, then start the work.
+3. `waiting` comes with a comment: what exactly the owner has to do, with the link.
+4. Close after the owner accepted, or at the point this project names below, with the result in a comment.
+5. One request is one Issue. Subtasks are made when the owner asks or the process of this project says so.
+6. Record what the owner asks to record. What you noticed on the way, name at the end of the answer.
+
+Other labels, like `bug`, say what kind of task it is and stay beside these.
+<!-- /tasks -->
+
+- The merge of its PR closes an Issue: the [owner gate](owner-gate.md) decides here. A remark after the look on the stand is a new Issue.
+- A finding outside the ticket may be filed at once, as `idea`.
+- A wayfinder map carries a state like any task. Its tickets carry their `wayfinder:` label alone.
+
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
 ## Conventions
@@ -12,7 +37,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
+- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`, with `--reason "not planned"` when it is not needed. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
