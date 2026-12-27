@@ -7,10 +7,12 @@
 
 @media (width >= 960px) {
   .app.app.app.nf.nv-top:not(.solo) {
-    /* One width on every page, so nothing jumps. A wide window gives the names of
-       chapters and lessons more room. */
-    --rail: clamp(276px, 24vw, 344px);
+    --rail: calc(240px + var(--edge));
     --head: 64px;
+  }
+
+  .app.app.app.nf.nv-top.in-course {
+    --rail: clamp(276px, 24vw, 344px);
   }
 
   .app.app.app.app.nf.nv-top > .side {

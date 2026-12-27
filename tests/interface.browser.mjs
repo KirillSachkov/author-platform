@@ -2043,12 +2043,22 @@ test("studio author keeps the sidebar and visible content across reader pages", 
     }
     sample();
   });
+  const sidebar = async () => {
+    const side = await page.locator(".side").boundingBox();
+    const main = await page.locator(".main").boundingBox();
+    assert.ok(Math.abs(side.x + side.width - main.x) < 1, "the page starts at the edge of the sidebar");
+    return side.width;
+  };
+  const compact = await sidebar();
+  assert.ok(compact <= 248, "leave more room for the home page");
   // The panel of a stand is there and does not turn a step into a full load.
   assert.ok(await page.locator(".side [data-local-role]").first().isVisible());
   for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/"]) {
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
+    if (to.startsWith(programme)) assert.ok(await sidebar() >= 264, "room for the programme");
+    else assert.equal(await sidebar(), compact, to);
   }
 });
 
