@@ -72,7 +72,15 @@ for text in ("/start f_models", "/models"):
     assert tick()["kind"] == "idle"
 source = next(s for s in command("list", statistics=True)["sources"] if s["source"] == "models")
 assert (source["starts"], source["entries"], source["delivered"]) == (1, 2, 2), source
-command("stop", versionId=app_version)
+# The address may change behind the same link and command.
+moved = {**application, "url": "https://example.test/new/"}
+saved = command("save", slug="models", expectedRevision=1, draft=card | {"material": {"app": moved}})
+replacement = command("publish", slug="models", expectedRevision=saved["revision"])["versionId"]
+command("entry", 409, source="models", versionId=replacement)
+command("entry", source="models", previousVersionId=app_version, versionId=replacement)
+update(31020, "/models")
+assert tick()["app"] == moved
+command("stop", versionId=replacement)
 update(31020, "/models")
 assert tick()["text"] == "Выдача этого материала завершена."
 assert tick()["kind"] == "idle"
@@ -169,6 +177,12 @@ proof, token = begin("link", owner)
 start(31004, token)
 decide(31004, proof)
 expect(200, "auth/telegram/complete", proof, owner)
+operation = str(uuid4())
+command("test", slug="models", expectedRevision=2, operationId=operation)
+trial = tick()
+assert (trial["chat"], trial["app"]) == ("31004", moved)
+assert tick()["kind"] == "idle"
+assert command("status", operationId=operation)["deliveries"] == {"delivered": 1}
 rehearsal = draft("Проверка с задержкой в час")
 rehearsal["steps"][2]["delaySeconds"] = 3600
 saved = command("save", slug="demo", expectedRevision=second, draft=rehearsal)
@@ -263,7 +277,7 @@ with TemporaryDirectory() as directory:
     try:
         listed = mcp_list()
         assert not listed["isError"]
-        assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new, app_version}
+        assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new, app_version, replacement}
     finally:
         expect(200, "delegation/revoke", {}, owner)
     assert mcp_list()["isError"]

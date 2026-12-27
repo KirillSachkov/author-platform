@@ -385,7 +385,12 @@ await test("an application entry is one private message with a button that opens
   for (const patch of [
     { singleMessage: undefined },
     { material: { app: { ...app, url: "http://example.test/" } } },
-    { material: { app: { ...app, url: "https://a:b@example.test/" } } },
+    ...[
+      "https://a:b@example.test/",
+      "https:example.test/x",
+      "https://example.test/a b",
+      "https://api.telegram.org/bot123:abc/getMe",
+    ].map((url) => ({ material: { app: { ...app, url } } })),
     { steps: [{ ...pictured, media: [photo, photo] }] },
     { steps: [{ ...step, next: "card" }] },
     { steps: [{ ...step, delaySeconds: 1 }] },

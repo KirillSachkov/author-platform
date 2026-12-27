@@ -304,12 +304,20 @@ function editDraft(): FunnelDraft {
   if (following.length && !input(editor, "publicationId").value)
     throw new Error("Выбери первый материал мини-курса.");
   const app = input(editor, "appUrl").value.trim();
-  if (app && input(editor, "publicationId").value)
-    throw new Error("Выбери что-то одно: материал или приложение.");
+  const label = input(editor, "appLabel").value.trim();
+  if (Boolean(app) !== Boolean(label))
+    throw new Error("Для приложения нужны и кнопка, и адрес.");
+  if (
+    app &&
+    ["publicationId", "materialTitle", "materialContent"].some((name) =>
+      input(editor, name).value.trim(),
+    )
+  )
+    throw new Error("Выбери что-то одно: материал, текст или приложение.");
   return {
     title: input(editor, "title").value,
     material: app
-      ? { app: { label: input(editor, "appLabel").value, url: app } }
+      ? { app: { label, url: app } }
       : input(editor, "publicationId").value
         ? {
             publicationId: input(editor, "publicationId").value.trim(),

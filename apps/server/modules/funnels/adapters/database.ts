@@ -804,6 +804,7 @@ export function applyFunnelCommand(
         if (!check.valid) return error(409, check.reason);
         if (replacing) {
           // The entry can only advance to a new caption for the very same card.
+          // An application grants no rights, so its whole card may change.
           const changed = await db.query(
             `UPDATE funnels.source s SET version_id = replacement.id
              FROM funnels.version prior, funnels.version replacement
@@ -818,8 +819,9 @@ export function applyFunnelCommand(
                    ON d.bot=e.bot AND d.entry_update_id=e.update_id
                  WHERE e.source_tag=s.tag AND d.state IN ('pending','sending')
                )
-               AND (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
-                 = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}')`,
+               AND ((prior.content->'material' ? 'app' AND replacement.content->'material' ? 'app')
+                 OR (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
+                 = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}'))`,
             [command.source, command.previousVersionId, command.versionId],
           );
           if (!changed.rowCount) return error(409, "source_conflict");

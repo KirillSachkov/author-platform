@@ -1,4 +1,4 @@
-import { formatTelegram } from "./telegram-format.js";
+import { formatTelegram, telegramLink } from "./telegram-format.js";
 import {
   sourceTag,
   channelId,
@@ -16,7 +16,8 @@ import {
   validMessage,
 } from "./communications.js";
 export { formatTelegram };
-export { telegramLink, type TelegramStyle } from "./telegram-format.js";
+export { telegramLink };
+export { type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
 import { buttonLabel } from "./communications.js";
@@ -50,13 +51,7 @@ const destinations = { yes: stepId, no: stepId };
 /** Telegram opens this address inside the chat. It carries no personal key. */
 const miniApp = z.strictObject({
   label: buttonLabel,
-  url: z
-    .url({ protocol: /^https$/ })
-    .max(2048)
-    .refine((value) => {
-      const url = URL.parse(value);
-      return !!url && !url.username && !url.password;
-    }),
+  url: z.string().max(2048).refine(telegramLink),
 });
 export const funnelBranch = z.discriminatedUnion("kind", [
   z.strictObject({
