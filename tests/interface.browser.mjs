@@ -3128,6 +3128,7 @@ for(const width of [390,1440]) test("resource cards separate link, advice, copy 
   await go("/courses/resources");
   await card.getByRole("button",{name:/В закладки/}).click();
   await card.getByRole("button",{name:/Убрать из закладок/}).waitFor();
+  if (width===390) assert.equal(await page.locator('a[href="/courses/resources?filter=saved"] [data-resource-count]').textContent(),"1");
   await page.reload();
   await page.locator('a[href="/courses/resources?filter=saved"]:visible').first().click();
   await page.waitForURL(/filter=saved/);

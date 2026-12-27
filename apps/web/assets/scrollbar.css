@@ -73,6 +73,8 @@ textarea {
     .kc-courses ul:has(> :nth-child(3)),
     .reading-zoom,
     .local-states,
+    .app .rs-tip,
+    .app .rs-dialog,
     .work .edlg:modal,
     :is(.app, .work) :is(textarea, [role="textbox"]).inp {
       padding-block: 0;
@@ -81,6 +83,16 @@ textarea {
     }
     .app .lpad .prose :is(.linked-recording nav, .timecodes) {
       --bend: 20px;
+    }
+    .app .rs-tip,
+    .app .rs-dialog {
+      --bend: 19px;
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 8px 36px #16180524;
+    }
+    .app .rs-dialog .rs-inner {
+      padding-block: 4px;
     }
     .app .kf .kf-menu[data-scrolls] {
       --bend: 20px;

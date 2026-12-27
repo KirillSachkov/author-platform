@@ -405,6 +405,12 @@ function mountLibrary() {
         (e.target.getAttribute("aria-pressed") === "true" ? 1 : -1);
       node.textContent = count > 0 || isResources ? String(count) : "";
       label.after(node);
+      if (isResources) {
+        const tab = document.querySelector(
+          'a[href="/courses/resources?filter=saved"] [data-resource-count]',
+        );
+        if (tab) tab.textContent = String(count);
+      }
     }
     if (saved) refresh();
   });
