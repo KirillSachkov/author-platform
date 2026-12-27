@@ -170,7 +170,7 @@ async function mount(
         preload: "metadata",
         playsInline: true,
       },
-      ui: { language: "ru" },
+      ui: { language: "ru", controls: true, mainPlayButton: true },
       // The SDK encodes create options into the iframe URL.
       ...(session.drm ? { playlist: [{ drm: session.drm }] } : {}),
     });
@@ -181,14 +181,29 @@ async function mount(
         notify("Не удалось загрузить главы или субтитры плеера.");
       }
     }
-    if (session.seconds > 0) await player.seekTo(session.seconds);
+    if (session.seconds > 0)
+      await player
+        .seekTo(session.seconds)
+        .catch(() => notify("Не удалось продолжить с места остановки."));
     const listeners = new AbortController();
+    let playing = false;
     async function startPlayback() {
       if (!facade) return;
+      // The first click loaded the iframe. A browser may require another
+      // gesture inside it, even while the SDK is still waiting for play().
+      facade.hidden = true;
       try {
         await player.play();
-        facade.hidden = true;
-      } catch {
+      } catch (error) {
+        // The SDK forwards errors from another window via postMessage.
+        if (
+          playing ||
+          (typeof error === "object" &&
+            error !== null &&
+            "name" in error &&
+            error.name === "NotAllowedError")
+        )
+          return;
         facade.hidden = false;
         if (!play) return;
         listeners.abort();
@@ -201,7 +216,6 @@ async function mount(
       facade?.querySelector("button")?.addEventListener("click", () => {
         startPlayback().catch(() => fail("Видео не загрузилось"));
       });
-    let playing = false;
     player.on(player.Events.Play, () => {
       playing = true;
       // Until the recording plays, a repeated attempt starts from the same place.

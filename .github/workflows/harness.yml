@@ -72,7 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/browser-tools" && cd "$RUNNER_TEMP/browser-tools"
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
-          npx playwright install --with-deps chromium firefox
+          npx playwright install --with-deps chromium firefox webkit
           echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
       - name: Проверить касание, клавиатуру и фокус в браузере
         run: node tests/interface.browser.mjs --out .evidence/interface
@@ -95,6 +95,38 @@ jobs:
             .evidence/screens/
           include-hidden-files: true
           retention-days: 14
+  playback:
+    needs: scope
+    if: needs.scope.outputs.documents != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: safari, os: macos-15 }
+          - { browser: chrome, os: ubuntu-24.04 }
+          - { browser: edge, os: ubuntu-24.04 }
+          - { browser: firefox, os: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - if: matrix.browser == 'safari'
+        run: sudo safaridriver --enable
+      - name: Проверить запуск видео и сохранение позиции
+        env:
+          BROWSER_TOOLS: ${{ runner.temp }}/browser-tools
+          SE_AVOID_STATS: "true"
+        run: |
+          npm install --prefix "$BROWSER_TOOLS" --no-audit --no-fund selenium-webdriver@4.55.0
+          node tests/playback.webdriver.mjs "${{ matrix.browser }}"
   stand:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
@@ -725,7 +757,7 @@ jobs:
   result:
     name: Harness
     if: always()
-    needs: [scope, code, interface, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
+    needs: [scope, code, interface, playback, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

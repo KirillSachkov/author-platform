@@ -9,7 +9,7 @@ import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 export const need = createRequire(
   join(process.env.BROWSER_TOOLS ?? ".", "package.json"),
 );
-export const { chromium, firefox } = need("playwright");
+export const { chromium, firefox, webkit } = need("playwright");
 export const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const course = id(1);
 export const guide = id(2);
