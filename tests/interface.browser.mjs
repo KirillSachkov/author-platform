@@ -1582,8 +1582,8 @@ test("the module choice and its lessons are one block for the keyboard and the t
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
 });
 
-for (const width of [390, 1000, 1440]) test("names in the course sidebar take two lines at most at " + width, async (t) => {
-  const { page, path, go } = await openCourse(t, { viewport: { width, height: 850 } });
+for (const width of [390, 960, 1000, 1440]) test("names in the course sidebar take two lines at most at " + width, async (t) => {
+  const { page, path, go } = await openCourse(t, { membership: true, viewport: { width, height: 850 } });
   const long = "Проектирование до кода: предметная область, границы модулей, общий язык команды и решения, которые дорого менять";
   await page.route("**" + path(4), async (route) => {
     const reply = await route.fetch();
@@ -1594,6 +1594,13 @@ for (const width of [390, 1000, 1440]) test("names in the course sidebar take tw
   await go(path(4));
   if (width < 960) await page.locator('[data-open-sheet="programme-sheet"]').click();
   const block = page.locator(width < 960 ? "#programme-sheet" : ".side");
+  if (width >= 960) {
+    const labels = await block.locator(".nc-jump a span").evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.ok(labels.length >= 5);
+    for (const [i, label] of labels.entries())
+      if (i) assert.ok(label.left >= labels[i - 1].right + 2, "course navigation labels need a gap");
+  }
   // How many lines a name shows, whether it is cut and whether its whole text is at hand.
   const lines = (names) => names.evaluateAll((all) => all.filter((e) => e.offsetParent).map((e) => ({
     lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)),
@@ -2050,14 +2057,14 @@ test("studio author keeps the sidebar and visible content across reader pages", 
     return side.width;
   };
   const compact = await sidebar();
-  assert.ok(compact <= 248, "leave more room for the home page");
+  assert.equal(compact, 240, "leave more room for the home page");
   // The panel of a stand is there and does not turn a step into a full load.
   assert.ok(await page.locator(".side [data-local-role]").first().isVisible());
   for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/"]) {
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
-    if (to.startsWith(programme)) assert.ok(await sidebar() >= 264, "room for the programme");
+    if (to.startsWith(programme)) assert.ok(await sidebar() >= 296, "room for the programme");
     else assert.equal(await sidebar(), compact, to);
   }
 });

@@ -12,7 +12,7 @@
   }
 
   .app.app.app.nf.nv-top.in-course {
-    --rail: clamp(276px, 24vw, 344px);
+    --rail: clamp(308px, 24vw, 344px);
   }
 
   .app.app.app.app.nf.nv-top > .side {
