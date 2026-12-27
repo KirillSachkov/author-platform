@@ -208,9 +208,13 @@ async function previewDelivery(draft: FunnelDraft) {
   if (draft.singleMessage) {
     const card = draft.steps[0]!;
     const text = card.format ? formatTelegram(card.text)!.text : card.text;
-    return [text + "\n[Открыть материал · личная ссылка]"];
+    const button =
+      "app" in material
+        ? material.app.label + " · " + material.app.url
+        : "Открыть материал · личная ссылка";
+    return [text + "\n[" + button + "]"];
   }
-  if (!("publicationId" in material)) return [material.title];
+  if ("content" in material) return [material.title];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
   return ids.map((id, i) =>
@@ -270,7 +274,7 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
     db,
     bot,
     draft.steps.flatMap((step) => step.media ?? []),
-    draft.singleMessage,
+    draft.singleMessage && !("app" in draft.material),
   );
   return valid ? undefined : error(422, "invalid_media");
 }
@@ -307,6 +311,21 @@ async function enqueueMaterials(
   stopped = false,
 ) {
   const { material } = draft;
+  if ("app" in material) {
+    const { text, format, media } = draft.steps[0]!;
+    return enqueue(db, {
+      ...recipient,
+      ...(stopped
+        ? {
+            kind: "service",
+            body: { text: "Выдача этого материала завершена." },
+          }
+        : {
+            kind: "material",
+            body: { text, format, media, app: material.app },
+          }),
+    });
+  }
   if (!("publicationId" in material)) {
     return enqueue(db, {
       ...recipient,
@@ -785,6 +804,7 @@ export function applyFunnelCommand(
         if (!check.valid) return error(409, check.reason);
         if (replacing) {
           // The entry can only advance to a new caption for the very same card.
+          // An application grants no rights, so its whole card may change.
           const changed = await db.query(
             `UPDATE funnels.source s SET version_id = replacement.id
              FROM funnels.version prior, funnels.version replacement
@@ -799,8 +819,9 @@ export function applyFunnelCommand(
                    ON d.bot=e.bot AND d.entry_update_id=e.update_id
                  WHERE e.source_tag=s.tag AND d.state IN ('pending','sending')
                )
-               AND (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
-                 = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}')`,
+               AND ((prior.content->'material' ? 'app' AND replacement.content->'material' ? 'app')
+                 OR (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
+                 = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}'))`,
             [command.source, command.previousVersionId, command.versionId],
           );
           if (!changed.rowCount) return error(409, "source_conflict");
@@ -875,6 +896,7 @@ export async function claimFunnelDelivery(
   formatting: boolean,
   messages: boolean,
   materialCards: boolean,
+  apps: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -905,10 +927,11 @@ export async function claimFunnelDelivery(
              AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
              AND ($5::boolean OR NOT (body ? 'materialUrl'))
+             AND ($6::boolean OR NOT (body ? 'app'))
              AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting, messages, materialCards],
+        [bot, guarded, formatting, messages, materialCards, apps],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;

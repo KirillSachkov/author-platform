@@ -1,7 +1,27 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { startNotice } from "../../packages/contracts/funnels.js";
+import { botCommands, startNotice } from "../../packages/contracts/funnels.js";
 
 const description = z.object({ description: z.string() });
+
+const menu = botCommands.map(({ command, description }) => ({
+  command,
+  description,
+}));
+
+/** Keep the commands Telegram offers next to the message field. */
+export async function publishCommands(
+  call: (method: string, body: string) => Promise<unknown>,
+) {
+  try {
+    const shown = await call("getMyCommands", "{}");
+    if (isDeepStrictEqual(shown, menu)) return;
+    await call("setMyCommands", JSON.stringify({ commands: menu }));
+  } catch {
+    // The commands work without the menu.
+    console.error("Telegram command menu unavailable");
+  }
+}
 
 /** Keep the text Telegram shows above the start button of an empty chat.
     Returns the Unix second since which this process knows it is shown. Older

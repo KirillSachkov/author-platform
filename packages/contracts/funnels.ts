@@ -1,4 +1,4 @@
-import { formatTelegram } from "./telegram-format.js";
+import { formatTelegram, telegramLink } from "./telegram-format.js";
 import {
   sourceTag,
   channelId,
@@ -16,9 +16,11 @@ import {
   validMessage,
 } from "./communications.js";
 export { formatTelegram };
-export { telegramLink, type TelegramStyle } from "./telegram-format.js";
+export { telegramLink };
+export { type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
+import { buttonLabel } from "./communications.js";
 
 export const funnelPath = "/api/v1/funnels";
 export const funnelMediaPath = funnelPath + "/media/";
@@ -46,6 +48,11 @@ const choice = z.strictObject({
   next: stepId,
 });
 const destinations = { yes: stepId, no: stepId };
+/** Telegram opens this address inside the chat. It carries no personal key. */
+const miniApp = z.strictObject({
+  label: buttonLabel,
+  url: z.string().max(2048).refine(telegramLink),
+});
 export const funnelBranch = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("entered"),
@@ -102,16 +109,17 @@ export const funnelDraft = z
         title,
         content: z.string().trim().min(1).max(20000),
       }),
+      z.strictObject({ app: miniApp }),
     ]),
     first: stepId,
     steps: z.array(step).min(1).max(30),
   })
   .refine(({ singleMessage, material, first, steps }) => {
-    if (!singleMessage) return true;
+    const app = "app" in material;
+    if (!singleMessage) return !app;
     const [card] = steps;
     return (
-      "publicationId" in material &&
-      !material.following &&
+      (app || ("publicationId" in material && !material.following)) &&
       steps.length === 1 &&
       card?.id === first &&
       card.delaySeconds === 0 &&
@@ -121,8 +129,10 @@ export const funnelDraft = z
       !card.choices &&
       !card.next &&
       !card.offerId &&
-      card.media?.length === 1 &&
-      card.media[0]?.kind === "video"
+      (app
+        ? !card.media ||
+          (card.media.length === 1 && card.media[0]?.kind === "photo")
+        : card.media?.length === 1 && card.media[0]?.kind === "video")
     );
   });
 export type FunnelDraft = z.infer<typeof funnelDraft>;
@@ -190,6 +200,15 @@ export const startNotice = {
 
 Нажимая «Старт», ты соглашаешься получать мои сообщения, включая новости и предложения, и принимаешь политику данных: sachkov.dev/legal/privacy. Отписаться – /stop.`,
 } as const;
+/** The menu of the bot. A command with a source works as the link of that entry. */
+export const botCommands = [
+  {
+    command: "models",
+    description: "Тир-лист ИИ-моделей и подписок",
+    source: "models",
+  },
+  { command: "stop", description: "Отписаться от рассылки" },
+] as const;
 export const funnelEvent = z.discriminatedUnion("action", [
   z.strictObject({
     ...update,
@@ -214,6 +233,7 @@ export const funnelDelivery = z
   .strictObject({
     ...messageExtras,
     materialUrl: z.url({ protocol: /^https?$/ }).optional(),
+    app: miniApp.optional(),
     previewOffer: z.uuid().optional(),
     student: contactId.optional(),
     id: z.uuid(),
@@ -236,6 +256,12 @@ export const funnelDelivery = z
           !job.channel &&
           !job.student &&
           !job.previewOffer)) &&
+      // Telegram accepts this button in private chats only.
+      (!job.app ||
+        (!job.materialUrl &&
+          !job.channel &&
+          job.document === undefined &&
+          (job.media?.length ?? 0) < 2)) &&
       !!job.channel === job.chat.startsWith("-") &&
       (!job.previewOffer || (!job.offer && job.document === undefined)),
   );

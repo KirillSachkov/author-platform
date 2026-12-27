@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readUpdate } from "../apps/telegram/update.js";
-import { publishNotice } from "../apps/telegram/notice.js";
+import { publishCommands, publishNotice } from "../apps/telegram/notice.js";
 import { processUpdate } from "../apps/telegram/delivery.js";
 import { funnelEvent, startNotice } from "../packages/contracts/funnels.js";
 import { telegramEvent } from "../packages/contracts/telegram.js";
@@ -296,6 +296,36 @@ await test("newsletter opt-in is an explicit private command, separate from a ma
     updateId: 77,
   });
   assert.ok(funnelEvent.safeParse(event).success);
+});
+
+await test("a menu command opens its entry without a consent and the menu is set only when it differs", async () => {
+  const event = readUpdate({
+    update_id: 78,
+    message: { ...message, text: "/models", date: 1735689600 },
+  });
+  assert.deepEqual(event, {
+    action: "entry",
+    source: "models",
+    telegramId: "123",
+    updateId: 78,
+  });
+  assert.ok(funnelEvent.safeParse(event).success);
+  const calls: [string, string][] = [];
+  let shown: unknown = [];
+  const telegram = (method: string, body: string) => {
+    calls.push([method, body]);
+    if (method === "setMyCommands")
+      shown = (JSON.parse(body) as { commands: unknown }).commands;
+    return Promise.resolve(method === "getMyCommands" ? shown : true);
+  };
+  await publishCommands(telegram);
+  await publishCommands(telegram);
+  assert.deepEqual(
+    calls.map(([method]) => method),
+    ["getMyCommands", "setMyCommands", "getMyCommands"],
+  );
+  assert.match(calls[1]![1], /"command":"models"/);
+  await publishCommands(() => Promise.reject(new Error("offline")));
 });
 
 await test("the start notice fits Telegram and is replaced only when it differs", async () => {
