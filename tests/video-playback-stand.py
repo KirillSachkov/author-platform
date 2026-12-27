@@ -194,7 +194,7 @@ def verify():
             token_member=expect(200,route,session=other)[1]["drm"]["auth"]["token"]
             for _ in range(4):
                 callback(original,token_member,200)
-        # Advance the stored deadline by the time spent watching.
+        # Simulate elapsed viewing time without waiting on the wall clock.
         sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '15 minutes' WHERE account=:'a'",a=member)
         callback(original,token_member,200)
         sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '24 hours' WHERE account=:'a'",a=member)
@@ -204,6 +204,12 @@ def verify():
         sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
         callback(original,active,403)
         expect(403,scoped,session=other)
+        sql("UPDATE access_purchase_rights SET revoked_at=NULL,expires_at=now()+interval '1 month' WHERE purchase_id=:'p'",p=club)
+        monthly=expect(200,scoped,session=other)[1]["drm"]["auth"]["token"]
+        for _ in range(3):
+            callback(original,monthly,200)
+        expect(200,"auth/sign-out",{},other)
+        callback(original,monthly,403)
         assert expect(200,f"lessons/{mid}",session=buyer)[1]["deferPlayback"]
         def issue():
             return expect(200,scoped,session=buyer)[1]["drm"]["auth"]["token"]
