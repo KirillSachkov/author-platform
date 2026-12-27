@@ -3009,6 +3009,29 @@ test("studio themes filter publications without a duration cutoff", async t => {
   }
 });
 
+test("a library menu opens under its button in a window of any width", async t => {
+  const {page, go} = await openCourse(t, {lessonCards: true, withTopics: true});
+  page.setDefaultTimeout(3000);
+  for (const width of [390, 1360, 2300, 2560, 3000, 3840]) {
+    await page.setViewportSize({width, height: 1400});
+    await go("/courses/library");
+    for (const name of ["type", "topic", "order"]) {
+      const button = page.locator(`[aria-controls="kf-${name}"]`);
+      await button.click();
+      // The menu takes its place when the browser reports it open.
+      await page.locator(`[aria-controls="kf-${name}"][aria-expanded="true"]`).waitFor();
+      const at = await button.boundingBox();
+      const menu = await page.locator("#kf-" + name).boundingBox();
+      const label = `${name} at ${width}`;
+      const gap = menu.y - at.y - at.height;
+      assert.ok(gap > 0 && gap < 20, `${label}: ${gap} below the button`);
+      assert.ok(menu.x < at.x + at.width && menu.x + menu.width > at.x, label + ": beside the button");
+      assert.ok(menu.x >= 0 && menu.x + menu.width <= width, label + ": outside the window");
+      await page.keyboard.press("Escape");
+    }
+  }
+});
+
 test("studio the courses of a material open over the cards below", async t => {
   const {page, go} = await openCourse(t, {lessonCards: true});
   page.setDefaultTimeout(3000);
