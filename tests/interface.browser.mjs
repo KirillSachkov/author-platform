@@ -1916,7 +1916,7 @@ await test("blocked player script still lets a learner play via Kinescope with f
   assert.equal(await page.locator("[data-player] iframe").count(),0);
 });
 
-for (const retry of [false, true, "license", "manual"]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+for (const retry of ["none", "refused", "license", "manual"]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{
@@ -1946,10 +1946,11 @@ for (const retry of [false, true, "license", "manual"]) await test("deferred les
           on(event,fn){ (handlers[event] ??= []).push(fn) },
           async play(){
             window.starts++;
-            if (${retry === true} && window.starts === 1) throw Error("Provider refused");
+            if (${retry === "refused"} && window.starts === 1) throw Error("Provider refused");
             handlers.play?.forEach(fn=>fn());
-            if (${typeof retry === "string"}) {
+            if (${retry === "license" || retry === "manual"}) {
               if (window.starts===1) handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+              window.tick=currentTime=>handlers.time?.forEach(fn=>fn({data:{currentTime}}));
               window.refuseLicense=()=>handlers.fatalerror?.forEach(fn=>fn({data:{error:"ERR-NET-HTTP-4XX"}}));
             } else handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
@@ -1957,6 +1958,8 @@ for (const retry of [false, true, "license", "manual"]) await test("deferred les
       }}};`
   }));
   const saved = [];
+  const delayed = Promise.withResolvers();
+  const writing = Promise.withResolvers();
   let permits = 0;
   const visit = Promise.withResolvers();
   await page.route("**/api/v1/lessons/**", async r => {
@@ -1971,6 +1974,7 @@ for (const retry of [false, true, "license", "manual"]) await test("deferred les
       await visit.promise;
       return r.fulfill({json:{visitId:id(3)}});
     }
+    if (body.seconds === 12) { writing.resolve(); await delayed.promise; }
     saved.push(body);
     return r.fulfill({json:{}});
   });
@@ -1979,7 +1983,7 @@ for (const retry of [false, true, "license", "manual"]) await test("deferred les
   try {
     await started;
     await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
-    if (!retry) {
+    if (retry === "none") {
       visit.resolve();
       await page.locator("article[data-visit-ready]").waitFor();
     }
@@ -1990,17 +1994,29 @@ for (const retry of [false, true, "license", "manual"]) await test("deferred les
   }
   await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
   assert.equal(await page.evaluate(() => window.starts),1);
-  if (retry === true) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
+  if (retry === "refused") await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
-  if (typeof retry === "string") {
-    if (retry === "manual") await page.getByRole("button",{name:"Перезапустить плеер"}).click();
+  if (retry === "license" || retry === "manual") {
+    if (retry === "manual") {
+      await page.evaluate(()=>window.tick(12));
+      await writing.promise;
+      await page.evaluate(()=>window.tick(17));
+      await page.getByRole("button",{name:"Перезапустить плеер"}).click();
+    }
     else await page.evaluate(()=>{window.refuseLicense();window.refuseLicense()});
     await page.waitForFunction(()=>window.starts===2);
-    assert.equal(await page.evaluate(()=>window.instances[1].position),7);
+    assert.equal(await page.evaluate(()=>window.instances[1].position),retry === "manual" ? 17 : 7);
+    if (retry === "manual") {
+      await page.evaluate(()=>window.tick(24));
+      delayed.resolve();
+      await page.locator('[data-saved="24.0"]').waitFor({state:"attached"});
+      assert.deepEqual(saved.map(item=>item.seconds),[7,12,24]);
+      return;
+    }
   }
   assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
-  assert.equal(permits,retry ? 2 : 1);
+  assert.equal(permits,retry === "none" ? 1 : 2);
   // The SDK serializes create options in the iframe URL. Keep lesson data out.
   const instances = await page.evaluate(() => window.instances);
   assert.equal(instances.length, permits);
@@ -2060,6 +2076,7 @@ for (const defer of [true, false]) await test("times in the text lead into the p
       window.calls = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
         const name = options.url.slice(-1);
+        if (name==="1" && !window.skipHold) await new Promise(resolve=>window.releasePlayer=resolve);
         return {Events:{Play:"play"},on(){},async setPlaylistItemOptions(){},
           async destroy(){},
           async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused")}};
@@ -2075,9 +2092,12 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   await page.goto(web.url + path);
   assert.equal(await page.locator("[id=видеозапись]").count(), 1);
   assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
-  // The first press comes before the player is there.
-  await page.getByRole("link",{name:"1:05"}).click();
+  // Choose another time while the first player is still starting.
+  await page.getByRole("link",{name:"2:00"}).click();
   ready.resolve();
+  await page.waitForFunction(()=>!!window.releasePlayer);
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.evaluate(()=>window.releasePlayer());
   await page.waitForFunction(() => window.calls?.includes("1 play"));
   assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), ["1 seek 65","1 play"]);
   if (defer) await page.locator("#video-"+id(2)+" [data-video-cover] button").click();
@@ -2093,7 +2113,7 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   assert.equal(new URL(page.url()).hash, "");
   if (!defer) return;
   // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
-  await page.addInitScript(() => { window.refuse = true; });
+  await page.addInitScript(() => { window.refuse = true; window.skipHold = true; });
   await page.reload();
   await page.getByRole("link",{name:"1:05"}).click();
   const retry = page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"});

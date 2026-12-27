@@ -94,6 +94,8 @@ interface Mounted {
   jump: (seconds: number) => Promise<void>;
 }
 const players = new WeakMap<HTMLElement, Mounted>();
+// Recreated players share the visit. Finish the previous write before sending a newer position.
+const writes = new WeakMap<HTMLElement, Promise<void>>();
 // A time chosen before the player is there waits for it.
 const wanted = new WeakMap<HTMLElement, number>();
 function mountChapters(
@@ -202,7 +204,7 @@ async function mount(
     permitted = true;
     const chapters = session.annotations?.chapters ?? [];
     const positions = chapters.map((c) => c.position);
-    const start = wanted.get(section) ?? session.seconds;
+    let start = wanted.get(section) ?? session.seconds;
     if (direct) {
       // The provider can play without its parent-page SDK. Use only a newly
       // authorized embed, just as in the draft preview.
@@ -296,13 +298,23 @@ async function mount(
       }
     }
     if (listeners.signal.aborted) return;
+    // A link may be pressed while the iframe, chapters or an earlier seek are loading.
+    start = wanted.get(section) ?? session.seconds;
     if (start > 0 || wanted.has(section)) {
-      try {
-        await player.seekTo(start);
-      } catch {
-        if (!listeners.signal.aborted)
-          notify("Не удалось перейти к этому месту записи.");
-      }
+      do {
+        interruptedAt = start = wanted.get(section) ?? start;
+        try {
+          await player.seekTo(start);
+        } catch {
+          if (!listeners.signal.aborted)
+            notify("Не удалось перейти к этому месту записи.");
+          break;
+        }
+      } while (
+        !listeners.signal.aborted &&
+        wanted.has(section) &&
+        wanted.get(section) !== start
+      );
     }
     if (listeners.signal.aborted) return;
     async function startPlayback() {
@@ -402,29 +414,39 @@ async function mount(
     let saving = false;
     const status = message;
     async function flush() {
-      if (!pending || saving || latest === sent) return;
+      if (listeners.signal.aborted || !pending || saving || latest === sent)
+        return;
       saving = true;
-      const seconds = latest;
-      pending = false;
-      try {
+      const previous = writes.get(section);
+      const write = async () => {
+        if (previous) await previous;
+        if (listeners.signal.aborted) return;
+        const seconds = latest;
+        pending = false;
         await save(
           { block, recording: session.recording, seconds, visitId },
           path,
         );
+        if (listeners.signal.aborted) return;
         sent = seconds;
         section.dataset.saved = seconds.toFixed(1);
         status.textContent = "";
-      } catch (error) {
+      };
+      const result = write().catch((error: unknown) => {
+        if (listeners.signal.aborted) return;
         status.textContent =
           error instanceof Error && error.message === "visit_changed"
             ? "Урок открыт заново. Обнови страницу, чтобы сохранять позицию здесь."
             : "Не удалось сохранить позицию.";
-      } finally {
-        saving = false;
-        if (pending) await flush();
-      }
+      });
+      writes.set(section, result);
+      await result;
+      if (writes.get(section) === result) writes.delete(section);
+      saving = false;
+      if (pending && !listeners.signal.aborted) await flush();
     }
     function checkpoint() {
+      if (listeners.signal.aborted) return;
       pending = true;
       flush().catch(() => {
         status.textContent = "Не удалось сохранить позицию.";
