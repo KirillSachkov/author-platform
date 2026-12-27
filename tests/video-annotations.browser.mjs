@@ -33,13 +33,14 @@ async function provider(reader) {
         frame.src=options.url;
         await new Promise(resolve=>frame.onload=resolve);
         return {Events:{},on(){},async destroy(){frame.remove()},
+          async play(){throw new DOMException("User gesture required", "NotAllowedError")},
           async setPlaylistItemOptions(item){
             if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
           },
           getCurrentTime(){
             const port=new MessageChannel();frame.contentWindow.postMessage({read:true},"*",[port.port2]);
             return new Promise(resolve=>port.port1.onmessage=e=>{port.port1.close();resolve(e.data)});
-          },seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
+          },async seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
           enableTextTrack(lang){frame.contentWindow.postMessage({lang},"*")},
           disableTextTrack(){frame.contentWindow.postMessage({lang:""},"*")}};
       }}};`,
@@ -47,9 +48,14 @@ async function provider(reader) {
   );
   await reader.route("https://kinescope.io/embed/**", (r) =>
     r.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: `<video controls playsinline style="width:100%" src="data:video/webm;base64,${source.toString("base64")}"></video><script>
-      const video=document.querySelector("video");onmessage=e=>{
+      const video=document.querySelector("video");
+      const play=document.createElement("button");
+      play.textContent="Запустить запись";
+      play.onclick=()=>video.play();
+      document.body.prepend(play);
+      onmessage=e=>{
         if(e.source!==parent)return; if(e.data.read)e.ports[0].postMessage(video.currentTime);
         if(e.data.tracks) for(const t of e.data.tracks){
           const track=document.createElement("track");track.kind="subtitles";track.srclang=t.srcLang;track.src=t.src;video.append(track);
@@ -232,6 +238,16 @@ try {
     await media.waitForFunction(
       () => document.querySelector("video").textTracks[0].mode === "disabled",
     );
+    const second = reader.locator("[data-recording-player]").nth(1);
+    await second.getByRole("button", { name: "Воспроизвести" }).click();
+    const recording = second.frameLocator("iframe");
+    await recording.getByRole("button", { name: "Запустить запись" }).click();
+    const manual = await (
+      await second.locator("iframe").elementHandle()
+    ).contentFrame();
+    await manual.waitForFunction(
+      () => document.querySelector("video").currentTime > 0.4,
+    );
     await context.close();
   }
   await writeFile(
@@ -242,6 +258,7 @@ try {
       rejectedInvalidTrack: true,
       visibleCue: true,
       switchedOff: true,
+      manualPlayback: true,
       viewports: [390, 1280],
     }),
   );

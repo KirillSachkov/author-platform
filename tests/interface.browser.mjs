@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { parseArgs } from "node:util";
 import {
   chromium,
+  webkit,
   course,
   firefox,
   guide,
@@ -18,11 +19,13 @@ import {
   open,
   openCourse,
 } from "./cabinet.fixture.mjs";
+import { gesturePlayer, videoLesson } from "./playback.fixture.mjs";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 
 const { values: args } = parseArgs({
   options: { out: { type: "string", default: ".evidence/interface" } },
 });
+const engines = [chromium, firefox, webkit];
 await mkdir(args.out, { recursive: true });
 
 await test("desktop entry opens the bot with one press and signs in only on approval", async (t) => {
@@ -158,7 +161,7 @@ await test("desktop entry opens the bot with one press and signs in only on appr
   });
 });
 
-async function telegramTabs(t, handler, options) {
+async function telegramTabs(t, handler, options, engine = chromium) {
   let index = 0;
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
@@ -185,7 +188,7 @@ async function telegramTabs(t, handler, options) {
     }
   });
   t.after(web.close);
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   t.after(() => browser.close());
   const context = await browser.newContext(options);
   const opened = Promise.withResolvers();
@@ -527,7 +530,7 @@ await test("Telegram completion with a stalled response body allows a status ret
   assert.equal(statusChecks, 2);
 });
 
-await test("email entry remains available without Web Locks", async (t) => {
+for (const engine of engines) await test(engine.name() + " email entry remains available without Web Locks", async (t) => {
   const tabs = await telegramTabs(t, (req, res) => {
     if (req.url === "/api/v1/auth/request-code")
       return json(res, 200, { ok: true });
@@ -539,7 +542,7 @@ await test("email entry remains available without Web Locks", async (t) => {
         { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
       );
     return json(res, 404, {});
-  });
+  }, {}, engine);
   const page = await tabs.context.newPage();
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "locks", { value: undefined }),
@@ -1785,7 +1788,32 @@ test("the states of a lesson differ without colour on every width and in both th
 
 // Someone with the site. Everyone else reads a single page without its navigation.
 const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
-await test("lesson poster fills the player until playback and starts in one click", async t => {
+for (const engine of engines) for (const scenario of ["blocked", "seek failed", "paused"]) await test(engine.name() + " manual playback after " + scenario, async t => {
+  const resume = scenario !== "seek failed";
+  const interrupted = scenario === "paused";
+  const { url, state } = await videoLesson(t);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  await page.context().addCookies([{ name: "session", value: "subscriber", url }]);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r =>
+    r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted})` }));
+  await page.goto(url);
+  await page.locator("[data-visit-ready]").waitFor();
+  assert.equal(state.permits, 0);
+  await page.getByRole("button", { name: "Воспроизвести" }).click();
+  await page.locator("[data-video-cover][hidden], [data-video-error]:visible").first().waitFor({ state: "attached" });
+  assert.equal(await page.locator("[data-video-error]").isVisible(), false, "Видео не загрузилось");
+  if (!resume) await page.getByText("Не удалось продолжить с места остановки.").waitFor();
+  const at = resume ? 30 : 0;
+  const name = interrupted ? "Продолжить" : "Начать с " + at;
+  await page.frameLocator(".video iframe").getByRole("button", { name }).click();
+  await page.locator(`[data-saved="${at + 5}.0"]`).waitFor({ state: "attached" });
+  assert.deepEqual(state, { permits: 1, saved: [at + 5] });
+});
+
+for (const engine of engines) await test(engine.name() + " lesson poster fills the player until playback and starts in one click", async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{author:false,completed:false,deferPlayback:true,
@@ -1796,7 +1824,7 @@ await test("lesson poster fills the player until playback and starts in one clic
         ]}})
     : json(res,404,{}));
   t.after(web.close);
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   t.after(() => browser.close());
   for (const width of [390,1280]) {
     const page = await browser.newPage({viewport:{width,height:840}});
@@ -1850,7 +1878,7 @@ await test("lesson poster fills the player until playback and starts in one clic
     await page.waitForFunction(()=>Boolean(window.releasePlay));
     assert.equal(requests.filter(x=>x==="sdk").length,width===390 ? 2 : 1);
     assert.equal(requests.filter(x=>x==="session").length,1);
-    assert.ok(await poster.isVisible());
+    assert.ok(await poster.isHidden());
     await page.evaluate(()=>window.releasePlay());
     await page.waitForFunction(()=>window.started===30);
     assert.ok(await poster.isHidden());
@@ -1859,7 +1887,7 @@ await test("lesson poster fills the player until playback and starts in one clic
   }
 });
 
-for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{
@@ -1870,9 +1898,10 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
       })
     : req.url === "/api/v1/courses/cabinet" ? json(res,200,subscriber) : json(res,404,{}));
   t.after(web.close);
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({extraHTTPHeaders:{cookie:"session=subscriber"}});
+  const page = await browser.newPage();
+  await page.context().addCookies([{ name: "session", value: "subscriber", url: web.url }]);
   page.setDefaultTimeout(4000);
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
@@ -1988,9 +2017,10 @@ for (const defer of [true, false]) await test("times in the text lead into the p
       window.calls = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
         const name = options.url.slice(-1);
-        return {Events:{Play:"play"},on(){},async setPlaylistItemOptions(){},
+        let started;
+        return {Events:{Play:"play"},on(event,fn){if(event==="play")started=fn},async setPlaylistItemOptions(){},
           async destroy(){},
-          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused")}};
+          async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused");started()}};
       }}};`
   }));
   const ready = Promise.withResolvers();
@@ -2020,6 +2050,10 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   assert.deepEqual(await page.evaluate(() => window.calls), ["2 seek 120","2 play","1 seek 65","1 play"]);
   assert.equal(new URL(page.url()).hash, "");
   if (!defer) return;
+  // A successful earlier start cannot hide a new provider failure.
+  await page.evaluate(() => { window.refuse = true; });
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"}).waitFor();
   // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
   await page.addInitScript(() => { window.refuse = true; });
   await page.reload();
@@ -2283,8 +2317,8 @@ for (const width of [390, 1320]) test("studio course materials share library con
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
 });
 
-for(const width of [320,390,1320]) test("the page of a course leads to the next lesson at "+width, async t=>{
-  const {page,go,programme,path}=await openCourse(t,{lessonCards: true,author:true,viewport:{width,height:820}});
+for (const engine of engines) for(const width of [320,390,1320]) test(engine.name() + " the page of a course leads to the next lesson at "+width, async t=>{
+  const {page,go,programme,path}=await openCourse(t,{engine,lessonCards: true,author:true,viewport:{width,height:820}});
   page.setDefaultTimeout(3500);
   for(const [tab,title] of [["materials","Материалы"],["lives","Эфиры"]]){
     await go(programme+"&tab="+tab);
