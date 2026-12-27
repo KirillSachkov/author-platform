@@ -1788,7 +1788,9 @@ test("the states of a lesson differ without colour on every width and in both th
 
 // Someone with the site. Everyone else reads a single page without its navigation.
 const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
-for (const engine of engines) for (const resume of [true, false]) await test(engine.name() + " manual playback after a blocked start, resume=" + resume, async t => {
+for (const engine of engines) for (const scenario of ["blocked", "seek failed", "paused"]) await test(engine.name() + " manual playback after " + scenario, async t => {
+  const resume = scenario !== "seek failed";
+  const interrupted = scenario === "paused";
   const { url, state } = await videoLesson(t);
   const browser = await engine.launch();
   t.after(() => browser.close());
@@ -1796,15 +1798,17 @@ for (const engine of engines) for (const resume of [true, false]) await test(eng
   page.setDefaultTimeout(5000);
   await page.context().addCookies([{ name: "session", value: "subscriber", url }]);
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r =>
-    r.fulfill({ contentType: "application/javascript", body: "(" + gesturePlayer + ")(" + resume + ")" }));
+    r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted})` }));
   await page.goto(url);
   await page.locator("[data-visit-ready]").waitFor();
   assert.equal(state.permits, 0);
   await page.getByRole("button", { name: "Воспроизвести" }).click();
   await page.locator("[data-video-cover][hidden], [data-video-error]:visible").first().waitFor({ state: "attached" });
   assert.equal(await page.locator("[data-video-error]").isVisible(), false, "Видео не загрузилось");
+  if (!resume) await page.getByText("Не удалось продолжить с места остановки.").waitFor();
   const at = resume ? 30 : 0;
-  await page.frameLocator(".video iframe").getByRole("button", { name: "Начать с " + at }).click();
+  const name = interrupted ? "Продолжить" : "Начать с " + at;
+  await page.frameLocator(".video iframe").getByRole("button", { name }).click();
   await page.locator(`[data-saved="${at + 5}.0"]`).waitFor({ state: "attached" });
   assert.deepEqual(state, { permits: 1, saved: [at + 5] });
 });

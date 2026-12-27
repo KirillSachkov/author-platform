@@ -186,7 +186,7 @@ async function mount(
         .seekTo(session.seconds)
         .catch(() => notify("Не удалось продолжить с места остановки."));
     const listeners = new AbortController();
-    let playing = false;
+    let started = false;
     async function startPlayback() {
       if (!facade) return;
       // The first click loaded the iframe. A browser may require another
@@ -197,7 +197,7 @@ async function mount(
       } catch (error) {
         // The SDK forwards errors from another window via postMessage.
         if (
-          playing ||
+          started ||
           (typeof error === "object" &&
             error !== null &&
             "name" in error &&
@@ -216,7 +216,9 @@ async function mount(
       facade?.querySelector("button")?.addEventListener("click", () => {
         startPlayback().catch(() => fail("Видео не загрузилось"));
       });
+    let playing = false;
     player.on(player.Events.Play, () => {
+      started = true;
       playing = true;
       // Until the recording plays, a repeated attempt starts from the same place.
       wanted.delete(section);

@@ -1,8 +1,10 @@
 import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 
-const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export async function videoLesson(t) {
-  const path = "/lessons/" + id(64);
+  const [lesson, block, recording, visitId] = Array.from({ length: 4 }, () =>
+    crypto.randomUUID(),
+  );
+  const path = "/lessons/" + lesson;
   const api = "/api/v1" + path;
   const state = { permits: 0, saved: [] };
   const web = await startWebFixture(async (req, res) => {
@@ -22,11 +24,11 @@ export async function videoLesson(t) {
         completed: false,
         deferPlayback: true,
         material: {
-          id: id(64),
+          id: lesson,
           title: "Запись",
           blocks: [
             {
-              id: id(1),
+              id: block,
               version: 1,
               body: { kind: "video", text: "Урок" },
               alternatives: [],
@@ -34,10 +36,10 @@ export async function videoLesson(t) {
           ],
         },
       });
-    if (req.url === api + "/playback/" + id(1)) {
+    if (req.url === api + "/playback/" + block) {
       state.permits++;
       return json(res, 200, {
-        recording: id(2),
+        recording,
         embed: "https://kinescope.io/embed/example",
         drm: { auth: { token: "synthetic" } },
         seconds: 30,
@@ -45,7 +47,7 @@ export async function videoLesson(t) {
     }
     if (req.url === api + "/progress") {
       const body = await readJson(req);
-      if (body.visit) return json(res, 200, { visitId: id(3) });
+      if (body.visit) return json(res, 200, { visitId });
       state.saved.push(body.seconds);
       return json(res, 200, {});
     }
@@ -56,12 +58,17 @@ export async function videoLesson(t) {
 }
 
 // A ready iframe can require a gesture inside its own document.
-export function gesturePlayer(resume = true) {
+export function gesturePlayer(resume = true, interrupted = false) {
   window.Kinescope = {
     IframePlayer: {
       async create(target, options) {
         if (options.playlist[0].drm.auth.token !== "synthetic")
           throw Error("missing permit");
+        if (
+          options.ui.controls === false ||
+          options.ui.mainPlayButton === false
+        )
+          throw Error("missing player controls");
         const frame = document.createElement("iframe");
         target.replaceWith(frame);
         const button = frame.contentDocument.createElement("button");
@@ -73,7 +80,7 @@ export function gesturePlayer(resume = true) {
           for (const fn of handlers.time) fn({ data: { currentTime: at + 5 } });
         };
         return {
-          Events: { Play: "play", TimeUpdate: "time" },
+          Events: { Play: "play", TimeUpdate: "time", Pause: "pause" },
           on(name, fn) {
             (handlers[name] ??= []).push(fn);
           },
@@ -84,7 +91,16 @@ export function gesturePlayer(resume = true) {
             if (!resume) throw Error("not seekable yet");
             at = seconds;
           },
+          async getCurrentTime() {
+            return at;
+          },
           async play() {
+            if (interrupted) {
+              for (const fn of handlers.play) fn();
+              for (const fn of handlers.pause) fn();
+              button.textContent = "Продолжить";
+              throw new DOMException("Playback interrupted", "AbortError");
+            }
             button.textContent = "Начать с " + at;
             throw new DOMException("User gesture required", "NotAllowedError");
           },
