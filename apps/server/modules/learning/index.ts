@@ -74,3 +74,13 @@ export function importProgress(
   return transferLearning.importProgress(...args);
 }
 export type { ProgressHandle } from "./transfer.js";
+export function savedResources(account: string) {
+  return database.savedResources(account);
+}
+export function saveResourceBookmark(
+  account: string,
+  id: string,
+  saved: boolean,
+) {
+  return database.saveResourceBookmark(account, id, saved);
+}

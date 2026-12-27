@@ -1,3 +1,4 @@
+import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
 import { handleLive, authorLive } from "./live.js";
@@ -90,6 +91,7 @@ export function handleCourses(req: Request) {
 }
 async function serveCatalogue(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === "/api/v1/courses/resources") return handleResources(req);
   if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
   const parts = path

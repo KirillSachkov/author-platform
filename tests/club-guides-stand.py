@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -127,6 +129,51 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
     finally:
         browser("close")
 
+def check_resources(mcp):
+    path = "courses/resources"
+    def feed(session):
+        return expect(200, path, session=session)[1]["resources"]
+    draft = dict(title="Редактор света", url="https://example.test/lamp",
+                 type="Сайт", topics=["Инструменты автора", "Дизайн"],
+                 description="Собрать схему света", tip="Проверь свет.")
+    def direct(route, session):
+        try:
+            with urlopen(Request(web+route, headers={"Cookie":session}), timeout=10) as response:
+                return response.status,urlsplit(response.geturl()).path
+        except HTTPError as err:
+            return err.code,route
+    assert direct("/author/resources", member)[0] == 403
+    assert direct("/author/resources", author) == (200,"/author/resources")
+    assert direct("/courses/resources", visitor)[1] != "/courses/resources"
+    assert direct("/courses/resources", member) == (200,"/courses/resources")
+    expect(401, path)
+    expect(403, path, session=visitor)
+    expect(403, path, {"action":"resources"}, member)
+    expect(403, path, dict(action="saveResource",draft=draft), member)
+    first = mcp("saveResource", draft=draft)
+    key = first["id"]
+    def read():
+        return next((r for r in feed(member) if r["id"] == key), None)
+    assert read() is None
+    mark = dict(id=key, saved=True)
+    expect(404, path, mark, member)
+    published = mcp("publishResource", id=key, version=first["version"])
+    assert read() == dict(draft, id=key, saved=False)
+    expect(200, path, mark, member)
+    assert read()["saved"] and not next(r for r in feed(author) if r["id"] == key)["saved"]
+    current = dict(id=key,version=published["version"])
+    updated = expect(200, path, dict(action="saveResource", current=current,
+                     draft=dict(draft,tip="Только в черновике")),author)[1]
+    assert updated in mcp("resources")["resources"] and read()["tip"] == draft["tip"]
+    expect(409, path, dict(action="publishResource", **current), author)
+    expect(403, path, dict(action="hideResource",id=key,version=updated["version"]),member)
+    mcp("hideResource", id=key, version=updated["version"])
+    assert read() is None
+    mcp("publishResource", id=key, version=updated["version"]+1)
+    assert read()["saved"] and read()["tip"] == "Только в черновике"
+    expect(200, path, dict(id=key,saved=False),member)
+    assert not read()["saved"]
+
 def verify(directory):
     env={**os.environ,"XDG_CONFIG_HOME":directory}
     fingerprint=output("env","XDG_CONFIG_HOME="+directory,"./author-mcp","setup",status["project"])
@@ -155,6 +202,7 @@ def verify(directory):
         user=expect(200,"account",session=member)[1]["accountId"]
         purchase=str(uuid4())
         sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES (:'p',:'u','club','00000000-0000-4000-8000-000000000040',now()+interval '1 month')",p=purchase,u=user)
+        check_resources(mcp)
         mcp("include",items=[{"kind":"course","id":cid},{"kind":"course","id":second},{"kind":"material","id":manual}])
         mcp("categorize",ids=[manual],category="Звук")
         assert next(i for i in expect(200,"courses/club",session=member)[1]["items"] if i["id"]==manual)["category"]=="Звук"
@@ -191,8 +239,9 @@ def verify(directory):
         if browser_enabled:browser_proof(coll, nav, manual, course_nav, cid, mid, next_lesson)
         sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'p'",p=purchase)
         assert not views(member)
+        expect(403,"courses/resources",session=member)
         expect(403,"lessons/"+manual,session=member)
-        return ["mixed_materials_in_order","unpublished_draft_isolated","shared_mcp_browser_version","filtered_targets_and_collections","shared_lesson_keeps_course_scope","expiry"]
+        return ["resource_lifecycle_and_bookmarks","mixed_materials_in_order","unpublished_draft_isolated","shared_mcp_browser_version","filtered_targets_and_collections","shared_lesson_keeps_course_scope","expiry"]
     finally:
         client.stdin.close()
         assert client.wait(timeout=15)==0

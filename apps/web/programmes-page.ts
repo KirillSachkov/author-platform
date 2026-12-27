@@ -1,3 +1,4 @@
+import { resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
@@ -301,6 +302,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       (url.pathname === api ||
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
+        url.pathname === api + "/resources" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
         url.pathname.endsWith("/progress") ||
@@ -349,6 +351,24 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const elsewhere = outsideSite(cabinet, url.pathname);
   if (elsewhere) {
     res.writeHead(303, { Location: elsewhere }).end();
+    return;
+  }
+  if (url.pathname === "/courses/resources") {
+    if (!cabinet) {
+      res
+        .writeHead(303, {
+          Location: "/account?returnTo=%2Fcourses%2Fresources",
+        })
+        .end();
+      return;
+    }
+    const response = await request(api + "/resources");
+    if (response.status === 403 || response.status === 401) {
+      res.writeHead(303, { Location: "/" }).end();
+      return;
+    }
+    if (!response.ok) throw new Error("Resources unavailable");
+    res.end(resourcesPage(cabinet, url.searchParams, await response.json()));
     return;
   }
   if (

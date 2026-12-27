@@ -18,6 +18,12 @@ const admin = [
     route: "/author/materials#materials",
     key: "materials",
   },
+  {
+    icon: "list",
+    label: "Ресурсы",
+    route: "/author/resources",
+    key: "resources",
+  },
   { icon: "crown", label: "Клуб", route: "/author/club", key: "club" },
   { icon: "live", label: "Эфиры", route: "/author/live", key: "lives" },
   {
@@ -40,7 +46,7 @@ const adminTabs = [
     icon: "grid",
     label: "Контент",
     route: "/author/materials",
-    keys: ["content", "materials", "club", "lives"],
+    keys: ["content", "materials", "club", "lives", "resources"],
   },
   {
     icon: "users",

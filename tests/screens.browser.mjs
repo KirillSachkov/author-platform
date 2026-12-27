@@ -31,6 +31,7 @@ const screens = {
   "курсы": reader("/courses"),
   "программа": reader(`/courses/${learner}?published=1`),
   "урок": reader(`/courses/${learner}/lessons/${id(401)}`, { rich: true }),
+  "ресурсы": reader("/courses/resources", { membership:true }),
   "знания": reader("/courses/library", { withTopics: true }),
   "эфиры": reader("/courses/live"),
   "кабинет": reader("/account"),

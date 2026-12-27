@@ -109,6 +109,15 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
         return handleCourses(request("/api/v1/courses/knowledge?author=1"));
       return handleMaterials(request(materialPath, call.command), courseUsages);
     case "club":
+      if (
+        call.command.action === "resources" ||
+        call.command.action === "saveResource" ||
+        call.command.action === "publishResource" ||
+        call.command.action === "hideResource"
+      )
+        return handleCourses(
+          request("/api/v1/courses/resources", call.command),
+        );
       if (call.command.action === "contents")
         return catalogue("/club", clubContents);
       return handleCourses(

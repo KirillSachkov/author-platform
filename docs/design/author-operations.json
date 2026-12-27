@@ -1,5 +1,6 @@
 {
   "routes": {
+    "/author/resources": ["club.resources", "club.saveResource", "club.publishResource", "club.hideResource"],
     "/author": [
       "programme.list",
       "programme.live.list",

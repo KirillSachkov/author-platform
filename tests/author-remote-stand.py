@@ -332,6 +332,19 @@ async def run(srv):
             }
             third = expect(200, path, registered, owner)[1]["profiles"][0]["connectionId"]
             async with connect(srv, "publisher") as publisher:
+                resource = await request(writer, "club", "saveResource", draft=dict(
+                    title="Лампа", url="https://example.test/lamp", description="Выбрать свет",
+                    type="Сайт", topics=["Дизайн"]))
+                key = resource["id"]
+                async def saved():
+                    return next(r for r in (await request(writer, "club", "resources"))["resources"] if r["id"] == key)
+                await denied(writer, "club", "publishResource", id=key, version=resource["version"])
+                assert await saved() == resource and resource["published"] is None
+                public = await request(publisher, "club", "publishResource", id=key, version=resource["version"])
+                await denied(writer, "club", "hideResource", id=key, version=public["version"])
+                assert await saved() == public and public["published"] == resource["draft"]
+                hidden = await request(publisher, "club", "hideResource", id=key, version=public["version"])
+                assert hidden["published"] is None
                 events = await exercise(writer, editor, publisher, owner, srv)
                 await request(publisher, "settings", "disconnect", connectionId=third)
             events.extend((await request(editor, "settings", "history"))["history"])

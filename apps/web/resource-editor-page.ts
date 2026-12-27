@@ -1,0 +1,60 @@
+import {
+  agentText,
+  resourceTopics,
+  resourceTypes,
+  resourceWorkspace,
+} from "../../packages/contracts/resources.js";
+import { adminHead, adminShell, closedPage } from "./admin-shell.js";
+import { escapeHtml as h } from "./html.js";
+
+export async function resourceEditor(cookie: string, id: string | null) {
+  const reply = await fetch(
+    new URL("/api/v1/courses/resources", process.env.API_URL),
+    {
+      method: "POST",
+      headers: { cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "resources" }),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!reply.ok) throw new Error("Cannot read resources");
+  const { resources } = resourceWorkspace.parse(await reply.json());
+  const item = resources.find((r) => r.id === id);
+  if (id && !item)
+    return {
+      status: 404,
+      page: closedPage("Ресурс не найден", "Открой список ресурсов."),
+    };
+  const d = item?.draft;
+  const published = (r: (typeof resources)[number]) =>
+    JSON.stringify(r.draft) === JSON.stringify(r.published);
+  const current = item && published(item);
+  const form = `<form class="card adm-form" id="resource-editor" data-id="${item?.id ?? ""}" data-version="${item?.version ?? ""}">
+ <h2 class="h2">${item ? (current ? "Опубликовано" : item.published ? "Есть неопубликованные изменения" : "Черновик") : "Новый ресурс"}</h2>
+ <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" required name="url" maxlength="2048" placeholder="https://" value="${h(d?.url ?? "")}"></label>
+ <label class="field"><span class="flab">Название</span><input class="inp" required name="title" maxlength="100" value="${h(d?.title ?? "")}"></label>
+ <label class="field"><span class="flab">Краткое описание</span><input class="inp" required name="description" maxlength="280" value="${h(d?.description ?? "")}"></label>
+ <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${resourceTypes.map((t) => `<option ${t === (d?.type ?? "Репозиторий") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+ <fieldset class="adm-stack"><legend class="flab">Темы</legend><div class="adm-actions">${resourceTopics.map((t) => `<label class="chip"><input type="checkbox" name="topics" value="${t}" ${d?.topics.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div></fieldset>
+ <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
+ <label class="field"><span class="flab">Совет участнику и агенту</span><textarea rows="3" class="inp" name="tip" maxlength="1500" placeholder="Необязательно">${h(d?.tip ?? "")}</textarea></label>
+ ${d ? `<details><summary>Текст для агента в сохранённой версии</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">${h(agentText(d))}</p></details>` : ""}
+ <p role="status"></p><div class="adm-actions"><button class="btn pri" type="submit">Сохранить черновик</button>
+ ${item && !current ? '<button class="btn acc" type="button" data-publish>Опубликовать</button>' : ""}
+ ${item?.published ? '<button class="btn sec" type="button" data-hide>Снять с публикации</button>' : ""}</div></form>`;
+  const entries = resources
+    .map(
+      (r) =>
+        `<a class="row" href="/author/resources?id=${r.id}"><span class="rt"><b class="rtt">${h(r.draft.title)}</b><span class="rts">${r.draft.type} · ${r.published ? (published(r) ? "Опубликовано" : "Есть изменения") : "Черновик"}</span></span></a>`,
+    )
+    .join("");
+  return {
+    status: 200,
+    page: adminShell({
+      title: "Ресурсы",
+      active: "resources",
+      scripts: ["/resource-editor.js"],
+      body: `${adminHead("Ресурсы", '<a class="link" href="/courses/resources">Как видят участники</a>')}<div class="g2" style="margin-top:16px">${form}<div class="adm-stack"><a class="btn sec" href="/author/resources">Добавить ресурс</a><div class="rows">${entries}</div></div></div>`,
+    }),
+  };
+}

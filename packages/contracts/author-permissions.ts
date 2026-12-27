@@ -138,12 +138,17 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "club": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "resources":
         case "contents":
         case "list":
           return ["read"];
         case "create":
         case "save":
           return ["draft"];
+        case "saveResource":
+          return ["draft"];
+        case "publishResource":
+        case "hideResource":
         case "categorize":
         case "publish":
           return ["publish"];

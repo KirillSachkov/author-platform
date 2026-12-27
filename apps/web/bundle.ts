@@ -40,6 +40,8 @@ function store(
 const version = (route: string) => route + "?v=" + manifest[route]!.version;
 
 const entries = {
+  "resource-editor": "resource-editor-client",
+  resources: "resources-client",
   "local-roles": "local-roles-client",
   "telegram-stats": "telegram-stats-client",
   views: "views-client",
@@ -169,6 +171,7 @@ style(
   "sessions.css",
   "home.css",
   "material.css",
+  "resources.css",
   "safe-area.css",
   "scrollbar.css",
 );
