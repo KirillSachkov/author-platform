@@ -95,8 +95,7 @@
   background: var(--sec);
   color: var(--acct);
 }
-.kc-art,
-.app .libArt {
+.kc-art {
   position: relative;
 }
 .kc-art {

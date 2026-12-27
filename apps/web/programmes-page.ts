@@ -47,7 +47,6 @@ import {
   hasSite,
   hero,
   outsideSite,
-  personalMenu,
   knowledgeMenu,
   longDate,
   shortDate,
@@ -101,9 +100,6 @@ function noticePage(
     section,
     ...(cabinet && section === "knowledge"
       ? { menu: knowledgeMenu(cabinet) }
-      : {}),
-    ...(cabinet && section === "home"
-      ? { menu: personalMenu("overview") }
       : {}),
     bars: !hasSite(cabinet)
       ? backBar(cabinet ? "Твои материалы" : "Главная", "/")
@@ -474,8 +470,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const items = newsList(await r.json());
     const [item] = items;
-    if (detail && item)
+    if (detail && item) {
       res.setHeader("Set-Cookie", openedNewsCookie(cookie, item.id));
+      // From Home the reader goes straight to the material.
+      if (item.link && url.searchParams.has("open")) {
+        res.writeHead(302, { Location: item.link }).end();
+        return;
+      }
+    }
     const q = url.searchParams.get("q") ?? "";
     const { cls, art, kicker } = newsKind(item ?? { link: null });
     res.end(
@@ -483,11 +485,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         title: detail ? (item?.title ?? "Объявление") : "Объявления",
         cabinet,
         section: "home",
-        bars: backBar(
-          detail ? "Объявления" : "Главная",
-          detail ? newsRoute : "/",
-        ),
-        menu: cabinet ? personalMenu("overview") : [],
+        bars: backBar("Главная", "/"),
         body:
           detail && item
             ? `<article class="page narrow cpage"><div class="newsart ${cls}" aria-hidden="true">${artwork("anDart-" + art)}</div><div class="mono mutc">${kicker} · ${longDate(item.publishedAt)}</div><h1 class="h1" style="margin-top: 6px">${h(item.title)}</h1><p class="body" style="white-space: pre-line">${h(item.text)}</p>${item.link ? `<a class="btn btn-acc" href="${h(item.link)}" rel="noreferrer">Открыть</a>` : ""}</article>`
@@ -610,39 +608,24 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const started = all.filter(courseInProgress);
     const finished = all.filter((c) => c.progress?.completedAt);
     const cards = mine ? started : complete ? finished : all;
-    const segment = (label: string, route: string, on: boolean) =>
-      `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}</a>`;
-    const menu = [
-      {
-        label: "Все курсы",
-        tabLabel: "Все",
-        icon: "grid",
-        route: "/courses",
-        on: !mine && !complete,
-        count: all.length,
-      },
-      {
-        label: "В процессе",
-        icon: "book",
-        route: "/courses?mine=1",
-        on: mine,
-        count: started.length,
-      },
-      {
-        label: "Завершённые",
-        icon: "book",
-        route: "/courses?completed=1",
-        on: complete,
-        count: finished.length,
-      },
-    ];
+    const segment = (
+      label: string,
+      route: string,
+      on: boolean,
+      count: number,
+    ) =>
+      `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}${count ? `<small>${count}</small>` : ""}</a>`;
+    const filters = [
+      segment("Все", "/courses", !mine && !complete, all.length),
+      segment("В процессе", "/courses?mine=1", mine, started.length),
+      segment("Завершённые", "/courses?completed=1", complete, finished.length),
+    ].join("");
     res.end(
       cabinetPage({
         title: "Курсы",
         cabinet,
         section: "courses",
-        menu: cabinet ? menu : [],
-        body: `<div class="page">${hero("Курсы", cabinet, "navigation")}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
+        body: `<div class="page">${hero("Курсы", cabinet, "navigation")}${cabinet ? `<nav class="catalog-segments" aria-label="Какие курсы показать">${filters}</nav>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
             : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? "Пока нет начатых курсов" : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`

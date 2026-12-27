@@ -52,7 +52,7 @@ export function composeLink(
   course: string,
   title: string,
   path: string,
-  label = "Объявить на главной",
+  label = "Закрепить на главной",
 ) {
   return `<a class="link" href="${authorNews}?${h(new URLSearchParams({ course, title, link: path }).toString())}">${label}</a>`;
 }

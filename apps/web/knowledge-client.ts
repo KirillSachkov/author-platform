@@ -54,11 +54,7 @@ async function toggleBookmark(button: HTMLButtonElement) {
         );
     }
     button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
-    notify(
-      saved
-        ? "Сохранено · на Главной в «Мои материалы»"
-        : "Убрано из сохранённого",
-    );
+    notify(saved ? "Сохранено · в «Закладках»" : "Убрано из сохранённого");
   } finally {
     button.disabled = false;
   }

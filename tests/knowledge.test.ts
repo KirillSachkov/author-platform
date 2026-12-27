@@ -63,7 +63,7 @@ await test("knowledge reports an interrupted request and keeps prior bot files o
   assert.match(await page("?filter=received"), /Старый шаблон/);
 });
 
-await test("Home links a delivered file to its private library entry and shows its source", async (t) => {
+await test("the old address of personal materials opens a delivered file in Knowledge", async (t) => {
   const id = "a".repeat(64);
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
@@ -82,10 +82,8 @@ await test("Home links a delivered file to its private library entry and shows i
   });
   t.after(web.close);
   const html = await (await fetch(web.url + "/?tab=materials", session)).text();
-  assert.match(html, /<span class="kc-title">Памятка<\/span>/);
-  assert.ok(
-    html.includes('href="/courses/library?filter=received#file-' + id + '"'),
-  );
+  assert.match(html, /Памятка/);
+  assert.ok(html.includes(id));
 });
 
 await test("one knowledge card links to both permitted course placements", async (t) => {

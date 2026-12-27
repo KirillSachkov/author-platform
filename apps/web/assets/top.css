@@ -503,7 +503,7 @@
   justify-content: flex-start;
   gap: 10px;
 }
-.app.nv-top.fm :is(.ctabs,.catalog-segments) {
+.app.nv-top.fm .ctabs {
   display: none;
 }
 @media (min-width: 1200px) {

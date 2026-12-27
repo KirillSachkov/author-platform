@@ -176,6 +176,7 @@ await test("legacy announcement links cannot break the rest of the feed or escap
     title: "Новости",
     text: "Упражнение",
     link,
+    pinned: true,
     id: crypto.randomUUID(),
     publishedAt: new Date().toISOString(),
   }));

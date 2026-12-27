@@ -42,8 +42,13 @@ export function composeNews(
       .map(([route, name]) => option(route, name, route === link))
       .join("") + option("other", "Другая ссылка", !known.has(link));
   const chosen = courses.some((c) => c.id === courseId);
+  // Unpinned ones stay below, so one of them can return to Home.
   const board = published
-    .map((n) => card(n.title, n.link, `${newsRoute}/${n.id}`))
+    .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+    .map(
+      (n) =>
+        `<div class="ncell${n.pinned ? "" : " off"}">${card(n.title, n.link, `${newsRoute}/${n.id}`)}<button type="button" class="btn sm sec" data-pin-news="${n.id}" data-pinned="${!n.pinned}" aria-label="${n.pinned ? "Открепить" : "Закрепить"}: ${h(n.title)}">${n.pinned ? "Открепить" : "Закрепить"}</button></div>`,
+    )
     .join("");
   const kinds = [
     "/club/collections",
@@ -57,7 +62,7 @@ export function composeNews(
       return `<template data-news-kind="${cls}" data-kicker="${kicker}" data-link="${path}">${artwork("anDart-" + art)}</template>`;
     })
     .join("");
-  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement" data-edit-panel><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
+  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement" data-edit-panel><h2 class="sr">Закрепить на главной</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
     "audience",
     "Кому",
     [
@@ -65,16 +70,16 @@ export function composeNews(
       ["course", "Курс"],
     ],
     chosen ? "course" : "",
-  )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<section data-news-review hidden class="card" aria-live="polite">
+  )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Закрепить на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<section data-news-review hidden class="card" aria-live="polite">
 <h3 class="h3">Перед отправкой</h3>
 <p data-news-exact style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
 <label class="fine"><input type="checkbox" data-news-consent> Подтверждаю текст, назначение и получателей. Отправить сразу.</label>
 </section>
-<button type="submit" class="btn acc" data-news-submit>Опубликовать</button></form>`;
+<button type="submit" class="btn acc" data-news-submit>Закрепить</button></form>`;
   return editPage({
-    title: "Доска объявлений",
+    title: "Закреплённое",
     active: "overview",
-    body: `${backBar("Обзор", "/author", inlineAuthorModes())}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}<section class="card" data-preview-panel hidden><div data-announcement-card></div><p style="white-space: pre-wrap" data-announcement-text></p></section></div></div>${kinds}</div>`,
+    body: `${backBar("Обзор", "/author", inlineAuthorModes())}<div class="pg"><h1 class="h1">Закреплённое</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Закрепить на главной">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}<section class="card" data-preview-panel hidden><div data-announcement-card></div><p style="white-space: pre-wrap" data-announcement-text></p></section></div></div>${kinds}</div>`,
     scripts: ["/programmes.js"],
   });
 }

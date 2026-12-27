@@ -184,6 +184,11 @@ export function publishAnnouncement(
 ) {
   return news.saveAnnouncement(...args);
 }
+export function pinAnnouncement(
+  ...args: Parameters<typeof news.pinAnnouncement>
+) {
+  return news.pinAnnouncement(...args);
+}
 export function announcementsFor(...args: Parameters<typeof news.newsFeed>) {
   return news.newsFeed(...args);
 }

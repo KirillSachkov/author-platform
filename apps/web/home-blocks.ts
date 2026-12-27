@@ -1,29 +1,36 @@
-// The blocks of Home. The page puts them together.
+// The blocks of Home. The page puts them together. Every kind of information has its own
+// form: the course is a card with steps, the news a list, the sessions one strip.
 import { newsKind, newsRoute } from "./announcements-page.js";
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { cover } from "./course-art.js";
-import type { HomeData } from "./home-data.js";
+import { recordedOf, type Recorded } from "./event-tile.js";
+import { communityLink, type HomeData } from "./home-data.js";
+import { clock, isMember, longDate, progressOf } from "./cabinet-shell.js";
 import {
-  canPreviewClub,
-  clock,
-  isMember,
-  longDate,
-  progressOf,
-} from "./cabinet-shell.js";
-import {
-  artBadge,
   cardBadge,
   cardDate,
+  cardLength,
+  courseCard,
   courseInProgress,
-  courseMeta,
   courseRoute,
   inGeneralFeed,
 } from "./course-cards.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { finishedCurrentProgramme, lessonPlace } from "./learner-page.js";
-import { renderSteps, onboarding } from "./onboarding.js";
-import type { KnowledgeCard } from "../../packages/contracts/learning.js";
+import { finishedCurrentProgramme } from "./learner-page.js";
+import {
+  liveRoute,
+  nextSession,
+  piece,
+  recordingRoute,
+  whenSession,
+} from "./live-parts.js";
+import { onboardingDone, renderSteps, onboarding } from "./onboarding.js";
+import type {
+  KnowledgeCard,
+  LearnerProgramme,
+} from "../../packages/contracts/learning.js";
+import type { LiveItem } from "../../packages/contracts/live.js";
 
 type Courses = HomeData["cabinet"]["courses"];
 export function byLastVisit(a: Courses[number], b: Courses[number]) {
@@ -43,114 +50,275 @@ export function currentCourse(courses: Courses) {
     courses[0]
   );
 }
-const copy = (name: string, meta: string) =>
-  `<span class="icopy"><strong>${h(name)}</strong><small>${h(meta)}</small></span>`;
-function bar(course: Courses[number], segmented = false) {
-  const { pct } = progressOf(course);
-  const total = course.progress?.total ?? course.lessons;
-  const done = course.progress?.done ?? 0;
-  const fill = total ? (100 * done) / total : 0;
-  const steps =
-    segmented && total > 1 && total <= 12
-      ? ` style="--step:${100 / total}%"`
-      : "";
-  return `<span class="iline"><span class="imeter" role="progressbar" aria-label="Прогресс курса" aria-valuenow="${done}" aria-valuemax="${total || 1}"${steps}><i style="width:${fill}%"></i></span><b>${pct}%</b></span>`;
+const more = (label: string, route: string) =>
+  `<a class="hm-more" href="${route}">${label}${icon("chevron", 16)}</a>`;
+export const heading = (title: string, link = "") =>
+  `<div class="hm-head"><h2>${title}</h2>${link}</div>`;
+// The name of a card stands inside it, quieter than the name of a section.
+const caption = (symbol: string, title: string, link = "") =>
+  `<header class="hm-cap">${icon(symbol, 17)}<h2>${title}</h2>${link}</header>`;
+const unseen = '<i class="hm-dot" role="img" aria-label="Не просмотрено"></i>';
+const fresh = '<i class="kc-new" role="img" aria-label="Новое"></i>';
+
+// A long chapter shows the lessons around the current one.
+const shownLessons = 6;
+function chapter(programme: LearnerProgramme, current?: string) {
+  const modules = programme.entries.filter((e) => "lessons" in e);
+  const loose = programme.entries.flatMap((e) => ("lessons" in e ? [] : [e]));
+  const holds = (lessons: { materialId: string }[]) =>
+    lessons.some((l) => l.materialId === current);
+  const module =
+    modules.find((m) => holds(m.lessons)) ??
+    (holds(loose) || loose.length
+      ? undefined
+      : modules.find((m) => m.lessons.length));
+  if (!module) return { title: "", lessons: loose };
+  return {
+    title: `Глава ${modules.indexOf(module) + 1}. ${module.title}`,
+    lessons: module.lessons,
+  };
+}
+function steps(programme: LearnerProgramme, current: string | undefined) {
+  const facts = new Map(programme.materials.map((m) => [m.id, m]));
+  const { title, lessons } = chapter(programme, current);
+  const known = lessons.flatMap((l) => facts.get(l.materialId) ?? []);
+  if (!known.length) return "";
+  const at = Math.max(
+    known.findIndex((m) => m.id === current),
+    0,
+  );
+  const from = Math.max(0, Math.min(at - 2, known.length - shownLessons));
+  const shown = known.slice(from, from + shownLessons);
+  const rows = shown.map((m) => {
+    const now = m.id === current;
+    const state = now ? "now" : m.completed ? "done" : "";
+    const mark = m.completed && !now ? icon("check", 11) : "";
+    const name = m.route
+      ? `<a href="${h(m.route)}">${h(m.title)}</a>`
+      : `<span>${h(m.title)}</span>`;
+    return `<li class="${state}"${now ? ' aria-current="step"' : ""}><i>${mark}</i>${name}<small>${cardLength(m)}</small></li>`;
+  });
+  return `${title ? `<h3>${h(title)}</h3>` : ""}<ol class="hm-steps">${rows.join("")}</ol>`;
 }
 export function study({ cabinet, programme }: HomeData) {
   const c = currentCourse(cabinet.courses);
   if (!c) return "";
-  const { started } = progressOf(c);
+  const { started, pct } = progressOf(c);
   const resume = c.progress?.resume;
-  const place =
-    resume && programme?.id === c.id ? lessonPlace(programme, resume.id) : "";
   const finished = finishedCurrentProgramme(c.progress);
-  const title = finished
+  const label = finished
     ? "Курс завершён"
     : started
       ? "Продолжить обучение"
       : "Начать обучение";
   const route = courseRoute(c.id);
-  return `<section class="isle i-study" aria-label="${title}">
- <div class="ifocus"><a class="ithumb" href="${route}" tabindex="-1" aria-hidden="true">${cover(c.cover)}</a>
- <div class="igrow"><small>${resume && resume.title !== c.title ? `<strong>${h(c.title)}</strong>` : ""}<span>${h(finished ? title : place || courseMeta(c))}</span></small>
- <h2>${h(resume?.title ?? c.title)}</h2>${bar(c, true)}
- <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div></div></section>`;
-}
-export function club(data: HomeData) {
-  const { cabinet, seen } = data;
-  const member = isMember(cabinet);
-  const community = member ? data.community : data.authorClub;
-  if (!member && !community) return "";
-  const info = cabinet.club.expires
-    ? "Доступ до " + longDate(cabinet.club.expires, true)
-    : "Бессрочный доступ";
-  const crown = `<span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}`;
-  // Unlimited access has no term to manage.
-  const subscription = cabinet.club.expires
-    ? `<a class="irow" href="/club">${crown}${icon("chevron", 18)}</a>`
-    : `<div class="irow">${crown}</div>`;
-  const navigation = data.guides.some((g) => g.kind === "navigation")
-    ? "/club/navigation"
-    : null;
-  return `<aside class="clubPanel" aria-label="С чего начать">
- <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: canPreviewClub(cabinet) }) : undefined)}</div>
- ${navigation ? `<a class="irow" href="/club/navigation"><span class="istamp t3">${icon("compass", 19)}</span>${copy("Маршруты", "С чего начать и куда идти дальше")}${icon("chevron", 18)}</a>` : ""}
- ${member ? subscription : ""}</aside>`;
-}
-// Announcements as short stories: a ring marks those not opened yet.
-export function stories(
-  news: NonNullable<HomeData["news"]>,
-  opened: Set<string>,
-) {
-  if (!news.length) return "";
-  const list = news.map((n) => {
-    const { cls, art, kicker } = newsKind(n);
-    const seen = opened.has(n.id);
-    return `<a class="ns-one${seen ? " seen" : ""}" href="${newsRoute}/${n.id}" title="${h(n.title)}"><span class="${cls}"><small>${kicker}</small>${artwork("anDart-" + art)}<b>${h(n.title)}</b></span>${seen ? "" : '<span class="sr">Не просмотрено</span>'}</a>`;
-  });
-  return `<nav class="ns" aria-label="Объявления">${list.join("")}<a class="ns-one ns-all" href="${newsRoute}"><span>${icon("bell", 22)}<b>Все объявления</b></span></a></nav>`;
+  const total = c.progress?.total ?? c.lessons;
+  const done = c.progress?.done ?? 0;
+  const lessons =
+    programme?.id === c.id && !finished ? steps(programme, resume?.id) : "";
+  // Without the programme the lesson to return to still has a name.
+  const place =
+    !lessons && resume && resume.title !== c.title
+      ? `<p>${h(resume.title)}</p>`
+      : "";
+  return `<section class="hm-card hm-study" aria-label="${label}"><a class="hm-cover" href="${route}" tabindex="-1" aria-hidden="true">${cover(c.cover)}</a><div><h2><a href="${route}">${h(c.title)}</a></h2>${place}${lessons}<div class="hm-progress"><small>${finished ? label : started ? `Пройдено ${done} из ${total}` : "Ещё не начат"}</small><small>${pct}%</small><span class="hm-bar" role="progressbar" aria-label="Прогресс курса" aria-valuenow="${done}" aria-valuemax="${total || 1}"><i style="width:${pct}%"></i></span></div><a class="hm-go" href="${h(resume?.route ?? route)}">${icon("play", 14)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a></div></section>`;
 }
 
-function material(
-  c: KnowledgeCard,
-  i: number,
-  latest: boolean,
-  received: boolean,
-) {
-  const f = c.fact;
-  const img = cardArt(c, !!c.route);
-  // An excerpt that only repeats the title says nothing new.
-  const excerpt = f?.excerpt?.includes(c.title.trim()) ? "" : f?.excerpt;
-  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${received}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}${cardBadge(c)}</span><span class="libText"><small>${cardDate(c)}</small><strong>${h(c.title)}</strong>${excerpt ? `<span>${h(excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
+type Community = NonNullable<HomeData["community"]>;
+const chatRow = (title: string, sub: string, action: string, link: string) =>
+  `<a class="hm-card hm-chat" ${link}><i>${icon("tg", 22)}</i><span><b>${h(title)}</b><small>${sub}</small></span><u>${action}</u></a>`;
+function chats(community: Community | null) {
+  return (community?.rows ?? [])
+    .map((chat) => {
+      const { route, external } = communityLink(chat);
+      return chatRow(
+        chat.title,
+        chat.kind === "channel" ? "Новости и анонсы" : "Вопросы и общение",
+        external || chat.state === "unavailable"
+          ? "Открыть"
+          : community?.linked
+            ? "Вступить"
+            : "Подключить",
+        `href="${h(route)}"${external ? ' target="_blank" rel="noopener noreferrer"' : ""}`,
+      );
+    })
+    .join("");
 }
-export function library(data: HomeData) {
-  const available = (data.cards ?? [])
-    .filter((c) => c.route)
+// The first steps stay until they are passed. Then the chat takes their place.
+export function people(data: HomeData): { steps: string; chats: string } {
+  const { cabinet, seen, authorChat, authorClub } = data;
+  if (!isMember(cabinet))
+    return {
+      steps: "",
+      chats:
+        (authorClub?.rows.length
+          ? chats(authorClub)
+          : authorChat
+            ? chatRow(
+                "Чат клуба",
+                "Вопросы и общение",
+                "Открыть",
+                `href="${h(authorChat)}" target="_blank" rel="noopener noreferrer"`,
+              )
+            : "") + chats(data.community),
+    };
+  const { community } = data;
+  if (!community) return { steps: "", chats: "" };
+  if (onboardingDone(community, seen))
+    return { steps: "", chats: chats(community) };
+  return {
+    steps: `<section class="hm-card clubPanel">${caption("compass", "С чего начать")}<div class="steps">${onboarding("club", renderSteps(community, { scope: "club", seen, widget: true }))}</div></section>`,
+    chats: "",
+  };
+}
+
+const lessonOf = (link: string | null) =>
+  /^\/(?:courses\/[\da-f-]{36}\/)?lessons\/([\da-f-]{36})/.exec(
+    link ?? "",
+  )?.[1];
+type News = NonNullable<HomeData["news"]>;
+// What the author keeps on Home. A row opens the material itself.
+export function pinned(data: HomeData, news: News) {
+  if (!news.length) return "";
+  const cards = new Map(data.cards?.map((c) => [c.id, c]));
+  const rows = news.map((n) => {
+    const card = cards.get(lessonOf(n.link) ?? "");
+    const courseId = /^\/courses\/([\da-f-]{36})(?:[?#]|$)/.exec(
+      n.link ?? "",
+    )?.[1];
+    const course = data.cabinet.courses.find((c) => c.id === courseId);
+    const { cls, art } = newsKind(n);
+    const picture = card
+      ? cardArt(card, !!card.route, "84px")
+      : course
+        ? cover(course.cover)
+        : `<span class="hm-kind ${cls}">${artwork("anDart-" + art)}</span>`;
+    return `<a class="hm-pin" href="${newsRoute}/${n.id}${n.link ? "?open=1" : ""}"><span class="hm-pic" aria-hidden="true">${picture}</span><span><b>${data.openedNews.has(n.id) ? "" : unseen}${h(n.title)}</b><span class="hm-text">${h(n.text)}</span></span><small>${longDate(n.publishedAt, "ifDifferent")}</small></a>`;
+  });
+  return `<section class="hm-card">${caption("pin", "Закреплённое")}${rows.join("")}</section>`;
+}
+
+const where = (c: KnowledgeCard) =>
+  [cardDate(c), c.courses[0]?.title ?? c.fact?.topic]
+    .filter((part): part is string => !!part)
+    .map(h)
+    .join(" · ");
+function row(
+  href: string,
+  art: string,
+  title: string,
+  meta: string,
+  mark = "",
+) {
+  return `<a class="hm-row" href="${h(href)}"><span class="hm-pic" aria-hidden="true">${art}</span><span><b>${mark}${h(title)}</b><small>${meta}</small></span></a>`;
+}
+// The newest materials the author has not already pinned.
+export function latest(data: HomeData, news: News) {
+  // A recording stands among the sessions.
+  const told = new Set([
+    ...news.map((n) => lessonOf(n.link)),
+    ...(data.lives ?? []).flatMap((e) => e.materials),
+  ]);
+  // The list grows where little is pinned, so the column is as tall as the course.
+  const rowsShown = Math.max(2, 5 - news.length);
+  const [first, ...rest] = (data.cards ?? [])
+    .filter((c) => c.route && !c.live && inGeneralFeed(c) && !told.has(c.id))
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
-    );
-  const latest = new Set(
-    available.filter((c) => !c.live && inGeneralFeed(c)).slice(0, 6),
+    )
+    .slice(0, 1 + rowsShown);
+  if (!first) return "";
+  const { excerpt } = first.fact ?? {};
+  // An excerpt that only repeats the title says nothing new.
+  const text = excerpt?.includes(first.title.trim()) ? "" : excerpt;
+  const lead = `<a class="hm-first" href="${h(first.route!)}"><span class="hm-pic">${cardArt(first, true)}${cardBadge(first)}</span><span><small>${where(first)}</small><b>${first.fresh ? fresh : ""}${h(first.title)}</b>${text ? `<span class="hm-text">${h(text)}</span>` : ""}</span></a>`;
+  const rows = rest.map((c) =>
+    row(
+      c.route!,
+      cardArt(c, true, "112px"),
+      c.title,
+      [where(c), cardLength(c)].filter(Boolean).join(" · "),
+      c.fresh ? fresh : "",
+    ),
   );
-  const items = available.flatMap((c) => {
-    const received = c.received.some((r) => r.active);
-    return latest.has(c) || c.saved || received ? [{ c, received }] : [];
-  });
-  if (!items.length && !data.files?.length) return "";
-  const files = (data.files ?? [])
-    .map(
-      (f) =>
-        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}${artBadge("Файл", "TXT")}</span><span class="libText"><strong>${h(f.title)}</strong></span></a></article>`,
-    )
-    .join("");
-  return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${Object.entries(
-    { latest: "Последние", saved: "Сохранённые", received: "Полученные" },
-  )
-    .map(
-      ([key, title]) =>
-        `<button data-library="${key}" aria-pressed="${key === "latest"}">${title}</button>`,
-    )
-    .join(
-      "",
-    )}</nav><a class="ilink" href="/courses/library">Все материалы ${icon("chevron", 16)}</a></div><div class="libGrid">${items.map(({ c, received }, i) => material(c, i, latest.has(c), received)).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>${data.files && data.cards ? "Здесь пока нет материалов" : "Часть материалов недоступна"}</p></section>`;
+  return `<section class="hm-card hm-latest">${caption("files", isMember(data.cabinet) ? "Новое в клубе" : "Новые материалы", more("Все материалы", "/courses/library"))}${lead}${rows.join("")}</section>`;
+}
+
+function coming(event: LiveItem) {
+  const [day, month] = longDate(event.at).split(" ");
+  const soon = whenSession(event);
+  const kicker =
+    soon === "уже начался" ? "Эфир уже начался" : "Ближайший эфир · " + soon;
+  const weekday = piece(event.at, { weekday: "long" });
+  const time = piece(event.at, { hour: "2-digit", minute: "2-digit" });
+  return `<a class="hm-soon" href="${liveRoute}/${event.id}"><span class="hm-date"><b>${day}</b>${month}</span><span><small>${kicker}</small><b>${h(event.title)}</b><small>${weekday.charAt(0).toUpperCase() + weekday.slice(1)}, ${time} МСК</small></span></a>`;
+}
+function recording(r: Recorded) {
+  const card = r.card?.route ? { ...r.card, live: true } : undefined;
+  const length = card ? cardLength(card) : "";
+  return row(
+    recordingRoute(r.id),
+    card ? cardArt(card, true, "104px") : fallbackCover(r.title, r.id, "live"),
+    r.title,
+    ["Запись", r.at && longDate(r.at, "ifDifferent"), length]
+      .filter(Boolean)
+      .join(" · "),
+    card?.fresh ? fresh : "",
+  );
+}
+export function sessions(data: HomeData) {
+  const lives = data.lives ?? [];
+  const event = nextSession(lives);
+  const cards = new Map(data.cards?.map((c) => [c.id, c]));
+  const items = [
+    ...(event ? [coming(event)] : []),
+    ...recordedOf(lives, cards).map(recording),
+  ].slice(0, 3);
+  return items.length
+    ? `<section>${heading("Эфиры", more("Все эфиры", liveRoute))}<div class="hm-card hm-air">${items.join("")}</div></section>`
+    : "";
+}
+
+export function shelf({ cabinet }: HomeData) {
+  const { courses } = cabinet;
+  const current = currentCourse(courses);
+  // The course already on the page is repeated only while there are few of them.
+  const list = (
+    courses.length > 3 ? courses.filter((c) => c !== current) : courses
+  ).toSorted(byLastVisit);
+  return courses.length > 1
+    ? `<section>${heading("Курсы", more("Все курсы", "/courses"))}<div class="ccards">${list.slice(0, 3).map(courseCard).join("")}</div></section>`
+    : "";
+}
+
+export function own(data: HomeData) {
+  const open = (data.cards ?? []).filter((c) => c.route);
+  const resume = currentCourse(data.cabinet.courses)?.progress?.resume?.id;
+  const recent = open
+    .filter((c) => c.recent && c.id !== resume)
+    .sort((a, b) => b.recent!.localeCompare(a.recent!));
+  const list = (
+    symbol: string,
+    title: string,
+    cards: KnowledgeCard[],
+    link = "",
+  ) =>
+    cards.length
+      ? `<section class="hm-card hm-list">${caption(symbol, title, link)}${cards
+          .slice(0, 4)
+          .map(
+            (c) =>
+              `<a href="${h(c.route!)}"><b>${h(c.title)}</b><small>${cardLength(c)}</small></a>`,
+          )
+          .join("")}</section>`
+      : "";
+  const lists =
+    list("clock", "Недавно открывал", recent) +
+    list(
+      "mark",
+      "Закладки",
+      open.filter((c) => c.saved),
+      more("Все", "/courses/library?filter=saved"),
+    );
+  return lists ? `<div class="hm-half">${lists}</div>` : "";
 }

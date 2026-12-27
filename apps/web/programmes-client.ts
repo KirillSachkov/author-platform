@@ -541,7 +541,7 @@ function updateNewsAction() {
     ? "Подтвердить отправку"
     : notify
       ? "Проверить отправку"
-      : "Опубликовать";
+      : "Закрепить";
 }
 function resetNews() {
   newsApproval = undefined;
@@ -569,7 +569,9 @@ function showNewsReview(
       : "Клуб";
   text.textContent = [
     recipient + " · редакция 1",
-    command.publish ? "На главной и в Telegram" : "Только в Telegram",
+    command.publish
+      ? "Закрепить на главной и отправить в Telegram"
+      : "Только в Telegram",
     "Адресатов в Telegram · " + plan.approval.audience,
     "",
     plan.body,
@@ -678,6 +680,16 @@ if (announcementForm && newsPreview) {
     const text = preview.querySelector("[data-announcement-text]");
     if (text) text.textContent = field(new FormData(announcementForm), "text");
   });
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-pin-news]",
+  ))
+    button.addEventListener("click", () => {
+      submit({
+        action: "pinAnnouncement",
+        id: button.dataset.pinNews ?? "",
+        pinned: button.dataset.pinned === "true",
+      });
+    });
   document.querySelector("[data-new-news]")?.addEventListener("click", () => {
     document
       .querySelector<HTMLButtonElement>('[data-edit-mode="edit"]')

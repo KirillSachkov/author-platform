@@ -10,7 +10,6 @@ import {
   cabinetPage,
   knowledgeMenu,
   outsideSite,
-  personalMenu,
   pagePolicy,
   readCabinet,
 } from "./cabinet-shell.js";
@@ -119,7 +118,6 @@ async function servePage(
       title: "Сообщество",
       cabinet,
       section: "home",
-      menu: cabinet ? personalMenu("overview") : [],
       bars: backBar("Главная", "/"),
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),

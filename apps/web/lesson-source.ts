@@ -45,7 +45,6 @@ export function lessonSource(
   const route = url.pathname + url.search;
   const keys = [...url.searchParams.keys()];
   if (new Set(keys).size !== keys.length) return null;
-  if (route === "/?tab=materials") return { route, label: "К моим материалам" };
   if (url.pathname === "/courses/library") {
     if (keys.some((key) => !libraryKeys.has(key))) return null;
     const filter = url.searchParams.get("filter");

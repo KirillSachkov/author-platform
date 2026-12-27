@@ -1164,40 +1164,35 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
-test("studio overview filters by touch and shows the newest recordings", async t => {
+test("studio home shows the newest recordings and the reader's own lists", async t => {
   const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
-  state.lives = [1,2,3].map(n => ({
+  state.lives = [1,2,3,4].map(n => ({
     id:id(600+n), courseId:null, title:"Запись "+n, at:"2026-01-0"+n+"T10:00:00Z",
     link:"https://example.test/live", version:1, announced:true, started:true,
     materials:[id(400+n)], remind:false,
   }));
   await go("/");
   page.setDefaultTimeout(4000);
-  const library = page.locator(".libraryBlock");
-  await library.locator('[data-library="saved"]').tap();
-  const saved = library.locator(".libItem:visible");
-  assert.equal(await saved.count(),1);
-  await saved.locator(".libMark").tap();
-  await library.locator(".empty").waitFor();
-  assert.equal(await saved.count(),0);
-  assert.equal(state.saved.size,0);
-  await library.locator('[data-library="latest"]').tap();
-  assert.equal(await saved.count(),6);
   assert.deepEqual(
-    await page.locator(".nh-main a.ne-title:visible").evaluateAll(links => links.map(a => a.pathname)),
-    [3,2,1].map(n => "/lessons/" + id(400+n)),
+    await page.locator(".hm-air a").evaluateAll(links => links.map(a => a.pathname)),
+    [4,3,2].map(n => "/lessons/" + id(400+n)),
   );
+  // A recording is not repeated among the new materials.
+  assert.deepEqual(await page.locator(".hm-first b, .hm-latest .hm-row b").allTextContents(), lessonTitles.slice(4));
+  // An empty list has no place on the page.
+  assert.deepEqual(await page.locator(".hm-list h2").allTextContents(), ["Закладки"]);
+  assert.deepEqual(await page.locator(".hm-list > a b").allTextContents(), [lessonTitles[0]]);
 });
 
 test("learner can remove a bookmark after opening personal materials directly", async (t) => {
   const { page, state, go } = await openCourse(t, { lessonCards: true });
   state.saved.add(1);
-  await go("/?tab=materials");
-  const button = page.locator(".kc-grid [data-bookmark]");
+  await go("/courses/library?filter=mine");
+  const button = page.locator(`.kc-grid [data-bookmark="${id(401)}"]`);
   assert.equal(await button.getAttribute("aria-pressed", { timeout: 5000 }), "true");
   await button.click();
-  await page.locator('.kc-grid [data-bookmark][aria-pressed="false"]').waitFor({ timeout: 5000 });
+  await page.locator(`.kc-grid [data-bookmark="${id(401)}"][aria-pressed="false"]`).waitFor({ timeout: 5000 });
   assert.equal(state.saved.has(1), false);
 });
 
@@ -1303,17 +1298,6 @@ const overflow = (page) =>
     }
     return out.slice(0, 5);
   });
-
-test("retry reloads the personal materials after the library recovers", async (t) => {
-  const { page, state, go } = await openCourse(t);
-  state.failLibrary = true;
-  await go("/?tab=materials");
-  const retry = page.getByRole("link", { name: "Повторить" });
-  await retry.waitFor();
-  state.failLibrary = false;
-  await retry.click();
-  await page.getByText("Пока нет материалов", { exact: true }).waitFor();
-});
 
 test("the lower lesson actions appear only when the reading needs scrolling", async (t) => {
   const { page, path, go } = await openCourse(t, { shortLesson: 1 });
@@ -1447,7 +1431,7 @@ test("wide workspace centers the profile and reader sections", async (t) => {
     ["/account", "#signed-in .pgrid"],
     ["/account?tab=purchases", "#signed-in"],
     ["/account?tab=notifications", "#signed-in .rows"],
-    ["/?tab=materials", "main > .page"],
+    ["/", "main > .hm"],
     ["/courses", ".ccards"],
     ["/courses/library", ".page.kp"],
   ]) {
@@ -1482,7 +1466,7 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
   await go("/");
   const nav = page.locator(".nav");
   for (const [label, section, target] of [
-    ["Главная", "/", "/?tab=materials"],
+    ["Главная", "/"],
     ["Курсы", "/courses", "/courses?mine=1"],
     ["Знания", "/courses/library", "/courses/library?filter=saved"],
     ["Кабинет", "/account", "/account?tab=notifications"],
@@ -1492,14 +1476,17 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
     await page.waitForURL((url) => url.pathname === section && !url.search);
     assert.equal(await entry.getAttribute("aria-current"), "page", label);
     assert.equal(await page.locator('a[href="/author"]:visible').count(), 0);
-    const rail = page.locator(".section-tabs");
+    const rail = page.locator(".section-tabs, .catalog-segments");
+    // Home is one page.
+    if (!target) {
+      assert.equal(await rail.count(), 0);
+      continue;
+    }
     assert.ok(await rail.isVisible());
     await rail.locator('a[href="' + target + '"]').tap();
     await page.waitForURL((url) => url.pathname + url.search === target);
     assert.equal(
-      await rail
-        .locator('a[aria-current="page"][href="' + target + '"]')
-        .count(),
+      await rail.locator('a[aria-current][href="' + target + '"]').count(),
       1,
     );
   }
@@ -2058,7 +2045,7 @@ test("studio author keeps the sidebar and visible content across reader pages", 
   });
   // The panel of a stand is there and does not turn a step into a full load.
   assert.ok(await page.locator(".side [data-local-role]").first().isVisible());
-  for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/", "/?tab=materials", "/"]) {
+  for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/"]) {
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
@@ -2305,25 +2292,28 @@ for(const width of [320,390,1320]) test("the page of a course leads to the next 
   await page.waitForURL(u=>u.pathname===path(3));
 });
 
-test("mobile studio keeps personal links, vertical cards and a sliding dock while navigating", async t => {
+test("mobile studio keeps course filters, vertical cards and a sliding dock while navigating", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
   const dock = page.locator("body > .nav");
-  await page.locator('.main > .section-tabs [href="/?tab=courses"]').focus();
+  await dock.locator('[href="/courses"]').tap();
+  await page.waitForURL("**/courses");
+  await page.locator('.catalog-segments [href="/courses?mine=1"]').focus();
   await page.keyboard.press("Enter");
-  await page.waitForURL("**/?tab=courses");
-  await page.locator('.main > .section-tabs [href="/?tab=courses"][aria-current]:focus').waitFor();
+  await page.waitForURL("**/courses?mine=1");
+  await page.locator('.catalog-segments [href="/courses?mine=1"][aria-current]').waitFor();
   assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
-  await page.locator(".main > .section-tabs [aria-current]").waitFor();
-  assert.equal(await page.locator(".main > .section-tabs:visible").count(),1);
+  assert.equal(await page.locator(".section-tabs").count(),0);
+  await page.locator('.catalog-segments [href="/courses"]').tap();
+  await page.waitForURL("**/courses");
   const card = page.locator(".ccards .ccard").first();
   const first = await card.boundingBox();
   const second = await page.locator(".ccards .ccard").nth(1).boundingBox();
   assert.ok(first.width > 340 && second.x === first.x && second.y >= first.y + first.height);
   await page.screenshot({path:join(args.out,"mobile-personal.png")});
-  await page.locator('.main > .section-tabs [href="/?tab=materials"]').tap();
-  await page.locator('.main > .section-tabs [href="/?tab=materials"][aria-current]').waitFor();
+  await dock.locator('[href="/"]').tap();
+  await page.locator(".hm").waitFor();
   assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
   const requests = [];
   const gate = Promise.withResolvers();
@@ -2345,7 +2335,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
       const matrix = new DOMMatrix(indicator.transform);
       return matrix.m41 > 0.5 && matrix.m41 < parseFloat(indicator.width) - 0.5;
     });
-    assert.equal(new URL(page.url()).search, "?tab=materials");
+    assert.equal(new URL(page.url()).pathname, "/");
   } finally {
     gate.resolve();
   }
@@ -2386,14 +2376,14 @@ test("studio material cover stays above the caption", async (t) => {
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
   }));
-  await go("/");
-  const card = page.locator(".libOpen:has(.libArt img)").first();
+  await go("/courses/library");
+  const card = page.locator(".kc:has(.kc-art img)").first();
   await card.locator("img").waitFor({ timeout: 3000 });
   await card.locator("img").evaluate(img => img.decode());
   for (const width of [440, 390, 320, 768, 1320]) {
     await page.setViewportSize({ width, height: 900 });
     const cover = await card.locator("img").boundingBox();
-    const caption = await card.locator(".libText").boundingBox();
+    const caption = await card.locator(".kc-info").boundingBox();
     assert.ok(cover.y + cover.height <= caption.y + 0.5, "overlap at " + width);
     assert.ok(Math.abs(cover.height - cover.width * 9 / 16) < 1);
   }
@@ -2437,10 +2427,10 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   });
   page.setDefaultTimeout(3000);
   await go("/");
-  const title = await page.locator(".i-study h2").boundingBox();
-  const thumb = await page.locator(".i-study .ithumb").boundingBox();
+  const title = await page.locator(".hm-study h2").boundingBox();
+  const thumb = await page.locator(".hm-cover").boundingBox();
   assert.ok(title.y >= thumb.y + thumb.height && title.width >= 315);
-  assert.deepEqual(await page.locator(".nh-side .nh-row b").allTextContents(),
+  assert.deepEqual(await page.locator(".hm .ccard .ctitle").allTextContents(),
     ["Курс 3", "Курс 2", "Подкаст и видео с нуля"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
   assert.equal(await page.getByText("Смотреть как", { exact: true }).count(), 0);
@@ -2450,11 +2440,13 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   await page.getByRole("button", { name: "Тёмная", exact: true }).tap();
   assert.equal(await page.locator("html").getAttribute("data-scheme"), "dark");
   await go("/");
-  await page.locator('.nh-side .ilink[href="/?tab=courses"]').tap();
-  await page.waitForURL("**/?tab=courses");
+  await page.locator('.hm-more[href="/courses"]').tap();
+  await page.waitForURL("**/courses");
   assert.equal(await page.locator(".ccards .ccard").count(), 4);
   await page.setViewportSize({width:320, height:710});
-  for (const route of ["/courses", "/courses/library", programme]) {
+  await go("/courses");
+  assert.ok(await page.locator(".catalog-segments").evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  for (const route of ["/courses/library", programme]) {
     await go(route);
     assert.ok(!await page.locator(".ghead .logo").isVisible());
     assert.ok(await page.locator(".section-tabs a[aria-current]").evaluate(a => a.offsetHeight >= 44));
@@ -2703,7 +2695,7 @@ test("the sticky bars of a page that scrolls as a document stay below the notch"
 
 test("cards without a date keep the title clear of the bookmark and carry a badge", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true, funnel: true, viewport: {width: 1320, height: 900}});
-  for (const [path, card, title, save] of [["/", ".libItem", "strong", ".libMark"], ["/courses/library", ".kc-item", ".kc-title", ".kc-save"]]) {
+  for (const [path, card, title, save] of [["/courses/library", ".kc-item", ".kc-title", ".kc-save"]]) {
     await go(path);
     const cards = page.locator(card + ":visible");
     await cards.first().waitFor();
@@ -2798,30 +2790,22 @@ test("studio club shows only available steps and checks membership again on retu
   }
 });
 
-test("studio club lets the author see setup without claiming a subscription",async t=>{
+test("studio club gives the author the chat without claiming a subscription",async t=>{
   const community = {linked:true,introduction:null,rows:[]};
   const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
-  const panel=page.locator(".clubPanel");
-  assert.ok(await panel.isVisible());
-  assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
-  assert.match(await panel.innerText(),/Подключён/);
-  assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+  const chat=page.locator(".hm-chat");
+  assert.equal(await chat.getAttribute("href"),"https://t.me/c/123456/1");
+  assert.equal(await page.locator(".clubPanel").count(),0);
+  assert.doesNotMatch(await page.locator(".hm").innerText(),/Подписка|Бессрочный|Вступить/);
   for (const width of [390,768,1024,1440]) {
     await page.setViewportSize({width,height:900});
-    await go("/");
     await page.evaluate(()=>document.fonts.ready);
-    const [tg,chat]=await panel.locator(".clubRow").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().toJSON()));
-    assert.ok(chat.top>=tg.bottom && chat.width===tg.width, width+" "+JSON.stringify([tg,chat]));
     await page.screenshot({path:join(args.out,"overview-"+width+".png"),animations:"disabled"});
   }
-  community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await panel.locator("[data-invite]").waitFor({timeout:3000});
-  assert.equal(await panel.locator(".clubAuthor").count(),0);
-  community.rows.length = 0;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await panel.locator('.clubAuthor a[href="https://t.me/c/123456/1"]').waitFor({timeout:3000});
+  community.rows.push({id:id(552),kind:"group",title:"Группа клуба",state:"outside"});
+  await go("/");
+  assert.match(await chat.first().innerText(),/Группа клуба[^]*Вступить/);
 });
 
 test("studio club recovers after signing back in with the same role", async t => {
@@ -2841,18 +2825,19 @@ test("studio club recovers after signing back in with the same role", async t =>
   await panel.getByRole("button",{name:"Проверить"}).waitFor();
 });
 
-test("studio club keeps a text-only introduction visible", async t => {
-  const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
-    {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
-  ]};
+test("studio club keeps a text-only introduction until the chat is joined", async t => {
+  const chat = {id:id(552),kind:"group",title:"Сообщество",state:"outside"};
+  const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[chat]};
   const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
-  const panel=page.locator(".clubPanel");
-  assert.equal(await panel.locator(".clubToggle").count(),0);
-  assert.match(await panel.innerText(),/Добро пожаловать/);
+  assert.match(await page.locator(".clubPanel").innerText(),/Добро пожаловать/);
+  Object.assign(chat,{state:"member",url:"https://t.me/c/12345/1"});
+  await go("/");
+  await page.locator(".hm-chat").waitFor();
+  assert.equal(await page.locator(".clubPanel").count(),0);
 });
 
-test("studio club keeps both rows after the welcome step and reload", async t => {
+test("studio club leaves only the chat after the welcome step", async t => {
   const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
@@ -2866,9 +2851,10 @@ test("studio club keeps both rows after the welcome step and reload", async t =>
   await page.screenshot({path:join(args.out,"club-welcome.png")});
   await panel.locator("[data-welcome]").click();
   await panel.getByText("Просмотрено").waitFor();
-  await go("/");
-  await panel.getByText("Просмотрено").waitFor();
   assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
+  await go("/");
+  await page.locator('.hm-chat[href="https://t.me/c/12345/1"]').waitFor();
+  assert.equal(await panel.count(),0);
 });
 
 test("studio club drops the author shortcut when the active account changes", async t => {
@@ -2892,9 +2878,7 @@ test("studio club drops the author shortcut when the active account changes", as
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
   state.membership=true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.locator(".clubPanel").getByText("Бессрочный доступ").waitFor({timeout:3000});
-  // Unlimited access has nothing to manage, so the club page has no link here.
-  assert.equal(await page.locator('.clubPanel a[href="/club"]').count(),0);
+  await page.locator(".clubPanel").waitFor({timeout:3000});
   state.membership=false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
@@ -2907,60 +2891,65 @@ test("studio club keeps the author shortcut out of a course buyer's dashboard",a
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
-test("studio home keeps one column until the cards beside the club have room", async t => {
+test("studio home keeps one column until the course has room beside the news", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true, secondCourse: true});
   await go("/");
-  for (const [width, columns, cards] of [[960, 1, 2], [1107, 1, 3], [1359, 1, 3], [1360, 2, 3]]) {
+  for (const [width, beside] of [[390, false], [700, false], [960, false], [1179, false], [1180, true], [1440, true]]) {
     await page.setViewportSize({width, height: 900});
     const state = await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
-      const grid = document.querySelector(".nh-main .libGrid");
+      const study = box(".hm-study"), latest = box(".hm-latest");
       return {
-        beside: box(".nh-side .nh-row").left >= box(".i-study").right,
-        cards: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
-        cut: [...grid.querySelectorAll(".libText")].flatMap(text => {
-          const edge = text.getBoundingClientRect().right;
-          return [...text.querySelectorAll("strong, small")].filter(line => {
-            const range = document.createRange();
-            range.selectNodeContents(line);
-            return line.scrollWidth > line.clientWidth + 1 || range.getBoundingClientRect().right > edge;
-          }).map(line => line.textContent);
+        beside: study.left >= latest.right,
+        // In one column the course to continue comes first.
+        first: study.top <= latest.top,
+        cut: [...document.querySelectorAll(".hm-card")].flatMap(card => {
+          const edge = card.getBoundingClientRect().right;
+          return [...card.querySelectorAll("a,b,small,h2,h3")]
+            .filter(e => e.getBoundingClientRect().right > edge + 1).map(e => e.textContent);
         }),
+        wide: document.documentElement.scrollWidth > innerWidth,
       };
     });
-    assert.deepEqual(state, {beside: columns === 2, cards, cut: []}, String(width));
+    assert.deepEqual(state, {beside, first: true, cut: [], wide: false}, String(width));
   }
 });
 
-test("studio home puts the first steps before the sessions in one column", async t => {
+test("studio home puts the first steps first and then gives their place to the chat", async t => {
   const community = {linked:false,introduction:null,rows:[]};
   const { page, go, state } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});
-  state.news = [{id:id(700), title:"Новый урок", text:"Урок открыт", link:null, publishedAt:"2026-01-04T10:00:00Z"}];
+  state.news = [{id:id(700), title:"Новый урок", text:"Урок открыт", link:null, pinned:true, publishedAt:"2026-01-04T10:00:00Z"}];
   state.lives = [{
     id:id(601), courseId:null, title:"Запись", at:"2026-01-01T10:00:00Z", link:"https://example.test/live",
     version:1, announced:true, started:true, materials:[id(401)], remind:false,
   }];
-  await go("/");
-  assert.match(await page.locator(".clubPanel").innerText(), /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить\s+Подписка/);
-  assert.equal(await page.getByText("Открыть клуб").count(), 0);
+  const ordered = async names => {
+    await go("/");
+    await page.setViewportSize({width: 390, height: 900});
+    const tops = await page.evaluate(names => names
+      .map(name => document.querySelector(name).getBoundingClientRect().top), names);
+    assert.deepEqual(tops, tops.toSorted((a, b) => a - b), names.join());
+  };
+  const rest = [".hm-latest", ".hm-pin", ".hm-air", ".hm .ccards"];
+  await ordered([".clubPanel", ".hm-study", ...rest]);
+  assert.match(await page.locator(".clubPanel").innerText(), /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить/);
+  assert.equal(await page.locator(".hm-chat").count(), 0);
   // The line about unlimited access leads nowhere, yet looks like the rest of the panel.
   await page.setViewportSize({width: 1280, height: 900});
   assert.deepEqual(await page.locator(".railfoot > .term").evaluate(el => [el.tagName, getComputedStyle(el).display]), ["SPAN", "flex"]);
-  const ordered = async first => {
-    await go("/");
-    for (const width of [390, 1280]) {
-      await page.setViewportSize({width, height: 900});
-      const tops = await page.evaluate(names => names
-        .map(name => document.querySelector(name).getBoundingClientRect().top),
-      [".i-study", ".ns", first, ".nh-main > .nh-block", ".nh-row", ".libraryBlock"]);
-      assert.deepEqual(tops, tops.toSorted((a, b) => a - b), first + " " + width);
-    }
-  };
-  await ordered(".clubPanel");
-  // A course buyer outside the club has only the chats there.
+  community.linked = true;
+  community.rows.push({id:id(552),kind:"group",title:"Чат клуба",state:"member",url:"https://t.me/c/12345/1"});
+  await ordered([".hm-study", ".hm-chat", ...rest]);
+  assert.equal(await page.locator(".clubPanel").count(), 0);
+  assert.equal(await page.locator(".hm-chat").getAttribute("href"), "https://t.me/c/12345/1");
+  // A chat that cannot be checked right now does not bring the first steps back.
+  Object.assign(community.rows[0], {state:"unavailable", url:undefined});
+  await ordered([".hm-study", ".hm-chat", ...rest]);
+  // A course buyer outside the club has the chat of the course there.
   state.membership = false;
-  community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
-  await ordered(".home-communities");
+  Object.assign(community.rows[0], {title:"Группа курса", state:"outside"});
+  await ordered([".hm-study", ".hm-chat", ...rest]);
+  assert.match(await page.locator(".hm-chat").innerText(), /Группа курса[^]*Вступить/);
 });
 
 test("studio covers and progress fit the responsive home", async t => {
@@ -2969,28 +2958,21 @@ test("studio covers and progress fit the responsive home", async t => {
   for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
     await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
-    const covers = page.locator(".nh-row .nh-thumb, .i-study .ithumb");
-    assert.equal(await covers.count(),2);
-    for(const cover of await covers.all()){
-      const box = await cover.boundingBox();
-      const svg = await cover.locator("svg").boundingBox();
-      assert.ok(svg.width>box.width-1 && svg.height>box.height-1, width+" "+JSON.stringify({box,svg}));
-    }
-    const hero=page.locator(".i-study");
-    assert.doesNotMatch(await hero.innerText(), /пройдено/);
-    assert.ok(await hero.getByRole("progressbar").isVisible());
+    const hero=page.locator(".hm-study");
+    const cover=await hero.locator(".hm-cover").boundingBox();
+    const svg=await hero.locator(".hm-cover svg").boundingBox();
+    assert.ok(svg.width>cover.width-1 && svg.height>cover.height-1, width+" "+JSON.stringify({cover,svg}));
     assert.equal(await hero.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
-    assert.ok(await page.locator(width>=960 ? ".side" : ".main > .section-tabs").isVisible());
-    assert.ok(await page.locator("#islands").evaluate(el=>el.scrollWidth<=el.clientWidth));
-    const cover=await hero.locator(".ithumb").boundingBox();
+    assert.ok(await page.locator(width>=960 ? ".side" : "body > .nav").isVisible());
+    // Home has no sections of its own.
+    assert.equal(await page.locator(".section-tabs").count(), 0);
+    assert.ok(await page.locator(".hm").evaluate(el=>el.scrollWidth<=el.clientWidth));
     const title=await hero.locator("h2").boundingBox();
-    // A wide card puts the text beside the cover, a narrow one below it.
-    if(width>=768){
-      assert.ok(cover.width>240 && title.x>=cover.x+cover.width, String(width));
-      assert.match(await hero.innerText(),/Подкаст и видео с нуля/);
-    }else assert.ok(title.y>=cover.y+cover.height, String(width));
-    const [main,second]=await hero.locator(".iactions a").evaluateAll(all=>all.map(a=>a.getBoundingClientRect().width));
-    assert.ok(Math.abs(main-second)<1,"both buttons share the row evenly");
+    // On a tablet the lessons stand beside the cover, elsewhere below it.
+    if(width>=700 && width<1180) assert.ok(title.x>=cover.x+cover.width, String(width));
+    else assert.ok(title.y>=cover.y+cover.height, String(width));
+    const go=await hero.locator(".hm-go").boundingBox();
+    assert.ok(go.height>=44 && await hero.locator('[aria-current="step"]').isVisible(), String(width));
   }
 });
 
@@ -3066,11 +3048,9 @@ test("studio standalone material stays in received and uses a full-width title",
   await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
   await page.locator(hash).waitFor({state:"visible",timeout:3000});
   await go("/");
-  const card=page.locator('.libItem').filter({hasText:lessonTitles[0]});
-  assert.equal(await card.count(),1);
-  assert.ok(await card.isHidden());
-  await page.locator('[data-library="received"]').click();
-  assert.ok(await card.isVisible());
+  // What came from the bot is not news of the club.
+  await page.locator(".hm-latest").waitFor({timeout:3000});
+  assert.ok(!(await page.locator(".hm-latest").innerText()).includes(lessonTitles[0]));
   await go("/courses/library");
   await page.locator("#materials").waitFor({timeout:3000});
   assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));

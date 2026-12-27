@@ -175,6 +175,7 @@ function pagesFor(file, command) {
     case "programmes-client.ts":
       if (
         command === "programme.announce" ||
+        command === "programme.pinAnnouncement" ||
         command === "programme.reviewAnnouncement"
       )
         return ["/author/announcements/new"];

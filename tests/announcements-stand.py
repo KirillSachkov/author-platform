@@ -223,6 +223,16 @@ try:
     command("announce",operationId=club_news,audience={"club":True},title="Встреча клуба",text="Только участникам")
     assert expect(200,news+"/"+club_news,session=student)[1]["items"][0]["id"]==club_news
     expect(404,news+"/"+club_news,session=recipient)
+    # Home shows what is pinned. The announcement itself stays at its address.
+    assert "Встреча клуба" in page("/",student)
+    pin={"action":"pinAnnouncement","id":club_news,"pinned":False}
+    expect(403,"courses",pin,student)
+    expect(200,"courses",pin,author)
+    assert "Встреча клуба" not in page("/",student)
+    assert "Встреча клуба" in page(route+"/"+club_news,student)
+    expect(200,"courses",{**pin,"pinned":True},author)
+    assert "Встреча клуба" in page("/",student)
+    expect(404,"courses",{**pin,"id":str(uuid4())},author)
     assert title in page(route,student)
     pending=notify()
     event={"update_id":uuid4().int % 2**40,"message":{"chat":{"type":"private","id":int(chat)},"from":{"id":int(chat),"is_bot":False},"text":"/stop"}}

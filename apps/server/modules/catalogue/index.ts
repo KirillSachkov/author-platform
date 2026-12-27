@@ -5,6 +5,7 @@ import { imageWidth } from "../../../../packages/contracts/materials.js";
 import {
   announcementsFor,
   optionalNews,
+  pinAnnouncement,
   publishAnnouncement,
   notifyPublicationReaders,
 } from "../funnels/index.js";
@@ -243,6 +244,10 @@ async function serveCatalogue(req: Request) {
           ? Response.json(result)
           : error(409, "programme_conflict");
       }
+      case "pinAnnouncement":
+        return (await pinAnnouncement(c.id, c.pinned))
+          ? Response.json({ ok: true })
+          : error(404, "not_found");
       case "list":
         return Response.json({ courses: await courses(true) });
       case "addLesson": {

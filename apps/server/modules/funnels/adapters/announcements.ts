@@ -236,7 +236,7 @@ async function applyAnnouncement(
     );
   }
   await query(
-    "INSERT INTO funnels.announcement(id,course_id,command,published) VALUES($1,$2,$3,$4)",
+    "INSERT INTO funnels.announcement(id,course_id,command,published,pinned) VALUES($1,$2,$3,$4,$4)",
     [id, course, command, publish],
   );
   for (const { account_id, telegram_id } of readers)
@@ -262,6 +262,15 @@ export async function saveAnnouncement(
   }
 }
 
+// Unpinning leaves the announcement at its own address, which a message may link to.
+export async function pinAnnouncement(id: string, pinned: boolean) {
+  const { rowCount } = await db.query(
+    "UPDATE funnels.announcement SET pinned=$2 WHERE id=$1 AND published",
+    [id, pinned],
+  );
+  return rowCount === 1;
+}
+
 export async function newsFeed(
   account: { accountId: string; role: "author" | "buyer" } | null,
   id: string | null,
@@ -273,9 +282,10 @@ export async function newsFeed(
     title: string;
     text: string;
     link: string | null;
+    pinned: boolean;
     created_at: Date;
   }>(
-    `SELECT id, command->>'title' AS title, command->>'text' AS text, command->>'link' AS link, created_at
+    `SELECT id, command->>'title' AS title, command->>'text' AS text, command->>'link' AS link, pinned, created_at
       FROM funnels.announcement WHERE published AND ${visibleAudience}
       AND ($3::uuid IS NULL OR id=$3) AND strpos(lower(concat_ws(' ',command->>'title',command->>'text')),lower($4))>0
       ORDER BY created_at DESC,id`,

@@ -262,8 +262,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       link.origin !== location.origin ||
       ![
         "/",
-        "/?tab=courses",
-        "/?tab=materials",
         "/courses",
         "/courses?mine=1",
         "/courses?completed=1",
