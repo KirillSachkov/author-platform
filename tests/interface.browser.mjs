@@ -1875,6 +1875,7 @@ await test("blocked player script still lets a learner play via Kinescope with f
   let denied = false;
   await page.route("**/playback/*", r => denied ? r.fulfill({status:403,json:{}}) :
     r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",
+      seconds:12.3,annotations:{chapters:[{position:34,title:"Вторая часть"}],tracks:[]},
       drm:{auth:{token:"attempt-"+(++permits)}}}}));
   await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => r.abort());
   const clip = await readFile(new URL("fixtures/chapters.webm",import.meta.url));
@@ -1900,6 +1901,13 @@ await test("blocked player script still lets a learner play via Kinescope with f
   }));
   const src = new URL(await page.locator("[data-player] iframe").getAttribute("src"));
   assert.equal(src.searchParams.get("drmauthtoken"),"attempt-2");
+  assert.equal(src.searchParams.get("t"),"12");
+  await page.getByRole("button",{name:/Вторая часть/}).click();
+  await frame.getByText("Play").waitFor();
+  const chapter = new URL(await page.locator("[data-player] iframe").getAttribute("src"));
+  assert.equal(chapter.searchParams.get("t"),"34");
+  assert.equal(chapter.searchParams.get("drmauthtoken"),"attempt-3");
+  assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.match(await page.locator("[data-player] iframe").getAttribute("allow"),/encrypted-media/);
   denied = true;
   await page.getByRole("button",{name:"Перезапустить плеер"}).click();
@@ -1908,7 +1916,7 @@ await test("blocked player script still lets a learner play via Kinescope with f
   assert.equal(await page.locator("[data-player] iframe").count(),0);
 });
 
-for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+for (const retry of [false, true, "license", "manual"]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{
@@ -1931,15 +1939,19 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
         const instance = {initial:options.playlist};
         window.instances.push(instance);
         const handlers = {};
-        return {Events:{Play:"play", TimeUpdate:"time"},
+        return {Events:{Play:"play", TimeUpdate:"time", Error:"fatalerror"},
           async setPlaylistItemOptions(item){instance.annotations = item;},
+          async seekTo(seconds){instance.position = seconds;},
           async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
           async play(){
             window.starts++;
-            if (${retry} && window.starts === 1) throw Error("Provider refused");
+            if (${retry === true} && window.starts === 1) throw Error("Provider refused");
             handlers.play?.forEach(fn=>fn());
-            handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+            if (${typeof retry === "string"}) {
+              if (window.starts===1) handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+              window.refuseLicense=()=>handlers.fatalerror?.forEach(fn=>fn({data:{error:"ERR-NET-HTTP-4XX"}}));
+            } else handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
         };
       }}};`
@@ -1978,8 +1990,14 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   }
   await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
   assert.equal(await page.evaluate(() => window.starts),1);
-  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
+  if (retry === true) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  if (typeof retry === "string") {
+    if (retry === "manual") await page.getByRole("button",{name:"Перезапустить плеер"}).click();
+    else await page.evaluate(()=>{window.refuseLicense();window.refuseLicense()});
+    await page.waitForFunction(()=>window.starts===2);
+    assert.equal(await page.evaluate(()=>window.instances[1].position),7);
+  }
   assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
   assert.equal(permits,retry ? 2 : 1);
@@ -1994,6 +2012,11 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
     assert.match(decodeURIComponent(annotations.vtt[0].src), /Введение$/);
   }
   assert.equal(await page.evaluate(() => window.starts),permits);
+  if (retry === "license") {
+    await page.evaluate(()=>window.refuseLicense());
+    await page.getByRole("button",{name:"Повторить"}).waitFor();
+    assert.equal(permits,2);
+  }
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 

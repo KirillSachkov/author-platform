@@ -197,6 +197,15 @@ def verify():
         expect(200,progress,dict(visitId=visit,block=block,recording=row["id"],seconds=7.25),buyer)
         resumed=expect(200,scoped,session=buyer)[1]
         assert resumed["recording"]==row["id"] and resumed["seconds"]==7.25
+        # A provider reload with the consumed licence fails. Reopening the
+        # player from the lesson checks access again and preserves the position.
+        consumed=resumed["drm"]["auth"]["token"]
+        for code in (200,200,403):
+            callback(original,consumed,code)
+        reopened=expect(200,scoped,session=buyer)[1]
+        fresh=reopened["drm"]["auth"]["token"]
+        assert fresh != consumed and reopened["seconds"] == 7.25
+        callback(original,fresh,200)
         stale=issue()
         publish(False)
         callback(original,stale,403)
@@ -216,7 +225,7 @@ def verify():
         callback(replacement,ticket,403)
         evidence=Path(".evidence")/("stand-"+revision)
         evidence.mkdir(parents=True,exist_ok=True)
-        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","two callbacks","resume","draft replacement","edition","revocation","sign-out"])))
+        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","two callbacks","resume","fresh permission after refusal","draft replacement","edition","revocation","sign-out"])))
         print("PASS: private draft, edition, grant revocation and licence")
         return
     assert publish(False,409)=={"error":"viewer_session_unverified"}

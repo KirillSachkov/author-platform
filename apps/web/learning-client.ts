@@ -96,12 +96,53 @@ interface Mounted {
 const players = new WeakMap<HTMLElement, Mounted>();
 // A time chosen before the player is there waits for it.
 const wanted = new WeakMap<HTMLElement, number>();
+function mountChapters(
+  section: HTMLElement,
+  chapters: { title: string; position: number }[],
+  listeners: AbortController,
+  seek: (seconds: number) => Promise<void>,
+) {
+  let follow: ((seconds: number) => void) | undefined;
+  if (chapters.length) {
+    const nav = document.createElement("nav");
+    nav.className = "timecodes";
+    nav.setAttribute("aria-label", "Таймкоды");
+    const codes: { at: number; row: HTMLElement }[] = [];
+    for (const chapter of chapters) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const time = document.createElement("time");
+      time.textContent = moment(chapter.position);
+      const title = document.createElement("span");
+      title.textContent = chapter.title;
+      button.append(time, title);
+      button.onclick = async () => {
+        try {
+          await seek(chapter.position);
+          follow?.(chapter.position);
+        } catch {
+          notify("Не удалось перейти к главе.");
+        }
+      };
+      nav.append(button);
+      codes.push({ at: chapter.position, row: button });
+    }
+    follow = followCodes(nav, codes);
+    section.append(nav);
+    listeners.signal.addEventListener("abort", () => nav.remove(), {
+      once: true,
+    });
+  }
+  return follow;
+}
 async function mount(
   section: HTMLElement,
   visitId: string | null,
   play = false,
-  direct = false,
+  mode: "normal" | "direct" | "recover" | "paused" = "normal",
 ) {
+  const direct = mode === "direct";
+  const listeners = new AbortController();
   const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
@@ -115,13 +156,15 @@ async function mount(
   alternate.type = "button";
   alternate.className = "btn sec sm";
   let permitted = false;
-  function restart(useDirect: boolean) {
+  function restart(next: typeof mode) {
+    listeners.abort();
+    players.delete(section);
     alternate.remove();
     if (failure) failure.hidden = true;
     if (frame) frame.hidden = false;
     if (facade) facade.hidden = false;
     target?.replaceChildren();
-    mount(section, visitId, play, useDirect).catch(() =>
+    mount(section, visitId, play, next).catch(() =>
       fail("Видео не загрузилось"),
     );
   }
@@ -132,11 +175,11 @@ async function mount(
     if (title) title.textContent = text;
     if (permitted && !direct) {
       alternate.textContent = "Открыть плеер Kinescope";
-      alternate.onclick = () => restart(true);
+      alternate.onclick = () => restart("direct");
       failure?.append(alternate);
     }
   }
-  if (retry) retry.onclick = () => restart(false);
+  if (retry) retry.onclick = () => restart("normal");
   try {
     const [response, factory] = await Promise.all([
       fetch("/api/v1" + path + "/playback/" + block),
@@ -157,6 +200,9 @@ async function mount(
     }
     const session = playbackReply.parse(await response.json());
     permitted = true;
+    const chapters = session.annotations?.chapters ?? [];
+    const positions = chapters.map((c) => c.position);
+    const start = wanted.get(section) ?? session.seconds;
     if (direct) {
       // The provider can play without its parent-page SDK. Use only a newly
       // authorized embed, just as in the draft preview.
@@ -167,17 +213,24 @@ async function mount(
       player.title = "Видеоплеер Kinescope";
       player.allow =
         "autoplay; encrypted-media; fullscreen; picture-in-picture";
+      if (start > 0) url.searchParams.set("t", String(Math.floor(start)));
+      player.referrerPolicy = "strict-origin";
       player.src = url.href;
       target.replaceChildren(player);
       if (facade) facade.hidden = true;
       alternate.textContent = "Перезапустить плеер";
-      alternate.onclick = () => restart(true);
+      alternate.onclick = () => restart("direct");
       section.append(alternate);
+      const jump = async (seconds: number) => {
+        wanted.set(section, seconds);
+        restart("direct");
+      };
+      players.set(section, { positions, jump });
+      mountChapters(section, chapters, listeners, jump)?.(start);
       notify("В этом плеере позиция просмотра не сохраняется.");
       return;
     }
     if (!factory) return fail("Видео не загрузилось");
-    const chapters = session.annotations?.chapters ?? [];
     const tracks = session.annotations?.tracks ?? [];
     const item = {
       ...(session.drm ? { drm: session.drm } : {}),
@@ -208,6 +261,33 @@ async function mount(
       // The SDK encodes create options into the iframe URL.
       ...(session.drm ? { playlist: [{ drm: session.drm }] } : {}),
     });
+    let playing = false;
+    let started = false;
+    let interruptedAt = start;
+    let recovering = mode === "recover" || mode === "paused";
+    function dispose() {
+      listeners.abort();
+      players.delete(section);
+      void player.destroy().catch(() => undefined);
+    }
+    // The iframe can show its own error without notifying the page.
+    if (session.drm) {
+      alternate.textContent = "Перезапустить плеер";
+      alternate.onclick = () => {
+        if (started) wanted.set(section, interruptedAt);
+        dispose();
+        restart("normal");
+      };
+      frame?.after(alternate);
+    }
+    // Refresh a failed licence once. The provider's own reload reuses the old ticket.
+    player.on(player.Events.Error, () => {
+      if (listeners.signal.aborted || !section.isConnected) return;
+      if (started) wanted.set(section, interruptedAt);
+      dispose();
+      if (recovering) fail("Видео не загрузилось");
+      else restart(started && !playing ? "paused" : "recover");
+    });
     if (chapters.length || tracks.length) {
       try {
         await player.setPlaylistItemOptions(item);
@@ -215,65 +295,53 @@ async function mount(
         notify("Не удалось загрузить главы или субтитры плеера.");
       }
     }
-    if (session.seconds > 0) await player.seekTo(session.seconds);
-    const listeners = new AbortController();
+    if (listeners.signal.aborted) return;
+    if (start > 0 || wanted.has(section)) {
+      try {
+        await player.seekTo(start);
+      } catch {
+        if (!listeners.signal.aborted)
+          notify("Не удалось перейти к этому месту записи.");
+      }
+    }
+    if (listeners.signal.aborted) return;
     async function startPlayback() {
       if (!facade) return;
       try {
         await player.play();
-        facade.hidden = true;
+        if (!listeners.signal.aborted) facade.hidden = true;
       } catch {
+        if (listeners.signal.aborted) return;
         facade.hidden = false;
         if (!play) return;
-        listeners.abort();
-        players.delete(section);
-        await player.destroy().catch(() => undefined);
+        dispose();
         fail("Видео не загрузилось");
       }
     }
     if (!play)
-      facade?.querySelector("button")?.addEventListener("click", () => {
-        startPlayback().catch(() => fail("Видео не загрузилось"));
-      });
-    let playing = false;
+      facade?.querySelector("button")?.addEventListener(
+        "click",
+        () => {
+          startPlayback().catch(() => fail("Видео не загрузилось"));
+        },
+        { signal: listeners.signal },
+      );
     player.on(player.Events.Play, () => {
-      playing = true;
+      if (listeners.signal.aborted) return;
+      started = playing = true;
       // Until the recording plays, a repeated attempt starts from the same place.
       wanted.delete(section);
       if (facade) facade.hidden = true;
     });
-    let follow: ((seconds: number) => void) | undefined;
-    if (chapters.length) {
-      const nav = document.createElement("nav");
-      nav.className = "timecodes";
-      nav.setAttribute("aria-label", "Таймкоды");
-      const codes: { at: number; row: HTMLElement }[] = [];
-      for (const chapter of chapters) {
-        const button = document.createElement("button");
-        button.type = "button";
-        const time = document.createElement("time");
-        time.textContent = moment(chapter.position);
-        const title = document.createElement("span");
-        title.textContent = chapter.title;
-        button.append(time, title);
-        button.onclick = async () => {
-          try {
-            await player.seekTo(chapter.position);
-            if (facade) facade.hidden = true;
-            follow?.(chapter.position);
-          } catch {
-            notify("Не удалось перейти к главе.");
-          }
-        };
-        nav.append(button);
-        codes.push({ at: chapter.position, row: button });
-      }
-      follow = followCodes(nav, codes);
-      section.append(nav);
-      listeners.signal.addEventListener("abort", () => nav.remove(), {
-        once: true,
-      });
-    }
+    const follow = mountChapters(
+      section,
+      chapters,
+      listeners,
+      async (seconds) => {
+        await player.seekTo(seconds);
+        if (facade && !listeners.signal.aborted) facade.hidden = true;
+      },
+    );
     if (tracks.length) {
       const controls = document.createElement("div");
       controls.className = "chips";
@@ -301,20 +369,28 @@ async function mount(
     }
     // The current part is marked for everyone, also when the position is not saved.
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
-      if (Number.isFinite(currentTime)) follow?.(currentTime);
+      if (
+        listeners.signal.aborted ||
+        !Number.isFinite(currentTime) ||
+        currentTime < 0
+      )
+        return;
+      interruptedAt = currentTime;
+      if (playing && currentTime >= start + 1) recovering = false;
+      follow?.(currentTime);
     });
     const jump = async (seconds: number) => {
       await player.seekTo(seconds);
       await startPlayback();
     };
-    players.set(section, { positions: chapters.map((c) => c.position), jump });
+    players.set(section, { positions, jump });
+    player.on(player.Events.Pause, () => {
+      playing = false;
+    });
     const begin = async () => {
-      const seconds = wanted.get(section);
-      if (seconds !== undefined)
-        await player
-          .seekTo(seconds)
-          .catch(() => notify("Не удалось перейти к этому месту записи."));
-      if (play || seconds !== undefined) await startPlayback();
+      if (mode === "paused") {
+        if (facade) facade.hidden = true;
+      } else if (play || wanted.has(section)) await startPlayback();
     };
     if (!visitId) {
       await begin();
@@ -355,27 +431,36 @@ async function mount(
       });
     }
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
-      if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
+      if (
+        listeners.signal.aborted ||
+        !playing ||
+        !Number.isFinite(currentTime) ||
+        currentTime < 0
+      )
+        return;
       latest = currentTime;
       if (Math.abs(latest - sent) >= 4) checkpoint();
     });
     let sample = 0;
     function readPosition(ended = false) {
+      if (listeners.signal.aborted) return;
       const order = ++sample;
       (ended ? player.getDuration() : player.getCurrentTime())
         .then((seconds) => {
-          if (order !== sample || !Number.isFinite(seconds) || seconds < 0)
+          if (
+            listeners.signal.aborted ||
+            order !== sample ||
+            !Number.isFinite(seconds) ||
+            seconds < 0
+          )
             return;
-          latest = seconds;
+          interruptedAt = latest = seconds;
           checkpoint();
         })
         .catch(checkpoint);
     }
     player.on(player.Events.Seeked, () => readPosition());
-    player.on(player.Events.Pause, () => {
-      playing = false;
-      readPosition();
-    });
+    player.on(player.Events.Pause, () => readPosition());
     player.on(player.Events.Ended, () => {
       playing = false;
       readPosition(true);
@@ -396,6 +481,7 @@ async function mount(
     );
     await begin();
   } catch {
+    if (listeners.signal.aborted) return;
     fail("Видео не загрузилось");
   }
 }
