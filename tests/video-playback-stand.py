@@ -195,9 +195,13 @@ def verify():
             for _ in range(4):
                 callback(original,token_member,200)
         # Simulate elapsed viewing time without waiting on the wall clock.
-        sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '15 minutes' WHERE account=:'a'",a=member)
+        def advance(account,minutes):
+            sql("UPDATE materials_video_tickets SET expires_at=expires_at-make_interval(mins=>:'n'::int) WHERE account=:'a'",a=account,n=str(minutes))
+        advance(member,15)
         callback(original,token_member,200)
-        sql("UPDATE materials_video_tickets SET expires_at=expires_at-interval '24 hours' WHERE account=:'a'",a=member)
+        advance(member,24*60-15-1)
+        callback(original,token_member,200)
+        advance(member,1)
         callback(original,token_member,403)
         active=expect(200,scoped,session=other)[1]["drm"]["auth"]["token"]
         callback(original,active,200)
@@ -216,6 +220,7 @@ def verify():
         permit=issue()
         callback(original,permit,200)
         callback(original,permit,200)
+        advance(uid,15)
         callback(original,permit,200)
         permit=issue()
         callback(replacement,permit,403)
@@ -245,7 +250,7 @@ def verify():
         callback(replacement,ticket,403)
         evidence=Path(".evidence")/("stand-"+revision)
         evidence.mkdir(parents=True,exist_ok=True)
-        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","preview limit","club renewals","15 minutes","expiry","club revocation","resume","draft replacement","edition","revocation","sign-out"])))
+        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","preview limit","club renewals","15 minutes","23h59","24h expiry","club revocation","resume","draft replacement","edition","revocation","sign-out"])))
         print("PASS: private draft, edition, grant revocation and licence")
         return
     assert publish(False,409)=={"error":"viewer_session_unverified"}
