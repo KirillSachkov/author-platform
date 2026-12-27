@@ -2064,7 +2064,7 @@ test("studio author keeps the sidebar and visible content across reader pages", 
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
-    if (to.startsWith(programme)) assert.ok(await sidebar() >= 296, "room for the programme");
+    if (to.startsWith(programme)) assert.ok(await sidebar() >= 264, "room for the programme");
     else assert.equal(await sidebar(), compact, to);
   }
 });

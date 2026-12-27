@@ -12,7 +12,7 @@
   }
 
   .app.app.app.nf.nv-top.in-course {
-    --rail: clamp(308px, 24vw, 344px);
+    --rail: clamp(276px, 24vw, 344px);
   }
 
   .app.app.app.app.nf.nv-top > .side {
@@ -412,7 +412,6 @@
 /* The ways out of the course, as clear as the sections of the site. */
 .nc-jump {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   flex: none;
   gap: 2px;
