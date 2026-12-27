@@ -100,13 +100,16 @@ jobs:
     if: needs.scope.outputs.documents != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: safari, os: macos-15 }
+          - { browser: safari, os: macos-26 }
           - { browser: chrome, os: ubuntu-24.04 }
-          - { browser: edge, os: ubuntu-24.04 }
+          - { browser: edge, os: windows-2025 }
           - { browser: firefox, os: ubuntu-24.04 }
     steps:
       - uses: actions/checkout@v4
@@ -117,7 +120,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci --no-audit --no-fund && npm run build
+      - run: npm ci --no-audit --no-fund && npm --script-shell=bash run build
       - if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
       - name: Проверить запуск видео и сохранение позиции
