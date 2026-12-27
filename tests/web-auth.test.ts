@@ -629,7 +629,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
     assert.ok(html.includes(content), path);
   }
   for (const [tab, target] of [
-    ["courses", "/courses?mine=1"],
+    ["courses", "/courses"],
     ["materials", "/courses/library?filter=mine"],
   ]) {
     const moved = await fetch(web.url + "/?tab=" + tab, {

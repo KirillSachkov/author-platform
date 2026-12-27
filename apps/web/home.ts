@@ -51,7 +51,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   }
   // Old addresses of what stands in Courses and Knowledge now.
   const moved = {
-    courses: "/courses?mine=1",
+    courses: "/courses",
     materials: "/courses/library?filter=mine",
   };
   if (hasSite(cabinet) && (tab === "courses" || tab === "materials")) {

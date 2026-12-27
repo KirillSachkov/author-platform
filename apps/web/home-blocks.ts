@@ -127,13 +127,19 @@ export function study({ cabinet, programme }: HomeData) {
 type Community = NonNullable<HomeData["community"]>;
 const chatRow = (title: string, sub: string, action: string, link: string) =>
   `<a class="hm-card hm-chat" ${link}><i>${icon("tg", 22)}</i><span><b>${h(title)}</b><small>${sub}</small></span><u>${action}</u></a>`;
-function chats(community: Community | null) {
+function chats(community: Community | null, except?: Community | null) {
+  const shown = new Set(except?.rows.map((r) => r.id));
   return (community?.rows ?? [])
+    .filter((chat) => !shown.has(chat.id))
     .map((chat) => {
       const { route, external } = communityLink(chat);
       return chatRow(
         chat.title,
-        chat.kind === "channel" ? "Новости и анонсы" : "Вопросы и общение",
+        chat.state === "unavailable"
+          ? "Пока не удалось проверить"
+          : chat.kind === "channel"
+            ? "Новости и анонсы"
+            : "Вопросы и общение",
         external || chat.state === "unavailable"
           ? "Открыть"
           : community?.linked
@@ -160,7 +166,7 @@ export function people(data: HomeData): { steps: string; chats: string } {
                 "Открыть",
                 `href="${h(authorChat)}" target="_blank" rel="noopener noreferrer"`,
               )
-            : "") + chats(data.community),
+            : "") + chats(data.community, authorClub),
     };
   const { community } = data;
   if (!community) return { steps: "", chats: "" };

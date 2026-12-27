@@ -229,7 +229,7 @@ try:
     expect(403,"courses",pin,student)
     expect(200,"courses",pin,author)
     assert "Встреча клуба" not in page("/",student)
-    assert "Встреча клуба" in page(route+"/"+club_news,student)
+    assert "Встреча клуба" in page("/courses/announcements/"+club_news,student)
     expect(200,"courses",{**pin,"pinned":True},author)
     assert "Встреча клуба" in page("/",student)
     expect(404,"courses",{**pin,"id":str(uuid4())},author)

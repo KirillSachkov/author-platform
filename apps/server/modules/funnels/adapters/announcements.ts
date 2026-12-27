@@ -236,9 +236,11 @@ async function applyAnnouncement(
     );
   }
   await query(
-    "INSERT INTO funnels.announcement(id,course_id,command,published,pinned) VALUES($1,$2,$3,$4,$4)",
+    "INSERT INTO funnels.announcement(id,course_id,command,published) VALUES($1,$2,$3,$4)",
     [id, course, command, publish],
   );
+  if (publish)
+    await query("INSERT INTO funnels.pinned_announcement VALUES($1)", [id]);
   for (const { account_id, telegram_id } of readers)
     await enqueueNews(query, bot, id, telegram_id, account_id, body);
   return { id };
@@ -265,10 +267,17 @@ export async function saveAnnouncement(
 // Unpinning leaves the announcement at its own address, which a message may link to.
 export async function pinAnnouncement(id: string, pinned: boolean) {
   const { rowCount } = await db.query(
-    "UPDATE funnels.announcement SET pinned=$2 WHERE id=$1 AND published",
-    [id, pinned],
+    "SELECT FROM funnels.announcement WHERE id=$1 AND published",
+    [id],
   );
-  return rowCount === 1;
+  if (!rowCount) return false;
+  await db.query(
+    pinned
+      ? "INSERT INTO funnels.pinned_announcement VALUES($1) ON CONFLICT DO NOTHING"
+      : "DELETE FROM funnels.pinned_announcement WHERE id=$1",
+    [id],
+  );
+  return true;
 }
 
 export async function newsFeed(
@@ -285,7 +294,8 @@ export async function newsFeed(
     pinned: boolean;
     created_at: Date;
   }>(
-    `SELECT id, command->>'title' AS title, command->>'text' AS text, command->>'link' AS link, pinned, created_at
+    `SELECT id, command->>'title' AS title, command->>'text' AS text, command->>'link' AS link, created_at,
+      EXISTS(SELECT FROM funnels.pinned_announcement p WHERE p.id=announcement.id) AS pinned
       FROM funnels.announcement WHERE published AND ${visibleAudience}
       AND ($3::uuid IS NULL OR id=$3) AND strpos(lower(concat_ws(' ',command->>'title',command->>'text')),lower($4))>0
       ORDER BY created_at DESC,id`,

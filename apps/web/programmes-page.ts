@@ -474,7 +474,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       res.setHeader("Set-Cookie", openedNewsCookie(cookie, item.id));
       // From Home the reader goes straight to the material.
       if (item.link && url.searchParams.has("open")) {
-        res.writeHead(302, { Location: item.link }).end();
+        // A header carries no letters of another alphabet, an address may.
+        const target = item.link.startsWith("/")
+          ? item.link
+          : new URL(item.link).href;
+        res.writeHead(302, { Location: target }).end();
         return;
       }
     }

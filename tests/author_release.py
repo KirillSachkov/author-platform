@@ -142,6 +142,14 @@ async def sessions(editor, same, course, cabinet):
     fields = dict(confirmed=True, approval=plan["approval"], **news)
     confirmed = await request(editor, "programme", "announce", **fields)
     assert confirmed == cabinet("courses", dict(action="announce", **fields))
+    # A published entry starts pinned. Home of the course keeps it until the author unpins it.
+    for pinned in (False, True):
+        pin = dict(id=news["operationId"], pinned=pinned)
+        assert await request(editor, "programme", "pinAnnouncement", **pin) == cabinet(
+            "courses", dict(action="pinAnnouncement", **pin)
+        )
+        entries = (await request(editor, "settings", "announcements"))["items"]
+        assert next(n for n in entries if n["id"] == pin["id"])["pinned"] is pinned
     return news["operationId"]
 
 

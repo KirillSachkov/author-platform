@@ -5,6 +5,8 @@ import type {
   KnowledgeCard,
   LearnerProgramme,
 } from "../packages/contracts/learning.js";
+import { people } from "../apps/web/home-blocks.js";
+import type { HomeData } from "../apps/web/home-data.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
 const id = (n: number) =>
@@ -215,6 +217,8 @@ async function pages(
     });
     seen.push(...reply.headers.getSetCookie().map((c) => c.split(";")[0]!));
     const next = reply.headers.get("location");
+    // The test does not leave the site.
+    if (next && !next.startsWith("/")) return next;
     if (next) return open(next, seen);
     assert.equal(reply.status, 200, path);
     return reply.text();
@@ -387,6 +391,15 @@ await test("a pinned announcement opens the material itself and loses its mark o
   // The page of the announcement is passed by, the lesson opens.
   assert.match(await open(link, cookies), /Действия в конце материала/);
   assert.doesNotMatch(await row(), /Не просмотрено/);
+  // An address in Russian fits the header of the reply.
+  const outside = await pages(t, {
+    news: true,
+    newsLink: "https://example.test/урок",
+  });
+  assert.equal(
+    await outside(link),
+    "https://example.test/%D1%83%D1%80%D0%BE%D0%BA",
+  );
   // Without a material the announcement has its own page.
   const text = await pages(t, { news: true });
   assert.ok(!(await text("/")).includes("?open=1"));
@@ -394,6 +407,40 @@ await test("a pinned announcement opens the material itself and loses its mark o
     await text("/courses/announcements/" + id(8)),
     /Приходите с вопросами/,
   );
+});
+
+await test("Home names a chat once and says when its state is unknown", () => {
+  const chat = (n: number, state: "member" | "unavailable") => ({
+    id: id(n),
+    kind: "group" as const,
+    title: `Чат ${n}`,
+    state,
+  });
+  const community = (...rows: ReturnType<typeof chat>[]) => ({
+    introduction: null,
+    linked: true,
+    rows,
+  });
+  const cabinet = {
+    accountId: "reader",
+    author: true,
+    courses: [],
+    club: { expiresAt: null },
+  };
+  const data = {
+    cabinet,
+    programme: null,
+    news: [],
+    lives: [],
+    cards: [],
+    seen: false,
+    openedNews: new Set<string>(),
+    authorClub: community(chat(1, "member")),
+    community: community(chat(1, "member"), chat(2, "unavailable")),
+  } as unknown as HomeData;
+  const { chats } = people(data);
+  assert.equal(chats.split("Чат 1").length, 2);
+  assert.match(chats, /Чат 2<\/b><small>Пока не удалось проверить/);
 });
 
 await test("collection cards keep guide order, notes and only the permitted previews", async (t) => {

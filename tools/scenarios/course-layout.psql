@@ -48,8 +48,9 @@ jsonb_build_array(jsonb_build_object('title','Полевые материалы'
 jsonb_build_array(jsonb_build_object('kind','material','id',pg_temp.fixture_id(15)),jsonb_build_object('kind','material','id',pg_temp.fixture_id(11)))))) AS guide) g;
 INSERT INTO funnels.live_session(id,course_id,title,scheduled_at,link)
 VALUES (pg_temp.fixture_id(51),pg_temp.fixture_id(1),'Разбор полевых записей',now()+interval '3 days','https://meet.example.test/field');
-INSERT INTO funnels.announcement(id,course_id,command,published,pinned)
-VALUES (pg_temp.fixture_id(52),pg_temp.fixture_id(1),jsonb_build_object('title','Подготовь запись к разбору','text','Принеси два варианта одной фразы.','link','/courses/live/'||pg_temp.fixture_id(51)),true,true);
+INSERT INTO funnels.announcement(id,course_id,command,published)
+VALUES (pg_temp.fixture_id(52),pg_temp.fixture_id(1),jsonb_build_object('title','Подготовь запись к разбору','text','Принеси два варианта одной фразы.','link','/courses/live/'||pg_temp.fixture_id(51)),true);
+INSERT INTO funnels.pinned_announcement VALUES (pg_temp.fixture_id(52));
 END IF;
 END $layout$;
 -- The course and the club grant the same configured Telegram group.

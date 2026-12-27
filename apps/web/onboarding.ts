@@ -20,7 +20,6 @@ export interface StepOptions {
   scope?: "course" | "club" | "target";
   seen?: boolean;
   widget?: boolean;
-  authorShortcut?: boolean;
   // The published navigation of this course or club.
   navigation?: string | null;
 }
@@ -209,15 +208,10 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
       return `<div class="clubRow${intro ? " clubIntro" : ""}${intro && item.done ? " seen" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
     };
     const rows = ordered.map(line);
-    const link = authorChatLink();
-    const shortcut =
-      options.authorShortcut && !ordered.some((s) => s.chat) && link
-        ? `<div class="clubRow clubChat clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="${link}" target="_blank" rel="noopener noreferrer">Открыть чат</a></div>`
-        : "";
     // The community keeps its place while no chat is ready to join.
-    const chats = ordered.some((s) => s.chat) || shortcut;
-    if (!chats) rows.splice(1, 0, line(pendingChat(linked)));
-    return `<div class="clubSteps">${rows.join("")}${shortcut}</div>`;
+    if (!ordered.some((s) => s.chat))
+      rows.splice(1, 0, line(pendingChat(linked)));
+    return `<div class="clubSteps">${rows.join("")}</div>`;
   }
   const view = (item: Step, first = false) => {
     const now = item === current;
