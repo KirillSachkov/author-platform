@@ -160,7 +160,7 @@
   }
 
   /* The course to return to, outside Home and the course itself. */
-  .app.nf:not(:has(.nh, .course-page, .lpad)) .side > .side-resume {
+  .app.nf:not(:has(.hm, .course-page, .lpad)) .side > .side-resume {
     display: flex;
     align-items: center;
     gap: 10px;

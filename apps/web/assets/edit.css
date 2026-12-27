@@ -748,3 +748,14 @@
 .work .ed .h1 textarea {
   line-height: 1.25;
 }
+.work .ncell {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.work .ncell > .ncard {
+  width: 100%;
+}
+.work .ncell.off > .ncard {
+  opacity: 0.55;
+}

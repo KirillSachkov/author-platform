@@ -5,6 +5,8 @@ import type {
   KnowledgeCard,
   LearnerProgramme,
 } from "../packages/contracts/learning.js";
+import { people } from "../apps/web/home-blocks.js";
+import type { HomeData } from "../apps/web/home-data.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
 const id = (n: number) =>
@@ -37,6 +39,7 @@ async function pages(
     at?: string;
     parts?: number[];
     news?: boolean;
+    newsLink?: string;
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
     cards?: KnowledgeCard[];
@@ -142,7 +145,8 @@ async function pages(
             id: id(8),
             title: "Новая встреча",
             text: "Приходите с вопросами",
-            link: null,
+            link: options.newsLink ?? null,
+            pinned: true,
             publishedAt: "2026-01-01T10:00:00Z",
           },
         ],
@@ -205,13 +209,18 @@ async function pages(
     return json(res, 404, { error: "not_found" });
   });
   t.after(web.close);
-  return async (path: string, seen: string[] = []) => {
+  return async function open(path: string, seen: string[] = []) {
     const cookies = [...(options.guest ? [] : ["learner=1"]), ...seen];
     const reply = await fetch(web.url + path, {
       headers: cookies.length ? { cookie: cookies.join("; ") } : {},
+      redirect: "manual",
     });
-    assert.equal(reply.status, 200, path);
     seen.push(...reply.headers.getSetCookie().map((c) => c.split(";")[0]!));
+    const next = reply.headers.get("location");
+    // The test does not leave the site.
+    if (next && !next.startsWith("/")) return next;
+    if (next) return open(next, seen);
+    assert.equal(reply.status, 200, path);
     return reply.text();
   };
 }
@@ -246,7 +255,6 @@ await test("catalogue and programme highlight the chosen section and knowledge k
       /<a\b[^>]*>[\s\S]*?<\/a>/g,
     ) ?? [];
   for (const [path, title] of [
-    ["/courses?mine=1", "В процессе"],
     [`/courses/${course}?published=1&tab=materials`, "Материалы"],
     [`/courses/${course}?published=1&tab=lives`, "Эфиры"],
     ["/courses/library?filter=saved", "Закладки"],
@@ -257,6 +265,13 @@ await test("catalogue and programme highlight the chosen section and knowledge k
     assert.ok(current && current.includes(title), path);
     assert.ok(current.includes("<svg"), title);
   }
+  // Courses are filtered on their page, the sidebar has no copy of the filters.
+  const started = await open("/courses?mine=1");
+  assert.match(
+    part(started, 'class="catalog-segments"', "</nav>"),
+    /aria-current="true">В процессе/,
+  );
+  assert.ok(!links(started).some((item) => item.includes("mine=1")));
   const materials = await open(`/courses/${course}?published=1&tab=materials`);
   assert.match(materials, /aria-label="Поиск материалов"/);
   assert.doesNotMatch(materials, /class="scoperow"/);
@@ -355,19 +370,91 @@ await test("a finished session with several materials is one recording on Home",
     })),
   });
   const page = await open("/");
-  const tiles = page.match(/<article class="ne">[^]*?<\/article>/g) ?? [];
+  const tiles =
+    part(page, 'class="hm-card hm-air"', "</section>").match(
+      /class="hm-row"[^]*?<\/a>/g,
+    ) ?? [];
   assert.equal(tiles.length, 1);
   assert.ok(tiles[0].includes(titles[0]!));
   // The picture repeats the title, so the keyboard meets the session once.
-  assert.match(tiles[0], /class="ne-art"[^>]*tabindex="-1" aria-hidden="true"/);
+  assert.match(tiles[0], /class="hm-pic" aria-hidden="true"/);
 });
 
-await test("an opened announcement loses its mark on Home", async (t) => {
-  const open = await pages(t, { news: true });
+await test("a pinned announcement opens the material itself and loses its mark on Home", async (t) => {
+  const open = await pages(t, { news: true, newsLink: route(1) });
   const cookies: string[] = [];
-  assert.match(await open("/", cookies), /class="ns-one"/);
-  await open("/courses/announcements/" + id(8), cookies);
-  assert.match(await open("/", cookies), /class="ns-one seen"/);
+  const row = async () =>
+    part(await open("/", cookies), "Закреплённое", "</section>");
+  const link = `/courses/announcements/${id(8)}?open=1`;
+  assert.ok((await row()).includes(`href="${link}"`));
+  assert.match(await row(), /Не просмотрено/);
+  // The page of the announcement is passed by, the lesson opens.
+  assert.match(await open(link, cookies), /Действия в конце материала/);
+  assert.doesNotMatch(await row(), /Не просмотрено/);
+  // An address in Russian fits the header of the reply.
+  const outside = await pages(t, {
+    news: true,
+    newsLink: "https://example.test/урок",
+  });
+  assert.equal(
+    await outside(link),
+    "https://example.test/%D1%83%D1%80%D0%BE%D0%BA",
+  );
+  // Without a material the announcement has its own page.
+  const text = await pages(t, { news: true });
+  assert.ok(!(await text("/")).includes("?open=1"));
+  assert.match(
+    await text("/courses/announcements/" + id(8)),
+    /Приходите с вопросами/,
+  );
+  // The way back leads where the reader came from.
+  const list = await text("/courses/announcements");
+  const fromList = `/courses/announcements/${id(8)}?from=list`;
+  assert.ok(list.includes(`href="${fromList}"`));
+  const back = async (path: string) =>
+    part(await text(path), '<div class="cbar">', "</div>");
+  assert.match(await back(fromList), /href="\/courses\/announcements"/);
+  assert.match(await back("/courses/announcements/" + id(8)), /href="\/"/);
+});
+
+await test("Home names a chat once and says when its state is unknown", () => {
+  const chat = (n: number, state: "member" | "unavailable", url?: string) => ({
+    id: id(n),
+    kind: "group" as const,
+    title: `Чат ${n}`,
+    state,
+    ...(url ? { url } : {}),
+  });
+  const community = (...rows: ReturnType<typeof chat>[]) => ({
+    introduction: null,
+    linked: true,
+    rows,
+  });
+  const cabinet = {
+    accountId: "reader",
+    author: true,
+    courses: [],
+    club: { expiresAt: null },
+  };
+  const data = {
+    cabinet,
+    programme: null,
+    news: [],
+    lives: [],
+    cards: [],
+    seen: false,
+    openedNews: new Set<string>(),
+    authorClub: community(chat(1, "member", "https://t.me/c/1/1")),
+    community: community(
+      chat(1, "member"),
+      chat(2, "unavailable"),
+      chat(3, "member", "https://t.me/c/1/1"),
+    ),
+  } as unknown as HomeData;
+  const { chats } = people(data);
+  assert.equal(chats.split("Чат 1").length, 2);
+  assert.doesNotMatch(chats, /Чат 3/);
+  assert.match(chats, /Чат 2<\/b><small>Пока не удалось проверить/);
 });
 
 await test("collection cards keep guide order, notes and only the permitted previews", async (t) => {

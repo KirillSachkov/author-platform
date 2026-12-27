@@ -97,6 +97,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
               ? ["publish", "send"]
               : ["send"]
             : ["publish"];
+        case "pinAnnouncement":
         case "publishProgramme":
           return ["publish"];
         case "publishLessons":

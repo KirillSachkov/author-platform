@@ -51,6 +51,8 @@ function readerURL(url: URL) {
     readerPaths.some((path) => path.test(url.pathname)) &&
     url.hash !== "#connect-telegram" &&
     !url.searchParams.has("edit") &&
+    // The server answers with a redirect to the material.
+    !url.searchParams.has("open") &&
     !url.searchParams.has("preview")
   );
 }
@@ -262,8 +264,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       link.origin !== location.origin ||
       ![
         "/",
-        "/?tab=courses",
-        "/?tab=materials",
         "/courses",
         "/courses?mine=1",
         "/courses?completed=1",

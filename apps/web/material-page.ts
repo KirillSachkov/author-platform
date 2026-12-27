@@ -14,7 +14,6 @@ import {
   knowledgeMenu,
   longDate,
   shortDate,
-  personalMenu,
 } from "./cabinet-shell.js";
 import { chapterBlock, lessonsOf, moduleOf } from "./chapter-block.js";
 import { cover } from "./course-art.js";
@@ -193,7 +192,7 @@ function materialPage(view: LessonView) {
     route: cabinet ? "/courses/library" : "/",
   };
   const parent = back.route;
-  const atHome = Boolean(source) && ["/", "/?tab=materials"].includes(parent);
+  const atHome = Boolean(source) && parent === "/";
   const current = parent.startsWith("/club/collections/")
     ? "collections"
     : parent.startsWith("/club/navigation")
@@ -218,7 +217,7 @@ function materialPage(view: LessonView) {
           guide: courseContext.guide,
         })
       : atHome
-        ? personalMenu(parent === "/" ? "overview" : "materials")
+        ? []
         : cabinet
           ? knowledgeMenu(cabinet, current)
           : [],

@@ -153,6 +153,7 @@ KEPT = {
     "funnels.live_session": {"title": CONTENT, "link": CONTENT, "materials": KEEP},
     "funnels.message": {"bot": BOT, "draft": POST, "author": KEEP},
     "funnels.news_preference": {"account_id": KEEP},
+    "funnels.pinned_announcement": {},
     "funnels.participation": {"bot": BOT, "contact_id": TELEGRAM, "source_tag": KEEP, "content": CONTENT},
     "funnels.source": {"tag": KEEP},
     "funnels.version": {"slug": KEEP, "content": CONTENT},

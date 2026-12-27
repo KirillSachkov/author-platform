@@ -6,11 +6,9 @@ import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
   cabinetOrNull,
-  canPreviewClub,
   cabinetPage,
   knowledgeMenu,
   outsideSite,
-  personalMenu,
   pagePolicy,
   readCabinet,
 } from "./cabinet-shell.js";
@@ -119,7 +117,6 @@ async function servePage(
       title: "Сообщество",
       cabinet,
       section: "home",
-      menu: cabinet ? personalMenu("overview") : [],
       bars: backBar("Главная", "/"),
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),
@@ -202,14 +199,9 @@ export async function serveCommunity(
   if (fragment && response.ok) {
     const { cookie } = req.headers;
     const widget = scope === "club" && req.headers["x-club-widget"] === "1";
-    const cabinet =
-      widget && process.env.CLUB_AUTHOR_CHAT
-        ? await cabinetOrNull(cookie)
-        : null;
     res.setHeader("Cache-Control", "private, no-store");
     res.end(
       renderSteps(await response.json(), {
-        authorShortcut: canPreviewClub(cabinet),
         scope:
           scope === "club"
             ? "club"

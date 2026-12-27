@@ -575,7 +575,7 @@ await test("a restricted lesson keeps its return address on the sign-in link", a
   assert.equal(entry.status, 200);
 });
 
-await test("Home and account expose personal tabs, all received files and profile appearance settings", async (t) => {
+await test("account exposes its tabs and appearance settings, and old personal addresses lead to Courses and Knowledge", async (t) => {
   const web = await startWebFixture((req, res) => {
     switch (req.url) {
       case "/api/v1/account":
@@ -615,8 +615,6 @@ await test("Home and account expose personal tabs, all received files and profil
   for (const tab of ["Главная", "Курсы", "Знания"])
     assert.ok(page.includes("<span>" + tab + "</span></a>"));
   for (const [path, title, content] of [
-    ["/?tab=courses", "Мои курсы", "Пока нет курсов"],
-    ["/?tab=materials", "Мои материалы", "Памятка 6"],
     ["/account", "Кабинет", 'id="change-email"'],
     ["/account?tab=purchases", "Мои покупки", "Пока пусто"],
     ["/account?tab=notifications", "Уведомления", "Настроить уведомления"],
@@ -630,6 +628,18 @@ await test("Home and account expose personal tabs, all received files and profil
     assert.ok(html.includes(title + "</h1>"), path);
     assert.ok(html.includes(content), path);
   }
+  for (const [tab, target] of [
+    ["courses", "/courses"],
+    ["materials", "/courses/library?filter=mine"],
+  ]) {
+    const moved = await fetch(web.url + "/?tab=" + tab, {
+      headers: { cookie: "session=reader" },
+      redirect: "manual",
+    });
+    assert.equal(moved.headers.get("location"), target);
+  }
+  // The sidebar names the sections alone, courses are filtered on their page.
+  assert.doesNotMatch(page, /Мои курсы|Мои материалы|\?mine=1|\?completed=1/);
   const guest = await fetch(web.url + "/?tab=materials");
   assert.doesNotMatch(await guest.text(), /Памятка 6|Мои материалы/);
   const profile = await (await fetch(web.url + "/account")).text();
@@ -863,11 +873,7 @@ await test("new club members can open precisely their own programmes from an oth
       ([, route]) => route,
     );
   };
-  const available = await links("member", "/?tab=courses");
-  assert.deepEqual(
-    available,
-    [first, second].map((c) => `/courses/${c.id}?published=1`),
-  );
+  const available = [first, second].map((c) => `/courses/${c.id}?published=1`);
   const unique = async (session: string) => [
     ...new Set(await links(session, "/")),
   ];
@@ -990,6 +996,15 @@ await test("home shares one dashboard across course, author and member accounts"
                       title: "Объявление клуба",
                       text: "Скоро эфир",
                       link: null,
+                      pinned: true,
+                      publishedAt: "2025-01-01T10:00:00Z",
+                    },
+                    {
+                      id: current.id,
+                      title: "Откреплённое",
+                      text: "Уже прошло",
+                      link: null,
+                      pinned: false,
                       publishedAt: "2025-01-01T10:00:00Z",
                     },
                   ]
@@ -1028,59 +1043,41 @@ await test("home shares one dashboard across course, author and member accounts"
     ).text();
     assert.ok(body.includes('data-home="dashboard"'), account);
     const dashboard = body.slice(body.indexOf('data-home="dashboard"'));
-    if (account === "reader")
-      assert.match(
-        dashboard,
-        /Не удалось загрузить полученные файлы.*Повторить/s,
-      );
-    if (account === "member")
-      assert.match(dashboard, /class="iprimary"[^>]*>[^]*?Продолжить<\/a>/);
+    assert.match(dashboard, /class="hm-go"[^>]*>[^]*?Продолжить<\/a>/);
     assert.equal(dashboard.includes("Объявление клуба"), account === "member");
+    assert.ok(!dashboard.includes("Откреплённое"));
     assert.doesNotMatch(
       dashboard,
-      /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
+      /Пробный онбординг|data-block=|Закладки|Недавно открывал|Подписка/,
     );
     if (account === "author") {
-      assert.match(dashboard, /class="ne-title"[^>]*>Разбор записи</);
-      assert.doesNotMatch(dashboard, /Подписка/);
-      assert.match(dashboard, /clubPanel.*clubSteps/s);
+      assert.match(dashboard, /class="hm-row"[^]*Разбор записи</);
     }
-    // The course being studied leads the page, the column lists the others.
-    const shelf = dashboard.match(/<h2>Другие курсы(.*?)<\/section>/s)?.[1];
-    if (account !== "member") assert.equal(shelf, undefined, account);
-    else {
-      assert.ok(shelf);
-      assert.match(dashboard, /i-study.*Свет.*Другие курсы/s);
-      assert.match(shelf, /href="\/\?tab=courses"/);
-      assert.equal(shelf.match(/class="nh-row"/g)?.length, 3);
-      assert.ok(
-        shelf.includes('href="/courses/' + course.id + '?published=1"'),
-      );
-      assert.match(dashboard, /data-received="true"[^]*Давняя памятка/);
-      assert.match(shelf, /Звук в студии.*Камера 0.*Камера 1/s);
-      const mine = await fetch(web.url + "/?tab=courses", {
-        headers: { cookie: "session=member" },
-      });
-      assert.match(
-        await mine.text(),
-        /Свет.*Звук в студии.*Камера 0.*Камера 1/s,
-      );
-      assert.doesNotMatch(shelf, /Камера 2|Свет/);
-    }
+    // The course being studied leads the page, the shelf shows the others.
+    const shelf = dashboard.split("<h2>Курсы</h2>")[1];
     if (account === "member") {
-      assert.doesNotMatch(dashboard, /data-pick|Сменить/);
-      assert.match(dashboard, /clubPanel.*clubSteps.*Подписка/s);
-    } else if (account !== "author")
-      assert.doesNotMatch(dashboard, /data-pick|clubPanel|navtiles/);
-    if (account === "member")
+      assert.ok(shelf);
+      assert.match(dashboard, /hm-study.*Свет.*<h2>Курсы<\/h2>/s);
+      assert.equal(shelf.match(/class="ccard"/g)?.length, 3);
+      assert.match(shelf, /Звук в студии.*Камера 0.*Камера 1/s);
+      assert.doesNotMatch(shelf, /Камера 2|Свет/);
       assert.match(
         dashboard,
-        /i-study.*Новый урок.*href="\/courses\/00000168-0000-4000-8000-000000000002\/lessons\//s,
+        /hm-study.*Новый урок.*href="\/courses\/00000168-0000-4000-8000-000000000002\/lessons\//s,
       );
-    else assert.ok(dashboard.includes(progress.resume.route));
-    if (account !== "member")
-      assert.doesNotMatch(dashboard, /data-block="next"/);
-    assert.match(dashboard, /i-study.*Звук в студии/s);
+      // The chat is not ready yet, so the first steps stay.
+      assert.match(dashboard, /С чего начать.*clubSteps/s);
+    } else {
+      assert.equal(shelf, undefined, account);
+      assert.doesNotMatch(dashboard, /clubPanel/);
+      assert.ok(dashboard.includes(progress.resume.route));
+      // The lessons of the course stand on the card with their marks.
+      assert.match(
+        dashboard,
+        /class="done"[^]*Введение[^]*class="now" aria-current="step"[^]*Микрофон[^]*Дубль/,
+      );
+    }
+    assert.match(dashboard, /Звук в студии/);
     assert.ok(
       dashboard.includes('href="/courses/' + course.id + '?published=1"'),
     );

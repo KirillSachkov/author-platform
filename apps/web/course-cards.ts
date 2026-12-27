@@ -127,7 +127,9 @@ export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
 // What a card holds: its format and its length, 9:42 for a recording, 20 мин for a text.
-function cardFacts(card: KnowledgeCard): [format: string, length: string] {
+function cardFacts(
+  card: Pick<KnowledgeCard, "id" | "fact"> & { live?: boolean },
+): [format: string, length: string] {
   const fact = card.fact;
   const linked = recordingFor(card.id, fact?.publishedAt);
   const time = (seconds?: number | null) => (seconds ? moment(seconds) : "");
@@ -148,6 +150,9 @@ function cardFacts(card: KnowledgeCard): [format: string, length: string] {
 export const artBadge = (format: string, length = "") =>
   `<span class="art-badge">${length ? `<span class="sr">${h(format)}, </span>` : ""}${h(length || format)}</span>`;
 export const cardBadge = (card: KnowledgeCard) => artBadge(...cardFacts(card));
+// The length alone, for a row without a badge.
+export const cardLength = (card: Parameters<typeof cardFacts>[0]) =>
+  cardFacts(card)[1];
 export const cardDate = ({ fact, live }: KnowledgeCard) =>
   [live ? "Эфир" : "", fact?.publishedAt ? shortDate(fact.publishedAt) : ""]
     .filter(Boolean)

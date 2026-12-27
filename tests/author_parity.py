@@ -274,6 +274,7 @@ async def exercise(writer, editor, publisher, owner, srv):
     await denied(
         writer, "programme", "announce", approval=news_review["approval"], confirmed=True, **news
     )
+    await denied(writer, "programme", "pinAnnouncement", id=news["operationId"], pinned=False)
 
     await same("support", "support", "list")
     await same("support", "support", "preferences")

@@ -291,47 +291,7 @@ body:is(.app, .work) {
     animation-duration: 0s !important;
   }
 }
-.day-page {
-  max-width: 1152px;
-  margin: 0 auto;
-  padding: 18px 26px 56px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 23px;
-}
-.day-page .visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.app .day-page .navtiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 12px;
-  margin: 0;
-}
-.app .day-page .navt {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  min-height: 58px;
-  background: var(--card);
-  color: var(--fg);
-  border: 0;
-  border-radius: 18px;
-  box-shadow: var(--lift);
-  gap: 10px;
-  padding: 9px;
-}
-.app .day-page .live-link .navti {
-  color: var(--acct);
-}
-.app .day-page .navtl {
-  font-size: 15px;
-}
+
 .day-flow {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr));
@@ -392,8 +352,7 @@ body:is(.app, .work) {
   height: 38px;
   order: 2;
 }
-.app .day-flow .contm .mono,
-.app .day-page .ank {
+.app .day-flow .contm .mono {
   font:
     500 13px/1.3 -apple-system,
     BlinkMacSystemFont,
@@ -407,41 +366,7 @@ body:is(.app, .work) {
 .app .day-flow .contm > svg {
   display: none;
 }
-.app .day-page .sechead {
-  margin: 0 0 12px;
-}
-.app .day-page .h2 {
-  font-size: 22px;
-}
-.app .day-page .anw {
-  max-width: none;
-  margin: 0;
-}
-.app .day-page .anD {
-  margin: 0;
-  padding: 0;
-  gap: 14px;
-  scroll-padding: 0;
-}
-.app .day-page .anDc {
-  min-height: 155px;
-  border-radius: 20px;
-  padding: 16px;
-}
-.app .day-page .anDart,
-.app .day-page .anDart svg {
-  width: 68px;
-  height: 68px;
-}
-.app .day-page .anDt {
-  font-size: 18px;
-  line-height: 1.24;
-}
-.day-page .latest {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: 20px 14px;
-}
+
 .latest > a {
   min-width: 0;
   display: flex;
@@ -469,27 +394,7 @@ body:is(.app, .work) {
   letter-spacing: -0.025em;
 }
 @media (width < 960px) {
-  .day-page {
-    padding: 12px 18px 32px;
-    gap: 20px;
-  }
-  .day-page .latest {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .app .day-page .navtiles {
-    gap: 8px;
-    grid-template-columns: repeat(auto-fit, minmax(21%, 1fr));
-  }
-  .app .day-page .navt {
-    flex-direction: column;
-    gap: 6px;
-    min-height: 68px;
-    padding: 8px 0;
-    border-radius: 16px;
-  }
-  .app .day-page .navtl {
-    font-size: 12px;
-  }
+
   .day-flow {
     gap: 10px;
     grid-template-columns: 100%;
@@ -502,23 +407,13 @@ body:is(.app, .work) {
   .app .day-flow .start-club {
     min-height: 68px;
   }
-  .app .day-page .h2 {
-    font-size: 19px;
-  }
-  .app .day-page .anD {
-    gap: 12px;
-  }
-  .app .day-page .anDt {
-    font-size: 17px;
-  }
+
 }
-.app .day-page .anD,
 .app .k-cols .cshelf {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   overflow: visible;
 }
-.app .day-page .anDc,
 .app .k-cols .colc {
   min-width: 0;
   width: 100%;
@@ -679,32 +574,13 @@ body:is(.app, .work) {
   }
 }
 @media (width < 520px) {
-  .app .day-page .anD {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .app .day-page .anDc {
-    padding: 12px;
-  }
-  .app .day-page .anDt,
+
   .latest b {
     font-size: 15px;
   }
-  .app .day-page .anDart,
-  .app .day-page .anDart svg {
-    width: 44px;
-    height: 44px;
-  }
-  .app .day-page .navtl {
-    font-size: clamp(10px, 2.9vw, 12px);
-  }
+
 }
-.app .day-page .navt:not(.live-link) .navti {
-  color: var(--fg);
-}
-.app .day-page .anDc:only-child {
-  grid-column: 1/-1;
-}
+
 @media (width < 960px) {
   .app.library-nav .main > .section-tabs {
     flex-wrap: wrap;

@@ -53,6 +53,11 @@ export const announcementCommand = z
       ? Boolean(v.confirmed && v.approval)
       : v.publish && !v.confirmed && !v.approval,
   );
+export const pinAnnouncement = z.strictObject({
+  action: z.literal("pinAnnouncement"),
+  id: z.uuid().toLowerCase(),
+  pinned: z.boolean(),
+});
 export type AnnouncementCommand =
   z.infer<typeof announcementCommand> | z.infer<typeof reviewAnnouncement>;
 export const announcement = z.strictObject({
@@ -69,6 +74,8 @@ export const announcement = z.strictObject({
       const url = new URL(value).href;
       return link.safeParse(url).success ? url : null;
     }),
+  // Home shows what the author pinned.
+  pinned: z.boolean(),
   publishedAt: z.iso.datetime(),
 });
 export const announcementFeed = z.strictObject({

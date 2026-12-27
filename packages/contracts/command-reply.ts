@@ -55,6 +55,7 @@ const programmeResults = {
   live: liveFeed,
   reviewAnnouncement: announcementPlan,
   announce: z.strictObject({ id: z.uuid() }),
+  pinAnnouncement: z.strictObject({ ok: z.literal(true) }),
   create: course,
   rename: course,
   cover: course,

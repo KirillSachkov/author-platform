@@ -333,21 +333,11 @@ export function cabinetPage(page: CabinetPage) {
     const alt: PanelItem[] =
       !cabinet || publicPage
         ? []
-        : s.key === "courses"
-          ? [
-              { label: "Все курсы", route: "/courses", icon: "grid" },
-              { label: "В процессе", route: "/courses?mine=1", icon: "book" },
-              {
-                label: "Завершённые",
-                route: "/courses?completed=1",
-                icon: "book",
-              },
-            ]
-          : s.key === "knowledge"
-            ? knowledgeMenu(cabinet)
-            : s.key === "home"
-              ? personalMenu()
-              : profileMenu("profile");
+        : s.key === "knowledge"
+          ? knowledgeMenu(cabinet)
+          : s.key === "account"
+            ? profileMenu("profile")
+            : [];
     const content = selected
       ? context
       : contextMenu(alt.map((item) => ({ ...item, on: false })));
@@ -420,23 +410,6 @@ export function sectionHead(
   link?: { label: string; route: string },
 ) {
   return `<div class="sechead"><h2 class="h2">${h(title)}</h2>${link ? `<a class="link" href="${h(link.route)}">${h(link.label)}${icon("arrowsmall", 16)}</a>` : ""}</div>`;
-}
-export function personalMenu(tab?: "overview" | "courses" | "materials") {
-  return [
-    { label: "Обзор", route: "/", icon: "home", on: tab === "overview" },
-    {
-      label: "Мои курсы",
-      route: "/?tab=courses",
-      icon: "grid",
-      on: tab === "courses",
-    },
-    {
-      label: "Мои материалы",
-      route: "/?tab=materials",
-      icon: "mark",
-      on: tab === "materials",
-    },
-  ];
 }
 export function knowledgeMenu(
   cabinet: Cabinet,

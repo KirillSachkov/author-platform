@@ -12,6 +12,7 @@
     "/author/announcements/new": [
       "programme.reviewAnnouncement",
       "programme.announce",
+      "programme.pinAnnouncement",
       "settings.announcements",
       "programme.published",
       "club.list"
