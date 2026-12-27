@@ -3025,7 +3025,9 @@ test("a library menu opens under its button in a window of any width", async t =
       const label = `${name} at ${width}`;
       const gap = menu.y - at.y - at.height;
       assert.ok(gap > 0 && gap < 20, `${label}: ${gap} below the button`);
-      assert.ok(menu.x < at.x + at.width && menu.x + menu.width > at.x, label + ": beside the button");
+      // Right edges meet unless the menu would leave a narrow window.
+      const shift = menu.x + menu.width - at.x - at.width;
+      assert.ok(Math.abs(shift) < 3 || menu.x < 12, `${label}: ${shift} aside`);
       assert.ok(menu.x >= 0 && menu.x + menu.width <= width, label + ": outside the window");
       await page.keyboard.press("Escape");
     }

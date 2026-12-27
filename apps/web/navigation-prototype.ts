@@ -168,7 +168,8 @@ function mountLibrary() {
       function position() {
         // Wide windows enlarge the page, so the menu counts in enlarged pixels.
         const box = trigger.getBoundingClientRect();
-        const scale = box.width / trigger.offsetWidth || 1;
+        const page = document.body;
+        const scale = page.getBoundingClientRect().width / page.offsetWidth;
         const top = box.top / scale,
           bottom = box.bottom / scale,
           right = box.right / scale;
