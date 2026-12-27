@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readUpdate } from "../apps/telegram/update.js";
-import { publishCommands, publishNotice } from "../apps/telegram/notice.js";
+import {
+  publishAbout,
+  publishCommands,
+  publishNotice,
+} from "../apps/telegram/notice.js";
 import { processUpdate } from "../apps/telegram/delivery.js";
-import { funnelEvent, startNotice } from "../packages/contracts/funnels.js";
+import {
+  botAbout,
+  funnelEvent,
+  startNotice,
+} from "../packages/contracts/funnels.js";
 import { telegramEvent } from "../packages/contracts/telegram.js";
 const message = {
   chat: { type: "private", id: 123 },
@@ -326,6 +334,29 @@ await test("a menu command opens its entry without a consent and the menu is set
   );
   assert.match(calls[1]![1], /"command":"models"/);
   await publishCommands(() => Promise.reject(new Error("offline")));
+});
+
+await test("the profile text names the channel and is written only when it differs", async () => {
+  assert.ok(botAbout.length <= 120 && botAbout.includes("@sachkov_blog"));
+  const calls: [string, string][] = [];
+  let shown = "";
+  const telegram = (method: string, body: string) => {
+    calls.push([method, body]);
+    if (method === "setMyShortDescription")
+      shown = (JSON.parse(body) as { short_description: string })
+        .short_description;
+    return Promise.resolve(
+      method === "getMyShortDescription" ? { short_description: shown } : true,
+    );
+  };
+  await publishAbout(telegram);
+  await publishAbout(telegram);
+  assert.equal(shown, botAbout);
+  assert.deepEqual(
+    calls.map(([method]) => method),
+    ["getMyShortDescription", "setMyShortDescription", "getMyShortDescription"],
+  );
+  await publishAbout(() => Promise.reject(new Error("offline")));
 });
 
 await test("the start notice fits Telegram and is replaced only when it differs", async () => {

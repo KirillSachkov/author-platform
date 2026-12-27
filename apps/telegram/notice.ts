@@ -1,8 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { botCommands, startNotice } from "../../packages/contracts/funnels.js";
+import {
+  botAbout,
+  botCommands,
+  startNotice,
+} from "../../packages/contracts/funnels.js";
 
 const description = z.object({ description: z.string() });
+const about = z.object({ short_description: z.string() });
 
 const menu = botCommands.map(({ command, description }) => ({
   command,
@@ -20,6 +25,23 @@ export async function publishCommands(
   } catch {
     // The commands work without the menu.
     console.error("Telegram command menu unavailable");
+  }
+}
+
+/** Keep the profile text, which leads to the channel of the author. */
+export async function publishAbout(
+  call: (method: string, body: string) => Promise<unknown>,
+) {
+  try {
+    const shown = about.parse(await call("getMyShortDescription", "{}"));
+    if (shown.short_description === botAbout) return;
+    await call(
+      "setMyShortDescription",
+      JSON.stringify({ short_description: botAbout }),
+    );
+  } catch {
+    // The profile text is not needed to deliver anything.
+    console.error("Telegram profile text unavailable");
   }
 }
 

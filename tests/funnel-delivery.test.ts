@@ -148,6 +148,9 @@ await test("automatic transitions distinguish sources, observed actions, rights 
 });
 
 import { funnelDelivery, funnelDraft } from "../packages/contracts/funnels.js";
+const authorChannel = [
+  { text: "Канал Кирилла", url: "https://t.me/sachkov_blog" },
+];
 
 const sample = {
   id: "00000000-0000-4000-8000-000000000068",
@@ -349,7 +352,10 @@ await test("one Bot API animation carries the caption and the recipient's link o
   assert.equal(
     message.body.get("reply_markup"),
     JSON.stringify({
-      inline_keyboard: [[{ text: "Открыть материал", url: materialUrl }]],
+      inline_keyboard: [
+        [{ text: "Открыть материал", url: materialUrl }],
+        authorChannel,
+      ],
     }),
   );
   const ordinary = funnelDelivery.parse({
@@ -399,7 +405,10 @@ await test("an application entry is one private message with a button that opens
 
   const job = { id: crypto.randomUUID(), chat: "123", text: "Текст", app };
   const markup = {
-    inline_keyboard: [[{ text: app.label, web_app: { url: app.url } }]],
+    inline_keyboard: [
+      [{ text: app.label, web_app: { url: app.url } }],
+      authorChannel,
+    ],
   };
   const plain = funnelMessage(funnelDelivery.parse(job));
   assert.equal(plain.method, "sendMessage");
@@ -409,6 +418,18 @@ await test("an application entry is one private message with a button that opens
     text: "Текст",
     reply_markup: markup,
   });
+  const file = funnelMessage(
+    funnelDelivery.parse({ ...job, app: undefined, document: "Материал" }),
+  );
+  assert.equal(file.method, "sendDocument");
+  assert.ok(file.body instanceof FormData);
+  assert.equal(
+    file.body.get("reply_markup"),
+    JSON.stringify({ inline_keyboard: [authorChannel] }),
+  );
+  const bare = funnelMessage(funnelDelivery.parse({ ...job, app: undefined }));
+  assert.ok(typeof bare.body === "string");
+  assert.equal("reply_markup" in (JSON.parse(bare.body) as object), false);
   const card = funnelMessage(
     funnelDelivery.parse({ ...job, media: [photo] }),
     new Map([[photo.id, new Blob(["preview!"])]]),
