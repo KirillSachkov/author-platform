@@ -649,7 +649,12 @@ html[data-cards] .app .view :is(.page,.lpad) h1.h1 {
   line-height:1.2;
   overflow-wrap:anywhere;
 }
-
+html[data-cards] .app .view :is(.page,.lpad) h2.h2 {
+  font-size:var(--section-size);
+  font-weight:600;
+  line-height:1.25;
+  letter-spacing:-.02em;
+}
 html[data-cards] .app .view :is(.ccard .ctitle,.colc .colt,.rtitle,.set-copy>span:first-child,.kf-route summary strong) {
   font-size:var(--card-size);
   line-height:1.35;

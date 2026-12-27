@@ -2905,6 +2905,26 @@ test("studio home keeps one column until the course has room beside the news", a
   }
 });
 
+test("studio headings of groups keep one size and a focused row of Home shows its whole ring", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, secondCourse: true});
+  for (const [width, size] of [[390, "19px"], [1440, "22px"]]) {
+    await page.setViewportSize({width, height: 900});
+    for (const path of ["/courses/library", "/account"]) {
+      await go(path);
+      const styles = await page.locator("main.view :is(.page, .lpad) h2.h2").evaluateAll(all => all.map(e => {
+        const style = getComputedStyle(e);
+        return style.fontSize + " " + style.fontWeight;
+      }));
+      assert.ok(styles.length, path);
+      assert.deepEqual([...new Set(styles)], [size + " 600"], path + " " + width);
+    }
+    await go("/");
+    await page.keyboard.press("Tab");
+    await page.locator(".hm-first").focus();
+    assert.equal(await page.locator(".hm-first").evaluate(e => getComputedStyle(e).outlineOffset), "-3px");
+  }
+});
+
 test("studio home puts the first steps first and then gives their place to the chat", async t => {
   const community = {linked:false,introduction:null,rows:[]};
   const { page, go, state } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});

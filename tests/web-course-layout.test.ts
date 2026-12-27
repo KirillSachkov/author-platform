@@ -407,14 +407,23 @@ await test("a pinned announcement opens the material itself and loses its mark o
     await text("/courses/announcements/" + id(8)),
     /Приходите с вопросами/,
   );
+  // The way back leads where the reader came from.
+  const list = await text("/courses/announcements");
+  const fromList = `/courses/announcements/${id(8)}?from=list`;
+  assert.ok(list.includes(`href="${fromList}"`));
+  const back = async (path: string) =>
+    part(await text(path), '<div class="cbar">', "</div>");
+  assert.match(await back(fromList), /href="\/courses\/announcements"/);
+  assert.match(await back("/courses/announcements/" + id(8)), /href="\/"/);
 });
 
 await test("Home names a chat once and says when its state is unknown", () => {
-  const chat = (n: number, state: "member" | "unavailable") => ({
+  const chat = (n: number, state: "member" | "unavailable", url?: string) => ({
     id: id(n),
     kind: "group" as const,
     title: `Чат ${n}`,
     state,
+    ...(url ? { url } : {}),
   });
   const community = (...rows: ReturnType<typeof chat>[]) => ({
     introduction: null,
@@ -435,11 +444,16 @@ await test("Home names a chat once and says when its state is unknown", () => {
     cards: [],
     seen: false,
     openedNews: new Set<string>(),
-    authorClub: community(chat(1, "member")),
-    community: community(chat(1, "member"), chat(2, "unavailable")),
+    authorClub: community(chat(1, "member", "https://t.me/c/1/1")),
+    community: community(
+      chat(1, "member"),
+      chat(2, "unavailable"),
+      chat(3, "member", "https://t.me/c/1/1"),
+    ),
   } as unknown as HomeData;
   const { chats } = people(data);
   assert.equal(chats.split("Чат 1").length, 2);
+  assert.doesNotMatch(chats, /Чат 3/);
   assert.match(chats, /Чат 2<\/b><small>Пока не удалось проверить/);
 });
 

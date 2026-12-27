@@ -181,6 +181,10 @@
   font-size: 15.5px;
   line-height: 1.3;
 }
+/* A card clips what lies outside it, so the focus ring stands inside the row. */
+.app :is(.hm-first, .hm-row, .hm-pin, .hm-soon, .hm-list > a):focus-visible {
+  outline-offset: -3px;
+}
 .hm-latest .hm-row {
   margin: 0 var(--pad);
   padding: 13px 0;

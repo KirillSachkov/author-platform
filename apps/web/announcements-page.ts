@@ -34,7 +34,7 @@ export const openedNewsCookie = (cookie: string, id: string) =>
   `seen_news=${[...openedNews(cookie).add(id)].slice(-30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
 export function newsCard(item: Announcement) {
   const { cls, art, kicker } = newsKind(item);
-  return `<div class="anDc ${cls}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}</span><span class="anDt">${h(item.title)}</span></div>`;
+  return `<div class="anDc ${cls}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}?from=list"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}</span><span class="anDt">${h(item.title)}</span></div>`;
 }
 export function newsList(data: unknown) {
   return announcementFeed.parse(data).items;

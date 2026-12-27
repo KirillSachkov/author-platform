@@ -47,7 +47,7 @@ export function composeNews(
     .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
     .map(
       (n) =>
-        `<div class="ncell${n.pinned ? "" : " off"}">${card(n.title, n.link, `${newsRoute}/${n.id}`)}<button type="button" class="btn sm sec" data-pin-news="${n.id}" data-pinned="${!n.pinned}" aria-label="${n.pinned ? "Открепить" : "Закрепить"}: ${h(n.title)}">${n.pinned ? "Открепить" : "Закрепить"}</button></div>`,
+        `<div class="ncell${n.pinned ? "" : " off"}">${card(n.title, n.link, `${newsRoute}/${n.id}`)}<button type="button" class="btn sm sec" data-edit-action data-pin-news="${n.id}" data-pinned="${!n.pinned}" aria-label="${n.pinned ? "Открепить" : "Закрепить"}: ${h(n.title)}">${n.pinned ? "Открепить" : "Закрепить"}</button></div>`,
     )
     .join("");
   const kinds = [

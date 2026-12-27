@@ -127,10 +127,11 @@ export function study({ cabinet, programme }: HomeData) {
 type Community = NonNullable<HomeData["community"]>;
 const chatRow = (title: string, sub: string, action: string, link: string) =>
   `<a class="hm-card hm-chat" ${link}><i>${icon("tg", 22)}</i><span><b>${h(title)}</b><small>${sub}</small></span><u>${action}</u></a>`;
+// Two targets may lead to one chat of Telegram.
 function chats(community: Community | null, except?: Community | null) {
-  const shown = new Set(except?.rows.map((r) => r.id));
+  const shown = new Set(except?.rows.flatMap((r) => [r.id, r.url]));
   return (community?.rows ?? [])
-    .filter((chat) => !shown.has(chat.id))
+    .filter((chat) => !shown.has(chat.id) && !(chat.url && shown.has(chat.url)))
     .map((chat) => {
       const { route, external } = communityLink(chat);
       return chatRow(

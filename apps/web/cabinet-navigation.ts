@@ -51,6 +51,8 @@ function readerURL(url: URL) {
     readerPaths.some((path) => path.test(url.pathname)) &&
     url.hash !== "#connect-telegram" &&
     !url.searchParams.has("edit") &&
+    // The server answers with a redirect to the material.
+    !url.searchParams.has("open") &&
     !url.searchParams.has("preview")
   );
 }

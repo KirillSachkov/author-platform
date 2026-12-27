@@ -489,7 +489,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         title: detail ? (item?.title ?? "Объявление") : "Объявления",
         cabinet,
         section: "home",
-        bars: backBar("Главная", "/"),
+        bars:
+          detail && url.searchParams.get("from") === "list"
+            ? backBar("Объявления", newsRoute)
+            : backBar("Главная", "/"),
         body:
           detail && item
             ? `<article class="page narrow cpage"><div class="newsart ${cls}" aria-hidden="true">${artwork("anDart-" + art)}</div><div class="mono mutc">${kicker} · ${longDate(item.publishedAt)}</div><h1 class="h1" style="margin-top: 6px">${h(item.title)}</h1><p class="body" style="white-space: pre-line">${h(item.text)}</p>${item.link ? `<a class="btn btn-acc" href="${h(item.link)}" rel="noreferrer">Открыть</a>` : ""}</article>`
