@@ -185,7 +185,7 @@ await test("forwarded delivery reads only its publication, with Markdown and wit
             body: {
               kind: "text",
               style: "markdown",
-              text: "## Пример\n\n```ts\nfoo()\n```",
+              text: "## Пример\n\n```ts\nfoo()\n```\n\n[Файл](https://example.test/data?X-Amz-Signature=synthetic) и [сайт](https://example.test/open)",
             },
           },
         ],
@@ -209,6 +209,11 @@ await test("forwarded delivery reads only its publication, with Markdown and wit
   assert.equal(seen, "publication_delivery=" + token);
   assert.match(html, /Скопировать для агента/);
   assert.match(html, /# Рецепт\n\n## Пример/);
+  // The text for an agent leaves out a link that carries a signature.
+  const copied = /data-delivery-text[^>]*>([^<]*)</.exec(html)?.[1];
+  assert.ok(copied);
+  assert.ok(copied.includes("https://example.test/open"));
+  assert.ok(!copied.includes("X-Amz-Signature"));
   assert.ok(!html.includes(token) && !html.includes("Купить"));
   assert.match(html, /class="app[^>]*>.*<article class="lpad alone"/s);
 });
