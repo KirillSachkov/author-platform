@@ -43,16 +43,25 @@
 
 ## Как проверить
 
-`tests/interface.browser.mjs` проверяет касание, клавиатуру и фокус в собранных страницах. В Chromium, Firefox и WebKit проверяются вход по почте, переход из программы к уроку, загрузка плеера, запуск и сохранение позиции. `tests/playback.webdriver.mjs` проверяет ручной запуск внутри плеера и прогресс в Safari на macOS, Chrome, Edge и Firefox. В обоих наборах ответы видеосервиса синтетические. Поломка останавливает слияние.
+При изменении интерфейса проверь нужный сценарий в Chromium локально. Если есть подходящий тест, после `npm run build` запусти его по имени. Например, для нижнего меню выполни `node --test --test-name-pattern="the phone highlights" tests/interface.browser.mjs` с настроенным `BROWSER_TOOLS`.
 
-`tests/screens.browser.mjs` снимает главные экраны до и после изменения на телефоне и компьютере. На каждом PR с кодом Harness кладёт снимки в артефакт `interface-<SHA>`, открой в нём `screens/index.html`. Изменившиеся экраны стоят первыми. Разница в картинке не останавливает слияние: её смотрит ревьюер и решает, ожидаемая ли она.
+Полные наборы ниже запускай локально только по прямой просьбе владельца. В GitHub Actions они не входят.
 
-Для запуска у себя поставь `selenium-webdriver@4.55.0`, `playwright@1.65.1`, `pixelmatch@8.0.0` и `pngjs@7.0.0` в отдельный каталог и укажи его в `BROWSER_TOOLS`. Собери обе версии командой `npm run build`:
+- `tests/interface.browser.mjs` проверяет касания, клавиатуру и фокус. В Chromium, Firefox и WebKit он также проверяет вход по почте, переход к уроку и воспроизведение видео.
+- `tests/playback.webdriver.mjs` проверяет ручной запуск видео и сохранение позиции в выбранном браузере. Допустимые имена – `safari`, `chrome`, `edge` и `firefox`. В обоих наборах ответы видеосервиса синтетические.
+- `tests/screens.browser.mjs` сравнивает основные экраны двух сборок при ширине телефона и компьютера. Собери обе версии и открой `.evidence/screens/index.html` после запуска. Изменившиеся экраны стоят первыми.
+
+Укажи в `BROWSER_TOOLS` отдельный каталог с зависимостями нужной проверки. Для интерфейса используй `playwright@1.65.1`, для снимков добавь `pixelmatch@8.0.0` и `pngjs@7.0.0`. Для WebDriver нужен `selenium-webdriver@4.55.0`. Запусти только запрошенный сценарий.
 
 ```sh
+# Полный набор проверок интерфейса
 "$BROWSER_TOOLS/node_modules/.bin/playwright" install chromium firefox webkit
 node tests/interface.browser.mjs
-node tests/playback.webdriver.mjs safari  # macOS с включённым WebDriver
+
+# Например, Safari на macOS с включённым WebDriver
+node tests/playback.webdriver.mjs safari
+
+# Сравнение снимков
 node tests/screens.browser.mjs --before <каталог прежней сборки> --out .evidence/screens
 ```
 

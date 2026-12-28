@@ -13,8 +13,9 @@ the route below says so.
 1. `grill-with-docs`, then `to-spec` and `to-tickets`, when the goal or the rules are
    still open. A clear assignment starts at step 2.
 2. `implement` in a task worktree, with `tdd` at the seams from testing.md.
-3. Check locally before the first push: `npm run check`, `npm run build`, the unit tests,
-   `tests/interface.browser.mjs` and the stand test of the operation you changed.
+3. Check locally before the first push: `npm run check`, `npm run build`, the unit tests
+   and the stand test of the operation you changed. For UI changes follow
+   [interface checks](testing.md).
    Push finished batches. Each push restarts Harness.
 4. `code-review` against the base, then fix the findings.
 5. `verify-author-platform` for key journeys and user-visible changes.
@@ -30,7 +31,7 @@ One required result named `Harness` sums up the jobs.
 | When | Jobs |
 | --- | --- |
 | Pull request with Markdown only | Links, choice of route |
-| Pull request with code | Types, lint, format, boundaries, unit tests, browser test, screens before and after, all scenarios of access, content, course migration, bot, money and video on PostgreSQL |
+| Pull request with code | Types, lint, format, boundaries, unit tests, all scenarios of access, content, course migration, bot, money and video on PostgreSQL |
 | main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, production deployment rehearsal, club transfer, previous bot compatibility and owner acceptance reports |
 | Push to main, after every job above | Publication of the checked image. [Installing it](../design/deploy.md) needs a separate owner command |
 
@@ -46,7 +47,7 @@ Name the chosen route in the PR.
 | Route | Change | Before merge |
 | --- | --- | --- |
 | Documents | Markdown that people read: designs, research, runbooks | Read the diff yourself. Harness checks the links |
-| Layout | Spacing, size, colour, order, wording and responsive behaviour in `apps/web` | One reviewer reads the diff and opens `screens/index.html` from the `interface` artifact. Every changed picture must be intended. Open an affected screen that is missing there on a phone and a desktop width yourself |
+| Layout | Spacing, size, colour, order, wording and responsive behaviour in `apps/web` | One reviewer reads the diff and checks the affected screens locally in Chromium at phone and desktop widths |
 | Full | Everything else | Independent review. For key journeys and user-visible changes an independent verifier checks the built application |
 
 These always take the full route, however small: money, prices, offers and legal
