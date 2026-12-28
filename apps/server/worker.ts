@@ -74,13 +74,22 @@ function pollWorkshops() {
 }
 pollWorkshops();
 
-import { dispatchWindowNotice } from "./modules/commerce/index.js";
+import {
+  dispatchWindowNotice,
+  releaseWaitingMembers,
+} from "./modules/commerce/index.js";
+import { stoppedBot } from "./modules/funnels/index.js";
 function pollWindows() {
   const schedule = (busy: boolean) =>
     setTimeout(pollWindows, busy ? 100 : 5000).unref();
-  dispatchWindowNotice().then(schedule, () => {
+  dispatchWindowNotice(stoppedBot).then(schedule, () => {
     console.error("Delivery about club sales delayed");
     schedule(false);
   });
 }
 pollWindows();
+setInterval(() => {
+  releaseWaitingMembers().catch(() =>
+    console.error("Members were not released from the waitlist"),
+  );
+}, 60 * 1000).unref();

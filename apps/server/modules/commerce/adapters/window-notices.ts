@@ -2,10 +2,12 @@ import type { PoolClient } from "pg";
 import type { FunnelOutcome } from "../../../../../packages/contracts/funnels.js";
 import type { WindowMessage } from "../../../../../packages/contracts/club-windows.js";
 import { relayDelivery } from "../../../../../packages/runtime/telegram-relay.js";
-import { clubRights } from "../../access/index.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import { activeClubAccounts, clubRights } from "../../access/index.js";
 import { withSupportContacts } from "../../identity/index.js";
-import { messageTime } from "../enrollment.js";
+import { messageTime, sinceOf } from "../enrollment.js";
 import {
+  endPlace,
   readPlan,
   salesAuthorized,
   salesWindow,
@@ -20,6 +22,8 @@ type Approved = WindowRow & { messages: WindowMessage[] };
 interface Job {
   id: string;
   subject: string;
+  /** The bot may have the message, so it is never sent again without its answer. */
+  handed?: boolean;
 }
 
 const approvedWindows = `SELECT w.*,m.messages FROM commerce_club_windows w JOIN commerce_club_messages m ON m.window_id=w.id
@@ -42,9 +46,6 @@ async function claim(): Promise<
   for (const { message, window, at } of rows.flatMap((row) =>
     dueMessages(row, now),
   )) {
-    // Early access is for those who were in the list when it began.
-    const since =
-      message.when.from === "early" ? Math.min(at, window.early!) : at;
     // Claim durably before transport. An interrupted attempt stays unknown, never repeated.
     const claimed = await db.query<Job>(
       `INSERT INTO commerce_club_notices AS n(window_id,message,subject)
@@ -57,7 +58,7 @@ async function claim(): Promise<
          attempts=n.attempts+(n.state='rejected')::int
        WHERE n.state IN ('waiting','rejected') AND n.retry_at<=clock_timestamp()
        RETURNING id,subject`,
-      [window.id, message.key, new Date(since)],
+      [window.id, message.key, new Date(sinceOf(message, window, at))],
     );
     const job = claimed.rows[0];
     if (job) return { ...job, window: window.id, key: message.key };
@@ -65,10 +66,18 @@ async function claim(): Promise<
   return undefined;
 }
 
+/** Whether the person stopped the bot after this moment. The chat may have been unknown to the
+ *  list then, or the previous release may have answered. */
+export type StoppedBot = (
+  query: TransactionQuery,
+  telegram: string,
+  since: Date,
+) => Promise<boolean>;
+
 type Decision =
   | { state: "suppressed" }
   | { state: "waiting"; minutes: number }
-  | { outcome: Promise<FunnelOutcome> };
+  | { outcome: Promise<FunnelOutcome>; unsent?: true };
 
 /** Decides again under locks: the person, their rights and the window may have changed. */
 async function decide(
@@ -76,6 +85,7 @@ async function decide(
   job: Job & { window: string; key: string },
   telegram: string | null,
   secret: string,
+  stoppedBot: StoppedBot,
 ): Promise<Decision> {
   const { subject } = job;
   if (!subject.startsWith("bot:")) {
@@ -87,11 +97,13 @@ async function decide(
     if (buying.rowCount || (await clubRights(subject, c)).active)
       return { state: "suppressed" };
   }
-  const place = await c.query(
-    `SELECT FROM commerce_club_waitlist WHERE account_id=$1 AND consented_at IS NOT NULL AND stopped_at IS NULL FOR SHARE`,
+  const {
+    rows: [place],
+  } = await c.query<{ consented_at: Date }>(
+    `SELECT consented_at FROM commerce_club_waitlist WHERE account_id=$1 AND consented_at IS NOT NULL AND stopped_at IS NULL FOR UPDATE`,
     [subject],
   );
-  if (!place.rowCount) {
+  if (!place) {
     // Linking a cabinet moves the place together with this record. The next round finds both.
     const moved = await c.query(
       "SELECT FROM commerce_club_notices WHERE id=$1 AND subject<>$2",
@@ -100,6 +112,16 @@ async function decide(
     return moved.rowCount
       ? { state: "waiting", minutes: 0 }
       : { state: "suppressed" };
+  }
+  if (
+    telegram &&
+    (await stoppedBot(c.query.bind(c), telegram, place.consented_at))
+  ) {
+    await c.query(
+      "UPDATE commerce_club_waitlist SET stopped_at=clock_timestamp() WHERE account_id=$1",
+      [subject],
+    );
+    return { state: "suppressed" };
   }
   await c.query("SELECT FROM commerce_club_windows WHERE id=$1 FOR SHARE", [
     job.window,
@@ -115,11 +137,12 @@ async function decide(
   if (!telegram) return { state: "waiting", minutes: 10 };
   const { timeZone } = await readPlan(c);
   const { delivery } = renderMessage(due.message, due.window, timeZone, job.id);
+  job.handed = true;
   return relayDelivery({ id: job.id, chat: telegram, ...delivery }, secret);
 }
 
 /** Sends one message of a window. False when nothing is due. */
-export async function dispatchNotice() {
+export async function dispatchNotice(stoppedBot: StoppedBot) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   // A message about sales that cannot open would mislead.
   if (!secret || !salesAuthorized()) return false;
@@ -130,10 +153,17 @@ export async function dispatchNotice() {
   const job = await claim();
   if (!job) return false;
   const run = (telegram: string | null) =>
-    transaction((c) => decide(c, job, telegram, secret));
-  const decision = await (job.subject.startsWith("bot:")
-    ? run(job.subject.slice(4))
-    : withSupportContacts(job.subject, ({ telegram }) => run(telegram)));
+    transaction((c) => decide(c, job, telegram, secret, stoppedBot));
+  let decision: Decision;
+  try {
+    decision = await (job.subject.startsWith("bot:")
+      ? run(job.subject.slice(4))
+      : withSupportContacts(job.subject, ({ telegram }) => run(telegram)));
+    if ("unsent" in decision) decision = { state: "waiting", minutes: 1 };
+  } catch (error) {
+    if (job.handed) throw error;
+    decision = { state: "waiting", minutes: 1 };
+  }
   // Telegram answers outside the locks, so a person or the author never waits for it.
   if (!("outcome" in decision)) {
     await db.query(
@@ -155,6 +185,18 @@ export async function dispatchNotice() {
     [job.id, outcome, attempts],
   );
   return true;
+}
+
+/** The list is for those outside the club. A purchase ends a place by itself. Linking a chat to
+ *  the cabinet of a member, or a place given by the author, leaves one behind. */
+export async function releaseMembers() {
+  const { rows } = await db.query<{ subject: string }>(
+    "SELECT account_id AS subject FROM commerce_club_waitlist WHERE account_id NOT LIKE 'bot:%'",
+  );
+  if (!rows.length) return;
+  const members = await activeClubAccounts(db.query.bind(db));
+  for (const { subject } of rows)
+    if (members.has(subject)) await endPlace(db, subject, "member");
 }
 
 export async function recordOpened(c: Connection, notice: string) {

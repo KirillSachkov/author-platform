@@ -224,7 +224,6 @@ export const botCommands = [
     description: "Тир-лист ИИ-моделей и подписок",
     source: "models",
   },
-  { command: "waitlist", description: "Лист ожидания клуба" },
   { command: "stop", description: "Отписаться от рассылки" },
 ] as const;
 export const funnelEvent = z.discriminatedUnion("action", [

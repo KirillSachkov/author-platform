@@ -292,6 +292,17 @@ export function dispatchWorkshopNotice() {
   return dispatchNotice();
 }
 
+import { stoppedSince } from "./adapters/reach.js";
+/** Whether a chat of this bot sent /stop after the moment and has not returned. */
+export function stoppedBot(
+  query: TransactionQuery,
+  telegram: string,
+  since: Date,
+) {
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  return stoppedSince(query, bot, telegram, since);
+}
+
 import { planMerge as combinePreferencesPlan } from "./adapters/merge.js";
 export function combinePreferences(
   ...args: Parameters<typeof combinePreferencesPlan>

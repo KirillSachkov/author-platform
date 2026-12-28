@@ -325,10 +325,14 @@ export async function clubAdminPage(cookie: string) {
     ),
   );
   const state = await windows;
-  const planned = typeof state === "number" ? null : plannedWindows(state);
-  const form = settings?.ok
-    ? (planned ??
-      enrollmentForm(enrollmentSettings.parse(await settings.json())))
+  const plan = settings?.ok
+    ? enrollmentSettings.parse(await settings.json())
+    : null;
+  // The one schedule of this form is not a window yet.
+  const planned =
+    typeof state === "number" || plan?.window ? null : plannedWindows(state);
+  const form = plan
+    ? (planned ?? enrollmentForm(plan))
     : '<p class="ferr" role="alert">Настройки набора недоступны. Обнови страницу.</p>';
   if (!reply?.ok) throw new Error("Club unavailable");
   const guides = adminRow({

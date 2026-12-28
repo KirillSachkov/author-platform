@@ -1,6 +1,7 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { renewalBlock } from "./renewal-state.js";
+import { endPlace } from "./enrollment.js";
 import { lockRefusals } from "./card-refusals.js";
 
 export async function planMerge(
@@ -87,10 +88,7 @@ export async function planMerge(
     async apply(member: boolean) {
       // With the place go the messages it has received, so none is sent again.
       await query("SELECT commerce_move_waitlist($1,$2)", ids);
-      if (member)
-        await query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [
-          destination,
-        ]);
+      if (member) await endPlace({ query }, destination, "member");
       await query(
         "UPDATE commerce_orders SET account_id=$2 WHERE account_id=$1",
         ids,

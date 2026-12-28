@@ -76,7 +76,7 @@ const outcomes = [
   ["waiting", "ждут"],
   ["rejected", "не доставлено"],
   ["unknown", "ответ не получен"],
-  ["suppressed", "уже в клубе"],
+  ["suppressed", "снято"],
 ] as const;
 
 function messages({ messages: plan }: ClubWindow) {

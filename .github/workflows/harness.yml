@@ -390,7 +390,7 @@ jobs:
           export TEST_LIGHT_STAND=1
           ./stand heavy -- sh -ec '
             ./stand up --light
-            "$RUNNER_TEMP/enrollment/bin/python" tests/club-windows-stand.py
+            "$RUNNER_TEMP/enrollment/bin/python" tests/sales-window-stand.py
             python3 tests/club-tariffs-stand.py
             python3 tests/club-enrollment-stand.py --browser
             python3 tests/combine-accounts-stand.py

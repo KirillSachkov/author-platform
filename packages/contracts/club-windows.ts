@@ -24,11 +24,19 @@ const moment = z
   .regex(
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/,
   )
-  .refine((value) =>
-    Number.isFinite(
-      Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : value + "Z"),
-    ),
-  );
+  .refine((value) => {
+    // Date.parse moves the thirtieth of February into March.
+    const [day = "", clock = ""] = value.split("T");
+    const midnight = Date.parse(day + "T00:00Z");
+    return (
+      Number.isFinite(midnight) &&
+      new Date(midnight).toISOString().startsWith(day) &&
+      clock < "24" &&
+      Number.isFinite(
+        Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : value + "Z"),
+      )
+    );
+  });
 const title = z
   .string()
   .trim()
@@ -78,9 +86,13 @@ const windowMessages = z
 const id = z.uuid().toLowerCase();
 const action = <T extends string>(name: T) =>
   z.strictObject({ action: z.literal(name) });
-/** Every change names the revision it was decided on. */
+/** Every change names the revision it was decided on. A preview answers with the state after
+ *  the change and saves nothing. */
 const change = <T extends string>(name: T) =>
-  action(name).extend({ revision: saveRevision });
+  action(name).extend({
+    revision: saveRevision,
+    preview: z.literal(true).optional(),
+  });
 /** The plan of messages has its own revision: 0 before the first save. */
 const plan = <T extends string>(name: T) =>
   action(name).extend({ window: id, expectedRevision: revision });
@@ -144,7 +156,7 @@ const outcomes = z.strictObject({
   rejected: count,
   /** The answer was lost. Never sent again. */
   unknown: count,
-  /** The person bought or joined the club before the message. */
+  /** The person bought, joined the club or withdrew before the message. */
   suppressed: count,
   /** No Telegram linked to the cabinet yet, or another attempt is due. */
   waiting: count,
@@ -226,6 +238,8 @@ export const messageReview = z.strictObject({
       at: clock.nullable(),
       /** Whether it goes at its time, at once after the confirmation, or never. */
       sending: z.enum(["scheduled", "at_once", "never"]),
+      /** Who would get it now. Those who have it already do not get a new text. */
+      recipients: count,
       text: z.string(),
       button: z.strictObject({ label: z.string(), url: z.string() }).nullable(),
     }),

@@ -20,22 +20,26 @@ export type EnrollmentPlan = ClubEnrollmentPlan & {
   windows?: SalesWindow[];
 };
 
+/** The schedule of the first release as the window it is. */
+export function scheduleWindow(
+  { window: single, mode }: ClubEnrollmentPlan,
+  id: string,
+): SalesWindow | undefined {
+  if (!single) return undefined;
+  return {
+    id,
+    title: "Расписание",
+    mode: single.mode,
+    starts: Date.parse(single.startsAt),
+    ends: Date.parse(single.endsAt),
+    early: null,
+    after: mode,
+  };
+}
 export function windowsOf(plan: EnrollmentPlan): SalesWindow[] {
-  const { window: single, windows = [] } = plan;
-  return single
-    ? [
-        ...windows,
-        {
-          id: "",
-          title: "Расписание",
-          mode: single.mode,
-          starts: Date.parse(single.startsAt),
-          ends: Date.parse(single.endsAt),
-          early: null,
-          after: plan.mode,
-        },
-      ]
-    : windows;
+  const { windows = [] } = plan;
+  const single = scheduleWindow(plan, "");
+  return single ? [...windows, single] : windows;
 }
 
 /** The mode between windows. The last window that ended decides, until the author does. */
@@ -101,6 +105,8 @@ export function messageTime(
   const from = { early, start: starts, end: ends }[when.from];
   if (from === null) return null;
   const at = from + when.minutes * 60_000;
+  // A shortened window leaves no time for a word about its end: it would come before the start.
+  if (when.from === "end" && at < starts) return null;
   const until =
     at >= starts ? ends : early !== null && at < early ? early : starts;
   return at < ends ? { at, until } : null;
@@ -226,6 +232,16 @@ export interface Actor {
   accountId: string;
   /** May start, or move, a delivery that the author has confirmed. */
   send: boolean;
+}
+
+/** Who gets a message: those who were in the list, with a consent, by this moment. Early access
+ *  is for those who were there when it began. */
+export function sinceOf(
+  { when }: Pick<WindowMessage, "when">,
+  { early }: Pick<SalesWindow, "early">,
+  at: number,
+) {
+  return when.from === "early" ? Math.min(at, early!) : at;
 }
 
 export interface WaitlistPlace {

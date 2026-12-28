@@ -29,7 +29,8 @@ price = 32000
 tariff = str(uuid4())
 checks = []
 # Chats of the bot. The author has their own.
-first, second, silent, gone, owner_chat = range(user, user + 5)
+first, second, silent, gone, owner_chat, quiet, bought = range(user, user + 7)
+trial_id = str(uuid4())
 
 
 def in_api(script, *args, data=None, env=()):
@@ -43,15 +44,18 @@ def drain(outcome="delivered", *, unauthorized=False):
     script = """
 import assert from "node:assert/strict";
 import {dispatchWindowNotice} from "./dist/apps/server/modules/commerce/index.js";
+import {stoppedBot} from "./dist/apps/server/modules/funnels/index.js";
 assert.ok(!process.env.TELEGRAM_BOT_ID && !process.env.TELEGRAM_CONFIG_FILE);
 const sent = [];
 globalThis.fetch = async (url, options) => {
   assert.equal(String(url), "http://telegram:8081/funnel-delivery");
   sent.push(JSON.parse(options.body).delivery);
+  if (process.argv[2] === "down")
+    throw new TypeError("fetch failed", {cause: Object.assign(new Error(), {code: "ECONNREFUSED"})});
   if (process.argv[2] === "lost") throw new Error("Connection lost");
   return new Response(JSON.stringify(process.argv[2]), {headers: {"X-Telegram-Dispatch": "started"}});
 };
-for (let i = 0; await dispatchWindowNotice(); i++) assert.ok(i < 40);
+for (let i = 0; await dispatchWindowNotice(stoppedBot); i++) assert.ok(i < 40);
 console.log(JSON.stringify(sent));
 process.exit();
 """
@@ -70,6 +74,7 @@ def elapse(**span):
  UPDATE commerce_club_waitlist SET joined_at=joined_at-interval 'SPAN',consented_at=consented_at-interval 'SPAN';
  UPDATE commerce_club_waitlist_past SET joined_at=joined_at-interval 'SPAN',left_at=left_at-interval 'SPAN';
  UPDATE commerce_club_notices SET claimed_at=claimed_at-interval 'SPAN',retry_at=retry_at-interval 'SPAN';
+ UPDATE funnels.contact SET subscribed_at=subscribed_at-interval 'SPAN',unsubscribed_at=unsubscribed_at-interval 'SPAN';
  UPDATE commerce_attempts SET created_at=created_at-interval 'SPAN';
  UPDATE commerce_purchases SET paid_at=paid_at-interval 'SPAN';""".replace(
             "SPAN", f"{int(timedelta(**span).total_seconds())} seconds"
@@ -310,12 +315,12 @@ async def plan(planner, sender, reader):
     await planner.ask("saveMessages", window=key, expectedRevision=0, messages=messages)
     await planner.ask("saveMessages", window=key, expectedRevision=0, messages=messages, error="stale_revision")
     chosen = dict(window=key, expectedRevision=1)
-    trial = dict(chosen, operationId=str(uuid4()))
+    trial = dict(chosen, operationId=trial_id)
     await planner.ask("testMessages", **trial, error="owner_telegram_required")
     link_chat(email, owner_chat)
     tried = await planner.ask("testMessages", **trial)
-    # The light stand has no Telegram service: the outcome is unknown, and a repeat sends nothing.
-    assert {m["outcome"] for m in tried["messages"]} == {"unknown"} and len(tried["messages"]) == 4
+    # The light stand has no bot, so nothing has gone. A repeat of the operation sends nothing.
+    assert {m["outcome"] for m in tried["messages"]} == {"rejected"} and len(tried["messages"]) == 4
     assert await planner.ask("testMessages", **trial) == tried
     await planner.ask("reviewMessages", **chosen, error="permission_required")
     review = await sender.ask("reviewMessages", **chosen)
@@ -323,6 +328,7 @@ async def plan(planner, sender, reader):
         waiting=4, receive=2, withoutConsent=1, stopped=1, withoutTelegram=0, members=0
     )
     assert [m["sending"] for m in review["messages"]] == ["scheduled", "scheduled", "never", "scheduled"]
+    assert [m["recipients"] for m in review["messages"]] == [2, 2, 0, 2]
     assert review["warnings"] == [] and "Зима" not in review["messages"][0]["text"]
     confirm = dict(chosen, token=review["token"], confirmed=True)
     await planner.ask("confirmMessages", **confirm, error="permission_required")
@@ -349,7 +355,7 @@ async def plan(planner, sender, reader):
 
 
 async def early_access(reader, buyer):
-    newcomer = account()[1]
+    address, newcomer = account()
     elapse(days=2, minutes=1)
     assert drain() == [], "The first time of the message has passed, the new one has not come"
     assert not offered(buyer) and not offered(newcomer)
@@ -363,6 +369,8 @@ async def early_access(reader, buyer):
     assert not offered(newcomer), "A place taken after the start gives no early access"
 
     assert drain(unauthorized=True) == []
+    assert chats(drain("down")) == [first, second] and drain() == []
+    elapse(minutes=2)
     refused = drain("rejected")
     assert chats(refused) == [first, second] and drain() == []
     waiting = (await reader.window("Зима"))["messages"]["items"][0]["outcomes"]
@@ -382,9 +390,9 @@ async def early_access(reader, buyer):
     wait(lambda: order_row(buyer, key)["issued"])
     assert (await reader.state())["list"]["waiting"] == 4
     checks.append(
-        "Перенос окна перенёс сообщения. Ранний доступ у записавшихся раньше. Отказ Telegram повторён без дублей."
+        "Перенос окна перенёс сообщения. Ранний доступ у записавшихся раньше. Перезапуск бота и отказ Telegram повторены без дублей."
     )
-    return newcomer
+    return address, newcomer
 
 
 async def opening(planner, reader, buyer, newcomer):
@@ -464,6 +472,68 @@ async def second_window(planner, sender, reader):
     checks.append("Окно сразу, отмена будущего, продажи без окон и листа.")
 
 
+async def edges(planner, sender, reader, member):
+    """The old schedule, a preview, people whose chat became known late."""
+    now = datetime.now(timezone.utc)
+    before = await reader.state()
+    dates = dict(startsAt=local(now + timedelta(days=5)), endsAt=local(now + timedelta(days=6)))
+    seen = await planner.change("schedule", title="Проба", preview=True, **dates)
+    assert any(w["title"] == "Проба" for w in seen["windows"])
+    after = await reader.state()
+    assert after["revision"] == before["revision"] and after["windows"] == before["windows"]
+
+    span = dict(
+        mode="open",
+        startsAt=(now + timedelta(hours=3)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        endsAt=(now + timedelta(hours=5)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+    )
+    settings = dict(mode="waitlist", window=span, revision=before["revision"])
+    expect(200, "commerce/club-enrollment", settings, author)
+    key = (await reader.window("Расписание"))["id"]
+    await planner.ask("saveMessages", window=key, expectedRevision=0, messages=[message("open", "start", 0, "Снова.")])
+    state = await reader.state()
+    settings["revision"] = state["revision"]
+    refused = expect(409, "commerce/club-enrollment", settings, author)[1]
+    assert refused["error"] == "windows_planned", refused
+
+    # Agreed on the site, then stopped the bot before the chat was linked to the cabinet.
+    quiet_address, quiet_buyer = account()
+    place = dict(action="join", revision=state["revision"], notices=1)
+    expect(200, waitlist, place, quiet_buyer)
+    assert "Рассылка отключена" in chat(quiet, "/stop")["text"]
+    link_chat(quiet_address, quiet)
+    # Joined in the bot, then linked the cabinet that had bought already.
+    chat(bought, button=chat(bought, "/waitlist")["waitlist"])
+    link_chat(member, bought)
+    in_api("""import {releaseWaitingMembers} from "./dist/apps/server/modules/commerce/index.js";
+await releaseWaitingMembers();
+console.log("null");
+process.exit();
+""")
+    assert (await reader.state())["list"] == dict(waiting=4, agreed=2, withoutConsent=1, stopped=1)
+
+    chosen = dict(window=key, expectedRevision=1)
+    await planner.ask("testMessages", **chosen, operationId=trial_id, error="operation_conflict")
+    review = await sender.ask("reviewMessages", **chosen)
+    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 2
+    await sender.ask("confirmMessages", **chosen, token=review["token"], confirmed=True)
+    await planner.change("setTimeZone", timeZone="Europe/Moscow", error="permission_required")
+    elapse(hours=3, minutes=1)
+    assert chats(drain()) == [first]
+    assert (await reader.state())["list"]["stopped"] == 2, "The chat had refused messages"
+
+    # Early access may begin in the minute in which the previous window ended.
+    await planner.change("close")
+    now = datetime.now(timezone.utc)
+    dates = dict(startsAt=local(now + timedelta(hours=2)), endsAt=local(now + timedelta(hours=4)))
+    await planner.change("schedule", title="Следом", earlyAt=local(now), **dates)
+    assert (await reader.window("Следом"))["status"] == "early"
+    await planner.change("disableWindows", mode="open")
+    checks.append(
+        "Предпросмотр ничего не меняет. Прежнее расписание стало окном. Отказ от сообщений до привязки учтён, участник покинул лист."
+    )
+
+
 def without_permission():
     """The same installation without the permission of the owner for payments."""
     script = """import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
@@ -505,9 +575,10 @@ async def run(srv):
         buyer = await join(reader)
         await funnels(editor)
         await plan(planner, sender, reader)
-        newcomer = await early_access(reader, buyer)
+        member, newcomer = await early_access(reader, buyer)
         await opening(planner, reader, buyer, newcomer)
         await second_window(planner, sender, reader)
+        await edges(planner, sender, reader, member)
     without_permission()
     cabinet(buyer)
 

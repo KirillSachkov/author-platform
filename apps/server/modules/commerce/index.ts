@@ -22,6 +22,7 @@ import {
 } from "../../../../packages/contracts/club-enrollment.js";
 import {
   enrollmentFor,
+  hasWindowsAhead,
   enrollmentSettings,
   salesAuthorized,
   updateWaitlist,
@@ -274,7 +275,10 @@ export async function handleCommerce(
     const saved = await db.transaction((c) =>
       enrollmentSettings(c, { author: actor.accountId, plan: parsed.data }),
     );
-    return saved ? Response.json(saved) : fail(409);
+    if (saved) return Response.json(saved);
+    return (await hasWindowsAhead(db.db))
+      ? Response.json({ error: "windows_planned" }, { status: 409 })
+      : fail(409);
   }
   if (route === "club-windows") {
     const actor = await authorizeAuthor(req.headers);
@@ -889,10 +893,16 @@ export function clubEnrollment() {
   return enrollmentSettings(db.db);
 }
 
-import { dispatchNotice } from "./adapters/window-notices.js";
+import * as notices from "./adapters/window-notices.js";
 /** Sends one confirmed message about a sales window. */
-export function dispatchWindowNotice() {
-  return dispatchNotice();
+export function dispatchWindowNotice(
+  ...args: Parameters<typeof notices.dispatchNotice>
+) {
+  return notices.dispatchNotice(...args);
+}
+/** Members leave the waitlist, however they got their place. */
+export function releaseWaitingMembers() {
+  return notices.releaseMembers();
 }
 import * as chat from "./adapters/waitlist-bot.js";
 export type { WaitlistPlace } from "./enrollment.js";

@@ -35,7 +35,7 @@ CREATE TABLE commerce_club_waitlist_past (
  via text,
  joined_at timestamptz NOT NULL,
  left_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- reason text NOT NULL CHECK (reason IN ('left','bought'))
+ reason text NOT NULL CHECK (reason IN ('left','bought','member'))
 );
 CREATE INDEX commerce_club_waitlist_past_subject ON commerce_club_waitlist_past(subject);
 
@@ -85,10 +85,10 @@ BEGIN
   consent_edition=CASE WHEN q.consented_at IS NULL THEN excluded.consent_edition ELSE q.consent_edition END,
   stopped_at=coalesce(q.stopped_at,excluded.stopped_at);
  UPDATE commerce_club_waitlist_past SET subject=new_subject WHERE subject=old_subject;
- -- What either record has already received is never sent again.
- UPDATE commerce_club_notices n SET state=o.state,attempts=o.attempts,retry_at=o.retry_at,
-   settled_at=o.settled_at,opened_at=coalesce(n.opened_at,o.opened_at)
-  FROM commerce_club_notices o WHERE n.subject=new_subject AND o.subject=old_subject
+ -- What either record has already received is never sent again. The record that got further
+ -- stays with its address: the link in the message and a delivery on its way carry it.
+ DELETE FROM commerce_club_notices n USING commerce_club_notices o
+  WHERE n.subject=new_subject AND o.subject=old_subject
    AND (n.window_id,n.message)=(o.window_id,o.message)
    AND n.state IN ('waiting','rejected') AND o.state NOT IN ('waiting','rejected');
  DELETE FROM commerce_club_notices o WHERE subject=old_subject AND EXISTS (

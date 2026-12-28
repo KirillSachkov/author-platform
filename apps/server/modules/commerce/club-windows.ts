@@ -1,5 +1,12 @@
-import type { ClubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
-import { changeWindows, windowsState } from "./adapters/club-windows.js";
+import type {
+  ClubWindowsCommand,
+  ClubWindowsState,
+} from "../../../../packages/contracts/club-windows.js";
+import {
+  adoptScheduleFor,
+  changeWindows,
+  windowsState,
+} from "./adapters/club-windows.js";
 import { db, transaction } from "./adapters/database.js";
 import { changeMessages, trialMessages } from "./adapters/window-messages.js";
 import { windowStatistics } from "./adapters/window-statistics.js";
@@ -17,6 +24,13 @@ export function waitlistUrl(source: string) {
   return url.href;
 }
 
+/** Leaves the transaction with an answer and without its changes. */
+class Preview extends Error {
+  constructor(readonly state: ClubWindowsState) {
+    super("Preview");
+  }
+}
+
 async function run(command: ClubWindowsCommand, actor: Actor) {
   switch (command.action) {
     case "state":
@@ -28,6 +42,11 @@ async function run(command: ClubWindowsCommand, actor: Actor) {
     case "testMessages":
       return trialMessages(command, actor);
     case "saveMessages":
+      return transaction(async (c) => {
+        await adoptScheduleFor(c, command.window, actor.accountId);
+        await changeMessages(c, command, actor);
+        return windowsState(c);
+      });
     case "reviewMessages":
     case "confirmMessages":
     case "cancelMessages":
@@ -36,7 +55,11 @@ async function run(command: ClubWindowsCommand, actor: Actor) {
           (await changeMessages(c, command, actor)) ?? (await windowsState(c)),
       );
     default:
-      return transaction((c) => changeWindows(c, command, actor));
+      return transaction(async (c) => {
+        const state = await changeWindows(c, command, actor);
+        if (command.preview) throw new Preview(state);
+        return state;
+      });
   }
 }
 
@@ -44,6 +67,7 @@ export async function handleWindows(command: ClubWindowsCommand, actor: Actor) {
   try {
     return Response.json(await run(command, actor));
   } catch (error) {
+    if (error instanceof Preview) return Response.json(error.state);
     if (!(error instanceof Refusal)) throw error;
     return Response.json({ error: error.code }, { status: error.status });
   }

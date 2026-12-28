@@ -113,6 +113,11 @@ await test("a message follows its window and is dropped when its moment has pass
     { at: start + 3 * hour, until: start + 5 * hour },
   );
   assert.equal(messageTime(at("early", 0), window()), null);
+  // Two hours before the end of a window of one hour is before its start.
+  assert.equal(
+    messageTime(at("end", -120), window({ ends: start + hour })),
+    null,
+  );
   assert.equal(messageTime(at("end", 0), window()), null);
 });
 
@@ -151,6 +156,10 @@ await test("a command cannot open payment, skip the revision or send without con
   assert.ok(!ok({ action: "open", revision: 1, after: "closed" }));
   assert.ok(!ok({ action: "open" }));
   assert.ok(!ok({ action: "open", revision: 1, authorized: true }));
+  const until = (endsAt: string) =>
+    ok({ action: "open", revision: 1, endsAt, preview: true });
+  assert.ok(until("2028-02-29T12:00") && until("2030-03-01T00:30+05:00"));
+  assert.ok(!until("2030-02-30T12:00") && !until("2030-02-28T24:00"));
   assert.ok(!ok({ action: "close", revision: 1, mode: "open" }));
   assert.ok(!ok({ action: "setTimeZone", revision: 1, timeZone: "Moscow" }));
   const confirm = {

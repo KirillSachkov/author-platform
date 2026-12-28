@@ -14,6 +14,7 @@ import {
   messageBody,
   messageTime,
   Refusal,
+  sinceOf,
   siteLink,
   type Actor,
   type SalesWindow,
@@ -41,11 +42,15 @@ export interface MessagePlan {
   outcomes: Record<string, Partial<Outcomes>>;
 }
 
+/** What the author sees: an attempt that will be repeated still waits. */
+export const shownState =
+  "CASE WHEN state='sending' OR state='rejected' AND retry_at IS NOT NULL THEN 'waiting' ELSE state END";
+
 export async function messagePlans(c: Connection, windows: string[]) {
   const { rows } = await c.query<MessagePlan>(
     `SELECT m.*,(SELECT coalesce(jsonb_object_agg(message,states),'{}') FROM (
         SELECT message,jsonb_object_agg(state,n) AS states FROM (
-          SELECT message,CASE WHEN state='sending' OR state='rejected' AND retry_at IS NOT NULL THEN 'waiting' ELSE state END AS state,
+          SELECT message,${shownState} AS state,
             count(*)::int AS n
           FROM commerce_club_notices WHERE window_id=m.window_id AND subject NOT LIKE 'trial:%' GROUP BY 1,2) s
         GROUP BY message) o) AS outcomes
@@ -217,6 +222,18 @@ export async function changeMessages(
         "UPDATE commerce_club_messages SET review_token=$2,review_digest=$3 WHERE window_id=$1",
         [window.id, token, current],
       );
+      const { counts: audience, receivers } = await audienceNow(c);
+      const received = await receivedBy(c, window.id);
+      const recipients = (message: WindowMessage) => {
+        const time = messageTime(message, window);
+        if (!time || sendingOf(message, window, now) === "never") return 0;
+        const since = sinceOf(message, window, time.at);
+        return receivers.filter(
+          (r) =>
+            (time.at > now || r.since <= since) &&
+            !received.has(message.key + " " + r.subject),
+        ).length;
+      };
       return {
         window: window.id,
         revision: plan.revision,
@@ -228,11 +245,12 @@ export async function changeMessages(
             key: message.key,
             at: time && clockOf(time.at, timeZone),
             sending: sendingOf(message, window, now),
+            recipients: recipients(message),
             text: messageBody(message.text, window, timeZone),
             button: link ?? null,
           };
         }),
-        audience: await audienceNow(c),
+        audience,
         warnings: [
           ...(salesAuthorized() ? [] : ["sales_not_authorized"]),
           ...(sendable ? [] : ["nothing_to_send"]),
@@ -242,14 +260,25 @@ export async function changeMessages(
   }
 }
 
+/** Whose record of a message is closed: received, lost or withdrawn. */
+async function receivedBy(c: Connection, window: string) {
+  const { rows } = await c.query<{ key: string }>(
+    `SELECT message||' '||subject AS key FROM commerce_club_notices
+     WHERE window_id=$1 AND (state NOT IN ('waiting','rejected') OR retry_at IS NULL)`,
+    [window],
+  );
+  return new Set(rows.map((row) => row.key));
+}
 /** Who would get a message sent now. Every delivery checks its person again. */
 async function audienceNow(c: Connection) {
   const { rows } = await c.query<{
     subject: string;
     consented: boolean;
     stopped: boolean;
+    since: Date | null;
   }>(
-    `SELECT account_id AS subject,consented_at IS NOT NULL AS consented,stopped_at IS NOT NULL AS stopped
+    `SELECT account_id AS subject,consented_at IS NOT NULL AS consented,stopped_at IS NOT NULL AS stopped,
+      greatest(joined_at,consented_at) AS since
      FROM commerce_club_waitlist`,
   );
   const query = c.query.bind(c);
@@ -259,6 +288,7 @@ async function audienceNow(c: Connection) {
       await linkedRecipients(query, process.env.TELEGRAM_BOT_ID ?? "controlled")
     ).map((r) => r.account_id),
   );
+  const receivers: { subject: string; since: number }[] = [];
   const audience = {
     waiting: rows.length,
     receive: 0,
@@ -267,14 +297,17 @@ async function audienceNow(c: Connection) {
     withoutTelegram: 0,
     members: 0,
   };
-  for (const { subject, consented, stopped } of rows)
+  for (const { subject, consented, stopped, since } of rows)
     if (members.has(subject)) audience.members++;
     else if (stopped) audience.stopped++;
     else if (!consented) audience.withoutConsent++;
     else if (!subject.startsWith("bot:") && !linked.has(subject))
       audience.withoutTelegram++;
-    else audience.receive++;
-  return audience;
+    else {
+      audience.receive++;
+      receivers.push({ subject, since: +since! });
+    }
+  return { counts: audience, receivers };
 }
 
 /** Sends every message of the plan to the author only. The operation is sent once. */
@@ -290,31 +323,37 @@ export async function trialMessages(
   const subject = "trial:" + operationId;
   const jobs = await transaction(async (c) => {
     const window = salesWindow(await lockWindow(c, command.window));
-    const existing = await c.query(
-      "SELECT FROM commerce_club_notices WHERE subject=$1 LIMIT 1",
+    const {
+      rows: [existing],
+    } = await c.query<{ window_id: string }>(
+      "SELECT window_id FROM commerce_club_notices WHERE subject=$1 LIMIT 1",
       [subject],
     );
-    if (existing.rowCount) return [];
+    if (existing) {
+      if (existing.window_id !== window.id)
+        throw new Refusal(409, "operation_conflict");
+      return [];
+    }
     const plan = await savedPlan(c, window.id, command.expectedRevision);
     const { timeZone } = await readPlan(c);
-    return Promise.all(
-      plan.messages.map(async (message) => {
-        const id = randomUUID();
-        await c.query(
-          "INSERT INTO commerce_club_notices(id,window_id,message,subject) VALUES($1,$2,$3,$4)",
-          [id, window.id, message.key, subject],
-        );
-        const { delivery } = renderMessage(message, window, timeZone, id);
-        return { id, chat, ...delivery };
-      }),
-    );
+    const trial = [];
+    for (const message of plan.messages) {
+      const id = randomUUID();
+      await c.query(
+        "INSERT INTO commerce_club_notices(id,window_id,message,subject) VALUES($1,$2,$3,$4)",
+        [id, window.id, message.key, subject],
+      );
+      const { delivery } = renderMessage(message, window, timeZone, id);
+      trial.push({ id, chat, ...delivery });
+    }
+    return trial;
   });
   await Promise.all(
     jobs.map(async (delivery) => {
-      const outcome = await (await relayDelivery(delivery, secret)).outcome;
+      const { outcome, unsent } = await relayDelivery(delivery, secret);
       await db.query(
         "UPDATE commerce_club_notices SET state=$2,settled_at=clock_timestamp() WHERE id=$1",
-        [delivery.id, outcome],
+        [delivery.id, unsent ? "rejected" : await outcome],
       );
     }),
   );

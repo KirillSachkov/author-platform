@@ -1,5 +1,6 @@
 import type { ClubWindowsCommand } from "../../../../../packages/contracts/club-windows.js";
 import type { WaitlistPerson } from "../../../../../packages/contracts/club-windows.js";
+import { shownState } from "./window-messages.js";
 import { Refusal } from "../enrollment.js";
 import { windowRows } from "./club-windows.js";
 import type { Connection } from "./enrollment.js";
@@ -58,7 +59,7 @@ export async function waitlistPeople(c: Connection): Promise<WaitlistPerson[]> {
     `SELECT p.*,EXISTS(SELECT FROM commerce_purchases b JOIN commerce_orders o ON o.id=b.order_id
         WHERE o.account_id=p.subject AND b.revoked_at IS NULL AND b.paid_at>=p."joinedAt" AND o.parts @> '[{"kind":"club"}]') AS bought,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('window',w.title,'message',n.message,'state',
-          CASE WHEN n.state='sending' OR n.state='rejected' AND n.retry_at IS NOT NULL THEN 'waiting' ELSE n.state END,
+          ${shownState},
           'opened',n.opened_at IS NOT NULL,'at',n.settled_at) ORDER BY n.claimed_at),'[]')
         FROM commerce_club_notices n JOIN commerce_club_windows w ON w.id=n.window_id WHERE n.subject=p.subject) AS messages
      FROM (SELECT account_id AS subject,source,via,joined_at AS "joinedAt",

@@ -13,6 +13,7 @@ import {
   modeBetween,
   nextChange,
   readMoment,
+  scheduleWindow,
   windowNow,
   Refusal,
   type Actor,
@@ -24,6 +25,7 @@ import {
   salesAuthorized,
   salesWindow,
   type Connection,
+  type StoredPlan,
   type WindowRow,
 } from "./enrollment.js";
 import { messagePlans, messagesView } from "./window-messages.js";
@@ -111,18 +113,17 @@ export async function windowsState(c: Connection): Promise<ClubWindowsState> {
       messages: saved ? messagesView(saved, w, plan.timeZone) : null,
     };
   });
-  // The schedule of the first release is shown as the window it is.
-  const single = plan.window;
-  if (single && Date.parse(single.endsAt) > now)
+  const single = scheduleWindow(plan, scheduleId(plan.revision));
+  if (single && single.ends > now)
     views.push({
-      id: scheduleId(plan.revision),
-      title: "Расписание",
+      id: single.id,
+      title: single.title,
       mode: single.mode,
-      status: Date.parse(single.startsAt) <= now ? "open" : "planned",
-      startsAt: clock(Date.parse(single.startsAt)),
-      endsAt: clock(Date.parse(single.endsAt)),
+      status: single.starts <= now ? "open" : "planned",
+      startsAt: clock(single.starts),
+      endsAt: clock(single.ends),
       earlyAt: null,
-      after: plan.mode,
+      after: single.after,
       messages: null,
     });
   return {
@@ -194,6 +195,47 @@ async function endWindow(c: Connection, w: SalesWindow, now: number) {
   else await cancelWindow(c, w.id);
 }
 
+/** Stores the schedule of the first release as a window. The caller holds the plan and clears
+ *  the schedule. After a return from the previous release windows may exist too: they stay. */
+async function adoptSchedule(
+  c: Connection,
+  plan: StoredPlan,
+  now: number,
+  author: string,
+) {
+  const window = scheduleWindow(plan, scheduleId(plan.revision));
+  const live = plan.windows.filter((w) => w.ends > now);
+  if (!window || window.ends <= now || live.some((w) => overlap(w, window)))
+    return live;
+  const {
+    rows: [past],
+  } = await c.query<{ ended: Date | null }>(
+    "SELECT max(ends_at) AS ended FROM commerce_club_windows WHERE cancelled_at IS NULL AND ends_at<=$1",
+    [new Date(now)],
+  );
+  window.starts = Math.max(window.starts, past?.ended?.getTime() ?? 0);
+  await insertWindow(c, window, author);
+  return [...live, window];
+}
+/** Messages need a stored window, so the first draft for the old schedule stores it. */
+export async function adoptScheduleFor(
+  c: PoolClient,
+  id: string,
+  author: string,
+) {
+  const seen = await readPlan(c);
+  if (!seen.window || scheduleId(seen.revision) !== id) return;
+  const plan = await readPlan(c, "UPDATE");
+  if (plan.revision !== seen.revision) return;
+  const now = Date.now();
+  const base = modeBetween(plan, now);
+  await adoptSchedule(c, plan, now, author);
+  await c.query(
+    `UPDATE commerce_club_enrollment SET revision=revision+1,mode=$1,schedule=NULL,changed_at=$2 WHERE singleton`,
+    [base, new Date(now)],
+  );
+}
+
 export async function changeWindows(
   c: PoolClient,
   command: Change,
@@ -209,24 +251,7 @@ export async function changeWindows(
     throw new Refusal(409, "stale_revision");
   const now = Date.now();
   let base = modeBetween(plan, now);
-  const live = plan.windows.filter((w) => w.ends > now);
-  const single = plan.window;
-  if (single && Date.parse(single.endsAt) > now) {
-    const window: SalesWindow = {
-      id: scheduleId(plan.revision),
-      title: "Расписание",
-      mode: single.mode,
-      starts: Date.parse(single.startsAt),
-      ends: Date.parse(single.endsAt),
-      early: null,
-      after: plan.mode,
-    };
-    // After a return from the previous release both may exist. The windows stay.
-    if (!live.some((w) => overlap(w, window))) {
-      await insertWindow(c, window, actor.accountId);
-      live.push(window);
-    }
-  }
+  const live = await adoptSchedule(c, plan, now, actor.accountId);
   const current = { ...plan, window: null, windows: live };
   const active = windowNow(current, now);
   let { timeZone, invitation } = plan;
@@ -236,6 +261,9 @@ export async function changeWindows(
     if (at === null) throw new Refusal(400, "ambiguous_local_time");
     return at;
   };
+  /** "Early access from now" arrives as a minute that has already begun. */
+  const earlyMoment = (value: string | null) =>
+    value === null ? null : Math.max(moment(value), now);
   const found = (id: string) => {
     const window = live.find((w) => w.id === id);
     if (!window) throw new Refusal(404, "window_not_found");
@@ -249,6 +277,11 @@ export async function changeWindows(
     if (live.some((w) => w.id !== next.id && overlap(w, next)))
       throw new Refusal(409, "windows_overlap");
   };
+  const mayMove = async (ids: string[]) => {
+    if (actor.send) return;
+    for (const { approved_at } of (await messagePlans(c, ids)).values())
+      if (approved_at) throw new Refusal(403, "permission_required");
+  };
   /** A confirmed plan follows the window, so moving it moves a delivery. */
   const move = async (before: SalesWindow, next: SalesWindow) => {
     check(next);
@@ -256,11 +289,7 @@ export async function changeWindows(
       before.starts !== next.starts ||
       before.ends !== next.ends ||
       before.early !== next.early;
-    if (moved && !actor.send) {
-      const plans = await messagePlans(c, [before.id]);
-      if (plans.get(before.id)?.approved_at)
-        throw new Refusal(403, "permission_required");
-    }
+    if (moved) await mayMove([before.id]);
     await saveWindow(c, next);
   };
 
@@ -272,6 +301,7 @@ export async function changeWindows(
         const window = found(id);
         if (window.starts <= now) throw new Refusal(409, "window_started");
         if (active) throw new Refusal(409, "window_active");
+        base = command.after ?? window.after;
         await move(window, {
           ...window,
           mode: "open",
@@ -280,7 +310,7 @@ export async function changeWindows(
           ends: ends ?? window.ends,
           early:
             window.early !== null && window.early < now ? window.early : null,
-          after: command.after ?? window.after,
+          after: base,
         });
       } else if (ends !== undefined) {
         if (active?.mode === "open") throw new Refusal(409, "window_active");
@@ -288,6 +318,8 @@ export async function changeWindows(
           await endWindow(c, active, now);
           live.splice(live.indexOf(active), 1);
         }
+        // Written down at once: the previous release would otherwise sell after the end.
+        base = command.after ?? "waitlist";
         const window: SalesWindow = {
           id: randomUUID(),
           title: command.title ?? "Окно продаж",
@@ -295,7 +327,7 @@ export async function changeWindows(
           starts: now,
           ends,
           early: null,
-          after: command.after ?? "waitlist",
+          after: base,
         };
         check(window);
         await insertWindow(c, window, actor.accountId);
@@ -319,7 +351,7 @@ export async function changeWindows(
         mode: "open",
         starts: moment(command.startsAt),
         ends: moment(command.endsAt),
-        early: command.earlyAt === null ? null : moment(command.earlyAt),
+        early: earlyMoment(command.earlyAt),
         after: command.after,
       };
       if (window.starts <= now) throw new Refusal(400, "start_in_past");
@@ -342,9 +374,10 @@ export async function changeWindows(
         early:
           command.earlyAt === undefined
             ? window.early
-            : command.earlyAt === null
-              ? null
-              : moment(command.earlyAt),
+            : command.earlyAt !== null &&
+                moment(command.earlyAt) === window.early
+              ? window.early
+              : earlyMoment(command.earlyAt),
       };
       if (next.starts !== window.starts || next.early !== window.early) {
         if (window.starts <= now) throw new Refusal(409, "window_started");
@@ -366,6 +399,8 @@ export async function changeWindows(
       base = command.mode;
       break;
     case "setTimeZone":
+      // The dates in confirmed texts would change.
+      await mayMove(live.map((w) => w.id));
       ({ timeZone } = command);
       break;
     case "setInvitation":

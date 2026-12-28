@@ -6,6 +6,7 @@ import {
   type WaitlistChange,
 } from "../../../../../packages/contracts/club-enrollment.js";
 import { waitlistNotice } from "../../../../../packages/contracts/club-windows.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { clubTerm } from "../../access/index.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import {
@@ -100,8 +101,11 @@ export function modeFor(plan: StoredPlan, member: boolean, waiting?: Waiting) {
   );
 }
 
-export const hasLiveWindows = (plan: StoredPlan, now = Date.now()) =>
+const hasLiveWindows = (plan: StoredPlan, now = Date.now()) =>
   plan.windows.some((w) => w.ends > now);
+
+export const hasWindowsAhead = async (c: Connection) =>
+  hasLiveWindows(await readPlan(c));
 
 /** The settings of the first release: one mode and one schedule. Several windows do not fit
  *  into them, so a change here is refused while any window is ahead. */
@@ -180,17 +184,16 @@ export async function takePlace(
 
 /** Ends a place and keeps its dates for the statistics of the windows. */
 export async function endPlace(
-  c: Connection,
+  c: { query: TransactionQuery },
   subject: string,
-  reason: "left" | "bought",
+  reason: "left" | "bought" | "member",
 ) {
-  const { rowCount } = await c.query(
+  await c.query(
     `WITH gone AS (DELETE FROM commerce_club_waitlist WHERE account_id=$1 RETURNING *)
      INSERT INTO commerce_club_waitlist_past(subject,source,via,joined_at,reason)
      SELECT account_id,source,via,joined_at,$2 FROM gone`,
     [subject, reason],
   );
-  return !!rowCount;
 }
 
 export async function updateWaitlist(
