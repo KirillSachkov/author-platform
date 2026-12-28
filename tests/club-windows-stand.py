@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from author_parity import request
 from author_tls import connect, installation_server, setup as client_key
 from cabinet_fixture import account, api, expect, output, sql, web
-from club_terms_fixture import configure_club
+from club_terms_fixture import agree, configure_club
 from controlled_evidence import report_passed
 from identity_fixture import update, user
 from support_bank_fixture import attempt, container, notify, order_row, setup, wait
@@ -77,12 +77,8 @@ def elapse(**span):
     )
 
 
-def chat(person, text=None, button=None):
-    """Write to the bot, or press a button of its message. Returns the answer."""
-    data = button and ":".join(
-        ["w", button["step"], str(button.get("edition", "")), button.get("source", "")]
-    )
-    assert update(person, data or text, callback=bool(data))["kind"] == "queued"
+def answer(person):
+    """The next message of the bot to this person."""
     while True:
         job = json.loads(
             output("docker", "exec", container, "node", "dist/apps/telegram/controlled.js", "tick")
@@ -90,6 +86,15 @@ def chat(person, text=None, button=None):
         assert job.get("kind") != "idle", "The bot has not answered"
         if job["chat"] == str(person):
             return job
+
+
+def chat(person, text=None, button=None):
+    """Write to the bot, or press a button of its message. Returns the answer."""
+    data = button and ":".join(
+        ["w", button["step"], str(button.get("edition", "")), button.get("source", "")]
+    )
+    assert update(person, data or text, callback=bool(data))["kind"] == "queued"
+    return answer(person)
 
 
 def link_chat(address, person):
@@ -174,7 +179,7 @@ async def begin(reader, planner):
     state = await planner.change("setInvitation", text="Клуб с практикой. Продажи откроются позже.")
     assert state["timeZone"] == str(zone) and state["revision"] == start["revision"] + 3
     checks.append(
-        "Начальный режим не изменился и сообщений нет. Чтение не даёт менять набор, устаревшая версия отклонена."
+        "Режим сам не меняется. Чтение не даёт менять набор, старая версия отклонена."
     )
 
 
@@ -218,9 +223,52 @@ async def join(reader):
     assert by_chat[str(second)]["source"] == "post"
     assert by_chat[str(silent)]["consent"] == "none" and by_chat[str(gone)]["consent"] == "stopped"
     checks.append(
-        "Вступление по ссылке с меткой, повтор без второй записи, выход и возврат, объединение с кабинетом, отказ от сообщений."
+        "Вступление по метке, повтор, выход, объединение с кабинетом, отказ от сообщений."
     )
     return buyer
+
+
+async def funnels(session):
+    """The list as a segment of a broadcast, a condition and a button of a funnel."""
+
+    async def ask(action, **fields):
+        return await request(session, "funnel", action, **fields)
+
+    key = str(uuid4())
+    draft = dict(
+        title="Письмо листу",
+        body=dict(text="Новости для листа"),
+        target=dict(kind="broadcast", recipients="all", waitlist=True),
+        sendAt=None,
+    )
+    saved = await ask("compose", id=key, expectedRevision=0, draft=draft)
+    review = await ask("review", id=key, expectedRevision=saved["revision"])
+    assert review["approval"]["audience"] == 2, "Only those who agreed"
+
+    steps = [
+        dict(
+            id="ask",
+            text="Проверим лист",
+            delaySeconds=0,
+            branch=dict(kind="waiting", target="club", yes="inside", no="outside"),
+        ),
+        dict(id="inside", text="Ты уже в листе", delaySeconds=0),
+        dict(id="outside", text="Позвать тебя?", delaySeconds=0, waitlist=dict(label="Записаться")),
+    ]
+    content = dict(title="Памятка", content="Свет")
+    chain = dict(title="Лист", material=content, first="ask", steps=steps)
+    saved = await ask("save", slug="waiting", expectedRevision=0, draft=chain)
+    version = await ask("publish", slug="waiting", expectedRevision=saved["revision"])
+    await ask("entry", source="waiting", versionId=version["versionId"])
+    stranger = user + 50
+    for person, expected in ((first, "Ты уже в листе"), (stranger, "Позвать тебя?")):
+        chat(person, "/start f_waiting")
+        assert answer(person)["text"] == "Проверим лист"
+        last = answer(person)
+        assert last["text"] == expected
+    invitation = chat(stranger, button=last["waitlist"])
+    assert invitation["waitlist"]["step"] == "join" and "соглашаешься" in invitation["text"]
+    checks.append("Лист как сегмент рассылки, условие и кнопка цепочки.")
 
 
 def message(key, origin, minutes, text, button=None, enabled=True):
@@ -284,7 +332,7 @@ async def plan(planner, sender, reader):
         await sender.ask("confirmMessages", **confirm)
     assert (await reader.window("Зима"))["messages"]["state"] == "approved" and drain() == []
     checks.append(
-        "Местное время автора сохранено в UTC, пересечение отклонено. Без отдельного права и подтверждения просмотренного плана отправки нет."
+        "Местное время сохранено в UTC, пересечение отклонено. Без права и подтверждения отправки нет."
     )
 
     # Moving a window moves its messages. It moves a confirmed delivery, so it needs that right.
@@ -334,7 +382,7 @@ async def early_access(reader, buyer):
     wait(lambda: order_row(buyer, key)["issued"])
     assert (await reader.state())["list"]["waiting"] == 4
     checks.append(
-        "Перенос окна перенёс подтверждённые сообщения. Ранний доступ только у записавшихся раньше. Отказ Telegram повторён один раз без дублей."
+        "Перенос окна перенёс сообщения. Ранний доступ у записавшихся раньше. Отказ Telegram повторён без дублей."
     )
     return newcomer
 
@@ -353,7 +401,7 @@ async def opening(planner, reader, buyer, newcomer):
     winter = next(w for w in state["windows"] if w["title"] == "Зима")
     assert winter["status"] == "ended" and state["effective"] == "waitlist"
     assert not offered(unpaid)
-    expect(409, "commerce/club-presentation", dict(order=waiting_order), unpaid)
+    expect(409, "commerce/attempts", agree(unpaid, dict(order=waiting_order, connection="test")), unpaid)
     assert notify(payment) == (200, "OK")
     wait(lambda: order_row(newcomer, pending)["issued"])
     elapse(days=1)
@@ -366,7 +414,7 @@ async def opening(planner, reader, buyer, newcomer):
     everyone = {k: (await reader.ask("people", filter=k))["found"] for k in ("bought", "received", "waiting")}
     assert everyone == dict(bought=2, received=2, waiting=3), everyone
     checks.append(
-        "Потерянный ответ не повторяется. Досрочное закрытие отменило сообщения и новые оплаты, начатая оплата завершилась. Итоги окна сошлись."
+        "Потерянный ответ не повторён. Закрытие отменило сообщения и новые оплаты, начатая завершилась. Итоги сошлись."
     )
 
 
@@ -395,7 +443,7 @@ async def second_window(planner, sender, reader):
     assert ended["effective"] == "closed" and ended["next"] is None
     answer = chat(gone + 100, "/waitlist")
     assert "закрыт" in answer["text"] and "waitlist" not in answer
-    checks.append("Второе окно подряд с продлением, отзывом и новым подтверждением плана. После него выбранный режим.")
+    checks.append("Второе окно с продлением и отзывом плана. После него выбранный режим.")
 
     now = datetime.now(timezone.utc)
     await planner.change("open", title="Сразу", endsAt=local(now + timedelta(days=1)))
@@ -413,7 +461,7 @@ async def second_window(planner, sender, reader):
     assert simple["mode"] == simple["effective"] == "open" and simple["next"] is None
     assert not any(w["status"] in ("planned", "early", "open") for w in simple["windows"])
     assert offered(account()[1]) and simple["list"]["waiting"] == 3 and drain() == []
-    checks.append("Окно сразу, отмена будущего окна и продажи без окон и листа. Записи людей сохранились.")
+    checks.append("Окно сразу, отмена будущего, продажи без окон и листа.")
 
 
 def without_permission():
@@ -429,7 +477,7 @@ process.exit();
     assert view["mode"] == "open" and view["effective"] == "closed"
     assert view["payment"]["authorized"] is view["payment"]["open"] is False
     assert "CLUB_SALES_AUTHORIZED" in view["payment"]["explanation"]
-    checks.append("Без разрешения владельца агент видит причину, оплата закрыта и сообщения не уходят.")
+    checks.append("Без разрешения владельца видна причина, оплаты и сообщений нет.")
 
 
 def cabinet(student):
@@ -437,7 +485,7 @@ def cabinet(student):
     assert "Зима" in html and "Весна" in html and "Лишнее" in html
     assert api("commerce/club-windows", dict(action="state"), student)[0] == 403
     assert api("commerce/club-windows", dict(action="state"))[0] == 401
-    checks.append("Кабинет показывает те же окна и список. Ученику и гостю они закрыты.")
+    checks.append("Кабинет показывает то же. Ученику и гостю закрыто.")
 
 
 async def run(srv):
@@ -445,14 +493,17 @@ async def run(srv):
     register(srv, state, "reader", ["read", "analytics"])
     register(srv, state, "planner", ["read", "draft", "sales", "trial"])
     register(srv, state, "sender", ["read", "sales", "send"])
+    register(srv, state, "editor", ["read", "draft", "publish", "send"])
     async with (
         connect(srv, "reader") as one,
         connect(srv, "planner") as two,
         connect(srv, "sender") as three,
+        connect(srv, "editor") as editor,
     ):
         reader, planner, sender = Agent(one), Agent(two), Agent(three)
         await begin(reader, planner)
         buyer = await join(reader)
+        await funnels(editor)
         await plan(planner, sender, reader)
         newcomer = await early_access(reader, buyer)
         await opening(planner, reader, buyer, newcomer)

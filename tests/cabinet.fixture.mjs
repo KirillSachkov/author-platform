@@ -45,6 +45,10 @@ export async function open(t, options = {}) {
   });
   const web = await startWebFixture(async (req, res) => {
     const path = new URL(req.url, "http://api").pathname;
+    if (path === "/api/v1/commerce/club-windows") {
+      const { windowsReply } = built("./tests/crm.fixture.js");
+      return json(res, 200, windowsReply((await readJson(req)).action));
+    }
     if (path === "/api/v1/crm") {
       const { crmReply } = built("./tests/crm.fixture.js");
       return json(res, 200, crmReply(await readJson(req), new Date("2026-01-15T12:00:00Z")));

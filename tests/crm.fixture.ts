@@ -360,3 +360,70 @@ export function crmReply(
     }
   );
 }
+
+const clock = (utc: string, local: string) => ({ utc, local });
+const nobody = {
+  delivered: 0,
+  rejected: 0,
+  unknown: 0,
+  suppressed: 0,
+  waiting: 0,
+};
+const spring = {
+  id: uuid(271),
+  title: "Весна <1>",
+  mode: "open",
+  status: "open",
+  startsAt: clock("2030-01-02T07:00:00.000Z", "2030-01-02 10:00"),
+  endsAt: clock("2030-01-05T07:00:00.000Z", "2030-01-05 10:00"),
+  earlyAt: null,
+  after: "waitlist",
+  messages: {
+    revision: 1,
+    state: "approved",
+    items: [
+      {
+        key: "opening",
+        enabled: true,
+        when: { from: "start", minutes: 0 },
+        text: "Открыли <b>",
+        button: { label: "В клуб" },
+        at: clock("2030-01-02T07:00:00.000Z", "2030-01-02 10:00"),
+        outcomes: { ...nobody, delivered: 2 },
+      },
+    ],
+  },
+};
+/** The sales windows as the API reports them to the page of the waitlist. */
+export const windowsReply = (action: string): object =>
+  action === "statistics"
+    ? {
+        windows: [
+          {
+            window: spring.id,
+            title: spring.title,
+            status: "open",
+            waited: 5,
+            received: 2,
+            opened: 1,
+            bought: 1,
+            boughtAll: 3,
+          },
+        ],
+      }
+    : {
+        revision: 7,
+        timeZone: "Europe/Moscow",
+        now: clock("2030-01-03T07:00:00.000Z", "2030-01-03 10:00"),
+        mode: "waitlist",
+        effective: "closed",
+        next: { at: spring.endsAt, mode: "waitlist" },
+        payment: {
+          authorized: false,
+          open: false,
+          explanation: "Нет разрешения владельца.",
+        },
+        invitation: null,
+        list: { waiting: 5, agreed: 2, withoutConsent: 2, stopped: 1 },
+        windows: [spring],
+      };

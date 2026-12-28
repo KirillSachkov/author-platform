@@ -39,6 +39,7 @@ const screens = {
   "автор – воронка": { author: true, path: "/author/bot/funnels?source=tier" },
   "автор – подписчики": { author: true, path: "/author/bot/people" },
   "автор – карточка": { author: true, path: "/author/people?person=" + id(103) },
+  "автор – набор": { author: true, path: "/author/waitlist" },
   "автор – клуб": { author: true, path: "/author/members" },
   "автор – программа": { author: true, path: "/author/courses/" + course },
   "автор – навигация": { author: true, path: "/author/guides/" + guide },
