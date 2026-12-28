@@ -102,6 +102,24 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(choose(ROOT, "--event", "pull_request"), ("full", FULL, "true"))
 
 
+class WorkflowTest(unittest.TestCase):
+    """What the other checks take for granted about harness.yml."""
+
+    def test_the_table_knows_every_job(self):
+        jobs = set(re.findall(r"^  ([\w-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE))
+        self.assertEqual(jobs - {"scope", "result", "publish"}, FULL)
+
+    def test_every_checkout_takes_the_head_of_the_pull_request(self):
+        # Without `ref` GitHub gives the merge it prepared, and the green run would prove a tree that main never gets.
+        # Another revision may only stand beside the checked one, in a folder of its own.
+        steps = re.findall(r"^      - uses: actions/checkout@.*\n((?:        .*\n)*)", WORKFLOW, re.MULTILINE)
+        self.assertEqual(len(steps), WORKFLOW.count("actions/checkout@"))
+        for step in steps:
+            with self.subTest(step):
+                self.assertTrue("ref: ${{ github.event.pull_request.head.sha || github.sha }}\n" in step
+                                or ("ref: " in step and "path: " in step))
+
+
 class ResultTest(unittest.TestCase):
     """The last job is the only one a merge and a release wait for."""
 

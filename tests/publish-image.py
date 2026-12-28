@@ -12,6 +12,9 @@ from urllib.request import urlopen
 
 from deploy_fixture import REGISTRY
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import docker_retry  # noqa: E402
+
 parser = argparse.ArgumentParser()
 parser.add_argument("bundle", type=Path)
 parser.add_argument("report", type=Path)
@@ -21,7 +24,7 @@ report = json.loads(args.report.read_text())
 publish = [sys.executable, "tools/publish_image.py", args.bundle]
 with tempfile.TemporaryDirectory() as directory:
     output = Path(directory)
-    subprocess.run(["docker", "run", "-d", "--name", name, "-p", "127.0.0.1::5000", REGISTRY], check=True, stdout=subprocess.DEVNULL)
+    docker_retry.run(["docker", "run", "-d", "--name", name, "-p", "127.0.0.1::5000", REGISTRY], check=True, stdout=subprocess.DEVNULL)
     try:
         address = subprocess.check_output(["docker", "port", name, "5000"], text=True).splitlines()[0]
         deadline = time.monotonic() + 30

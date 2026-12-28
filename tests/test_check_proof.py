@@ -130,9 +130,9 @@ class ProofTest(unittest.TestCase):
         self.run_of(direct, "push", FULL)
         self.full(self.merge("apps/web/page.ts", base="feature"), "PR")
         merged = self.git("rev-parse", "HEAD")
+        pull, = self.state["pulls"][merged]
         for change in (dict(merged_at=None), dict(merge_commit_sha="0" * 40)):
             with self.subTest(change):
-                pull, = self.state["pulls"][merged]
                 self.state["pulls"][merged] = [dict(pull, base=dict(ref="main"), **change)]
                 self.full(merged, "PR")
 
@@ -154,7 +154,7 @@ class ProofTest(unittest.TestCase):
 
     def test_one_red_part_of_a_job_is_not_a_proof(self):
         merged = self.merge("apps/web/page.ts")
-        self.state["jobs"][str(len(self.state["runs"]))][3]["conclusion"] = "failure"
+        next(job for job in self.state["jobs"][str(len(self.state["runs"]))] if job["name"] == "commerce (club)")["conclusion"] = "failure"
         self.full(merged, "не доказ")
 
     def test_an_unproved_commit_below_is_checked_with_the_next_one(self):
@@ -188,6 +188,7 @@ class ProofTest(unittest.TestCase):
         self.run_of(merged, "push", IMAGE)
         self.assertEqual(self.choose("schedule", merged)[0], "full")
         self.run_of(merged, "schedule", FULL, conclusion="cancelled", deploy="cancelled")
+        self.run_of(merged, "schedule", FULL, conclusion="cancelled")
         self.run_of(merged, "schedule", FULL, conclusion="failure", commerce="failure")
         self.run_of(merged, "schedule", set())
         self.assertEqual(self.choose("schedule", merged)[0], "full")

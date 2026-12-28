@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import docker_retry  # noqa: E402
 from tools.release import correct_revision_label  # noqa: E402
 from tools.release_bundle import inspect_bundle  # noqa: E402
 
@@ -31,9 +32,9 @@ def publish(bundle, report, image, output):
     if not correct_revision_label("api", config, revision):
         raise SystemExit("Образ собран из другой ревизии")
     subprocess.run(["docker", "image", "tag", source, target], check=True)
-    subprocess.run(["docker", "image", "push", "--quiet", target], check=True, stdout=sys.stderr)
+    docker_retry.run(["docker", "image", "push", "--quiet", target], check=True, stdout=sys.stderr)
     # The registry must return the same bytes: production installs by this digest.
-    manifest = subprocess.check_output(["docker", "buildx", "imagetools", "inspect", "--raw", target])
+    manifest = docker_retry.run(["docker", "buildx", "imagetools", "inspect", "--raw", target], check=True, stdout=subprocess.PIPE).stdout
     if "sha256:" + hashlib.sha256(manifest).hexdigest() != digest:
         raise SystemExit("Реестр сохранил образ под другим digest")
     output.mkdir(parents=True, exist_ok=True)

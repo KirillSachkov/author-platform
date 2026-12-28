@@ -61,6 +61,7 @@ class StandRecovery(unittest.TestCase):
             "PATH": str(self.home) + os.pathsep + os.environ["PATH"],
             "XDG_STATE_HOME": str(self.home / "old-xdg"),
         }))
+        self.enterContext(patch.object(sys, "path", [str(STAND.parent), *sys.path]))
         with patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=str(self.home))):
             self.run_stand = runpy.run_path(str(self.root / "stand"))["run"]
 
@@ -77,7 +78,6 @@ class StandRecovery(unittest.TestCase):
         self.git("add", "compose.yaml")
         self.git("-c", "user.name=Fixture", "-c", "user.email=test@example.test", "commit", "-qm", "compose")
         self.revision = self.git("rev-parse", "HEAD")
-        self.enterContext(patch.object(sys, "path", [str(STAND.parent), *sys.path]))
         self.lease.unlink()
         bundle = self.home / "point"
         bundle.mkdir()
