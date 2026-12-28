@@ -451,14 +451,14 @@ select.inp {
   line-height: 1.6;
   scroll-margin-top: calc(100px + env(safe-area-inset-top, 0px));
 }
-.club-document .link, .club-conditions .link {
+.club-document .link, .club-conditions .link, .club-request .link {
   display: inline;
   min-height: 0;
   text-decoration: underline;
   white-space: normal;
 }
 
-.club-conditions p.fine { font-size: 13px; }
+.club-conditions p.fine { font-size: 13px; text-align: left; }
 .pcons input.err {
   outline: 2px solid var(--err);
   outline-offset: 1px;

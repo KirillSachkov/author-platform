@@ -162,7 +162,7 @@ def check_documents():
     attempt(buyer, payload, 409)
     changed = order_page(key, buyer)
     assert 'data-order="' not in changed and 'data-payment-order="' in changed
-    assert "Условия заказа · Редакция 2" in changed and "/club-terms/3#offer" not in changed
+    assert "/club-terms/2#offer" in changed and "/club-terms/3#offer" not in changed
     assert "Ждём ответ банка" in changed
     call("club-presentation", buyer, dict(order=key), 409)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
