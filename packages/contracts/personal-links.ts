@@ -46,13 +46,14 @@ export const linkProduct = z.discriminatedUnion("kind", [
   clubProduct,
   coursesProduct,
 ]);
+const shownTerms = z.strictObject({ url, label, summary, ...amounts });
 /** What a created link sells. The full text of the terms is on the page of the link. */
 const soldProduct = z.discriminatedUnion("kind", [
   clubProduct,
   z.strictObject({
     kind: z.literal("courses"),
     parts: z.array(regularPart).min(1),
-    terms: z.strictObject({ url, label, summary, ...amounts }),
+    terms: shownTerms,
   }),
 ]);
 
@@ -119,5 +120,22 @@ export const personalLink = z.strictObject({
 });
 export type PersonalLink = z.infer<typeof personalLink>;
 export const personalLinks = z.strictObject({ links: z.array(personalLink) });
+
+/** What a link for a course is made of: the groups of the installation and the ordinary offers
+ *  whose terms can be taken, those with a stopped sale included. For the author alone. */
+export const linkSources = z.strictObject({
+  groups: z.array(z.strictObject({ id: z.uuid(), title: z.string() })),
+  offers: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      title: z.string(),
+      amount,
+      parts: z.array(regularPart).min(1),
+      /** The latest edition, without its full text. */
+      terms: shownTerms,
+    }),
+  ),
+});
+export type LinkSources = z.infer<typeof linkSources>;
 
 export const personalLinksPath = "/api/v1/commerce/personal-links";

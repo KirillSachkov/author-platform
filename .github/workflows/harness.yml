@@ -336,7 +336,7 @@ jobs:
           "$RUNNER_TEMP/course-links/bin/pip" install mcp==1.26.0
       - name: Подготовить браузер для проверки курса
         uses: ./.github/actions/agent-browser
-      - name: Проверить публикацию, поддержку, возвращение к уроку с другого браузера и личные ссылки на курсы
+      - name: Проверить публикацию, поддержку, возвращение к уроку с другого браузера, личные ссылки на курсы и их раздел в кабинете
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
@@ -348,6 +348,7 @@ jobs:
             python3 tests/student-support-stand.py
             python3 tests/course-sale-browser-stand.py
             "$RUNNER_TEMP/course-links/bin/python" tests/personal-course-links-stand.py
+            python3 tests/personal-links-browser-stand.py
           '
       - uses: actions/upload-artifact@v4
         if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
@@ -366,6 +367,9 @@ jobs:
             .evidence/feature-checks/70.json
             .evidence/stand-*/personal-course-links.json
             .evidence/feature-checks/296.json
+            .evidence/stand-*/personal-links-browser.json
+            .evidence/stand-*/links-*.png
+            .evidence/feature-checks/297.json
           include-hidden-files: true
       - run: ./stand clean --light
         if: always()

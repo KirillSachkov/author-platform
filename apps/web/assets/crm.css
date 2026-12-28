@@ -643,3 +643,80 @@ body:has(.cr-over) {
     padding: 0 8px;
   }
 }
+/* Personal links */
+.work .pl-lead {
+  margin: 8px 0 16px;
+}
+.work .pl-created {
+  margin-bottom: 14px;
+}
+.pl-address {
+  padding: 12px 14px;
+  border: 1px dashed var(--bd);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.pl-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pl-part + .pl-part {
+  border-top: 1px solid var(--line);
+}
+.pl-part > .pl-set {
+  padding: 0 0 14px 30px;
+}
+.work .pl-warn {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--goldbg);
+  color: var(--goldink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pl-list {
+  display: grid;
+  gap: 12px;
+}
+.pl-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.pl-card .fine:empty {
+  display: none;
+}
+.pl-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 14px;
+}
+.pl-head > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pl-price {
+  font-size: 18px;
+  white-space: nowrap;
+}
+.pl-note {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.work .pl-buyers {
+  margin: 0;
+  list-style: none;
+}
+.pl-buyers .rtt {
+  overflow-wrap: anywhere;
+}
+.work :is([data-new-link], .pl-card, .pl-created) [data-error] {
+  font-size: 14px;
+}

@@ -1,3 +1,4 @@
+import { copyText } from "./copy-text.js";
 import { followCodes, moment } from "./video-time.js";
 import { sdk } from "./kinescope-player.js";
 import {
@@ -464,41 +465,12 @@ document.addEventListener("click", (event) => {
       if (share.isConnected) notify("Не удалось подготовить ссылку.");
     });
 });
-// Plain HTTP pages have no clipboard of their own; a selected text can still be copied.
-function copySelected(text: string) {
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.readOnly = true;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  area.style.fontSize = "16px";
-  document.body.append(area);
-  area.focus({ preventScroll: true });
-  area.select();
-  area.setSelectionRange(0, text.length);
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    area.remove();
-  }
-}
-async function copy(text: string) {
-  if (!window.isSecureContext) return copySelected(text);
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return copySelected(text);
-  }
-}
 let copied = 0;
 async function shareLesson(share: HTMLButtonElement) {
   const url = new URL(share.dataset.share ?? location.pathname, location.origin)
     .href;
   document.querySelector(".sharelink")?.remove();
-  const done = await copy(url);
+  const done = await copyText(url);
   if (!share.isConnected) return;
   share.focus({ preventScroll: true });
   if (done) {

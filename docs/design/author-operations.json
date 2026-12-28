@@ -180,6 +180,9 @@
       "sales.courseSales",
       "sales.setCourseSales",
       "sales.setMemberSales",
+      "sales.personalLinks",
+      "sales.createPersonalLink",
+      "sales.disablePersonalLink",
       "support.list"
     ],
     "/author/settings": [
@@ -276,9 +279,6 @@
     "support.grant": "Повторное получение сохранённого результата одиночной выдачи. Для новой выдачи обязательны предварительная проверка и подтверждение.",
     "sales.clubTerms": "Чтение действующей редакции условий клуба",
     "sales.setClubTerms": "Публикация полной новой редакции условий клуба",
-    "sales.personalLinks": "Личные ссылки на покупку с состоянием, заметками и покупателями",
-    "sales.createPersonalLink": "Создание личной ссылки на клуб, курс или набор из нескольких частей",
-    "sales.disablePersonalLink": "Отключение личной ссылки",
     "sales.publishOffer": "Создание отдельного предложения через API",
     "sales.setTerms": "Редакция условий разовой покупки через API",
     "enrollment.link": "Ссылка на вступление в лист из бота с меткой источника",

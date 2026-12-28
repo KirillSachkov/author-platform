@@ -28,7 +28,11 @@ import {
 } from "./adapters/enrollment.js";
 import * as windows from "./club-windows.js";
 import { clubOfferInput } from "./club-offer.js";
-import { handleLinks, type PeopleNamed } from "./personal-links.js";
+import {
+  handleLinks,
+  readSources,
+  type PeopleNamed,
+} from "./personal-links.js";
 import * as links from "./adapters/personal-links.js";
 import { recordOpened } from "./adapters/window-notices.js";
 import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
@@ -281,6 +285,13 @@ export async function handleCommerce(
     const parsed = tariffCommand.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
     return publishClubOffer(actor.accountId, parsed.data);
+  }
+  if (route === "personal-links/sources") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    return req.method === "GET"
+      ? Response.json(await readSources())
+      : fail(405);
   }
   if (route === "personal-links" || route === "personal-links/disable") {
     const actor = await authorizeAuthor(req.headers);

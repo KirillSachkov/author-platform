@@ -4,16 +4,20 @@ import {
 } from "../../../../packages/contracts/commerce.js";
 import {
   disableLink as disableCommand,
+  linkSources,
   personalLinkCommand,
   type CoursesProduct,
+  type LinkSources,
   type PersonalLink,
   type PersonalLinkCommand,
 } from "../../../../packages/contracts/personal-links.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+import { configuredGroups } from "../community/index.js";
 import { contactsOf } from "../identity/index.js";
 import { applicable } from "./adapters/club-agreements.js";
 import {
   type CheckCourses,
+  courseOffers,
   db,
   groupsAvailable,
   latestTerms,
@@ -143,6 +147,18 @@ async function view(link?: string): Promise<PersonalLink[]> {
       ...(contacts.get(b.account) ?? { email: null, telegram: null }),
     })),
   }));
+}
+
+/** What the author can build a link for a course from. Terms a link would be refused with are
+ *  left out. */
+export async function readSources(): Promise<LinkSources> {
+  const { offers } = linkSources.shape;
+  return {
+    groups: configuredGroups(),
+    offers: (await courseOffers()).flatMap(
+      (offer) => offers.element.safeParse(offer).data ?? [],
+    ),
+  };
 }
 
 /** The author's side of personal links. `body` is undefined for a reading. */

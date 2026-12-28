@@ -186,6 +186,17 @@ export async function latestTerms(c: PoolClient, offer: string) {
     )
   ).rows[0]?.terms;
 }
+/** The offers of courses with their latest terms, whatever is on sale now. */
+export async function courseOffers() {
+  const { rows } = await db.query<
+    Pick<Order, "id" | "title" | "amount" | "parts"> & { terms: unknown }
+  >(`
+    SELECT o.id,o.title,o.amount,o.parts,e.terms-'text' AS terms
+    FROM commerce_offers o JOIN LATERAL (SELECT terms FROM commerce_offer_editions
+      WHERE offer_id=o.id ORDER BY edition DESC LIMIT 1) e ON true
+    WHERE o.parts @> '[{"kind":"course"}]' ORDER BY o.title,o.id`);
+  return rows;
+}
 export async function memberOffers() {
   return new Set(
     (

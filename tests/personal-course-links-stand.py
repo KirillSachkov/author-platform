@@ -225,6 +225,28 @@ def creation(first, second, plain):
     )
 
 
+def sources(first, plain):
+    """What the author chooses from in the cabinet. Nobody else reads it."""
+    route = path + "/sources"
+    _, student = account()
+    call(401, route)
+    call(403, route, session=student)
+    call(405, route, {}, author)
+    bare = call(200, "commerce/offers", dict(title="Без редакции", amount=100, parts=[course(first)]), author)["id"]
+    selling(first, False)
+    found = call(200, route, session=author)
+    assert dict(id=group, title="Практикум") in found["groups"]
+    assert "-1003" not in json.dumps(found), "The address of a chat stays inside"
+    offers = {o["id"]: o for o in found["offers"]}
+    assert bare not in offers and not {link["id"] for link in call(200, path, session=author)["links"]} & set(offers)
+    latest = {key: value for key, value in terms(baseAmount=15000, materialsAmount=15000, supportAmount=0).items() if key != "text"}
+    assert offers[plain] == dict(
+        id=plain, title="Обычный курс", amount=15000, parts=[course(first, days=None)], terms=latest
+    )
+    selling(first, True)
+    checks.append("Автор читает группы и предложения с условиями, и с остановленной продажей. Остальным список закрыт.")
+
+
 async def agent(srv, first, plain):
     registry = call(200, "delegation/profiles", session=author)
     profile = dict(
@@ -525,6 +547,7 @@ try:
     # Only the courses of ordinary offers have a sale to stop.
     publish_test_offer(dict(title="Второй курс", amount=15000, parts=[course(second, "Тон")]), author)
     creation(first, second, plain)
+    sources(first, plain)
     with installation_server() as srv:
         asyncio.run(agent(srv, first, plain))
     stopped_sales(first, second, plain)

@@ -819,7 +819,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       path === "/api/v1/commerce/club-sales" ||
       path === "/api/v1/commerce/tariffs" ||
       path === personalLinksPath ||
-      path === personalLinksPath + "/disable"
+      path === personalLinksPath + "/disable" ||
+      path === personalLinksPath + "/sources"
         ? req.headers.authorization
         : undefined;
     if (req.method !== "GET" && req.method !== "POST") {

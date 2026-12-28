@@ -50,6 +50,7 @@ const entries = {
   "club-guides": "club-guides-client",
   club: "club-client",
   commerce: "commerce-client",
+  "personal-links": "personal-links-client",
   live: "live-client",
   home: "home-client",
   edit: "edit-client",
