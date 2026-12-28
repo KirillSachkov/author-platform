@@ -99,7 +99,7 @@ const wanted = new WeakMap<HTMLElement, number>();
 async function mount(
   section: HTMLElement,
   visit: Promise<string | null> | null,
-  play = false,
+  playRequested = false,
 ) {
   const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
@@ -112,16 +112,16 @@ async function mount(
   const button = facade?.querySelector("button");
   const listeners = new AbortController();
   // A press on the poster while the player loads belongs to this same attempt.
-  let start: (() => Promise<void>) | undefined;
+  let playWhenReady: (() => Promise<void>) | undefined;
   if (button) {
-    button.disabled = play;
+    button.disabled = playRequested;
     button.addEventListener(
       "click",
       () => {
-        if (start) {
-          start().catch(() => fail("Видео не загрузилось"));
+        if (playWhenReady) {
+          playWhenReady().catch(() => fail("Видео не загрузилось"));
         } else {
-          play = true;
+          playRequested = true;
           button.disabled = true;
         }
       },
@@ -141,7 +141,9 @@ async function mount(
     () => {
       failure.hidden = true;
       if (frame) frame.hidden = false;
-      mount(section, visit, play).catch(() => fail("Видео не загрузилось"));
+      mount(section, visit, playRequested).catch(() =>
+        fail("Видео не загрузилось"),
+      );
     },
     { once: true },
   );
@@ -207,27 +209,35 @@ async function mount(
         .seekTo(session.seconds)
         .catch(() => notify("Не удалось продолжить с места остановки."));
     let starts = 0;
+    function playbackFailed(error: unknown) {
+      // The SDK forwards errors from another window via postMessage.
+      if (
+        listeners.signal.aborted ||
+        (typeof error === "object" &&
+          error !== null &&
+          "name" in error &&
+          error.name === "NotAllowedError")
+      )
+        return;
+      if (facade) facade.hidden = false;
+      fail("Видео не загрузилось");
+      player.destroy().catch(() => undefined);
+    }
+    // A chapter can expose the iframe before the first Play. Its own controls
+    // report a failed load through an event, without a play() promise.
+    player.on(player.Events.Error, ({ data }) => {
+      if (!starts) playbackFailed(data.error);
+    });
     async function startPlayback() {
-      if (!facade) return;
+      if (!facade || listeners.signal.aborted) return;
+      playRequested = true;
       // The browser may require a gesture inside the iframe.
       facade.hidden = true;
       const before = starts;
       try {
         await player.play();
       } catch (error) {
-        // The SDK forwards errors from another window via postMessage.
-        if (
-          starts !== before ||
-          (typeof error === "object" &&
-            error !== null &&
-            "name" in error &&
-            error.name === "NotAllowedError")
-        )
-          return;
-        facade.hidden = false;
-        play = true;
-        await player.destroy().catch(() => undefined);
-        fail("Видео не загрузилось");
+        if (starts === before) playbackFailed(error);
       }
     }
     let playing = false;
@@ -304,7 +314,7 @@ async function mount(
       wanted.set(section, seconds);
       await startPlayback();
     };
-    start = startPlayback;
+    playWhenReady = startPlayback;
     players.set(section, { positions: chapters.map((c) => c.position), jump });
     const begin = async () => {
       const seconds = wanted.get(section);
@@ -312,7 +322,7 @@ async function mount(
         await player
           .seekTo(seconds)
           .catch(() => notify("Не удалось перейти к этому месту записи."));
-      if (play || seconds !== undefined) await startPlayback();
+      if (playRequested || seconds !== undefined) await startPlayback();
     };
     if (!visit) {
       await begin();

@@ -1927,7 +1927,7 @@ for (const engine of engines) await test(engine.name() + " lesson poster fills t
   }
 });
 
-for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " protected lesson shows chapters before playback and saves immediate Play, retry=" + retry, async t => {
+async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}) {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{
@@ -1951,8 +1951,10 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
         const instance = {initial:options.playlist, autoPlay:options.behavior.autoPlay};
         window.instances.push(instance);
         const handlers = {};
-        return {Events:{Play:"play", TimeUpdate:"time"},
+        window.mediaFailure = () => handlers.error?.forEach(fn=>fn({data:{error:Error("Media unavailable")}}));
+        return {Events:{Play:"play", TimeUpdate:"time", Error:"error"},
           async setPlaylistItemOptions(item){instance.annotations = item;},
+          async seekTo(seconds){window.position = seconds;},
           async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
           async play(){
@@ -1970,8 +1972,9 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   await page.route("**/api/v1/lessons/**", async r => {
     if (r.request().method() === "GET") {
       permits++;
+      if (failLoad && permits === 1) return r.fulfill({status:503,json:{}});
       return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}},
-        annotations:{chapters:[{position:0,title:"Введение"}],
+        annotations:{chapters:[{position:0,title:"Введение"},{position:5,title:"Пример"}],
           tracks:[{language:"ru",vtt:"WEBVTT\n\n00:00.000 --> 00:01.000\nВведение"}]}}});
     }
     const body = r.request().postDataJSON();
@@ -1984,33 +1987,68 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   });
   const started = page.waitForRequest(r => r.url().endsWith(path + "/progress"));
   await page.goto(web.url + path);
+  await started;
+  return {page, saved, visit, permits: () => permits};
+}
+
+await test("protected lesson shows chapters before playback and seeks on the first click", async t => {
+  const {page, saved, visit, permits} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.locator("article[data-visit-ready]").waitFor();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  assert.ok(await page.getByRole("button",{name:"Субтитры: ru"}).isVisible());
+  assert.equal(await page.evaluate(() => window.instances[0].autoPlay),false);
+  await page.getByRole("button",{name:/Пример/}).click();
+  await page.locator('.timecodes [aria-current="time"]',{hasText:"Пример"}).waitFor();
+  assert.equal(await page.evaluate(() => window.position),5);
+  assert.equal(await page.evaluate(() => window.starts),0);
+  assert.equal(permits(),1);
+  assert.deepEqual(saved,[]);
+});
+
+await test("protected lesson offers a retry for an iframe load error after choosing a chapter", async t => {
+  const {page, visit, permits} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.getByRole("button",{name:/Пример/}).click();
+  await page.locator('[data-video-cover]').waitFor({state:"hidden"});
+  await page.evaluate(() => window.mediaFailure());
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  assert.equal(permits(),2);
+  assert.equal(await page.evaluate(() => window.starts),0);
+  assert.ok(await page.getByRole("button",{name:"Воспроизвести"}).isVisible());
+});
+
+await test("protected lesson retries loading without starting playback", async t => {
+  const {page, visit, permits} = await protectedLesson(t, chromium, {failLoad:true});
+  visit.resolve();
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  assert.equal(permits(),2);
+  assert.equal(await page.evaluate(() => window.starts),0);
+  await page.getByRole("button",{name:"Воспроизвести"}).click();
+  await page.locator('[data-saved="7.0"]').waitFor({state:"attached"});
+  assert.equal(await page.evaluate(() => window.starts),1);
+});
+
+for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " protected lesson saves immediate Play before visit is ready, retry=" + retry, async t => {
+  const {page, saved, visit, permits} = await protectedLesson(t, engine, {retry});
   try {
-    await started;
-    await page.locator("[data-video-cover]").waitFor();
-    if (!retry) {
-      visit.resolve();
-      await page.locator("article[data-visit-ready]").waitFor();
-    }
     await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
-    assert.equal(permits,1);
-    assert.equal(await page.evaluate(() => window.starts),0);
-    assert.deepEqual(saved,[]);
-    assert.equal(await page.evaluate(() => window.instances[0].autoPlay),false);
-    assert.ok(await page.getByRole("button",{name:"Субтитры: ru"}).isVisible());
     await page.getByRole("button",{name:"Воспроизвести"}).click();
+    if (retry) await page.getByRole("button",{name:"Повторить"}).click();
+    await page.waitForFunction(count => window.starts === count, retry ? 2 : 1);
+    assert.deepEqual(saved,[]);
   } finally {
     visit.resolve();
   }
-  await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
-  assert.equal(await page.evaluate(() => window.starts),1);
-  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
   assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
   assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
-  assert.equal(permits,retry ? 2 : 1);
+  assert.equal(permits(),retry ? 2 : 1);
   // The SDK serializes create options in the iframe URL. Keep lesson data out.
   const instances = await page.evaluate(() => window.instances);
-  assert.equal(instances.length, permits);
+  assert.equal(instances.length, permits());
   for (const [index, {initial, annotations}] of instances.entries()) {
     assert.deepEqual(initial, [{drm:{auth:{token:"attempt-"+(index+1)}}}]);
     assert.deepEqual(annotations.drm, initial[0].drm);
@@ -2018,7 +2056,7 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
     assert.equal(annotations.vtt[0].srcLang,"ru");
     assert.match(decodeURIComponent(annotations.vtt[0].src), /Введение$/);
   }
-  assert.equal(await page.evaluate(() => window.starts),permits);
+  assert.equal(await page.evaluate(() => window.starts),permits());
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 
@@ -2086,10 +2124,7 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   await page.waitForFunction(() => window.calls?.includes("1 play"));
   assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), ["1 seek 65","1 play"]);
   await page.locator("#video-"+id(2)).getByRole("navigation",{name:"Таймкоды"}).waitFor();
-  const chapter = page.locator("#video-"+id(2)).getByRole("button",{name:/Глава/});
-  await chapter.click();
-  await page.locator('#video-'+id(2)+' [aria-current="time"]').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.calls.splice(0)),["2 seek 120"]);
+  assert.deepEqual(await page.evaluate(() => window.calls),[]);
   // The recording that lists the time takes the link, any other time stays with the first one.
   await page.getByRole("link",{name:"2:00"}).click();
   await page.waitForFunction(() => window.calls.length === 2);
