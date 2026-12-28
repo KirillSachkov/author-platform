@@ -4,6 +4,8 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 
 | Question | Here |
 | --- | --- |
+| Merge | Waits for the owner's «вливай» |
+| After the merge | [Release](#release) at once |
 | Delivery | PR into `main` |
 | Workplace | A task worktree from fresh `origin/main` |
 | Checks | `npm run check`, `npm run build`, unit tests, the stand test of the changed operation. A migration must suit the previous release: [the rule](../design/deploy.md#правило-для-миграций) |
