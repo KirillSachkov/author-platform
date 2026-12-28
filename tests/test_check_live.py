@@ -27,6 +27,10 @@ OPEN_SITE = {OFFER: (200, '<a class="v4">Оплатить · 9\u00a0900\u00a0₽
 CLOSED_SITE = {"/offers": (200, "Предложения Доступных предложений пока нет."), "/club": (200, "Клуб Набор закрыт"), CLOSED: (401, "")}
 SELLING = {"offer": {"path": OFFER, "price": "9 900 ₽"}, "lesson": {"path": OPEN, "text": "Первый урок & план"}}
 SHUT = {"offer": "closed", "lesson": {"closed": CLOSED}}
+# A published club tariff stays in the list as a card with the label of the mode and without a price.
+WAITING_SITE = {"/offers": (200, "Предложения <b>Клуб на месяц</b><span>Лист ожидания</span>"), CLOSED: (401, ""),
+                "/club": (200, '<h1>Клуб</h1><h2>Лист ожидания</h2><a href="/account">Войти, чтобы записаться</a>')}
+WAITING = {**SHUT, "offer": "waitlist"}
 
 
 class LiveTest(unittest.TestCase):
@@ -62,14 +66,23 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.check(), [])
         self.assertEqual(self.check(SELLING, pages=OPEN_SITE), [])
         self.assertEqual(self.check(SHUT, pages=CLOSED_SITE), [])
+        self.assertEqual(self.check(SHUT, pages={**CLOSED_SITE, "/offers": (200, "Предложения <b>Клуб на месяц</b><span>Набор закрыт</span>")}), [])
+        self.assertEqual(self.check(WAITING, pages=WAITING_SITE), [])
 
     def test_site_that_differs_from_the_private_file_is_an_error_with_a_hint(self):
         cases = {"another price": (SELLING, {**OPEN_SITE, OFFER: (200, "Оплатить · 19\u00a0900\u00a0₽")}, [OFFER, "Оплатить · 9 900 ₽", '"price"']),
-                 "sales closed": (SELLING, {**OPEN_SITE, OFFER: (404, "")}, [OFFER, "404", '"offer": "closed"']),
+                 "sales closed": (SELLING, {**OPEN_SITE, **CLOSED_SITE, OFFER: (404, "")}, [OFFER, "404", '"offer": "closed"']),
+                 "waitlist instead of sales": (SELLING, {**OPEN_SITE, **WAITING_SITE, OFFER: (200, "Участие в клубе Лист ожидания")},
+                                               [OFFER, "Оплатить · 9 900 ₽", '"offer": "waitlist"']),
+                 "another offer on sale": (SELLING, {**OPEN_SITE, OFFER: (404, ""), "/offers": (200, "Предложения Курс 990 ₽"), "/club": CLOSED_SITE["/club"]},
+                                           [OFFER, "404", '"offer": {"path":']),
                  "lesson closed": (SELLING, {**OPEN_SITE, OPEN: (401, "")}, [OPEN, "401 вместо 200", '"lesson": {"closed":']),
                  "another lesson": (SELLING, {**OPEN_SITE, OPEN: (200, "Второй урок")}, [OPEN, "Первый урок", '"text"']),
-                 "offer appeared": (SHUT, {**CLOSED_SITE, "/offers": (200, "Предложения 990 ₽")}, ["/offers", "Доступных предложений пока нет.", '"offer": {"path":']),
+                 "offer appeared": (SHUT, {**CLOSED_SITE, "/offers": (200, "Предложения <b>Курс</b> 9\u00a0900\u00a0₽")}, ["/offers", "9 900 ₽", '"offer": {"path":']),
+                 "waitlist opened": (SHUT, {**CLOSED_SITE, **WAITING_SITE}, ["/club", "Набор закрыт", '"offer": "waitlist"']),
+                 "waitlist closed": (WAITING, {**WAITING_SITE, **CLOSED_SITE}, ["/club", "Лист ожидания", '"offer": "closed"']),
                  "club opened": (SHUT, {**CLOSED_SITE, "/club": (200, "Клуб Набор открыт")}, ["/club", "Набор закрыт", '"offer": {"path":']),
+                 "window opened": (WAITING, {**WAITING_SITE, "/club": (200, "Клуб 990 ₽")}, ["/club", "Лист ожидания", '"offer": {"path":']),
                  "lesson opened": (SHUT, {**CLOSED_SITE, CLOSED: (200, "Урок")}, [CLOSED, "200 вместо 401", '"lesson": {"path":']),
                  "lesson removed": (SHUT, {**CLOSED_SITE, CLOSED: (404, "")}, [CLOSED, "404 вместо 401", "другой закрытый"])}
         for name, (expected, pages, words) in cases.items():
@@ -82,6 +95,9 @@ class LiveTest(unittest.TestCase):
     def test_broken_page_does_not_advise_to_change_the_private_file(self):
         wrong = self.check(SHUT, pages={**CLOSED_SITE, "/offers": (500, "")})
         self.assertEqual(wrong, ["/offers: ответ 500 вместо 200"])
+        # The state of the sales is told by both pages: without one of them no form can be named.
+        wrong = self.check(SHUT, pages={**CLOSED_SITE, "/offers": (500, ""), "/club": WAITING_SITE["/club"]})
+        self.assertEqual(wrong, ["/offers: ответ 500 вместо 200", "/club: нет текста «Набор закрыт»"])
 
     def test_each_breakage_is_named(self):
         for changes, words in (({"_": (200, "<script src=\"/app.js?v=1\"></script>")}, "Получить код"),
@@ -138,7 +154,7 @@ class CommandTest(unittest.TestCase):
         return 0, out.getvalue()
 
     def test_release_cannot_pass_without_the_private_file(self):
-        for value, words in ((None, ["live-check.json", '"offer": {"path":', '"offer": "closed"', '"lesson": {"path":', '"lesson": {"closed":']),
+        for value, words in ((None, ["live-check.json", '"offer": {"path":', '"offer": "closed"', '"offer": "waitlist"', '"lesson": {"path":', '"lesson": {"closed":']),
                              ({"lesson": SHUT["lesson"]}, ['"offer": {"path":', '"offer": "closed"']),
                              ({"offer": "closed"}, ['"lesson": {"path":', '"lesson": {"closed":'])):
             with self.subTest(value=value):
@@ -163,9 +179,9 @@ class CommandTest(unittest.TestCase):
         self.assertIn("0600", self.command()[1])
         self.site.assert_not_called()
 
-    def test_both_states_of_the_site_can_be_written_down(self):
+    def test_every_state_of_the_site_can_be_written_down(self):
         inside = {"path": f"/courses/{NUMBER}4{OPEN}", "text": "Первый урок"}
-        for value in (SHUT, SELLING, {**SHUT, "lesson": inside}, {**SELLING, "offer": {"path": OFFER, "price": "1\u00a0234,50\u00a0₽"}}):
+        for value in (SHUT, SELLING, WAITING, {**SHUT, "lesson": inside}, {**SELLING, "offer": {"path": OFFER, "price": "1\u00a0234,50\u00a0₽"}}):
             with self.subTest(value=value):
                 self.write(value)
                 self.assertEqual(self.command()[0], 0)
@@ -192,6 +208,7 @@ class CommandTest(unittest.TestCase):
                               (dict(telegram=dict(answer=503)), "telegram: проверка здоровья ответила 503"),
                               (dict(telegram=dict(answer=None)), "telegram: проверка здоровья не ответила"),
                               (dict(worker=dict(working=False)), "worker: не обращается к базе"),
+                              (dict(worker=dict(working=None)), "worker: не удалось проверить, обращается ли он к базе"),
                               (dict(worker=None), "worker: нет контейнера"), (dict(busy=True), "идёт выпуск")):
             with self.subTest(words):
                 self.host.side_effect = lambda _, change=change: self.server(**change)
@@ -214,6 +231,14 @@ class CommandTest(unittest.TestCase):
         looks = iter([self.server(telegram=dict(health="starting", answer=None))] * 3 + [self.server()] * 2)
         self.host.side_effect = lambda _: next(looks)
         self.assertEqual(self.command()[0], 0)
+
+    def test_service_that_never_stays_healthy_is_an_error(self):
+        self.write(SHUT)
+        looks = iter([self.server(worker=dict(health="unhealthy")), self.server()] * live.LOOKS)
+        self.host.side_effect = lambda _: next(looks)
+        code, text = self.command()
+        self.assertEqual(code, 1)
+        self.assertIn("worker: нездоров", text)
 
     def test_unreachable_server_does_not_hide_what_is_wrong_with_the_pages(self):
         self.write(SHUT)

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Open the released site as a guest and check what a visitor needs. It only reads.
 
-tools/deploy.py proves that the services run. This proves that the pages open and closed pages refuse at
-the public address. It signs in nobody and buys nothing. What is on sale and which lesson is open is known
-only to the owner's private file ~/.config/author-platform/live-check.json: see docs/design/deploy.md.
+At the public address the pages have to open and the closed ones to refuse. On the server, asked through
+tools/deploy.py, all five services have to run this release and keep running. It signs in nobody and buys
+nothing. What is on sale and which lesson is open is known only to the owner's private file
+~/.config/author-platform/live-check.json: see docs/design/deploy.md.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -30,9 +31,12 @@ PRIVATE = "~/.config/author-platform/live-check.json"
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 OFFER = {"path": f"/offers/{UUID}", "price": r"\d{1,3}(?: \d{3})*(?:,\d\d)? ₽"}
 LESSON = f"(?:/courses/{UUID})?/lessons/{UUID}"
-# The two forms of each entry of the private file: what a guest may use and what is closed.
-FORMS = {"offer": ('"offer": {"path": "/offers/<id>", "price": "990 ₽"}', '"offer": "closed"'),
-         "lesson": ('"lesson": {"path": "/lessons/<id>", "text": "Первый урок"}', '"lesson": {"closed": "/lessons/<id>"}')}
+# Nothing is on sale: the form of the "offer" entry and the label of that mode on the club page.
+NOT_SELLING = {"closed": "Набор закрыт", "waitlist": "Лист ожидания"}
+SELLING = '"offer": {"path": "/offers/<id>", "price": "990 ₽"}'
+OPEN_LESSON, CLOSED_LESSON = '"lesson": {"path": "/lessons/<id>", "text": "Первый урок"}', '"lesson": {"closed": "/lessons/<id>"}'
+ADVICE = {"offer": f'offer: впиши {SELLING}. Если продажи закрыты, "offer": "closed", если в клубе лист ожидания, "offer": "waitlist"',
+          "lesson": f"lesson: впиши {OPEN_LESSON} или, если открытых уроков нет, {CLOSED_LESSON}"}
 
 
 def plain(text):
@@ -47,37 +51,51 @@ def fits(value, shape):
 
 def read_expected(private_json):
     """What the owner says a guest can see now. Both entries are required: a skipped check would look like a passed one."""
-    known = {"offer": lambda value: value == "closed" or fits(value, OFFER),
+    known = {"offer": lambda value: isinstance(value, str) and value in NOT_SELLING or fits(value, OFFER),
              "lesson": lambda value: fits(value, {"path": LESSON, "text": ".+"}) or fits(value, {"closed": LESSON})}
-    advice = {name: f"{name}: впиши {used} или, если это закрыто, {closed}" for name, (used, closed) in FORMS.items()}
     value = private_json(Path(PRIVATE).expanduser(), "Личный файл проверки " + PRIVATE,
-                         ". Создай его с правами 0600:\n" + "\n".join(advice.values()))
+                         ". Создай его с правами 0600:\n" + "\n".join(ADVICE.values()))
     if not isinstance(value, dict) or not set(value) <= set(known):
-        raise SystemExit(f"В {PRIVATE} нужны только две записи:\n" + "\n".join(advice.values()))
-    wrong = [advice[name] for name, right in known.items() if name not in value or not right(value[name])]
+        raise SystemExit(f"В {PRIVATE} нужны только две записи:\n" + "\n".join(ADVICE.values()))
+    wrong = [ADVICE[name] for name, right in known.items() if name not in value or not right(value[name])]
     if wrong:
         raise SystemExit(f"В {PRIVATE} не хватает записи или она неверна:\n" + "\n".join(wrong))
     return value
 
 
 def private_pages(expected):
-    """Address → (status, texts, what to update when the site was changed on purpose)."""
-    pages, offer, lesson = {}, expected["offer"], expected["lesson"]
-    if offer == "closed":
-        hint = "В личном файле продажи закрыты. Если их открыли, впиши " + FORMS["offer"][0]
-        pages["/offers"] = (200, [*PAGES["/offers"][1], "Доступных предложений пока нет."], hint)
-        pages["/club"] = (200, [*PAGES["/club"][1], "Набор закрыт"], hint)
+    """Address → (status, texts). Without sales a card may stay in the list, so its price is what must not be there."""
+    offer, lesson = expected["offer"], expected["lesson"]
+    if isinstance(offer, str):
+        pages = {"/offers": PAGES["/offers"], "/club": (200, [*PAGES["/club"][1], NOT_SELLING[offer]])}
     else:
         # The words of the payment button: a price beside a button that does not work is not a sale.
-        pages[offer["path"]] = (200, ["Оплатить · " + offer["price"]],
-                                'Если цена новая, исправь "price". Если продажи закрыли, впиши ' + FORMS["offer"][1])
+        pages = {offer["path"]: (200, ["Оплатить · " + offer["price"]])}
+    return {**pages, **({lesson["closed"]: (401, [])} if "closed" in lesson else {lesson["path"]: (200, [lesson["text"]])})}
+
+
+def price(text):
+    found = re.search(OFFER["price"], plain(text))
+    return found and found[0]
+
+
+def lesson_hint(lesson):
     if "closed" in lesson:
-        pages[lesson["closed"]] = (401, [], "Этот урок закрыт для гостя. Если его открыли намеренно, впиши " + FORMS["lesson"][0]
-                                   + ". Если его удалили, укажи другой закрытый урок")
-    else:
-        pages[lesson["path"]] = (200, [lesson["text"]], 'Этот урок открыт гостю. Если изменился его текст, исправь "text". '
-                                 "Если открытых уроков больше нет, впиши " + FORMS["lesson"][1])
-    return pages
+        return f"Этот урок закрыт для гостя. Если его открыли намеренно, впиши {OPEN_LESSON}. Если его удалили, укажи другой закрытый урок"
+    return ('Этот урок открыт гостю. Если изменился его текст, исправь "text". '
+            f"Если открытых уроков больше нет, впиши {CLOSED_LESSON}")
+
+
+def offer_hint(offer, answers):
+    """Name the form that fits what the pages show now. Empty when they do not tell it."""
+    if isinstance(offer, dict) and "Оплатить · " in plain(answers[offer["path"]][1]):
+        return 'Если цена новая, исправь "price"'
+    if any(answers[path][0] != 200 for path in ("/offers", "/club")):
+        return ""
+    form = next((form for form, label in NOT_SELLING.items() if label in plain(answers["/club"][1])), None)
+    if not form or any(price(answers[path][1]) for path in ("/offers", "/club")):
+        return "Если на сайте теперь продаётся другое, впиши " + SELLING
+    return "" if form == offer else f'Если продажи изменили намеренно, впиши "offer": "{form}"'
 
 
 def read(origin, path):
@@ -106,20 +124,30 @@ def check(origin, revision, expected=None):
         live = None
     if live != revision:
         wrong.append(f"Версия на сайте: {live[:8] if live else 'неизвестна'}, нужна {revision[:8]}")
-    pages = {**{path: (*page, None) for path, page in PAGES.items()}, **(private_pages(expected) if expected else {})}
+    private = private_pages(expected) if expected else {}
+    unsold = ("/offers", "/club") if expected and isinstance(expected["offer"], str) else ()
+    pages = {**PAGES, **private}
     with ThreadPoolExecutor(4) as pool:
         answers = dict(zip(pages, pool.map(lambda path: read(origin, path), pages)))
         assets = sorted(set(ASSET.findall(answers["/"][1])))
         files = dict(zip(assets, pool.map(lambda path: read(origin, path), assets)))
     for path, (status, text, seconds) in answers.items():
-        wanted, words, hint = pages[path]
-        hint = f". {hint}. Файл: {PRIVATE}" if hint and status in (200, 401, 403, 404) else ""
+        wanted, words = pages[path]
+        missing = [word for word in words if plain(word) not in plain(text)]
         if status != wanted:
-            wrong.append(f"{path}: ответ {status or text} вместо {wanted}{hint}")
-        elif missing := [word for word in words if plain(word) not in plain(text)]:
-            wrong.append(f"{path}: нет текста «{'», «'.join(missing)}»{hint}")
-        elif seconds > SLOW_SECONDS:
-            print(f"Медленно: {path} открывается {seconds:.0f} с")
+            fault = f"{path}: ответ {status or text} вместо {wanted}"
+        elif missing:
+            fault = f"{path}: нет текста «{'», «'.join(missing)}»"
+        elif path in unsold and price(text):
+            fault = f"{path}: видна цена {price(text)}, а в личном файле продажи закрыты"
+        else:
+            if seconds > SLOW_SECONDS:
+                print(f"Медленно: {path} открывается {seconds:.0f} с")
+            continue
+        hint = ""
+        if path in private and status in (200, 401, 403, 404):
+            hint = lesson_hint(expected["lesson"]) if "/lessons/" in path else offer_hint(expected["offer"], answers)
+        wrong.append(fault + (f". {hint}. Файл: {PRIVATE}" if hint else ""))
     if not assets:
         wrong.append("/: нет ни скриптов, ни стилей")
     wrong += [f"{path.split('?')[0]}: ответ {status or text}" for path, (status, text, _) in files.items() if status != 200]
@@ -159,12 +187,14 @@ def service_problems(services, revision):
             wrong[name] = "проверка здоровья " + (f"ответила {service['answer']}" if service["answer"] else "не ответила")
         elif service["working"] is False:
             wrong[name] = "не обращается к базе больше минуты"
+        elif name == "worker" and service["working"] is None:
+            wrong[name] = "не удалось проверить, обращается ли он к базе"
     return wrong
 
 
 def settle_services(look, revision, pause):
     """Two looks in a row without a fault at the same processes: one look at a crash loop may find it running."""
-    before, wrong = None, {}
+    before, clean, fault = None, False, {}
     for attempt in range(LOOKS):
         if attempt:
             time.sleep(pause)
@@ -178,11 +208,11 @@ def settle_services(look, revision, pause):
         again = [name for name in SERVICES if before and before.get(name) != started.get(name)]
         if again:
             return [name + ": перезапускается" for name in again]
-        settled, wrong = before and not wrong, service_problems(facts["services"], revision)
-        if settled and not wrong:
-            break
-        before = started
-    return [f"{name}: {reason}" for name, reason in wrong.items()]
+        wrong = service_problems(facts["services"], revision)
+        if clean and not wrong:
+            return []
+        before, clean, fault = started, not wrong, wrong or fault
+    return [f"{name}: {reason}" for name, reason in fault.items()]
 
 
 def main(arguments=None):
