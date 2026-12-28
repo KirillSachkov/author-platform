@@ -20,6 +20,7 @@ import {
   editionInput,
   clubSales,
 } from "./commerce.js";
+import { disableLink, personalLinkCommand } from "./personal-links.js";
 import { clubEnrollmentPlan } from "./club-enrollment.js";
 import { report } from "./check-reports.js";
 
@@ -62,6 +63,9 @@ export const salesCommand = z.discriminatedUnion("action", [
   action("courseSales"),
   action("setCourseSales").extend(courseSale.shape),
   action("setMemberSales").extend(memberSale.shape),
+  action("personalLinks"),
+  action("createPersonalLink").extend({ link: personalLinkCommand }),
+  action("disablePersonalLink").extend(disableLink.shape),
 ]);
 /** The sales windows, the waitlist and the messages about them. */
 export const enrollmentCommand = z.discriminatedUnion("action", [

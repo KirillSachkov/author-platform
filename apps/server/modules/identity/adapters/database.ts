@@ -260,6 +260,20 @@ export async function supportContacts(
   return rows[0] ?? { email: null, telegram: null };
 }
 
+/** The confirmed contacts of several accounts at once. */
+export async function contactsOf(accounts: string[]) {
+  const { rows } = await database.query<{
+    id: string;
+    email: string | null;
+    telegram: string | null;
+  }>(
+    `SELECT u.id,CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=ANY($1::text[])`,
+    [accounts, process.env.TELEGRAM_BOT_ID ?? "controlled"],
+  );
+  return new Map(rows.map(({ id, ...contacts }) => [id, contacts] as const));
+}
+
 export async function withSupportContacts<T>(
   account: string,
   run: (contacts: Awaited<ReturnType<typeof supportContacts>>) => Promise<T>,

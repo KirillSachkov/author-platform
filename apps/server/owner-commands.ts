@@ -170,6 +170,12 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
             offer: cmd.offer,
             members: cmd.members,
           });
+        case "personalLinks":
+          return commerce("personal-links");
+        case "createPersonalLink":
+          return commerce("personal-links", cmd.link);
+        case "disablePersonalLink":
+          return commerce("personal-links/disable", { link: cmd.link });
       }
     }
     case "enrollment": {

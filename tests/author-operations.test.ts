@@ -254,3 +254,73 @@ await test("planning sales, reading the people and sending to them are separate 
       false,
     );
 });
+
+await test("a personal link needs the right to sell, and its reply must be about the same command", () => {
+  const link = {
+    id: randomUUID(),
+    product: { kind: "club", months: 6, recurring: false },
+    amount: 28300,
+    note: "Для знакомого",
+  };
+  const id = randomUUID();
+  const create = { action: "createPersonalLink", link };
+  const disable = { action: "disablePersonalLink", link: id };
+  for (const command of [create, disable, { action: "personalLinks" }]) {
+    assert.ok(allowed("sales", command, "sales"), command.action);
+    assert.equal(
+      allowed("sales", command, "read", "publish", "payments", "support"),
+      false,
+    );
+  }
+  const call = authorCall.parse({ tool: "sales", command: create });
+  assert.ok(
+    call.tool === "sales" && call.command.action === "createPersonalLink",
+  );
+  assert.equal(call.command.link.limit, 1);
+  const view = {
+    id,
+    request: link.id,
+    url: "https://school.example.test/offers/" + id,
+    title: "Клуб на 6 месяцев",
+    product: link.product,
+    amount: link.amount,
+    currency: "RUB",
+    note: link.note,
+    limit: 1,
+    expiresAt: null,
+    createdAt: "2030-01-02T10:00:00.000Z",
+    disabledAt: null,
+    state: "open",
+    purchases: 0,
+    buyers: [],
+  };
+  const reply = (command: unknown, answer: unknown) =>
+    parseAuthorReply(authorCall.parse({ tool: "sales", command }), {
+      status: 200,
+      view: answer,
+    }).view;
+  assert.deepEqual(reply(create, view), view);
+  assert.throws(() => reply(create, { ...view, request: randomUUID() }));
+  assert.throws(() => reply(disable, view), "The link is still open");
+  const disabled = {
+    ...view,
+    state: "disabled",
+    disabledAt: "2030-01-03T10:00:00.000Z",
+  };
+  assert.deepEqual(reply(disable, disabled), disabled);
+  assert.throws(() => reply(disable, { ...disabled, id: randomUUID() }));
+  // No recipient yet, and no silent loss of a field the author has set.
+  for (const wrong of [
+    { ...link, recipient: { email: "friend@example.test" } },
+    { ...link, limit: 0 },
+    { ...link, product: { ...link.product, months: 3 } },
+    { ...link, expiresAt: "2030-01-02T10:00" },
+  ])
+    assert.equal(
+      authorCall.safeParse({
+        tool: "sales",
+        command: { action: "createPersonalLink", link: wrong },
+      }).success,
+      false,
+    );
+});

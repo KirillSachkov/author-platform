@@ -25,6 +25,7 @@ import { supportContacts } from "../../identity/index.js";
 import { clubTerm } from "../../access/index.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer } from "./offer-sale.js";
+import { linkStatus, readLink } from "./personal-links.js";
 
 type Connection = Pick<PoolClient, "query">;
 type Sale = {
@@ -124,6 +125,11 @@ async function displayedSale(
     );
     if (!row.rowCount) return;
   }
+  const link = await readLink(c, target.offer);
+  if (link)
+    return (await linkStatus(c, link.id, account))?.state === "open"
+      ? { ...link, offer_id: link.id, restore_parent: null }
+      : undefined;
   return (
     await c.query<Sale>(
       `SELECT id AS offer_id,title,amount,currency,parts,NULL AS restore_parent

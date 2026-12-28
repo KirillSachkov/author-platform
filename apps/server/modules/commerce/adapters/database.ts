@@ -21,6 +21,7 @@ import {
   withSupportContacts,
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
+import { lockPlaces, readLink } from "./personal-links.js";
 import {
   sellingOffer,
   sellingOrder,
@@ -338,12 +339,14 @@ export async function reserve(
         ],
       );
     } else {
-      const definition = (
-        await c.query<{ parts: Part[] }>(
-          "SELECT parts FROM commerce_offers WHERE id=$1",
-          [offer],
-        )
-      ).rows[0];
+      const definition =
+        (await readLink(c, offer)) ??
+        (
+          await c.query<{ parts: Part[] }>(
+            "SELECT parts FROM commerce_offers WHERE id=$1",
+            [offer],
+          )
+        ).rows[0];
       if (!definition) return;
       const club = definition.parts.find((p) => p.kind === "club");
       if (club && !(await applicable(c, club))) return "termsChanged" as const;
@@ -361,7 +364,10 @@ export async function reserve(
         return "closed" as const;
       await c.query(
         `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
- SELECT $1,$2,$3,id,title,amount,currency,parts,$5 FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,sale.id,title,amount,currency,parts,$5 FROM (
+   SELECT id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer}
+   UNION ALL SELECT offer_id,title,amount,currency,parts FROM commerce_personal_links WHERE offer_id=$4) sale
+ ON CONFLICT DO NOTHING`,
         [id, account, email, offer, receiptContact],
       );
     }
@@ -393,6 +399,7 @@ export async function orders(account: string, order?: string) {
           selling: boolean;
           editable: boolean;
           restore_parent: string | null;
+          automatic: boolean;
           acceptedTerms: unknown;
           clubControls: unknown;
           pendingQuote: PurchaseQuote | null;
@@ -590,6 +597,7 @@ export async function startAttempt(
     const term = club
       ? await clubTerm(c, account, club.months ?? undefined)
       : null;
+    if (!o.restore_parent) await lockPlaces(c, o.offer_id);
     if (club && term && !(await admitOrder(c, o, term, club)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {

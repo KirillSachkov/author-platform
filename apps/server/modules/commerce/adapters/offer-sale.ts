@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { admitsPayment } from "./enrollment.js";
+import { admitsPayment, salesAuthorized } from "./enrollment.js";
+import { admitsLink } from "./personal-links.js";
 import {
   clubSales,
   type ClubSales,
@@ -113,10 +114,13 @@ export async function admitClubCheckout(
       club.months === null,
       await pendingClubForm(c, account),
       order,
-    ) ||
-    !(await admitsPayment(c, term, account))
+    )
   )
     return false;
+  // A personal link sells whatever the enrollment, the switches of terms and the tariffs are.
+  const personal = await admitsLink(c, offer, account, order);
+  if (personal !== undefined) return personal && salesAuthorized();
+  if (!(await admitsPayment(c, term, account))) return false;
   // Publishing takes the exclusive form of the same term lock.
   await c.query("SELECT pg_advisory_xact_lock_shared(117,$1)", [
     club.months ?? 0,

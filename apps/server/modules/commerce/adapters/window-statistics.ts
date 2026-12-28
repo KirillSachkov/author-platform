@@ -6,7 +6,8 @@ import { windowRows } from "./club-windows.js";
 import type { Connection } from "./enrollment.js";
 
 /** The people who waited when a window, or its early access, began, and what became of them.
- *  A buyer began the payment while the window was open, even if the bank confirmed it later. */
+ *  A buyer began the payment while the window was open, even if the bank confirmed it later.
+ *  A personal link sells without the window, so its purchases are not the result of one. */
 export async function windowStatistics(
   c: Connection,
   { window: id }: Extract<ClubWindowsCommand, { action: "statistics" }>,
@@ -33,6 +34,7 @@ export async function windowStatistics(
        count(DISTINCT o.account_id) FILTER(WHERE o.account_id=ANY(l.people))::int AS bought
        FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id JOIN commerce_attempts a ON a.id=p.paid_attempt
        WHERE p.revoked_at IS NULL AND a.method<>'card-renewal' AND o.parts @> '[{"kind":"club"}]'
+         AND NOT EXISTS(SELECT FROM commerce_personal_links l WHERE l.offer_id=o.offer_id)
          AND a.created_at>=w.began AND a.created_at<w.ends_at) b`,
     [windows.map(({ row }) => row.id)],
   );

@@ -210,7 +210,15 @@ export const cardBinding = z.strictObject({
 export const clubControls = z.strictObject({
   bindings: z.array(cardBinding),
 });
+/** What a personal link answers to this person. `order` is their own one that took a place. */
+export const linkStatus = z.strictObject({
+  state: z.enum(["open", "busy", "used", "expired", "disabled"]),
+  order: z.uuid().optional(),
+});
+export type LinkStatus = z.infer<typeof linkStatus>;
 export const orderView = offer.extend({
+  // Only while the personal link of an unpaid order takes no payment.
+  link: linkStatus.optional(),
   clubControls: clubControls.optional(),
   saleClosed: z.literal(true).optional(),
   editLocked: z.literal(true).optional(),

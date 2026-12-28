@@ -15,7 +15,6 @@ import {
   appliesTo,
   renewalSchedule,
 } from "../../../../packages/contracts/club-agreement.js";
-import { clubId } from "../../../../packages/contracts/club-id.js";
 import {
   clubEnrollmentPlan,
   waitlistChange,
@@ -28,6 +27,9 @@ import {
   updateWaitlist,
 } from "./adapters/enrollment.js";
 import * as windows from "./club-windows.js";
+import { clubOfferInput } from "./club-offer.js";
+import { handleLinks } from "./personal-links.js";
+import * as links from "./adapters/personal-links.js";
 import { recordOpened } from "./adapters/window-notices.js";
 import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
 import {
@@ -46,7 +48,7 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { processSupportMessage } from "./student.js";
 import { supportRequest } from "./support.js";
-import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
+import { clubCommunityIds } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
@@ -161,29 +163,8 @@ async function publishClubOffer(
   command: z.infer<typeof tariffCommand>,
   names?: { title: string; membership: string },
 ) {
-  const { id, months, amount, recurring, discount } = command;
-  const input = offerInput.safeParse({
-    title:
-      names?.title ??
-      (months === null
-        ? "Бессрочное членство в клубе"
-        : months === 1
-          ? "Клуб на месяц"
-          : `Клуб на ${months} месяцев`),
-    amount,
-    parts: [
-      {
-        kind: "club",
-        id: clubId,
-        title: names?.membership ?? "Членство в клубе",
-        days: null,
-        months,
-        recurring,
-        discount,
-      },
-      ...clubCommunityParts(),
-    ],
-  });
+  const { id, amount } = command;
+  const input = offerInput.safeParse(clubOfferInput(command, amount, names));
   if (!input.success) return fail(400);
   return (await publishTariff(author, command, input.data))
     ? Response.json({ id })
@@ -300,6 +281,18 @@ export async function handleCommerce(
     if (!parsed.success) return fail(400);
     return publishClubOffer(actor.accountId, parsed.data);
   }
+  if (route === "personal-links" || route === "personal-links/disable") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    const disabling = route !== "personal-links";
+    if (req.method !== "POST" && (disabling || req.method !== "GET"))
+      return fail(405);
+    return handleLinks(
+      actor.accountId,
+      disabling ? "disable" : "links",
+      req.method === "POST" ? await readJson(req) : undefined,
+    );
+  }
   if (route === "course-sales") {
     const auth = await authorizeAuthor(req.headers);
     if (auth instanceof Response) return auth;
@@ -357,9 +350,18 @@ export async function handleCommerce(
       configured: boolean,
       offer: string,
       amount: number,
-      order?: string,
-      restoration?: typeof edition,
-      pendingMethods: Method[] = [],
+      {
+        order,
+        restoration,
+        pendingMethods = [],
+        personal = false,
+      }: {
+        order?: string;
+        restoration?: typeof edition;
+        pendingMethods?: Method[];
+        /** Sold by a personal link, whatever the enrollment is. */
+        personal?: boolean;
+      } = {},
     ) => {
       const restoring = restoration !== undefined;
       const document = restoring ? restoration : edition;
@@ -394,10 +396,14 @@ export async function handleCommerce(
       return {
         renewalBlocked: checking ? undefined : renewalBlocked,
         paymentOrder: checking ? undefined : paymentOrder,
-        ...(club && includeEnrollment && !restoring ? { enrollment } : {}),
+        ...(club && includeEnrollment && !restoring && !personal
+          ? { enrollment }
+          : {}),
         methods:
           (club && (!document || !appliesTo(document, club))) ||
-          (club && !restoring && enrollment.mode !== "open") ||
+          (club &&
+            !restoring &&
+            (personal ? !salesAuthorized() : enrollment.mode !== "open")) ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
@@ -479,20 +485,35 @@ export async function handleCommerce(
         offers: [
           {
             ...quote,
-            ...current.terms(
-              quote.parts,
-              true,
-              quote.id,
-              quote.amount,
-              undefined,
-              await documents.saleEdition(db.db, quote.restoration.parent),
-            ),
+            ...current.terms(quote.parts, true, quote.id, quote.amount, {
+              restoration: await documents.saleEdition(
+                db.db,
+                quote.restoration.parent,
+              ),
+            }),
           },
         ],
         methods: enabledMethods(),
       });
     }
-    const offer = (await catalog()).offers.find((o) => o.id === offerId);
+    const personal = z.uuid().safeParse(offerId).success
+      ? await links.readLink(db.db, offerId)
+      : undefined;
+    const link =
+      personal && (await links.linkStatus(db.db, offerId, account?.accountId));
+    if (personal && !compatible(personal)) return fail(404);
+    const offer = personal
+      ? {
+          ...personal,
+          ...(await checkoutTerms()).terms(
+            personal.parts,
+            false,
+            offerId,
+            personal.amount,
+            { personal: true },
+          ),
+        }
+      : (await catalog()).offers.find((o) => o.id === offerId);
     // A previous or disabled tariff link still has a destination for
     // an existing lifetime member. No price is exposed for a hidden plan.
     if (
@@ -507,6 +528,9 @@ export async function handleCommerce(
     )
       return Response.json({ offers: [], methods: [], openClub: true });
     if (!offer) return fail(404);
+    // No price and no product: it is not for this person any more.
+    if (link && link.state !== "open")
+      return Response.json({ offers: [], methods: [], link });
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
     if (
@@ -517,7 +541,11 @@ export async function handleCommerce(
       }))
     )
       return fail(401);
-    return Response.json({ offers: [offer], methods: enabledMethods() });
+    return Response.json({
+      offers: [offer],
+      methods: enabledMethods(),
+      ...(link ? { link } : {}),
+    });
   }
   if (!account) return fail(401);
   const proofOrder = /^orders\/([^/]+)\/club-agreement$/.exec(route)?.[1];
@@ -579,6 +607,15 @@ export async function handleCommerce(
     const restoration = prior
       ? await documents.saleEdition(db.db, prior.restoration.parent)
       : null;
+    const unpaid = orders.filter(
+      (o) => !o.paid && !o.restore_parent && !o.automatic,
+    );
+    const statuses = await links.linkStatuses(
+      db.db,
+      account.accountId,
+      unpaid.map((o) => ({ offer: o.offer, order: o.id })),
+    );
+    const personal = new Map(unpaid.map((o, i) => [o.id, statuses[i]]));
     return Response.json(
       orders
         .filter(compatible)
@@ -597,9 +634,12 @@ export async function handleCommerce(
               restore_parent === prior.restoration.parent &&
               prior.id === order.offer &&
               order.amount === prior.amount;
+            const link = personal.get(order.id);
             const selling = restore_parent
               ? extendedPlans && !!restoring
-              : available;
+              : link
+                ? link.state === "open"
+                : available;
             return {
               ...order,
               ...(agreements && clubControls ? { clubControls } : {}),
@@ -616,11 +656,15 @@ export async function handleCommerce(
                     selling && Boolean(order.purchaseQuote),
                     order.offer,
                     order.amount,
-                    order.id,
-                    restoring ? restoration : undefined,
-                    pendingMethods,
+                    {
+                      order: order.id,
+                      ...(restoring ? { restoration } : {}),
+                      pendingMethods,
+                      personal: !!link,
+                    },
                   )
                 : {}),
+              ...(extendedPlans && link && !selling ? { link } : {}),
               ...(!selling && !order.paid
                 ? { methods: [], saleClosed: true }
                 : {}),
@@ -734,7 +778,8 @@ export async function handleCommerce(
       })
       .safeParse(body);
     if (!b.success) return fail(400);
-    if (!b.data.restore) {
+    // A personal link is not in the catalogue. Its own limits are checked by the reservation.
+    if (!b.data.restore && !(await links.readLink(db.db, b.data.offer))) {
       const selected = (await catalog()).offers.find(
         (o) => o.id === b.data.offer,
       );
