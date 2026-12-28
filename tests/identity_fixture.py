@@ -26,8 +26,8 @@ def begin(purpose, session=None, email=None, agent=None):
     return result, parse_qs(url.query)["start"][0]
 
 def update(sender, text, callback=False, update_id=None, delivery="delivered", *,
-           client="dist/apps/telegram/controlled.js", date=None, notice=False):
-    person = {"id": sender, "is_bot": False}
+           client="dist/apps/telegram/controlled.js", date=None, notice=False, name={}):
+    person = {"id": sender, "is_bot": False, **name}
     chat = {"type": "private", "id": sender}
     event = {"callback_query": {"id": "synthetic", "from": person, "message": {"chat": chat}, "data": text}} if callback else {
         "message": {"chat": chat, "from": person, "text": text}}

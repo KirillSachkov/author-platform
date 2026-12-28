@@ -858,3 +858,11 @@ export function resetStandPurchase(
 ) {
   return standRecords.resetStandPurchase(...args);
 }
+
+import { salesFacts as readSalesFacts } from "./adapters/support.js";
+export function salesFacts() {
+  return readSalesFacts();
+}
+export function clubEnrollment() {
+  return enrollmentSettings(db.db);
+}

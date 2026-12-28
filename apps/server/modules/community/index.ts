@@ -557,3 +557,8 @@ export function transferCommunities() {
     club: scope === "club",
   }));
 }
+
+import { confirmedMembers as readConfirmedMembers } from "./adapters/database.js";
+export function confirmedMembers() {
+  return readConfirmedMembers();
+}

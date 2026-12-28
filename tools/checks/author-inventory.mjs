@@ -83,6 +83,7 @@ function browserFamily(file, action) {
     case "club-guides-client.ts":
       return "club";
     case "admin-sales-page.ts":
+      return action === "sales" ? "analytics" : "support";
     case "support-client.ts":
     case "support-page.ts":
       return "support";
@@ -91,7 +92,12 @@ function browserFamily(file, action) {
     case "programmes-client.ts":
     case "live-client.ts":
       return "programme";
-    case "telegram-stats.ts":
+    case "crm-overview-page.ts":
+    case "crm-club-page.ts":
+    case "crm-people.ts":
+      return "analytics";
+    case "crm-bot-page.ts":
+      return action === "list" ? "funnel" : "analytics";
     case "funnels-client.ts":
     case "messages-client.ts":
     case "message-composer.ts":
@@ -131,7 +137,25 @@ function pagesFor(file, command) {
     case "admin-content-page.ts":
       return ["/author/materials"];
     case "admin-page.ts":
+      return ["/author/materials"];
+    case "crm-overview-page.ts":
       return ["/author"];
+    case "crm-club-page.ts":
+      return command === "analytics.learning"
+        ? ["/author/learning"]
+        : ["/author/members"];
+    case "crm-people.ts":
+      return [
+        "/author/people",
+        "/author/members",
+        "/author/bot/people",
+        "/author/bot/funnels",
+      ];
+    case "crm-bot-page.ts":
+      if (command === "analytics.source") return ["/author/bot/funnels"];
+      if (command === "funnel.list")
+        return ["/author/bot/funnels", "/author/bot/mail"];
+      return ["/author/bot", "/author/bot/funnels", "/author/bot/mail"];
     case "authoring.ts":
     case "programmes-page.ts":
       return ["/author/courses/:course"];
@@ -146,8 +170,6 @@ function pagesFor(file, command) {
       return [
         command === "club.create" ? "/author/guides" : "/author/guides/:guide",
       ];
-    case "telegram-stats.ts":
-      return ["/author/telegram-stats"];
     case "messages-client.ts":
     case "message-composer.ts":
     case "funnels-client.ts":

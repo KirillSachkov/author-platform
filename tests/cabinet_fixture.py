@@ -43,6 +43,14 @@ def expect(code, path, body=None, session=None, agent=None):
     assert actual == code, (path, actual, code, result.get("error"))
     return headers, result
 
+def report(session, action, **fields):
+    """A report of the CRM. The site does not pass it on, so the API answers it directly."""
+    script = """const [cookie,body]=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+fetch("http://127.0.0.1:8080/api/v1/crm",{method:"POST",headers:{cookie,"Content-Type":"application/json"},body})
+  .then(async r=>{if(!r.ok)throw Error("CRM "+r.status);console.log(await r.text())})"""
+    return json.loads(output("docker", "exec", "-i", status["project"] + "-api-1", "node", "-e", script,
+                             data=json.dumps([session, json.dumps({"action": action, **fields})])))
+
 def publish_sample_course(author, title):
     course = expect(200, "courses", dict(action="create", title=title), author)[1]["id"]
     expect(200, "courses", dict(action="addLesson", courseId=course, version=1,

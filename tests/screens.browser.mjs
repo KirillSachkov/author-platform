@@ -35,6 +35,11 @@ const screens = {
   "знания": reader("/courses/library", { withTopics: true }),
   "эфиры": reader("/courses/live"),
   "кабинет": reader("/account"),
+  "автор – обзор": { author: true, path: "/author" },
+  "автор – воронка": { author: true, path: "/author/bot/funnels?source=tier" },
+  "автор – подписчики": { author: true, path: "/author/bot/people" },
+  "автор – карточка": { author: true, path: "/author/people?person=" + id(103) },
+  "автор – клуб": { author: true, path: "/author/members" },
   "автор – программа": { author: true, path: "/author/courses/" + course },
   "автор – навигация": { author: true, path: "/author/guides/" + guide },
 };

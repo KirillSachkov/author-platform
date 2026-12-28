@@ -18,6 +18,7 @@ import { clubEdition } from "./club-agreement.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
 import { manualViews, activityPage, salesReport } from "./analytics.js";
+import { crmViews } from "./crm.js";
 import { workshopView } from "./workshop.js";
 import { storedReports } from "./check-reports.js";
 import { diagnostics } from "./diagnostics.js";
@@ -201,6 +202,8 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
             throw new Error("Unconfirmed view count");
           return ok(saved);
         }
+        default:
+          return ok(crmViews[call.command.action].parse(view));
       }
     }
     case "checks": {

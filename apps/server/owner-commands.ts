@@ -23,6 +23,8 @@ import { workshopPath } from "../../packages/contracts/workshop.js";
 import type { Dispatch } from "./modules/delegation/index.js";
 import { activeClubAccounts } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
+import { handleCrm } from "./modules/crm/index.js";
+import { crmPath } from "../../packages/contracts/crm.js";
 import {
   handleWorkshop,
   handleFunnels,
@@ -193,6 +195,8 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
           return report(contactPath + "?contact=" + cmd.contact);
         case "recordViews":
           return report(viewsPath, { source: cmd.source, views: cmd.views });
+        default:
+          return handleCrm(request(crmPath, cmd));
       }
     }
     case "settings":

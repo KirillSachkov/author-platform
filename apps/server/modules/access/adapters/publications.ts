@@ -152,3 +152,14 @@ export async function materialStatistics(bot: string) {
     )
   ).rows;
 }
+
+/** Who opened a material of the bot by the personal link, and when for the first time. */
+export async function publicationReaders(bot: string) {
+  return (
+    await pool.query<{ id: string; source: string; first: Date }>(
+      `SELECT recipient AS id,source,min(opened_at) AS first FROM access_publication_deliveries
+       WHERE bot=$1 AND opened_at IS NOT NULL GROUP BY 1,2`,
+      [bot],
+    )
+  ).rows;
+}

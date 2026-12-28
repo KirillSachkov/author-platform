@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eventCursor, eventLimit } from "./event-feed.js";
 import { mediaBytes } from "./communications.js";
 import { manualViews } from "./analytics.js";
+import { crmCommands } from "./crm.js";
 import { resourceCommand } from "./resources.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
@@ -71,6 +72,7 @@ export const analyticsCommand = z.discriminatedUnion("action", [
   action("report"),
   action("contact").extend({ contact: z.uuid() }),
   action("recordViews").extend(manualViews.shape),
+  ...crmCommands,
 ]);
 export const settingsCommand = z.discriminatedUnion("action", [
   action("connection"),

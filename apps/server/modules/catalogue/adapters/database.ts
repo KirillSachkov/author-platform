@@ -307,3 +307,10 @@ export async function writeResource(
         );
   return result.rowCount ? resourceRecord.parse(result.rows[0]) : null;
 }
+
+export async function programmeTitles() {
+  const { rows } = await db.query<{ id: string; title: string }>(
+    "SELECT id,coalesce(draft_title,title) AS title FROM catalogue_programmes",
+  );
+  return new Map(rows.map((r) => [r.id, r.title]));
+}

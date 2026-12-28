@@ -42,6 +42,7 @@ INSERT INTO identity.verification(id,identifier,value,"expiresAt","createdAt","u
 INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES ('boris','7312345678','5550001');
 INSERT INTO identity.contact_notification VALUES (gen_random_uuid(),'boris@people.example',now());
 INSERT INTO funnels.contact(bot,id) VALUES ('5550001','7312345678'),('5550001','7387654321');
+INSERT INTO funnels.profile(bot,id,first_name,last_name,username) VALUES ('5550001','7387654321','Анна','Закрытова','anna_private');
 INSERT INTO funnels.event(bot,update_id,contact_id,action,occurred_at) VALUES ('5550001',11,'7387654321','unsubscribe',now());
 INSERT INTO funnels.delivery(id,bot,contact_id,kind,body,due_at,state) VALUES
  (gen_random_uuid(),'5550001','7312345678','service','{"text":"Анна, привет"}',now(),'pending'),
@@ -194,6 +195,7 @@ esac
             (SELECT string_agg(state,',') FROM funnels.delivery)""", "copied"), "0|0|0|0|0|delivered")
         # The local bot reads the same audience under its controlled name.
         self.assertEqual(sql("SELECT bot,count(*) FROM funnels.contact GROUP BY 1", "copied"), "controlled|2")
+        self.assertEqual(sql("SELECT first_name,last_name,username FROM funnels.profile", "copied"), "Контакт||")
 
     def test_source_is_only_read_and_files_are_private(self):
         self.run_stand("data-pull")

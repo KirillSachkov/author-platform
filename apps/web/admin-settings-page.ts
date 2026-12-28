@@ -16,7 +16,12 @@ import {
 } from "./admin-shell.js";
 import { readAuthor } from "./admin-page.js";
 import { readOffers } from "./admin-sales-page.js";
-import { authorLive, authorNews } from "./author-routes.js";
+import {
+  authorClub,
+  authorLive,
+  authorNews,
+  contentRoute,
+} from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
 import { noticeSettings } from "./student-panel.js";
@@ -65,45 +70,31 @@ export async function serveSettings(req: IncomingMessage, res: ServerResponse) {
     res,
     200,
     adminShell({
-      title: "Настройки",
+      title: "Система",
       active: "settings",
       narrow: true,
       scripts: ["/support.js"],
-      body: `${adminHead("Настройки")}
-${group("Школа", [
+      body: `${adminHead("Система", '<a class="link" href="/">Открыть сайт</a>')}
+${group("Состояние", [
   {
-    icon: "bell",
-    title: "Объявления",
-    sub: "На главной и в Telegram",
-    route: authorNews,
-    aside: rowLink("Создать"),
-  },
-  {
-    icon: "live",
-    title: "Эфиры",
-    sub: "Расписание, начало и записи",
-    route: authorLive,
+    icon: "chart",
+    title: "Диагностика",
+    sub: "Сервисы, резервные копии и оповещения",
+    route: "/author/diagnostics",
     aside: open,
   },
-  ...(terms.success
-    ? [
-        {
-          icon: "text",
-          title: "Оферта",
-          sub: h(new URL(terms.data).host),
-          route: terms.data,
-          aside: open,
-        },
-      ]
-    : []),
-])}
-${group("Telegram", [
   {
-    icon: "tg",
-    tone: "tg",
-    title: "Бот платформы",
-    sub: "Цепочки, рассылки и выдача материалов",
-    route: "/author/funnels",
+    icon: "chart",
+    title: "История событий",
+    sub: "Оплаты, выдачи, доставки и посещения",
+    route: "/author/events",
+    aside: open,
+  },
+  {
+    icon: "path",
+    title: "От источника до покупки",
+    sub: "Просмотры роликов, заказы и практикумы",
+    route: "/author/events/report",
     aside: open,
   },
 ])}
@@ -126,16 +117,20 @@ ${group("Оплата", [
         : "Не удалось проверить",
     ...(payments.length ? { aside: connected } : {}),
   },
-  {
-    icon: "chart",
-    title: "История событий",
-    sub: "Оплаты, выдачи, доставки и посещения",
-    route: "/author/events",
-    aside: open,
-  },
+  ...(terms.success
+    ? [
+        {
+          icon: "text",
+          title: "Оферта",
+          sub: h(new URL(terms.data).host),
+          route: terms.data,
+          aside: open,
+        },
+      ]
+    : []),
 ])}
 ${noticeSettings}
-${group("Команда", [
+${group("Доступ", [
   {
     icon: "users",
     title: author
@@ -153,16 +148,58 @@ ${group("Команда", [
     aside: clients ? connected : rowLink("Подключить"),
   },
 ])}
-<section>${adminTitle("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes.map(([key, label]) => `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`).join("")}</div></section>
-${group("Проверка", [
+${group("Редакторы", [
   {
-    icon: "chart",
-    title: "Диагностика",
-    sub: "Сервисы, резервные копии и оповещения",
-    route: "/author/diagnostics",
+    icon: "grid",
+    title: "Материалы и курсы",
+    sub: "Обычно их меняет агент",
+    route: contentRoute,
     aside: open,
   },
-])}`,
+  {
+    icon: "crown",
+    title: "Состав клуба",
+    sub: "Что открыто участникам",
+    route: authorClub,
+    aside: open,
+  },
+  {
+    icon: "live",
+    title: "Эфиры",
+    sub: "Расписание, начало и записи",
+    route: authorLive,
+    aside: open,
+  },
+  {
+    icon: "list",
+    title: "Ресурсы",
+    sub: "Список полезных ссылок",
+    route: "/author/resources",
+    aside: open,
+  },
+  {
+    icon: "bell",
+    title: "Объявления",
+    sub: "На главной и в Telegram",
+    route: authorNews,
+    aside: open,
+  },
+  {
+    icon: "path",
+    title: "Цепочки бота",
+    sub: "Шаги воронок, посты и рассылки",
+    route: "/author/funnels",
+    aside: open,
+  },
+  {
+    icon: "cal",
+    title: "Открытый практикум",
+    sub: "Расписание и регистрация",
+    route: "/author/workshop",
+    aside: open,
+  },
+])}
+<section>${adminTitle("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes.map(([key, label]) => `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`).join("")}</div></section>`,
     }),
   );
 }

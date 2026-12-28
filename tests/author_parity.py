@@ -7,7 +7,7 @@ import json
 from base64 import b64decode, b64encode
 from hashlib import sha256
 from urllib.request import Request, urlopen
-from cabinet_fixture import account, expect, revision, sql, web
+from cabinet_fixture import account, expect, report, revision, sql, web
 from club_terms_fixture import edition
 
 
@@ -287,6 +287,7 @@ async def exercise(writer, editor, publisher, owner, srv):
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
+    await crm(editor, owner, source)
     return earlier
 
 
@@ -512,6 +513,21 @@ async def sales(writer, editor, cabinet, srv, course):
     assert (
         cabinet("workshop", dict(action="record", **record), 409)["error"] == "workshop_unavailable"
     )
+
+
+async def crm(editor, owner, source):
+    async def same(action, **fields):
+        # An hour of the growth chart may begin between two reads.
+        before = report(owner, action, **fields)
+        actual = await request(editor, "analytics", action, **fields)
+        assert actual in (before, report(owner, action, **fields)), ("analytics", action)
+        return actual
+
+    for action in ("overview", "bot", "learning", "club", "sales"):
+        await same(action)
+    assert (await same("source", source=source))["funnel"]["source"] == source
+    person = (await same("people", audience="site"))["rows"][0]["id"]
+    assert (await same("person", id=person))["person"]["id"] == person
 
 
 async def reports(editor, cabinet, source):

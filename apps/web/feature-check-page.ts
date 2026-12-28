@@ -227,7 +227,7 @@ export async function serveFeatureChecks(
     adminShell({
       title: "Проверка платформы",
       active: "settings",
-      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Проверка платформы")}${content}`,
+      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Система</a>${adminHead("Проверка платформы")}${content}`,
     }),
   );
 }

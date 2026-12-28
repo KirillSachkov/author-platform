@@ -24,6 +24,26 @@ export function knownContact(
   return hasContact(query, bot, person);
 }
 
+import { contactPeople as readContactPeople } from "./adapters/database.js";
+/** Telegram numbers of everyone in the journal of this bot. */
+export function contactPeople(bot: string) {
+  return readContactPeople(bot);
+}
+
+import * as audience from "./adapters/audience.js";
+/** Who entered the bot, by which link and when. */
+export function botEntries(bot: string) {
+  return audience.botEntries(bot);
+}
+/** When people used the site, what they opened and the views the author wrote down. */
+export function siteVisits(author: string | null) {
+  return audience.siteVisits(author);
+}
+/** What happened to one person, newest first. */
+export function personHistory(contact: string | null, accounts: string[]) {
+  return audience.personHistory(contact, accounts);
+}
+
 export async function handleEvents(request: Request) {
   if (request.method !== "GET")
     return Response.json({ error: "read_only" }, { status: 405 });
@@ -134,4 +154,13 @@ export function combineCourseStarts(
   pair: AccountPair,
 ) {
   return transferStarts(query, pair.source, pair.destination);
+}
+
+/** The first known source of every confirmed order. */
+export async function orderSources(
+  activeMembers: Parameters<typeof reportSnapshot>[0],
+) {
+  const { events, members, owners } = await reportSnapshot(activeMembers);
+  const { orders } = salesReport(events, members, owners);
+  return new Map(orders.map((o) => [o.order, o.first]));
 }

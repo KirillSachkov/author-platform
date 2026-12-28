@@ -35,6 +35,33 @@ import { knownSource as findSource } from "./adapters/database.js";
 export function knownSource(tag: string) {
   return findSource(tag);
 }
+import * as people from "./adapters/people.js";
+export function funnelPeople() {
+  return people.funnelPeople(process.env.TELEGRAM_BOT_ID ?? "controlled");
+}
+import {
+  appOpen,
+  appOpenBytes,
+  profilePath,
+  profileReport,
+  unnamedPath,
+} from "../../../../packages/contracts/telegram-profile.js";
+import { readLaunch } from "./app-launch.js";
+/** A mini app reports that a person opened it. Only the signature of Telegram names the person. */
+export async function handleAppOpen(request: Request) {
+  if (request.method !== "POST") return error(405, "post_required");
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
+    return error(415, "json_required");
+  const open = appOpen.safeParse(await readJson(request, appOpenBytes));
+  if (!open.success) return error(400, "invalid_request");
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  const person = readLaunch(bot, open.data.initData);
+  if (!person) return error(403, "invalid_launch");
+  if (!(await people.recordAppOpen(bot, person.id, open.data.app)))
+    return error(404, "unknown_app");
+  await people.saveProfile(bot, person.id, person.name);
+  return Response.json({ ok: true });
+}
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 
@@ -114,6 +141,14 @@ export async function handleFunnels(
       await receiveFunnelEvent(bot, event.data);
       return Response.json({ ok: true });
     }
+    case profilePath: {
+      const report = profileReport.safeParse(await readJson(request));
+      if (!report.success) return error(400, "invalid_profile");
+      await people.saveProfile(bot, report.data.id, report.data.name);
+      return Response.json({ ok: true });
+    }
+    case unnamedPath:
+      return Response.json({ contacts: await people.unnamed(bot) });
     case funnelBotPath + "claim":
     case funnelBotPath + "reserve":
       return Response.json(

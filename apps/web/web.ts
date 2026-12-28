@@ -28,6 +28,8 @@ import {
 import { supportPath } from "../../packages/contracts/support.js";
 import { serveCommunity } from "./community-page.js";
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
+import { appOpenPath } from "../../packages/contracts/telegram-profile.js";
+import { proxyAppOpen } from "./app-open.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
@@ -36,7 +38,7 @@ import {
 } from "../../packages/contracts/video.js";
 import { request as httpRequest } from "node:http";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
-import { serveAuthor } from "./admin-page.js";
+import { isCrm, serveCrm } from "./crm-page.js";
 import { serveSettings, settingsRoute } from "./admin-settings-page.js";
 import { isAuthorClient, proxyAuthorClient } from "./author-client-proxy.js";
 import { serveDelegation } from "./delegation-page.js";
@@ -141,8 +143,12 @@ const serve: RequestListener = (req, res) => {
     serveSupport(req, res).catch(() => res.destroy());
     return;
   }
-  if (req.method === "GET" && req.url?.split("?")[0] === "/author") {
-    serveAuthor(req, res).catch(() => res.destroy());
+  if (isCrm(req)) {
+    serveCrm(req, res).catch(() => unavailable(res));
+    return;
+  }
+  if (req.method === "POST" && req.url === appOpenPath) {
+    proxyAppOpen(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.method === "GET" && req.url === settingsRoute) {

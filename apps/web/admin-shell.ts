@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import type { CrmContext } from "../../packages/contracts/crm.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { workHead, workPage, workPolicy } from "./work-shell.js";
@@ -40,6 +41,7 @@ export function adminShell(page: {
   body: string;
   narrow?: boolean;
   scripts?: string[];
+  context?: CrmContext;
 }) {
   return workPage({
     title: page.title,
@@ -47,6 +49,7 @@ export function adminShell(page: {
     active: page.active,
     body: `<div class="pg adm${page.narrow ? " narrow" : ""}">${page.body}</div>`,
     ...(page.scripts ? { scripts: page.scripts } : {}),
+    ...(page.context ? { context: page.context } : {}),
   });
 }
 // A page without rights shows no menu of the cabinet it belongs to.

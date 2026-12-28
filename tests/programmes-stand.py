@@ -102,32 +102,29 @@ def check():
     assert "всё опубликовано" not in page("/author/courses/"+framed["id"],author)
     expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
 
-    # The overview, the content and the editor agree on what readers do not see yet.
+    # The content and the editor agree on what readers do not see yet.
     title="!Статус выпуска"
     stated=command("create",title=title)
-    def told(badge,attention):
+    def told(badge,published=False):
         row=re.search(r'href="/author/courses/'+stated["id"]+r'">.*?</a>',page("/author/materials",author))[0]
         assert 'badge '+badge in row, row
-        if attention:
-            assert attention in page("/author",author), attention
-        assert ("всё опубликовано" in page("/author/courses/"+stated["id"],author)) == (attention is None)
-    told('draft">Черновик',f"Курс «{title}» не опубликован")
+        assert ("всё опубликовано" in page("/author/courses/"+stated["id"],author)) == published
+    told('draft">Черновик')
     def publish():
         current=command("read",courseId=stated["id"])["course"]
         command("publishProgramme",courseId=stated["id"],version=current["version"])
-        told('ok">Опубликован',None)
+        told('ok">Опубликован',True)
     publish()
-    for action,fields,attention in (
-        ("rename",{"title":"!Новое имя выпуска"},"Название"),
-        ("cover",{"cover":"free"},"Обложка"),
-        ("save",{"entries":[{"id":str(uuid4()),"title":"Модуль","lessons":[]}]},"Структура"),
+    for action,fields in (
+        ("rename",{"title":"!Новое имя выпуска"}),
+        ("cover",{"cover":"free"}),
+        ("save",{"entries":[{"id":str(uuid4()),"title":"Модуль","lessons":[]}]}),
     ):
         current=command("read",courseId=stated["id"])["course"]
         if action=="cover" and current["cover"]=="free":
             fields={"cover":"light"}
         command(action,courseId=stated["id"],version=current["version"],**fields)
-        title=fields.get("title",title)
-        told('draft">Есть изменения',f'Изменения в курсе «{title}»</span><span class="rts">{attention}<')
+        told('draft">Есть изменения')
         publish()
 
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)

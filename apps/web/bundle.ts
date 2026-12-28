@@ -43,7 +43,7 @@ const entries = {
   "resource-editor": "resource-editor-client",
   resources: "resources-client",
   "local-roles": "local-roles-client",
-  "telegram-stats": "telegram-stats-client",
+  crm: "crm-client",
   views: "views-client",
   support: "support-client",
   community: "community-client",
@@ -185,6 +185,7 @@ style(
   "admin.css",
   "local-roles.css",
   "mist.css",
+  "crm.css",
   "safe-area.css",
   "scrollbar.css",
 );

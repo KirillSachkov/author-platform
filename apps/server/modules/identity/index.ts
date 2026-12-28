@@ -501,3 +501,9 @@ export async function whileSignedIn<T>(
     ? duringSession(session.account.accountId, session.sessionId, work)
     : null;
 }
+
+import { audience as readAudience } from "./adapters/database.js";
+/** Every account with a confirmed contact, the author's own and the combined ones. */
+export function audience() {
+  return readAudience();
+}
