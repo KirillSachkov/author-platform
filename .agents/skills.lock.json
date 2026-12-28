@@ -12,7 +12,7 @@
     "implement-spec": { "from": "implement-spec", "version": "1492d73ecbb3d2bb" },
     "improve-codebase-architecture": { "from": "improve-codebase-architecture", "version": "cca0d4da0ecf1429" },
     "owner-gate": { "from": "owner-gate", "version": "ad677fdaa3c27dfa" },
-    "pipeline": { "from": "pipeline", "version": "5d56853ede942eaa" },
+    "pipeline": { "from": "pipeline", "version": "eb4c1a3f2279a368" },
     "pr": { "from": "pr", "version": "8b8f213bcea46a8d" },
     "prototype": { "from": "prototype", "version": "5985e8c0bf1c0b28" },
     "research": { "from": "research", "version": "04399d34d492f66c" },
@@ -21,7 +21,6 @@
     "tdd": { "from": "tdd", "version": "f586d738e2b7b4a1" },
     "to-spec": { "from": "to-spec", "version": "b7095afb5bee73db" },
     "to-tickets": { "from": "to-tickets", "version": "a8eca95475d4e838" },
-    "verify-app": { "from": "verify-app", "version": "5452ca92ae54320c" },
     "verify-author-platform": { "from": "verify-author-platform", "version": "db2dc8caa567e4c5" },
     "wayfinder": { "from": "wayfinder", "version": "b1dc7962f3ad3df0" }
   }

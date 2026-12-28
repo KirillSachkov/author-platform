@@ -51,11 +51,11 @@ The settings name one of two ways of delivery. **PR**: read [pull-request.md](pu
 
 ### After a failure
 
-Fix every finding in one pass, run the affected tests. Review the difference since the last reviewed commit, repeat step 5, verify the failed items and what the fix touches; on the small route one subagent does both after step 5. BLOCKED: remove the cause and verify again; a busy shared resource is a wait, not a failure. A wrong line in `docs/agents/verify.md` is mended in the same change: it does not raise the route, and only step 5 is repeated. When the same step fails a third time, stop: set `waiting` and tell the owner what was tried and what you recommend.
+Fix every finding in one pass, run the affected tests. Review the difference since the last reviewed commit, repeat step 5, verify the failed items and what the fix touches; on the small route one subagent does both after step 5. BLOCKED: remove the cause and verify again; a busy shared resource is a wait, not a failure. A wrong line in the project's verification instructions is mended in the same change: it does not raise the route, and only step 5 is repeated. When the same step fails a third time, stop: set `waiting` and tell the owner what was tried and what you recommend.
 
 ### Waiting for the owner
 
-Set `waiting` and say in the chat and in a comment on the Issue what you need: the question, or where to look, with up to four pictures. The PR is a draft; without a PR the branch stays unmerged. The owner wants to try it → start the program on the verified commit and give the address or the command. The next task needs a shared resource → free it and say how to bring this one back. After «вливай» go to step 8. A clean merge of the main branch into yours needs no second «вливай».
+Set `waiting` and say in the chat and in a comment on the Issue what you need: the question, or where to look, with up to four pictures and what differs from the agreement. The PR is a draft; without a PR the branch stays unmerged. The owner wants to try it → start the program on the verified commit and give the address or the command. The next task needs a shared resource → free it and say how to bring this one back. After «вливай» go to step 8. A clean merge of the main branch into yours needs no second «вливай».
 
 ## Routes
 

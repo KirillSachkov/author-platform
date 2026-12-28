@@ -4,7 +4,7 @@
 
 ## Open
 
-Full route: push after the review. Small: after the look. Open the PR with `pr`: the route, the result and "Closes #…". «Сначала покажи» → `--draft`: that is what holds the merge. "Decision required" of the owner gate → `gh pr ready --undo`; after «вливай» `gh pr ready`.
+Full route: push after the review. Small: after the look. Open the PR with `pr`: the route, the result and "Closes #…". «Сначала покажи» → `--draft`: that is what holds the merge. Write the status and the reason of the owner gate into its Details. "Decision required" → `gh pr ready --undo`; after «вливай» `gh pr ready`.
 
 A flaky check gets one rerun. A second failure is diagnosed from its log.
 
@@ -19,7 +19,7 @@ python3 .agents/skills/pipeline/land.py check    # what this PR still needs
 python3 .agents/skills/pipeline/land.py merge    # refuses while something is missing
 ```
 
-- A new commit starts without records: after fixes record both steps again. Repeat the text with «перенесено с <SHA>» when the new commit only merged the main branch without conflicts and both sides left each other's behaviour alone, or only mended `docs/agents/verify.md`.
+- A new commit starts without records: after fixes record both steps again. Repeat the text with «перенесено с <SHA>» when the new commit only merged the main branch without conflicts and both sides left each other's behaviour alone, or only mended the verification instructions.
 - On the small route the one subagent's result is recorded twice, as `review` and as `verify`.
 - A change of the program that no user can notice, such as the number of a version, is recorded as «не нужна: <причина>».
 

@@ -14,24 +14,24 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 
 ## Routes
 
-- "Small" here is the layout: spacing, size, colour, order, wording and responsive behaviour in `apps/web`. Its one subagent looks at the changed screens on the stand at 390 and 1280 px. Any other change of the program is full.
-- Always full here, besides the common list: prices and offers, sessions, bot delivery, the stand.
+- "Small" here is the layout: spacing, size, colour, order, wording and responsive behaviour in `apps/web`. Its one subagent looks at the changed screens on the stand at 390 and 1280 px. Every other change except documents is full.
+- Always full here, besides the common list: offers, bot delivery, the stand.
 - Several implementers of one spec: one of them at a time holds the stand, and one at a time writes migrations.
 
 ## Release
 
-[How it works](../design/deploy.md). The commit is the newest of `main` that contains yours and has a green Harness: `<SHA>` below.
+[How it works](../design/deploy.md). `<SHA>` is the commit the skill chooses.
 
-1. What will change: `python3 tools/deploy.py plan <SHA>`. It names something a migration removes or renames → ask the owner and wait. It refuses → remove the cause if it is yours, otherwise report. The release carries every commit it lists.
-2. Before: `python3 tools/checks/live.py $(git rev-parse <the short SHA that status shows as current>)`.
+1. What will change: `python3 tools/deploy.py plan <SHA>`. A migration that removes or renames something counts as removing data. It refuses → remove the cause if it is yours, otherwise report.
+2. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. Settle what fails before the release.
 3. Release: `python3 tools/deploy.py apply <SHA>`. It ends with an error → `python3 tools/deploy.py status`, follow what `apply` printed and report. «Работает прежняя версия» or «работает прежняя» in its output means the return is done: `rollback` would go one release too far. Run `rollback` only when `apply` itself names it.
 4. Check: `python3 tools/checks/live.py <SHA>`, then open the changed place on the live site as a guest. A text changed on purpose → correct `PAGES` in `live.py` or the private `live-check.json`.
-5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: when the plan named a removal, ask first.
+5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not.
 
 ## Clean up
 
 After the merge, from the primary checkout. Remove only what this task made and what is idle.
 
-1. In the task worktree close your browser session and run `./stand finish`. It removes this worktree's stands and their data. Keep a stand the owner asked to keep.
+1. In every worktree of the task, those of the implementers included: close its browser session and run `./stand finish`. It removes the stands of that worktree with their data. Keep a stand the owner asked to keep.
 2. Confirm that main contains the branch head, then remove the worktree with the tool that made it, delete the local branch and prune. GitHub deletes the remote branch.
 3. Look at the worktree list, the branches and `./stand budget`. Report what stays and why.
