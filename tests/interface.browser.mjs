@@ -140,14 +140,8 @@ await test("desktop entry opens the bot with one press and signs in only on appr
     botUrl,
   );
   assert.equal(await page.locator("#telegram-step canvas").count(), 0);
-  assert.doesNotMatch(
-    await page.locator("#telegram-step").innerText(),
-    /00000000|стенд|номер/i,
-  );
-  assert.equal(
-    (await page.locator("body").innerText()).includes(proof.browserSecret),
-    false,
-  );
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|стенд|номер/i);
+  assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
   await page.screenshot({ path: join(args.out, "telegram-link.png") });
   approved = true;
@@ -289,21 +283,18 @@ for (const nativeLock of [true, false])
   );
 
 await test("a stand without a bot says so without opening a temporary tab", async (t) => {
-  const web = await startWebFixture(
-    (req, res) => {
-      if (req.url === "/api/v1/auth/telegram/begin")
-        return json(res, 200, {
-          attemptId: id(1),
-          browserSecret: "B".repeat(43),
-          botUrl: "https://telegram.invalid/?start=synthetic",
-          confirmationCode: "00000000",
-        });
-      if (req.url === "/api/v1/auth/telegram/status")
-        return json(res, 200, { state: "pending", telegramId: null });
-      return json(res, 401, {});
-    },
-    { PLATFORM_CONTROLLED_TELEGRAM: "1" },
-  );
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/auth/telegram/begin")
+      return json(res, 200, {
+        attemptId: id(1),
+        browserSecret: "B".repeat(43),
+        botUrl: "https://telegram.invalid/?start=synthetic",
+        confirmationCode: "00000000",
+      });
+    if (req.url === "/api/v1/auth/telegram/status")
+      return json(res, 200, { state: "pending", telegramId: null });
+    return json(res, 401, {});
+  }, { PLATFORM_CONTROLLED_TELEGRAM: "1" });
   t.after(web.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -315,44 +306,24 @@ await test("a stand without a bot says so without opening a temporary tab", asyn
   const note = page.locator("#telegram-controlled");
   await note.waitFor({ timeout: 3000 });
   assert.equal(await note.getAttribute("data-command"), "/start synthetic");
-  assert.doesNotMatch(
-    await page.locator("#telegram-step").innerText(),
-    /\/start|00000000/,
-  );
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /\/start|00000000/);
   assert.equal(popups, 0);
 });
 
 await test("linking opens the bot at once and finishes after one confirmation there", async (t) => {
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
-  let approved = false,
-    linked = false,
-    broken = true;
+  let approved = false, linked = false, broken = true;
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
       case "/api/v1/account":
-        return json(res, 200, {
-          accountId: "buyer",
-          email: "buyer@example.test",
-          role: "buyer",
-        });
+        return json(res, 200, { accountId: "buyer", email: "buyer@example.test", role: "buyer" });
       case "/api/v1/auth/telegram/link":
         return json(res, 200, { telegramId: linked ? "101010" : null });
       case "/api/v1/auth/telegram/begin":
         assert.deepEqual(await readJson(req), { purpose: "link" });
-        return json(res, 200, {
-          attemptId: id(1),
-          browserSecret: "B".repeat(43),
-          botUrl,
-          confirmationCode: "00000000",
-        });
+        return json(res, 200, { attemptId: id(1), browserSecret: "B".repeat(43), botUrl, confirmationCode: "00000000" });
       case "/api/v1/auth/telegram/status":
-        return json(
-          res,
-          200,
-          approved
-            ? { state: "approved", telegramId: "101010" }
-            : { state: "pending", telegramId: null },
-        );
+        return json(res, 200, approved ? { state: "approved", telegramId: "101010" } : { state: "pending", telegramId: null });
       case "/api/v1/auth/telegram/complete":
         // A lost answer offers a retry instead of repeating by itself.
         if (broken) return json(res, 503, {});
@@ -366,9 +337,7 @@ await test("linking opens the bot at once and finishes after one confirmation th
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const context = await browser.newContext();
-  await context.route("https://t.me/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "Synthetic private chat" }),
-  );
+  await context.route("https://t.me/**", (route) => route.fulfill({ contentType: "text/html", body: "Synthetic private chat" }));
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(web.url + "/account");
@@ -378,10 +347,7 @@ await test("linking opens the bot at once and finishes after one confirmation th
   await chat.waitForURL(botUrl, { timeout: 5000 });
   await page.bringToFront();
   await page.locator("#telegram-step").waitFor();
-  assert.doesNotMatch(
-    await page.locator("#telegram-step").innerText(),
-    /00000000|стенд|номер/i,
-  );
+  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|стенд|номер/i);
   await page.screenshot({ path: join(args.out, "telegram-linking.png") });
   approved = true;
   await page.locator("#offline").waitFor();
@@ -394,10 +360,7 @@ await test("linking opens the bot at once and finishes after one confirmation th
   await page.goto(web.url + "/courses");
   await page.goto(web.url + "/account#connect-telegram");
   await page.locator("#telegram-bot").waitFor();
-  assert.equal(
-    await page.locator("#telegram-bot").getAttribute("href"),
-    botUrl,
-  );
+  assert.equal(await page.locator("#telegram-bot").getAttribute("href"), botUrl);
 });
 
 async function expectBot(tabs) {
@@ -427,21 +390,13 @@ await test("blocked popup leaves the same login available by link", async (t) =>
   assert.equal(await page.locator("#telegram-step").isVisible(), true);
 });
 
-const phone = {
-  isMobile: true,
-  hasTouch: true,
-  viewport: { width: 390, height: 844 },
-};
+const phone = { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } };
 
 await test("mobile sign-in launches the app without a blank tab and keeps the web link", async (t) => {
-  const tabs = await telegramTabs(
-    t,
-    (req, res) =>
-      req.url === "/api/v1/auth/telegram/status"
-        ? json(res, 200, { state: "pending", telegramId: null })
-        : json(res, 404, {}),
-    phone,
-  );
+  const tabs = await telegramTabs(t, (req, res) =>
+    req.url === "/api/v1/auth/telegram/status"
+      ? json(res, 200, { state: "pending", telegramId: null })
+      : json(res, 404, {}), phone);
   const page = await tabs.context.newPage();
   const cdp = await tabs.context.newCDPSession(page);
   await cdp.send("Page.enable");
@@ -451,18 +406,9 @@ await test("mobile sign-in launches the app without a blank tab and keeps the we
   cdp.once("Page.frameRequestedNavigation", ({ url }) => launch.resolve(url));
   await page.getByRole("button", { name: "Войти через Telegram" }).tap();
   await page.locator("#telegram-bot").waitFor();
-  assert.deepEqual(
-    tabs.context.pages().map((p) => p.url()),
-    [tabs.url + "/account"],
-  );
-  const url = await Promise.race([
-    launch.promise,
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
-  assert.equal(
-    url,
-    "tg://resolve?domain=synthetic_example_bot&start=" + "1".repeat(32),
-  );
+  assert.deepEqual(tabs.context.pages().map(p => p.url()), [tabs.url + "/account"]);
+  const url = await Promise.race([launch.promise, new Promise(resolve => setTimeout(resolve, 3000))]);
+  assert.equal(url, "tg://resolve?domain=synthetic_example_bot&start=" + "1".repeat(32));
   await page.locator("#telegram-bot").tap();
   await expectBot(tabs);
 });
@@ -509,61 +455,36 @@ await test("mobile sign-in retries only cancellation after a lost response", asy
   assert.equal(cancel, 2);
 });
 
-for (const event of [
-  "focus",
-  "visibilitychange",
-  "pageshow",
-  "online",
-  "timeout",
-]) {
+for (const event of ["focus", "visibilitychange", "pageshow", "online", "timeout"]) {
   await test(`Telegram return via ${event} recovers from a stalled status check`, async (t) => {
     let completed = 0;
-    const tabs = await telegramTabs(
-      t,
-      (req, res) => {
-        if (req.url === "/api/v1/auth/telegram/status")
-          return json(res, 200, { state: "approved", telegramId: "101010" });
-        if (req.url === "/api/v1/auth/telegram/complete") {
-          completed++;
-          return json(
-            res,
-            200,
-            { ok: true },
-            { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
-          );
-        }
-        return json(res, 404, {});
-      },
-      phone,
-    );
+    const tabs = await telegramTabs(t, (req, res) => {
+      if (req.url === "/api/v1/auth/telegram/status")
+        return json(res, 200, { state: "approved", telegramId: "101010" });
+      if (req.url === "/api/v1/auth/telegram/complete") {
+        completed++;
+        return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+      }
+      return json(res, 404, {});
+    }, phone);
     const first = Promise.withResolvers();
-    await tabs.context.route(
-      "**/auth/telegram/status",
-      (route) => {
-        first.resolve(route);
-      },
-      { times: 1 },
-    );
+    await tabs.context.route("**/auth/telegram/status", (route) => {
+      first.resolve(route);
+    }, { times: 1 });
     const page = await tabs.login();
     const stalled = await Promise.race([
       first.promise,
-      new Promise((resolve) => setTimeout(resolve, 3000)),
+      new Promise(resolve => setTimeout(resolve, 3000)),
     ]);
     assert.ok(stalled, "initial status request");
     await page.evaluate((event) => {
       if (event === "timeout") return;
-      if (event === "visibilitychange")
-        document.dispatchEvent(new Event(event));
-      else if (event === "pageshow")
-        window.dispatchEvent(
-          new PageTransitionEvent(event, { persisted: true }),
-        );
+      if (event === "visibilitychange") document.dispatchEvent(new Event(event));
+      else if (event === "pageshow") window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
       else window.dispatchEvent(new Event(event));
     }, event);
     try {
-      await page
-        .locator("#signed-in")
-        .waitFor({ timeout: event === "timeout" ? 12000 : 3000 });
+      await page.locator("#signed-in").waitFor({ timeout: event === "timeout" ? 12000 : 3000 });
       assert.equal(completed, 1);
     } finally {
       await stalled.abort().catch(() => {});
@@ -573,53 +494,35 @@ for (const event of [
 
 await test("Telegram completion with a stalled response body allows a status retry", async (t) => {
   let statusChecks = 0;
-  const tabs = await telegramTabs(
-    t,
-    (req, res) => {
-      if (req.url === "/api/v1/auth/telegram/status") {
-        statusChecks++;
-        return json(res, 200, { state: "approved", telegramId: "101010" });
-      }
-      if (req.url === "/api/v1/auth/telegram/complete")
-        return json(
-          res,
-          200,
-          { ok: true },
-          { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
-        );
-      return json(res, 404, {});
-    },
-    phone,
-  );
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url === "/api/v1/auth/telegram/status") {
+      statusChecks++;
+      return json(res, 200, { state: "approved", telegramId: "101010" });
+    }
+    if (req.url === "/api/v1/auth/telegram/complete")
+      return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+    return json(res, 404, {});
+  }, phone);
   const page = await tabs.context.newPage();
   await page.clock.install();
   await page.addInitScript(() => {
     const send = window.fetch;
     let stall = true;
     window.fetch = async (url, options) => {
-      if (!stall || !String(url).endsWith("/telegram/complete"))
-        return send(url, options);
+      if (!stall || !String(url).endsWith("/telegram/complete")) return send(url, options);
       stall = false;
-      return new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"ok":'));
-            options.signal.addEventListener("abort", () =>
-              controller.error(options.signal.reason),
-            );
-          },
-          pull() {
-            window.waitingForBody = true;
-          },
-        }),
-      );
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"ok":'));
+          options.signal.addEventListener("abort", () => controller.error(options.signal.reason));
+        },
+        pull() { window.waitingForBody = true; },
+      }));
     };
   });
   await page.goto(tabs.url + "/account");
   await page.getByRole("button", { name: "Войти через Telegram" }).tap();
-  await page.waitForFunction(() => window.waitingForBody, null, {
-    timeout: 3000,
-  });
+  await page.waitForFunction(() => window.waitingForBody, null, { timeout: 3000 });
   await page.clock.fastForward(26000);
   assert.equal(statusChecks, 1);
   await page.locator("#retry").tap({ timeout: 3000 });
@@ -627,39 +530,30 @@ await test("Telegram completion with a stalled response body allows a status ret
   assert.equal(statusChecks, 2);
 });
 
-for (const engine of engines)
-  await test(
-    engine.name() + " email entry remains available without Web Locks",
-    async (t) => {
-      const tabs = await telegramTabs(
-        t,
-        (req, res) => {
-          if (req.url === "/api/v1/auth/request-code")
-            return json(res, 200, { ok: true });
-          if (req.url === "/api/v1/auth/sign-in")
-            return json(
-              res,
-              200,
-              { ok: true },
-              { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
-            );
-          return json(res, 404, {});
-        },
-        {},
-        engine,
+for (const engine of engines) await test(engine.name() + " email entry remains available without Web Locks", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url === "/api/v1/auth/request-code")
+      return json(res, 200, { ok: true });
+    if (req.url === "/api/v1/auth/sign-in")
+      return json(
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
       );
-      const page = await tabs.context.newPage();
-      await page.addInitScript(() =>
-        Object.defineProperty(navigator, "locks", { value: undefined }),
-      );
-      await page.goto(tabs.url + "/account");
-      await page.locator("#email-login").click({ timeout: 2000 });
-      await page.locator("#email").fill("buyer@example.test");
-      await page.locator("#email-form button[type=submit]").click();
-      await page.locator("#code").fill("123456");
-      await page.locator("#signed-in").waitFor({ timeout: 5000 });
-    },
+    return json(res, 404, {});
+  }, {}, engine);
+  const page = await tabs.context.newPage();
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "locks", { value: undefined }),
   );
+  await page.goto(tabs.url + "/account");
+  await page.locator("#email-login").click({ timeout: 2000 });
+  await page.locator("#email").fill("buyer@example.test");
+  await page.locator("#email-form button[type=submit]").click();
+  await page.locator("#code").fill("123456");
+  await page.locator("#signed-in").waitFor({ timeout: 5000 });
+});
 
 await test("approval can still be cancelled while another tab is finishing sign-in", async (t) => {
   let completed = 0,
@@ -811,22 +705,18 @@ const saved = (setup, version) =>
 const released = (page) =>
   page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
-for (const [delay, answered] of [
-  [500, true],
-  [5600, false],
-])
-  await test(`a press made ${delay} ms before the page script arrives is ${answered ? "repeated" : "forgotten"}`, async (t) => {
-    const tabs = await telegramTabs(t, (_req, res) => json(res, 404, {}));
-    const page = await tabs.context.newPage();
-    await page.route("**/account.js?v=*", async (route) => {
-      await new Promise((done) => setTimeout(done, delay));
-      await route.continue();
-    });
-    const opened = page.goto(tabs.url + "/account");
-    await page.locator("#email-login").click();
-    await opened;
-    assert.equal(await page.locator("#email").isVisible(), answered);
+for (const [delay, answered] of [[500, true], [5600, false]]) await test(`a press made ${delay} ms before the page script arrives is ${answered ? "repeated" : "forgotten"}`, async (t) => {
+  const tabs = await telegramTabs(t, (_req, res) => json(res, 404, {}));
+  const page = await tabs.context.newPage();
+  await page.route("**/account.js?v=*", async (route) => {
+    await new Promise((done) => setTimeout(done, delay));
+    await route.continue();
   });
+  const opened = page.goto(tabs.url + "/account");
+  await page.locator("#email-login").click();
+  await opened;
+  assert.equal(await page.locator("#email").isVisible(), answered);
+});
 
 await test("a page opens inside the current one, and in full after a new release", async (t) => {
   for (const renewed of [false, true]) {
@@ -837,13 +727,7 @@ await test("a page opens inside the current one, and in full after a new release
         const response = await route.fetch();
         const body = await response.text();
         assert.match(body, /<meta name="release" content="/);
-        await route.fulfill({
-          response,
-          body: body.replace(
-            'name="release" content="',
-            'name="release" content="next-',
-          ),
-        });
+        await route.fulfill({ response, body: body.replace('name="release" content="', 'name="release" content="next-') });
       });
     await page.evaluate(() => (window.kept = true));
     await page.locator('.nav a[href="/courses"]').click();
@@ -1283,44 +1167,25 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
-test("studio home shows the newest recordings and the reader's own lists", async (t) => {
-  const { page, state, go } = await openCourse(t, {
-    lessonCards: true,
-    hasTouch: true,
-  });
+test("studio home shows the newest recordings and the reader's own lists", async t => {
+  const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
-  state.lives = [1, 2, 3, 4].map((n) => ({
-    id: id(600 + n),
-    courseId: null,
-    title: "Запись " + n,
-    at: "2026-01-0" + n + "T10:00:00Z",
-    link: "https://example.test/live",
-    version: 1,
-    announced: true,
-    started: true,
-    materials: [id(400 + n)],
-    remind: false,
+  state.lives = [1,2,3,4].map(n => ({
+    id:id(600+n), courseId:null, title:"Запись "+n, at:"2026-01-0"+n+"T10:00:00Z",
+    link:"https://example.test/live", version:1, announced:true, started:true,
+    materials:[id(400+n)], remind:false,
   }));
   await go("/");
   page.setDefaultTimeout(4000);
   assert.deepEqual(
-    await page
-      .locator(".hm-air a")
-      .evaluateAll((links) => links.map((a) => a.pathname)),
-    [4, 3, 2].map((n) => "/lessons/" + id(400 + n)),
+    await page.locator(".hm-air a").evaluateAll(links => links.map(a => a.pathname)),
+    [4,3,2].map(n => "/lessons/" + id(400+n)),
   );
   // A recording is not repeated among the new materials.
-  assert.deepEqual(
-    await page.locator(".hm-first b, .hm-latest .hm-row b").allTextContents(),
-    lessonTitles.slice(4),
-  );
+  assert.deepEqual(await page.locator(".hm-first b, .hm-latest .hm-row b").allTextContents(), lessonTitles.slice(4));
   // An empty list has no place on the page.
-  assert.deepEqual(await page.locator(".hm-list h2").allTextContents(), [
-    "Закладки",
-  ]);
-  assert.deepEqual(await page.locator(".hm-list > a b").allTextContents(), [
-    lessonTitles[0],
-  ]);
+  assert.deepEqual(await page.locator(".hm-list h2").allTextContents(), ["Закладки"]);
+  assert.deepEqual(await page.locator(".hm-list > a b").allTextContents(), [lessonTitles[0]]);
 });
 
 test("learner can remove a bookmark after opening personal materials directly", async (t) => {
@@ -1328,36 +1193,23 @@ test("learner can remove a bookmark after opening personal materials directly", 
   state.saved.add(1);
   await go("/courses/library?filter=mine");
   const button = page.locator(`.kc-grid [data-bookmark="${id(401)}"]`);
-  assert.equal(
-    await button.getAttribute("aria-pressed", { timeout: 5000 }),
-    "true",
-  );
+  assert.equal(await button.getAttribute("aria-pressed", { timeout: 5000 }), "true");
   await button.click();
-  await page
-    .locator(`.kc-grid [data-bookmark="${id(401)}"][aria-pressed="false"]`)
-    .waitFor({ timeout: 5000 });
+  await page.locator(`.kc-grid [data-bookmark="${id(401)}"][aria-pressed="false"]`).waitFor({ timeout: 5000 });
   assert.equal(state.saved.has(1), false);
 });
 
 // Where the lesson stands: a phone names it in the bar, a computer in the sidebar.
 async function checkLessonContext(page) {
   if (page.viewportSize().width < 960) {
-    assert.match(
-      await page.locator(".lpr").innerText(),
-      /Глава 2 · урок 1 из 2/,
-    );
+    assert.match(await page.locator(".lpr").innerText(), /Глава 2 · урок 1 из 2/);
     await page.locator(".lpr").click();
   } else
-    assert.match(
-      await page.locator(".side [data-chapter-toggle]").innerText(),
-      /Глава 2 из 2.*Запись дома/s,
-    );
-  const course = page
-    .locator(
-      (page.viewportSize().width < 960 ? "#programme-sheet" : ".side") +
-        ` a[href="/courses/${learner}?published=1"]:visible`,
-    )
-    .first();
+    assert.match(await page.locator(".side [data-chapter-toggle]").innerText(), /Глава 2 из 2.*Запись дома/s);
+  const course = page.locator(
+    (page.viewportSize().width < 960 ? "#programme-sheet" : ".side") +
+      ` a[href="/courses/${learner}?published=1"]:visible`,
+  ).first();
   await course.waitFor();
   assert.match(await course.innerText(), /Подкаст и видео с нуля/);
   return course;
@@ -1372,56 +1224,46 @@ test("lesson context links directly to the programme on phone and desktop", asyn
     const course = await checkLessonContext(page);
     await page.screenshot({ path: join(args.out, `context-${width}.png`) });
     await course.click();
-    await page.waitForURL((u) => u.pathname === `/courses/${learner}`);
+    await page.waitForURL(u => u.pathname === `/courses/${learner}`);
     await go(path(1));
     if (width < 960)
       assert.doesNotMatch(await page.locator(".lpr").innerText(), /Глава/);
   }
 });
 
-test("lesson context keeps the selected library topic after reload", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    withTopics: true,
-  });
+test("lesson context keeps the selected library topic after reload", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true,withTopics:true});
   page.setDefaultTimeout(4000);
   await go("/courses/library");
   await page.locator('[aria-controls="kf-topic"]').click();
   await page.locator('#kf-topic button[value="Монтаж"]').click();
-  await page.waitForFunction(
-    () => document.querySelectorAll(".kc-grid .kc").length === 2,
-  );
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
   const source = page.url();
   await page.locator(".kc-grid .kc").first().click();
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
-  const back = page.locator(".lbar .lbk");
-  assert.equal(await back.evaluate((a) => a.href), source);
+  const back=page.locator(".lbar .lbk");
+  assert.equal(await back.evaluate(a=>a.href),source);
   await back.click();
   await page.waitForURL(source);
-  await page.waitForFunction(
-    () => document.querySelectorAll(".kc-grid .kc").length === 2,
-  );
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
 });
 
 test("the filtered library survives a new tab, next lesson, reload and return", async (t) => {
   const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3500);
-  const url =
-    "/courses/library?duration=unknown&state=unknown&q=audio%20recording";
+  const url = "/courses/library?duration=unknown&state=unknown&q=audio%20recording";
   await go(url);
   const target = page.locator(`.kc-grid a[href^="${path(4)}"]`);
   await page.evaluate(() => document.fonts.ready);
-  await page.locator(".view").evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
+  await page.locator(".view").evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const before = await page.locator(".view").evaluate((el) => el.scrollTop);
   assert.ok(before > 0);
   // A new tab has no click handler or history from the library.
   const tab = await page.context().newPage();
   tab.setDefaultTimeout(3500);
-  await tab.goto(await target.evaluate((a) => a.href));
+  await tab.goto(await target.evaluate(a => a.href));
   const back = ".lbar .lbk";
   assert.equal(await tab.locator(back).getAttribute("href"), url);
   await tab.close();
@@ -1435,13 +1277,9 @@ test("the filtered library survives a new tab, next lesson, reload and return", 
   await page.reload();
   assert.equal(await page.locator(back).getAttribute("href"), url);
   await page.locator(back).click();
-  await page.waitForURL((u) => u.pathname + u.search === url);
+  await page.waitForURL(u => u.pathname + u.search === url);
   await target.waitFor();
-  await page.waitForFunction(
-    (y) => Math.abs(document.querySelector(".view").scrollTop - y) < 2,
-    before,
-    { timeout: 3000 },
-  );
+  await page.waitForFunction((y) => Math.abs(document.querySelector(".view").scrollTop-y) < 2, before, { timeout: 3000 });
 });
 
 const overflow = (page) =>
@@ -1514,16 +1352,12 @@ test("both action panels of a lesson follow one state", async (t) => {
   await same("[data-completed]", ["false", "Изучено"]);
   await page.locator(".acts").first().locator("[data-completed]").click();
   await same("[data-completed]", ["true", "Изучено"]);
-  const centered = await page
-    .locator(".acts:not(.end) .abm")
-    .evaluate((mark) => {
-      const ring = mark.getBoundingClientRect();
-      const tick = mark.querySelector("svg").getBoundingClientRect();
-      return (
-        Math.abs(tick.x + tick.width / 2 - ring.x - ring.width / 2) < 1 &&
-        Math.abs(tick.y + tick.height / 2 - ring.y - ring.height / 2) < 1
-      );
-    });
+  const centered = await page.locator(".acts:not(.end) .abm").evaluate((mark) => {
+    const ring = mark.getBoundingClientRect();
+    const tick = mark.querySelector("svg").getBoundingClientRect();
+    return Math.abs(tick.x + tick.width / 2 - ring.x - ring.width / 2) < 1 &&
+      Math.abs(tick.y + tick.height / 2 - ring.y - ring.height / 2) < 1;
+  });
   assert.ok(centered, "the check is centered in its ring");
   assert.equal(
     await page.evaluate(() =>
@@ -1532,10 +1366,8 @@ test("both action panels of a lesson follow one state", async (t) => {
     true,
   );
   // The sidebar counts the mark in the chapter and beside the lesson.
-  await page.waitForFunction(
-    () =>
-      document.querySelector(".side [data-chapter]:not([hidden]) .chp .mono")
-        ?.textContent === "1 из 2",
+  await page.waitForFunction(() =>
+    document.querySelector(".side [data-chapter]:not([hidden]) .chp .mono")?.textContent === "1 из 2",
   );
   assert.equal(
     await page.locator('.side .les[aria-current="page"] .sti.done').count(),
@@ -1562,21 +1394,15 @@ test("a confirmed lesson mark survives a failed programme refresh", async (t) =>
   await go(path(3));
   const button = page.locator(".acts:not(.end) [data-completed]");
   let unavailable = true;
-  await page.route(
-    (url) => url.pathname === path(3),
-    (route) =>
-      unavailable
-        ? route.abort()
-        : route.fulfill({
-            contentType: "text/html",
-            body: "<main>Вход</main>",
-          }),
+  await page.route((url) => url.pathname === path(3), (route) =>
+    unavailable
+      ? route.abort()
+      : route.fulfill({ contentType: "text/html", body: "<main>Вход</main>" }),
   );
   await button.focus();
   await button.press("Enter");
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll('[data-completed="true"]:enabled').length === 2,
+    () => document.querySelectorAll('[data-completed="true"]:enabled').length === 2,
   );
   assert.ok(state.done.has(3));
   const message = await page.locator("[data-toasts]").innerText();
@@ -1587,37 +1413,23 @@ test("a confirmed lesson mark survives a failed programme refresh", async (t) =>
   unavailable = false;
   await button.press("Enter");
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll('[data-completed="false"]:enabled').length ===
-      2,
+    () => document.querySelectorAll('[data-completed="false"]:enabled').length === 2,
   );
   assert.equal(state.done.has(3), false);
-  assert.match(
-    await page.locator("[data-toasts]").innerText(),
-    /Отметка сохранена/,
-  );
+  assert.match(await page.locator("[data-toasts]").innerText(), /Отметка сохранена/);
 });
 
 async function checkCentered(page, selector) {
-  const offset = await page
-    .locator(selector)
-    .first()
-    .evaluate((element) => {
-      const view = element.closest("main").getBoundingClientRect();
-      const box = element.getBoundingClientRect();
-      return Math.abs(box.left - view.left - (view.right - box.right));
-    });
-  assert.ok(
-    offset <= 2,
-    `${selector} at ${page.viewportSize().width} left/right differ by ${offset}`,
-  );
+  const offset = await page.locator(selector).first().evaluate((element) => {
+    const view = element.closest("main").getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.left - view.left - (view.right - box.right));
+  });
+  assert.ok(offset <= 2, `${selector} at ${page.viewportSize().width} left/right differ by ${offset}`);
 }
 
 test("wide workspace centers the profile and reader sections", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    reducedMotion: "reduce",
-  });
+  const { page, go } = await openCourse(t, { lessonCards: true, reducedMotion: "reduce" });
   for (const [url, selector] of [
     ["/account", "#signed-in .pgrid"],
     ["/account?tab=purchases", "#signed-in"],
@@ -1634,20 +1446,14 @@ test("wide workspace centers the profile and reader sections", async (t) => {
       if (url === "/account") {
         await checkCentered(page, ".phead");
         if (width === 1800 || width === 2560)
-          await page.screenshot({
-            path: join(args.out, `profile-${width}.png`),
-            animations: "disabled",
-          });
+          await page.screenshot({path:join(args.out, `profile-${width}.png`),animations:"disabled"});
       }
     }
   }
 });
 
 test("wide workspace centers the author page beside its menu", async (t) => {
-  const { page } = await opened(
-    await open(t, { desktop: true }),
-    "/author/guides/" + guide,
-  );
+  const { page } = await opened(await open(t, {desktop: true}), "/author/guides/" + guide);
   for (const width of [1440, 1800, 1920, 2560, 3840]) {
     await page.setViewportSize({ width, height: 1000 });
     await checkCentered(page, "#guide");
@@ -1779,75 +1585,39 @@ test("the module choice and its lessons are one block for the keyboard and the t
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
 });
 
-for (const width of [390, 960, 1000, 1440])
-  test(
-    "names in the course sidebar take two lines at most at " + width,
-    async (t) => {
-      const { page, path, go } = await openCourse(t, {
-        membership: true,
-        viewport: { width, height: 850 },
-      });
-      const long =
-        "Проектирование до кода: предметная область, границы модулей, общий язык команды и решения, которые дорого менять";
-      await page.route("**" + path(4), async (route) => {
-        const reply = await route.fetch();
-        await route.fulfill({
-          response: reply,
-          body: (await reply.text())
-            .replaceAll(
-              "Запись дома: чистый звук и ровный свет без студии",
-              long,
-            )
-            .replaceAll(lessonTitles[4], long),
-        });
-      });
-      await go(path(4));
-      if (width < 960)
-        await page.locator('[data-open-sheet="programme-sheet"]').click();
-      const block = page.locator(width < 960 ? "#programme-sheet" : ".side");
-      if (width >= 960) {
-        const labels = await block
-          .locator(".nc-jump a span")
-          .evaluateAll((nodes) =>
-            nodes.map((node) => node.getBoundingClientRect().toJSON()),
-          );
-        assert.ok(labels.length >= 5);
-        for (const [i, label] of labels.entries())
-          if (i)
-            assert.ok(
-              label.left >= labels[i - 1].right + 2,
-              "course navigation labels need a gap",
-            );
-      }
-      // How many lines a name shows, whether it is cut and whether its whole text is at hand.
-      const lines = (names) =>
-        names.evaluateAll((all) =>
-          all
-            .filter((e) => e.offsetParent)
-            .map((e) => ({
-              lines: Math.round(
-                e.clientHeight / parseFloat(getComputedStyle(e).lineHeight),
-              ),
-              cut: e.scrollHeight > e.clientHeight + 1,
-              named: Boolean(e.closest("[title]")?.title),
-            })),
-        );
-      const check = (rows) => {
-        assert.ok(
-          rows.some((row) => row.cut),
-          JSON.stringify(rows),
-        );
-        for (const row of rows)
-          assert.ok(
-            row.lines <= 2 && (!row.cut || row.named),
-            JSON.stringify(rows),
-          );
-      };
-      check(await lines(block.locator(".ltt")));
-      await block.locator("[data-chapter-toggle]").click();
-      check(await lines(block.locator(".cpcn")));
-    },
-  );
+for (const width of [390, 960, 1000, 1440]) test("names in the course sidebar take two lines at most at " + width, async (t) => {
+  const { page, path, go } = await openCourse(t, { membership: true, viewport: { width, height: 850 } });
+  const long = "Проектирование до кода: предметная область, границы модулей, общий язык команды и решения, которые дорого менять";
+  await page.route("**" + path(4), async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, body: (await reply.text())
+      .replaceAll("Запись дома: чистый звук и ровный свет без студии", long)
+      .replaceAll(lessonTitles[4], long) });
+  });
+  await go(path(4));
+  if (width < 960) await page.locator('[data-open-sheet="programme-sheet"]').click();
+  const block = page.locator(width < 960 ? "#programme-sheet" : ".side");
+  if (width >= 960) {
+    const labels = await block.locator(".nc-jump a span").evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.ok(labels.length >= 5);
+    for (const [i, label] of labels.entries())
+      if (i) assert.ok(label.left >= labels[i - 1].right + 2, "course navigation labels need a gap");
+  }
+  // How many lines a name shows, whether it is cut and whether its whole text is at hand.
+  const lines = (names) => names.evaluateAll((all) => all.filter((e) => e.offsetParent).map((e) => ({
+    lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)),
+    cut: e.scrollHeight > e.clientHeight + 1,
+    named: Boolean(e.closest("[title]")?.title),
+  })));
+  const check = (rows) => {
+    assert.ok(rows.some((row) => row.cut), JSON.stringify(rows));
+    for (const row of rows) assert.ok(row.lines <= 2 && (!row.cut || row.named), JSON.stringify(rows));
+  };
+  check(await lines(block.locator(".ltt")));
+  await block.locator("[data-chapter-toggle]").click();
+  check(await lines(block.locator(".cpcn")));
+});
 
 test("long titles, both themes, enlargement and reduced motion keep the layout", async (t) => {
   for (const flat of [false, true])
@@ -1877,17 +1647,9 @@ test("long titles, both themes, enlargement and reduced motion keep the layout",
             scheme,
           );
           assert.deepEqual(await overflow(page), [], name + " " + to);
-          assert.equal(
-            await page.locator(".side").isVisible(),
-            width >= 960,
-            name,
-          );
+          assert.equal(await page.locator(".side").isVisible(), width >= 960, name);
           if (to === programme)
-            assert.equal(
-              await page.locator(".section-tabs").isVisible(),
-              width < 960,
-              name,
-            );
+            assert.equal(await page.locator(".section-tabs").isVisible(), width < 960, name);
         }
         if (width < 960) {
           await page.locator('[data-open-sheet="programme-sheet"]').click();
@@ -2025,157 +1787,67 @@ test("the states of a lesson differ without colour on every width and in both th
 });
 
 // Someone with the site. Everyone else reads a single page without its navigation.
-const subscriber = {
-  email: "member@example.test",
-  author: false,
-  club: { lifetime: true, expires: null, previous: null },
-  mine: 0,
-  lives: false,
-  navigator: false,
-  courses: [],
-};
-for (const engine of engines)
-  for (const scenario of ["blocked", "seek failed", "paused"])
-    await test(
-      engine.name() + " manual playback after " + scenario,
-      async (t) => {
-        const resume = scenario !== "seek failed";
-        const interrupted = scenario === "paused";
-        const { url, state } = await videoLesson(t);
-        const browser = await engine.launch();
-        t.after(() => browser.close());
-        const page = await browser.newPage({
-          viewport: { width: 390, height: 844 },
-        });
-        page.setDefaultTimeout(5000);
-        await page
-          .context()
-          .addCookies([{ name: "session", value: "subscriber", url }]);
-        await page.route(
-          "https://player.kinescope.io/latest/iframe.player.js",
-          (r) =>
-            r.fulfill({
-              contentType: "application/javascript",
-              body: `(${gesturePlayer})(${resume}, ${interrupted})`,
-            }),
-        );
-        await page.goto(url);
-        await page.locator("[data-visit-ready]").waitFor();
-        assert.equal(state.permits, 0);
-        await page.getByRole("button", { name: "Воспроизвести" }).click();
-        await page
-          .locator("[data-video-cover][hidden], [data-video-error]:visible")
-          .first()
-          .waitFor({ state: "attached" });
-        assert.equal(
-          await page.locator("[data-video-error]").isVisible(),
-          false,
-          "Видео не загрузилось",
-        );
-        if (!resume)
-          await page
-            .getByText("Не удалось продолжить с места остановки.")
-            .waitFor();
-        const at = resume ? 30 : 0;
-        const name = interrupted ? "Продолжить" : "Начать с " + at;
-        await page
-          .frameLocator(".video iframe")
-          .getByRole("button", { name })
-          .click();
-        await page
-          .locator(`[data-saved="${at + 5}.0"]`)
-          .waitFor({ state: "attached" });
-        assert.deepEqual(state, { permits: 1, saved: [at + 5] });
-      },
-    );
+const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
+for (const engine of engines) for (const scenario of ["blocked", "seek failed", "paused"]) await test(engine.name() + " manual playback after " + scenario, async t => {
+  const resume = scenario !== "seek failed";
+  const interrupted = scenario === "paused";
+  const { url, state } = await videoLesson(t);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  await page.context().addCookies([{ name: "session", value: "subscriber", url }]);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r =>
+    r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted})` }));
+  await page.goto(url);
+  await page.locator("[data-visit-ready]").waitFor();
+  assert.equal(state.permits, 0);
+  await page.getByRole("button", { name: "Воспроизвести" }).click();
+  await page.locator("[data-video-cover][hidden], [data-video-error]:visible").first().waitFor({ state: "attached" });
+  assert.equal(await page.locator("[data-video-error]").isVisible(), false, "Видео не загрузилось");
+  if (!resume) await page.getByText("Не удалось продолжить с места остановки.").waitFor();
+  const at = resume ? 30 : 0;
+  const name = interrupted ? "Продолжить" : "Начать с " + at;
+  await page.frameLocator(".video iframe").getByRole("button", { name }).click();
+  await page.locator(`[data-saved="${at + 5}.0"]`).waitFor({ state: "attached" });
+  assert.deepEqual(state, { permits: 1, saved: [at + 5] });
+});
 
-for (const engine of engines)
-  await test(
-    engine.name() +
-      " lesson poster fills the player until playback and starts in one click",
-    async (t) => {
-      const path = "/lessons/" + id(64);
-      const web = await startWebFixture((req, res) =>
-        req.url === "/api/v1" + path
-          ? json(res, 200, {
-              author: false,
-              completed: false,
-              deferPlayback: true,
-              fact: {
-                kind: "video",
-                excerpt: null,
-                files: [],
-                minutes: 3,
-                publishedAt: null,
-                seconds: 180,
-                position: 30,
-                topic: null,
-                image: id(8),
-              },
-              material: {
-                id: id(64),
-                title: "Запись",
-                blocks: [
-                  {
-                    id: id(7),
-                    version: 1,
-                    body: {
-                      kind: "image",
-                      text: "Обложка",
-                      cover: true,
-                      assetId: id(8),
-                    },
-                    alternatives: [],
-                  },
-                  {
-                    id: id(1),
-                    version: 1,
-                    body: { kind: "video", text: "Урок" },
-                    alternatives: [],
-                  },
-                ],
-              },
-            })
-          : json(res, 404, {}),
-      );
-      t.after(web.close);
-      const browser = await engine.launch();
-      t.after(() => browser.close());
-      for (const width of [390, 1280]) {
-        const page = await browser.newPage({
-          viewport: { width, height: 840 },
-        });
-        page.setDefaultTimeout(3500);
-        const permit = Promise.withResolvers();
-        const requests = [];
-        let offline = width === 390;
-        await page.route("**/api/v1/lessons/**", async (r) => {
-          if (r.request().url().includes("/assets/"))
-            return r.fulfill({
-              contentType: "image/svg+xml",
-              body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="orange"/></svg>',
-            });
-          requests.push("session");
-          await permit.promise;
-          return r.fulfill({
-            json: {
-              recording: id(2),
-              embed: "https://kinescope.io/embed/example",
-              seconds: 30,
-            },
-          });
-        });
-        await page.route(
-          "https://player.kinescope.io/latest/iframe.player.js*",
-          (r) => {
-            requests.push("sdk");
-            if (offline) {
-              offline = false;
-              return r.abort();
-            }
-            return r.fulfill({
-              contentType: "application/javascript",
-              body: `
+for (const engine of engines) await test(engine.name() + " lesson poster fills the player until playback and starts in one click", async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:true,
+        fact:{kind:"video",excerpt:null,files:[],minutes:3,publishedAt:null,seconds:180,position:30,topic:null,image:id(8)},
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(7),version:1,body:{kind:"image",text:"Обложка",cover:true,assetId:id(8)},alternatives:[]},
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  for (const width of [390,1280]) {
+    const page = await browser.newPage({viewport:{width,height:840}});
+    page.setDefaultTimeout(3500);
+    const permit = Promise.withResolvers();
+    const requests = [];
+    let offline = width === 390;
+    await page.route("**/api/v1/lessons/**", async r => {
+      if (r.request().url().includes("/assets/")) return r.fulfill({
+        contentType:"image/svg+xml",
+        body:'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="orange"/></svg>'
+      });
+      requests.push("session");
+      await permit.promise;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:30}});
+    });
+    await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => {
+      requests.push("sdk");
+      if (offline) {
+        offline = false;
+        return r.abort();
+      }
+      return r.fulfill({contentType:"application/javascript",body:`
         window.Kinescope = {IframePlayer:{async create(target){
           const frame = document.createElement("iframe");
           target.replaceWith(frame);
@@ -2185,99 +1857,54 @@ for (const engine of engines)
               window.started=window.position;
             }};
         }}};
-      `,
-            });
-          },
-        );
-        await page.goto(web.url + path);
-        const video = page.locator(".video");
-        const poster = video.locator("img");
-        assert.equal(await poster.count(), 1);
-        assert.ok(await poster.evaluate((img) => img.naturalWidth > 0));
-        assert.ok(
-          (await poster.evaluate((img) => img.currentSrc)).includes(
-            "/assets/" + id(8) + "?w=",
-          ),
-        );
-        assert.deepEqual(await poster.boundingBox(), await video.boundingBox());
-        assert.match(await video.innerText(), /Остановился на 00:30/);
-        assert.deepEqual(requests, []);
-        const play = page.getByRole("button", { name: "Воспроизвести" });
-        try {
-          const both = Promise.all([
-            page.waitForRequest("**/playback/*"),
-            page.waitForRequest("**/iframe.player.js"),
-          ]);
-          await play.click();
-          await both;
-          assert.ok(await poster.isVisible());
-        } finally {
-          permit.resolve();
-        }
-        await page.waitForFunction(() => Boolean(window.releasePlay));
-        assert.equal(
-          requests.filter((x) => x === "sdk").length,
-          width === 390 ? 2 : 1,
-        );
-        assert.equal(requests.filter((x) => x === "session").length, 1);
-        assert.ok(await poster.isHidden());
-        await page.evaluate(() => window.releasePlay());
-        await page.waitForFunction(() => window.started === 30);
-        assert.ok(await poster.isHidden());
-        assert.deepEqual(
-          await video.locator("iframe").boundingBox(),
-          await video.boundingBox(),
-        );
-        await page.close();
-      }
-    },
-  );
+      `});
+    });
+    await page.goto(web.url+path);
+    const video = page.locator(".video");
+    const poster = video.locator("img");
+    assert.equal(await poster.count(),1);
+    assert.ok(await poster.evaluate(img => img.naturalWidth > 0));
+    assert.ok((await poster.evaluate(img=>img.currentSrc)).includes("/assets/"+id(8)+"?w="));
+    assert.deepEqual(await poster.boundingBox(),await video.boundingBox());
+    assert.match(await video.innerText(),/Остановился на 00:30/);
+    assert.deepEqual(requests,[]);
+    const play = page.getByRole("button",{name:"Воспроизвести"});
+    try {
+      const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
+      await play.click();
+      await both;
+      assert.ok(await poster.isVisible());
+    } finally { permit.resolve() }
+    await page.waitForFunction(()=>Boolean(window.releasePlay));
+    assert.equal(requests.filter(x=>x==="sdk").length,width===390 ? 2 : 1);
+    assert.equal(requests.filter(x=>x==="session").length,1);
+    assert.ok(await poster.isHidden());
+    await page.evaluate(()=>window.releasePlay());
+    await page.waitForFunction(()=>window.started===30);
+    assert.ok(await poster.isHidden());
+    assert.deepEqual(await video.locator("iframe").boundingBox(),await video.boundingBox());
+    await page.close();
+  }
+});
 
-for (const engine of engines)
-  for (const retry of [false, true])
-    await test(
-      engine.name() +
-        " deferred lesson starts once per attempt and saves immediate Play, retry=" +
-        retry,
-      async (t) => {
-        const path = "/lessons/" + id(64);
-        const web = await startWebFixture((req, res) =>
-          req.url === "/api/v1" + path
-            ? json(res, 200, {
-                author: false,
-                completed: false,
-                deferPlayback: true,
-                material: {
-                  id: id(64),
-                  title: "Запись",
-                  blocks: [
-                    {
-                      id: id(1),
-                      version: 1,
-                      body: { kind: "video", text: "Урок" },
-                      alternatives: [],
-                    },
-                  ],
-                },
-              })
-            : req.url === "/api/v1/courses/cabinet"
-              ? json(res, 200, subscriber)
-              : json(res, 404, {}),
-        );
-        t.after(web.close);
-        const browser = await engine.launch();
-        t.after(() => browser.close());
-        const page = await browser.newPage();
-        await page
-          .context()
-          .addCookies([{ name: "session", value: "subscriber", url: web.url }]);
-        page.setDefaultTimeout(4000);
-        await page.route(
-          "https://player.kinescope.io/latest/iframe.player.js",
-          (r) =>
-            r.fulfill({
-              contentType: "application/javascript",
-              body: `
+for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{
+        author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}
+      })
+    : req.url === "/api/v1/courses/cabinet" ? json(res,200,subscriber) : json(res,404,{}));
+  t.after(web.close);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().addCookies([{ name: "session", value: "subscriber", url: web.url }]);
+  page.setDefaultTimeout(4000);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
       window.starts = 0;
       window.instances = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
@@ -2295,187 +1922,98 @@ for (const engine of engines)
             handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
         };
-      }}};`,
-            }),
-        );
-        const saved = [];
-        let permits = 0;
-        const visit = Promise.withResolvers();
-        await page.route("**/api/v1/lessons/**", async (r) => {
-          if (r.request().method() === "GET") {
-            permits++;
-            return r.fulfill({
-              json: {
-                recording: id(2),
-                embed: "https://kinescope.io/embed/example",
-                drm: { auth: { token: "attempt-" + permits } },
-                annotations: {
-                  chapters: [{ position: 0, title: "Введение" }],
-                  tracks: [
-                    {
-                      language: "ru",
-                      vtt: "WEBVTT\n\n00:00.000 --> 00:01.000\nВведение",
-                    },
-                  ],
-                },
-              },
-            });
-          }
-          const body = r.request().postDataJSON();
-          if (body.visit) {
-            await visit.promise;
-            return r.fulfill({ json: { visitId: id(3) } });
-          }
-          saved.push(body);
-          return r.fulfill({ json: {} });
-        });
-        const started = page.waitForRequest((r) =>
-          r.url().endsWith(path + "/progress"),
-        );
-        await page.goto(web.url + path);
-        try {
-          await started;
-          await page
-            .locator("article[data-defer-playback] [data-video-cover]")
-            .waitFor();
-          if (!retry) {
-            visit.resolve();
-            await page.locator("article[data-visit-ready]").waitFor();
-          }
-          assert.equal(permits, 0);
-          await page.getByRole("button", { name: "Воспроизвести" }).click();
-        } finally {
-          visit.resolve();
-        }
-        await page.waitForFunction(() => window.starts > 0, null, {
-          timeout: 4000,
-        });
-        assert.equal(await page.evaluate(() => window.starts), 1);
-        if (retry)
-          await page
-            .getByRole("button", { name: "Повторить" })
-            .click({ timeout: 3000 });
-        await page.waitForSelector('[data-saved="7.0"]', {
-          state: "attached",
-          timeout: 4000,
-        });
-        assert.equal(
-          await page.getByRole("navigation", { name: "Таймкоды" }).count(),
-          1,
-        );
-        assert.equal(
-          await page.getByRole("button", { name: "Субтитры: ru" }).count(),
-          1,
-        );
-        assert.equal(permits, retry ? 2 : 1);
-        // The SDK serializes create options in the iframe URL. Keep lesson data out.
-        const instances = await page.evaluate(() => window.instances);
-        assert.equal(instances.length, permits);
-        for (const [index, { initial, annotations }] of instances.entries()) {
-          assert.deepEqual(initial, [
-            { drm: { auth: { token: "attempt-" + (index + 1) } } },
-          ]);
-          assert.deepEqual(annotations.drm, initial[0].drm);
-          assert.equal(annotations.chapters[0].title, "Введение");
-          assert.equal(annotations.vtt[0].srcLang, "ru");
-          assert.match(decodeURIComponent(annotations.vtt[0].src), /Введение$/);
-        }
-        assert.equal(await page.evaluate(() => window.starts), permits);
-        assert.deepEqual(saved, [
-          { block: id(1), recording: id(2), visitId: id(3), seconds: 7 },
-        ]);
-      },
-    );
+      }}};`
+  }));
+  const saved = [];
+  let permits = 0;
+  const visit = Promise.withResolvers();
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() === "GET") {
+      permits++;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}},
+        annotations:{chapters:[{position:0,title:"Введение"}],
+          tracks:[{language:"ru",vtt:"WEBVTT\n\n00:00.000 --> 00:01.000\nВведение"}]}}});
+    }
+    const body = r.request().postDataJSON();
+    if (body.visit) {
+      await visit.promise;
+      return r.fulfill({json:{visitId:id(3)}});
+    }
+    saved.push(body);
+    return r.fulfill({json:{}});
+  });
+  const started = page.waitForRequest(r => r.url().endsWith(path + "/progress"));
+  await page.goto(web.url + path);
+  try {
+    await started;
+    await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
+    if (!retry) {
+      visit.resolve();
+      await page.locator("article[data-visit-ready]").waitFor();
+    }
+    assert.equal(permits,0);
+    await page.getByRole("button",{name:"Воспроизвести"}).click();
+  } finally {
+    visit.resolve();
+  }
+  await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
+  assert.equal(await page.evaluate(() => window.starts),1);
+  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
+  await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
+  assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
+  assert.equal(permits,retry ? 2 : 1);
+  // The SDK serializes create options in the iframe URL. Keep lesson data out.
+  const instances = await page.evaluate(() => window.instances);
+  assert.equal(instances.length, permits);
+  for (const [index, {initial, annotations}] of instances.entries()) {
+    assert.deepEqual(initial, [{drm:{auth:{token:"attempt-"+(index+1)}}}]);
+    assert.deepEqual(annotations.drm, initial[0].drm);
+    assert.equal(annotations.chapters[0].title,"Введение");
+    assert.equal(annotations.vtt[0].srcLang,"ru");
+    assert.match(decodeURIComponent(annotations.vtt[0].src), /Введение$/);
+  }
+  assert.equal(await page.evaluate(() => window.starts),permits);
+  assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
+});
 
-await test("automatic poster leaves a long title clear of Play on a phone", async (t) => {
+await test("automatic poster leaves a long title clear of Play on a phone", async t => {
   const path = "/lessons/" + id(64);
-  const web = await startWebFixture((req, res) =>
-    req.url === "/api/v1" + path
-      ? json(res, 200, {
-          author: false,
-          completed: false,
-          deferPlayback: true,
-          material: {
-            id: id(64),
-            title: "Инструменты рисования в мастерской",
-            blocks: [
-              {
-                id: id(1),
-                version: 1,
-                body: { kind: "video", text: "Запись" },
-                alternatives: [],
-              },
-            ],
-          },
-        })
-      : json(res, 404, {}),
-  );
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Инструменты рисования в мастерской",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Запись"},alternatives:[]}
+        ]}})
+    : json(res,404,{}));
   t.after(web.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 320, height: 680 } });
-  await page.goto(web.url + path);
-  await page.evaluate(() => document.fonts.ready);
-  const play = await page
-    .getByRole("button", { name: "Воспроизвести" })
-    .boundingBox();
+  const page = await browser.newPage({viewport:{width:320,height:680}});
+  await page.goto(web.url+path);
+  await page.evaluate(()=>document.fonts.ready);
+  const play = await page.getByRole("button",{name:"Воспроизвести"}).boundingBox();
   const lines = await page.locator("[data-video-cover] svg text").all();
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length,2);
   for (const line of lines) {
     const box = await line.boundingBox();
     assert.ok(box.width > 0 && box.x + box.width < play.x);
   }
 });
 
-for (const defer of [true, false])
-  await test(
-    "times in the text lead into the protected recording, deferred=" + defer,
-    async (t) => {
-      const path = "/lessons/" + id(64);
-      const video = (n) => ({
-        id: id(n),
-        version: 1,
-        body: { kind: "video", text: "Запись " + n },
-        alternatives: [],
-      });
-      const web = await startWebFixture((req, res) =>
-        req.url === "/api/v1" + path
-          ? json(res, 200, {
-              author: false,
-              completed: false,
-              deferPlayback: defer,
-              material: {
-                id: id(64),
-                title: "Запись",
-                blocks: [
-                  video(1),
-                  {
-                    id: id(9),
-                    version: 1,
-                    body: {
-                      kind: "text",
-                      style: "markdown",
-                      text: "[1:05](<#t=65>) [2:00](<#t=120>) [к записи](<#видеозапись>)",
-                    },
-                    alternatives: [],
-                  },
-                  video(2),
-                ],
-              },
-            })
-          : json(res, 404, {}),
-      );
-      t.after(web.close);
-      const browser = await chromium.launch();
-      t.after(() => browser.close());
-      const page = await browser.newPage();
-      page.setDefaultTimeout(4000);
-      await page.route(
-        "https://player.kinescope.io/latest/iframe.player.js",
-        (r) =>
-          r.fulfill({
-            contentType: "application/javascript",
-            body: `
+for (const defer of [true, false]) await test("times in the text lead into the protected recording, deferred=" + defer, async t => {
+  const path = "/lessons/" + id(64);
+  const video = n => ({id:id(n),version:1,body:{kind:"video",text:"Запись "+n},alternatives:[]});
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{author:false,completed:false,deferPlayback:defer,material:{id:id(64),title:"Запись",blocks:[video(1),
+        {id:id(9),version:1,body:{kind:"text",style:"markdown",text:"[1:05](<#t=65>) [2:00](<#t=120>) [к записи](<#видеозапись>)"},alternatives:[]},video(2)]}})
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
       window.calls = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
         const name = options.url.slice(-1);
@@ -2483,127 +2021,64 @@ for (const defer of [true, false])
         return {Events:{Play:"play"},on(event,fn){if(event==="play")started=fn},async setPlaylistItemOptions(){},
           async destroy(){},
           async seekTo(s){window.calls.push(name+" seek "+s)},async play(){window.calls.push(name+" play");if(window.refuse)throw Error("Provider refused");started()}};
-      }}};`,
-          }),
-      );
-      const ready = Promise.withResolvers();
-      await page.route("**/api/v1/lessons/**", async (r) => {
-        if (r.request().method() !== "GET")
-          return r.fulfill({ json: { visitId: id(3) } });
-        await ready.promise;
-        const n = Number(r.request().url().at(-1));
-        return r.fulfill({
-          json: {
-            recording: id(20 + n),
-            embed: "https://kinescope.io/embed/" + n,
-            annotations: {
-              chapters: [{ position: n === 2 ? 120 : 0, title: "Глава" }],
-              tracks: [],
-            },
-          },
-        });
-      });
-      await page.goto(web.url + path);
-      assert.equal(await page.locator("[id=видеозапись]").count(), 1);
-      assert.ok(
-        await page.locator("#video-" + id(1) + " [id=видеозапись]").count(),
-      );
-      // The first press comes before the player is there.
-      await page.getByRole("link", { name: "1:05" }).click();
-      ready.resolve();
-      await page.waitForFunction(() => window.calls?.includes("1 play"));
-      assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), [
-        "1 seek 65",
-        "1 play",
-      ]);
-      if (defer)
-        await page
-          .locator("#video-" + id(2) + " [data-video-cover] button")
-          .click();
-      await page
-        .locator("#video-" + id(2))
-        .getByRole("navigation", { name: "Таймкоды" })
-        .waitFor();
-      await page.waitForFunction(
-        (d) => !d || window.calls.includes("2 play"),
-        defer,
-      );
-      await page.evaluate(() => window.calls.splice(0));
-      // The recording that lists the time takes the link, any other time stays with the first one.
-      await page.getByRole("link", { name: "2:00" }).click();
-      await page.waitForFunction(() => window.calls.length === 2);
-      await page.getByRole("link", { name: "1:05" }).click();
-      await page.waitForFunction(() => window.calls.length === 4);
-      assert.deepEqual(await page.evaluate(() => window.calls), [
-        "2 seek 120",
-        "2 play",
-        "1 seek 65",
-        "1 play",
-      ]);
-      assert.equal(new URL(page.url()).hash, "");
-      if (!defer) return;
-      // A successful earlier start cannot hide a new provider failure.
-      await page.evaluate(() => {
-        window.refuse = true;
-      });
-      await page.getByRole("link", { name: "1:05" }).click();
-      await page
-        .locator("#video-" + id(1))
-        .getByRole("button", { name: "Повторить" })
-        .waitFor();
-      // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
-      await page.addInitScript(() => {
-        window.refuse = true;
-      });
-      await page.reload();
-      await page.getByRole("link", { name: "1:05" }).click();
-      const retry = page
-        .locator("#video-" + id(1))
-        .getByRole("button", { name: "Повторить" });
-      await retry.waitFor();
-      await page.getByRole("link", { name: "к записи" }).click();
-      await page.waitForFunction(
-        () =>
-          document.querySelector("[id=видеозапись]").getClientRects().length,
-      );
-      await page.getByRole("link", { name: "2:00" }).click();
-      await page.evaluate(() => {
-        window.refuse = false;
-        window.calls.splice(0);
-      });
-      await retry.click();
-      await page.waitForFunction(() => window.calls.length === 2);
-      assert.deepEqual(await page.evaluate(() => window.calls), [
-        "1 seek 120",
-        "1 play",
-      ]);
-      assert.equal(
-        await page
-          .locator("#video-" + id(1))
-          .getByRole("navigation", { name: "Таймкоды" })
-          .count(),
-        1,
-      );
-    },
-  );
+      }}};`
+  }));
+  const ready = Promise.withResolvers();
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() !== "GET") return r.fulfill({json:{visitId:id(3)}});
+    await ready.promise;
+    const n = Number(r.request().url().at(-1));
+    return r.fulfill({json:{recording:id(20+n),embed:"https://kinescope.io/embed/"+n,annotations:{chapters:[{position:n === 2 ? 120 : 0,title:"Глава"}],tracks:[]}}});
+  });
+  await page.goto(web.url + path);
+  assert.equal(await page.locator("[id=видеозапись]").count(), 1);
+  assert.ok(await page.locator("#video-"+id(1)+" [id=видеозапись]").count());
+  // The first press comes before the player is there.
+  await page.getByRole("link",{name:"1:05"}).click();
+  ready.resolve();
+  await page.waitForFunction(() => window.calls?.includes("1 play"));
+  assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), ["1 seek 65","1 play"]);
+  if (defer) await page.locator("#video-"+id(2)+" [data-video-cover] button").click();
+  await page.locator("#video-"+id(2)).getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  await page.waitForFunction(d => !d || window.calls.includes("2 play"), defer);
+  await page.evaluate(() => window.calls.splice(0));
+  // The recording that lists the time takes the link, any other time stays with the first one.
+  await page.getByRole("link",{name:"2:00"}).click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.waitForFunction(() => window.calls.length === 4);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["2 seek 120","2 play","1 seek 65","1 play"]);
+  assert.equal(new URL(page.url()).hash, "");
+  if (!defer) return;
+  // A successful earlier start cannot hide a new provider failure.
+  await page.evaluate(() => { window.refuse = true; });
+  await page.getByRole("link",{name:"1:05"}).click();
+  await page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"}).waitFor();
+  // A refused start keeps the chosen time for another attempt, and the way to it stays on the page.
+  await page.addInitScript(() => { window.refuse = true; });
+  await page.reload();
+  await page.getByRole("link",{name:"1:05"}).click();
+  const retry = page.locator("#video-"+id(1)).getByRole("button",{name:"Повторить"});
+  await retry.waitFor();
+  await page.getByRole("link",{name:"к записи"}).click();
+  await page.waitForFunction(() => document.querySelector("[id=видеозапись]").getClientRects().length);
+  await page.getByRole("link",{name:"2:00"}).click();
+  await page.evaluate(() => { window.refuse = false; window.calls.splice(0); });
+  await retry.click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["1 seek 120","1 play"]);
+  assert.equal(await page.locator("#video-"+id(1)).getByRole("navigation",{name:"Таймкоды"}).count(), 1);
+});
 
 test("studio author keeps the sidebar and visible content across reader pages", async (t) => {
-  const { page, go, programme } = await openCourse(t, {
-    lessonCards: true,
-    author: true,
-    localRoles: true,
-    viewport: { width: 1360, height: 800 },
-  });
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, localRoles: true, viewport: {width: 1360,height: 800} });
   await go("/");
-  await page.locator(".side").waitFor({ timeout: 3000 });
+  await page.locator(".side").waitFor({timeout:3000});
   assert.equal(await page.locator("[data-view-switch]").count(), 0);
   await page.evaluate(() => {
     window.frame = document.querySelector(".side");
     function sample() {
-      if (
-        Number(getComputedStyle(document.querySelector(".view")).opacity) < 0.9
-      )
-        window.flash = true;
+      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9) window.flash = true;
       requestAnimationFrame(sample);
     }
     sample();
@@ -2611,468 +2086,264 @@ test("studio author keeps the sidebar and visible content across reader pages", 
   const sidebar = async () => {
     const side = await page.locator(".side").boundingBox();
     const main = await page.locator(".main").boundingBox();
-    assert.ok(
-      Math.abs(side.x + side.width - main.x) < 1,
-      "the page starts at the edge of the sidebar",
-    );
+    assert.ok(Math.abs(side.x + side.width - main.x) < 1, "the page starts at the edge of the sidebar");
     return side.width;
   };
   const compact = await sidebar();
   assert.equal(compact, 240, "leave more room for the home page");
   // The panel of a stand is there and does not turn a step into a full load.
   assert.ok(await page.locator(".side [data-local-role]").first().isVisible());
-  for (const to of [
-    programme,
-    programme + "&tab=materials",
-    programme,
-    "/courses/library",
-    "/courses",
-    "/",
-  ]) {
-    await page
-      .locator('a[href="' + to + '"]:visible')
-      .first()
-      .click({ timeout: 3000 });
-    await page.waitForURL((u) => u.pathname + u.search === to, {
-      timeout: 3000,
-    });
-    assert.ok(
-      await page.evaluate(
-        () => window.frame === document.querySelector(".side") && !window.flash,
-      ),
-    );
-    if (to.startsWith(programme))
-      assert.ok((await sidebar()) >= 264, "room for the programme");
+  for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/"]) {
+    await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
+    await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
+    assert.ok(await page.evaluate(() => window.frame === document.querySelector(".side") && !window.flash));
+    if (to.startsWith(programme)) assert.ok(await sidebar() >= 264, "room for the programme");
     else assert.equal(await sidebar(), compact, to);
   }
 });
 
-for (const width of [390, 761, 1360])
-  test(
-    "studio stand opens the same page as another buyer at " + width,
-    async (t) => {
-      const { page, go, programme } = await openCourse(t, {
-        lessonCards: true,
-        localRoles: true,
-        viewport: { width, height: 800 },
-        hasTouch: width < 500,
-      });
-      page.setDefaultTimeout(4000);
-      const chosen = [];
-      let status;
-      await page.route("**/api/v1/auth/local-role", (route) => {
-        chosen.push(route.request().postDataJSON());
-        return route.fulfill({ json: { ok: true } });
-      });
-      // The page asks for itself first: a refusal is shown in place, a missing page leads to the main one.
-      await page.route(
-        (u) => u.pathname + u.search === programme,
-        (route, request) =>
-          status && request.resourceType() === "fetch"
-            ? route.fulfill({ status })
-            : route.continue(),
-      );
-      await go(programme);
-      const pick = async (name) => {
-        const more = page.locator(".local-more:visible");
-        assert.equal(await more.count(), 1);
-        await more.click();
-        const list = page.locator(".local-states:popover-open");
-        await list.waitFor();
-        const box = await list.boundingBox();
-        assert.ok(
-          box.x >= 0 &&
-            box.x + box.width <= width &&
-            box.y >= 0 &&
-            box.y + box.height <= 800,
-        );
-        await Promise.all([
-          page.waitForEvent("load"),
-          list.getByRole("button", { name }).click(),
-        ]);
-      };
-      for (const refusal of [undefined, 403]) {
-        status = refusal;
-        await pick(/Клуб закончился/);
-        assert.equal(
-          new URL(page.url()).pathname + new URL(page.url()).search,
-          programme,
-        );
-      }
-      status = 404;
-      await pick(/Вошёл через Telegram/);
-      assert.equal(new URL(page.url()).pathname, "/");
-      assert.deepEqual(chosen, [
-        { role: "ended" },
-        { role: "ended" },
-        { role: "telegram" },
-      ]);
-    },
-  );
+for (const width of [390, 761, 1360]) test("studio stand opens the same page as another buyer at " + width, async t => {
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, localRoles: true, viewport: {width, height: 800}, hasTouch: width < 500 });
+  page.setDefaultTimeout(4000);
+  const chosen = [];
+  let status;
+  await page.route("**/api/v1/auth/local-role", route => {
+    chosen.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  // The page asks for itself first: a refusal is shown in place, a missing page leads to the main one.
+  await page.route(u => u.pathname + u.search === programme, (route, request) =>
+    status && request.resourceType() === "fetch" ? route.fulfill({ status }) : route.continue());
+  await go(programme);
+  const pick = async (name) => {
+    const more = page.locator(".local-more:visible");
+    assert.equal(await more.count(), 1);
+    await more.click();
+    const list = page.locator(".local-states:popover-open");
+    await list.waitFor();
+    const box = await list.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 800);
+    await Promise.all([page.waitForEvent("load"), list.getByRole("button", { name }).click()]);
+  };
+  for (const refusal of [undefined, 403]) {
+    status = refusal;
+    await pick(/Клуб закончился/);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, programme);
+  }
+  status = 404;
+  await pick(/Вошёл через Telegram/);
+  assert.equal(new URL(page.url()).pathname, "/");
+  assert.deepEqual(chosen, [{ role: "ended" }, { role: "ended" }, { role: "telegram" }]);
+});
 
-for (const width of [390, 1360])
-  test(
-    "studio chapter dialog keeps the grid in place at " + width,
-    async (t) => {
-      const { page, go, programme, path } = await openCourse(t, {
-        lessonCards: true,
-        author: true,
-        viewport: { width, height: 680 },
-        hasTouch: width < 500,
-      });
-      page.setDefaultTimeout(3000);
-      await go(programme);
-      if (width > 1000) {
-        const cards = page.locator(".chapter-card");
-        assert.equal(
-          (await cards.first().boundingBox()).y,
-          (await cards.last().boundingBox()).y,
-        );
-      }
-      const button = page.locator(".chapter-card .mhead").first();
-      const dialog = page.getByRole("dialog", { name: /Замысел/ });
-      await button.focus();
-      const before = await button.boundingBox();
-      await page.keyboard.press("Enter");
-      await dialog.waitFor();
-      assert.ok(
-        await dialog.evaluate(
-          (el) =>
-            el.matches(":modal") &&
-            el.contains(document.activeElement) &&
-            el.scrollWidth <= el.clientWidth,
-        ),
-      );
-      assert.deepEqual(await button.boundingBox(), before);
-      const closeButton = dialog.getByRole("button", { name: "Закрыть" });
-      assert.ok(
-        await closeButton.evaluate((button) => {
-          const style = getComputedStyle(button);
-          const ring =
-            parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-          return (
-            button.getBoundingClientRect().top - ring >=
-            button.closest(".chapter-top").getBoundingClientRect().top
-          );
-        }),
-        "close button focus ring fits inside the scrolling header",
-      );
-      await closeButton.click();
-      assert.ok(await button.evaluate((el) => el === document.activeElement));
-      assert.deepEqual(await button.boundingBox(), before);
-      if (width < 500) await button.tap();
-      else await button.click();
-      await dialog.waitFor();
-      await page.mouse.click(3, 3);
-      await dialog.waitFor({ state: "hidden" });
-      await button.click();
-      await dialog.getByRole("link").last().click();
-      await page.waitForURL((u) => u.pathname === path(3));
-      await page.goBack();
-      await button.waitFor();
-      assert.equal(await page.locator("dialog:modal").count(), 0);
-    },
-  );
+for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
+  const { page, go, programme, path } = await openCourse(t, {
+    lessonCards: true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+  });
+  page.setDefaultTimeout(3000);
+  await go(programme);
+  if(width>1000) {
+    const cards=page.locator(".chapter-card");
+    assert.equal((await cards.first().boundingBox()).y,(await cards.last().boundingBox()).y);
+  }
+  const button = page.locator(".chapter-card .mhead").first();
+  const dialog = page.getByRole("dialog", { name:/Замысел/ });
+  await button.focus();
+  const before = await button.boundingBox();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  assert.ok(await dialog.evaluate(el => el.matches(":modal") && el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await button.boundingBox(), before);
+  const closeButton = dialog.getByRole("button", {name:"Закрыть"});
+  assert.ok(await closeButton.evaluate(button => {
+    const style = getComputedStyle(button);
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    return button.getBoundingClientRect().top - ring >=
+      button.closest(".chapter-top").getBoundingClientRect().top;
+  }), "close button focus ring fits inside the scrolling header");
+  await closeButton.click();
+  assert.ok(await button.evaluate(el => el === document.activeElement));
+  assert.deepEqual(await button.boundingBox(), before);
+  if (width < 500) await button.tap();
+  else await button.click();
+  await dialog.waitFor();
+  await page.mouse.click(3, 3);
+  await dialog.waitFor({state:"hidden"});
+  await button.click();
+  await dialog.getByRole("link").last().click();
+  await page.waitForURL(u => u.pathname === path(3));
+  await page.goBack();
+  await button.waitFor();
+  assert.equal(await page.locator("dialog:modal").count(), 0);
+});
 
-for (const [width, height, phone] of [
-  [390, 844, true],
-  [844, 390, true],
-  [1360, 900, false],
-]) {
-  test("studio chapter size and scrolling at " + width, async (t) => {
+for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
+  test("studio chapter size and scrolling at " + width, async t => {
     const { page, go, programme } = await openCourse(t, {
-      lessonCards: true,
-      longChapter: true,
-      viewport: { width, height },
-      hasTouch: phone,
-      isMobile: phone,
-      reducedMotion: "reduce",
+      lessonCards: true, longChapter:true, viewport:{ width,height },
+      hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
     });
     page.setDefaultTimeout(2500);
     await go(programme);
-    assert.equal(await page.locator(".chapter-picker").count(), 0);
+    assert.equal(await page.locator(".chapter-picker").count(),0);
     const buttons = page.locator(".chapter-card .mhead");
     const dialog = page.getByRole("dialog");
     await buttons.first().click();
     const box = await dialog.boundingBox();
-    assert.ok(Math.abs(box.height - (phone ? height * 0.92 : 640)) < 1);
+    assert.ok(Math.abs(box.height - (phone ? height * .92 : 640)) < 1);
     if (phone) {
-      assert.equal(box.width, width);
-      assert.ok(Math.abs(box.y + box.height - height) < 1);
+      assert.equal(box.width,width);
+      assert.ok(Math.abs(box.y+box.height-height)<1);
     }
-    const list = dialog.locator(".chapter-lessons");
-    const head = dialog.locator(".chapter-top");
-    const top = await head.boundingBox();
-    assert.ok(
-      await list.evaluate(
-        (el) => el.scrollHeight > el.clientHeight && el.scrollTop > 0,
-      ),
-    );
-    await list.evaluate((el) => {
-      el.scrollTop = 0;
-    });
-    assert.deepEqual(await head.boundingBox(), top);
-    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    const list=dialog.locator(".chapter-lessons");
+    const head=dialog.locator(".chapter-top");
+    const top=await head.boundingBox();
+    assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollTop>0));
+    await list.evaluate(el=>{el.scrollTop=0;});
+    assert.deepEqual(await head.boundingBox(),top);
+    await dialog.getByRole("button",{name:"Закрыть"}).click();
     await buttons.last().click();
-    assert.deepEqual(await dialog.boundingBox(), box);
-    if (phone) {
-      const grip = await dialog.locator(".chapter-grip").boundingBox();
-      await page.mouse.move(width / 2, grip.y + 8);
+    assert.deepEqual(await dialog.boundingBox(),box);
+    if(phone){
+      const grip=await dialog.locator(".chapter-grip").boundingBox();
+      await page.mouse.move(width/2,grip.y+8);
       await page.mouse.down();
-      await page.mouse.move(width / 2, grip.y + 135, { steps: 5 });
+      await page.mouse.move(width/2,grip.y+135,{steps:5});
       await page.mouse.up();
-      await dialog.waitFor({ state: "hidden" });
+      await dialog.waitFor({state:"hidden"});
     }
   });
 }
 
-for (const width of [375, 1320])
-  test("studio rich lesson at " + width, async (t) => {
-    const { page, go, path } = await openCourse(t, {
-      lessonCards: true,
-      rich: true,
-      viewport: { width, height: 800 },
-    });
-    page.setDefaultTimeout(3000);
-    await page.route("**/assets/" + id(900) + "*", (route) =>
-      route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="skyblue"/></svg>',
-      }),
-    );
-    await go(path(1));
-    const content = page.locator(".prose");
-    await content.locator("h2").first().waitFor();
-    assert.ok(await content.locator("li a").isVisible());
-    assert.equal(
-      await content.locator(".linked-recording nav a").getAttribute("href"),
-      "https://example.org/lesson#t=75",
-    );
-    assert.equal(
-      await content.locator("details.callout").evaluate((el) => el.open),
-      true,
-    );
-    await content.locator("summary").first().click();
-    assert.equal(
-      await content.locator("details.callout").evaluate((el) => el.open),
-      false,
-    );
-    await content.getByText("К заданию").click();
-    await page.waitForFunction(() => {
-      const target = document.getElementById("задание").getBoundingClientRect();
-      return (
-        decodeURIComponent(location.hash) === "#задание" &&
-        target.top >= 0 &&
-        target.bottom <= innerHeight
-      );
-    });
-    await content
-      .getByRole("button", { name: "Увеличить схему", exact: false })
-      .click();
-    await page.locator("dialog[open]").waitFor();
-    assert.ok(
-      (
-        await page
-          .locator(".prose .fig img")
-          .first()
-          .evaluate((img) => img.currentSrc)
-      ).includes("?w="),
-    );
-    assert.ok(
-      (
-        await page.locator("dialog[open] img").evaluate((img) => img.src)
-      ).endsWith("/assets/" + id(900)),
-      "enlarging shows the original",
-    );
-    await page.keyboard.press("Escape");
-    assert.equal(await page.locator("dialog[open]").count(), 0);
-    // The dark block gives its whole text with one button and says so.
-    await page
-      .context()
-      .grantPermissions(["clipboard-read", "clipboard-write"]);
-    const code = content.locator(".reading-code").first();
-    await code.getByRole("button", { name: "Скопировать" }).click();
-    await code.getByRole("status").getByText("Скопировано").waitFor();
-    assert.equal(
-      await page.evaluate(() => navigator.clipboard.readText()),
-      await code.locator("pre").textContent(),
-    );
-    // A long prompt scrolls both ways inside its block. Its button and the page stay in place.
-    const prompt = await code.evaluate((block) => {
-      block.classList.add("prompt");
-      const pre = block.querySelector("pre");
-      pre.querySelector("code").textContent =
-        ("слово ".repeat(12) + "\n").repeat(60) + "слово ".repeat(100);
-      const line = parseFloat(getComputedStyle(pre).fontSize);
-      return {
-        across: pre.scrollWidth > pre.clientWidth,
-        down: pre.scrollHeight > pre.clientHeight,
-        width: pre.scrollWidth / line,
-        height: pre.clientHeight,
-        page: innerHeight,
-      };
-    });
-    assert.equal(
-      prompt.across,
-      width < 700,
-      "only a narrow screen scrolls sideways",
-    );
-    assert.ok(
-      prompt.down && prompt.height <= Math.min(480, prompt.page * 0.6) + 1,
-      JSON.stringify(prompt),
-    );
-    assert.ok(
-      prompt.width < 60,
-      "a paragraph wraps: " + JSON.stringify(prompt),
-    );
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(
-      await code
-        .locator("pre")
-        .evaluate((pre) => pre.scrollWidth > pre.clientWidth),
-    );
-    // Safari needs the attribute, a resize puts it on a block that scrolls.
-    await page.setViewportSize({ width: 340, height: 844 });
-    await code
-      .locator('pre[tabindex="0"][role="group"]')
-      .waitFor({ timeout: 3000 });
-    assert.ok(
-      await content.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-    );
+for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich:true, viewport:{width,height:800}});
+  page.setDefaultTimeout(3000);
+  await page.route("**/assets/" + id(900) + "*", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="skyblue"/></svg>',
+  }));
+  await go(path(1));
+  const content = page.locator(".prose");
+  await content.locator("h2").first().waitFor();
+  assert.ok(await content.locator("li a").isVisible());
+  assert.equal(await content.locator(".linked-recording nav a").getAttribute("href"),"https://example.org/lesson#t=75");
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),true);
+  await content.locator("summary").first().click();
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),false);
+  await content.getByText("К заданию").click();
+  await page.waitForFunction(() => {
+    const target = document.getElementById("задание").getBoundingClientRect();
+    return decodeURIComponent(location.hash) === "#задание" &&
+      target.top >= 0 && target.bottom <= innerHeight;
   });
-
-for (const width of [390, 1320])
-  test(
-    "studio course materials share library controls at " + width,
-    async (t) => {
-      const { page, go, programme } = await openCourse(t, {
-        lessonCards: true,
-        author: true,
-        rich: true,
-        viewport: { width, height: 840 },
-      });
-      page.setDefaultTimeout(3500);
-      await go(programme + "&tab=materials");
-      const cards = page.locator("#materials .kc");
-      const waitCount = (n) =>
-        page.waitForFunction(
-          (count) =>
-            document.querySelectorAll("#materials .kc").length === count &&
-            !document.querySelector("#materials[aria-busy]"),
-          n,
-        );
-      await waitCount(6);
-      assert.equal(await cards.locator(".kc-art > svg").count(), 6);
-      await page.locator('[aria-controls="kf-type"]').click();
-      await page.locator('#kf-type button[value="video"]').click();
-      await waitCount(1);
-      assert.ok(await cards.getByText("Текст + видео").isVisible());
-      await page.locator("[data-clear]").click();
-      await waitCount(6);
-      await page.locator('[aria-controls="kf-topic"]').click();
-      await page.locator("#kf-topic button").nth(1).click();
-      await waitCount(2);
-      assert.ok(
-        await page
-          .locator(".kf")
-          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-      );
-      await page.locator("[data-more]").click();
-      await page
-        .getByRole("button", { name: "Изученные", exact: true })
-        .click();
-      await waitCount(0);
-      await page.locator("[data-clear]").click();
-      await waitCount(6);
-      const title = await cards.first().locator(".kc-title").innerText();
-      await page.locator(".kf input[type=search]").fill(title);
-      await waitCount(1);
-      await page.reload();
-      await waitCount(1);
-      assert.equal(
-        await page.locator(".kf input[type=search]").inputValue(),
-        title,
-      );
-      const filtered = page.url();
-      const destination = new URL(await cards.first().evaluate((a) => a.href));
-      assert.equal(destination.hash, "#video-" + id(501));
-      assert.equal(
-        destination.searchParams.get("from"),
-        new URL(filtered).pathname + new URL(filtered).search,
-      );
-      await cards.first().click();
-      await page.locator(".lpad").waitFor();
-      await page.reload();
-      await page.locator(".lpad").waitFor();
-      const back = page
-        .locator('a[data-return][href*="tab=materials"]:visible')
-        .first();
-      assert.equal(await back.evaluate((a) => a.href), filtered);
-      await back.click();
-      await waitCount(1);
-      assert.equal(
-        await page.locator(".kf input[type=search]").inputValue(),
-        title,
-      );
-    },
-  );
-
-for (const engine of engines)
-  for (const width of [320, 390, 1320])
-    test(
-      engine.name() +
-        " the page of a course leads to the next lesson at " +
-        width,
-      async (t) => {
-        const { page, go, programme, path } = await openCourse(t, {
-          engine,
-          lessonCards: true,
-          author: true,
-          viewport: { width, height: 820 },
-        });
-        page.setDefaultTimeout(3500);
-        for (const [tab, title] of [
-          ["materials", "Материалы"],
-          ["lives", "Эфиры"],
-        ]) {
-          await go(programme + "&tab=" + tab);
-          assert.equal(await page.locator("main h1").innerText(), title);
-          assert.deepEqual(await overflow(page), []);
-        }
-        await go(programme);
-        await page.evaluate(() => document.fonts.ready);
-        const header = page.locator(".ncc-head");
-        assert.match(
-          await header.locator("h1").innerText(),
-          /Подкаст и видео с нуля/,
-        );
-        assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
-        assert.deepEqual(await overflow(page), []);
-        const action = header.locator(".iprimary");
-        assert.equal(await action.getAttribute("href"), path(3));
-        const button = await action.boundingBox();
-        assert.ok(button.height >= 44);
-        if (width < 700)
-          assert.ok(
-            button.width >= width - 80,
-            "the button takes the width of the card on a phone",
-          );
-        // The first chapter starts on the first screen.
-        assert.ok(
-          (await page.locator(".prog .mod").first().boundingBox()).y < 820,
-        );
-        await action.click();
-        await page.waitForURL((u) => u.pathname === path(3));
-      },
-    );
-
-test("mobile studio keeps course filters, vertical cards and a sliding dock while navigating", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    author: true,
-    hasTouch: true,
-    secondCourse: true,
+  await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
+  await page.locator("dialog[open]").waitFor();
+  assert.ok((await page.locator(".prose .fig img").first().evaluate(img => img.currentSrc)).includes("?w="));
+  assert.ok((await page.locator("dialog[open] img").evaluate(img => img.src)).endsWith("/assets/" + id(900)),
+    "enlarging shows the original");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  // The dark block gives its whole text with one button and says so.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const code = content.locator(".reading-code").first();
+  await code.getByRole("button", {name: "Скопировать"}).click();
+  await code.getByRole("status").getByText("Скопировано").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await code.locator("pre").textContent());
+  // A long prompt scrolls both ways inside its block. Its button and the page stay in place.
+  const prompt = await code.evaluate(block => {
+    block.classList.add("prompt");
+    const pre = block.querySelector("pre");
+    pre.querySelector("code").textContent = ("слово ".repeat(12) + "\n").repeat(60) + "слово ".repeat(100);
+    const line = parseFloat(getComputedStyle(pre).fontSize);
+    return {
+      across: pre.scrollWidth > pre.clientWidth, down: pre.scrollHeight > pre.clientHeight,
+      width: pre.scrollWidth / line, height: pre.clientHeight, page: innerHeight,
+    };
   });
+  assert.equal(prompt.across, width < 700, "only a narrow screen scrolls sideways");
+  assert.ok(prompt.down && prompt.height <= Math.min(480, prompt.page * .6) + 1, JSON.stringify(prompt));
+  assert.ok(prompt.width < 60, "a paragraph wraps: " + JSON.stringify(prompt));
+  await page.setViewportSize({width: 390, height: 844});
+  assert.ok(await code.locator("pre").evaluate(pre => pre.scrollWidth > pre.clientWidth));
+  // Safari needs the attribute, a resize puts it on a block that scrolls.
+  await page.setViewportSize({width: 340, height: 844});
+  await code.locator('pre[tabindex="0"][role="group"]').waitFor({timeout: 3000});
+  assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+});
+
+for (const width of [390, 1320]) test("studio course materials share library controls at " + width, async t => {
+  const { page, go, programme } = await openCourse(t, {lessonCards: true, author:true, rich:true, viewport:{width,height:840}});
+  page.setDefaultTimeout(3500);
+  await go(programme + "&tab=materials");
+  const cards = page.locator("#materials .kc");
+  const waitCount = n => page.waitForFunction(count =>
+    document.querySelectorAll("#materials .kc").length === count &&
+    !document.querySelector("#materials[aria-busy]"), n);
+  await waitCount(6);
+  assert.equal(await cards.locator(".kc-art > svg").count(),6);
+  await page.locator('[aria-controls="kf-type"]').click();
+  await page.locator('#kf-type button[value="video"]').click();
+  await waitCount(1);
+  assert.ok(await cards.getByText("Текст + видео").isVisible());
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator("#kf-topic button").nth(1).click();
+  await waitCount(2);
+  assert.ok(await page.locator(".kf").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator("[data-more]").click();
+  await page.getByRole("button",{name:"Изученные",exact:true}).click();
+  await waitCount(0);
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  const title = await cards.first().locator(".kc-title").innerText();
+  await page.locator(".kf input[type=search]").fill(title);
+  await waitCount(1);
+  await page.reload();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+  const filtered = page.url();
+  const destination = new URL(await cards.first().evaluate(a => a.href));
+  assert.equal(destination.hash, "#video-" + id(501));
+  assert.equal(destination.searchParams.get("from"), new URL(filtered).pathname + new URL(filtered).search);
+  await cards.first().click();
+  await page.locator(".lpad").waitFor();
+  await page.reload();
+  await page.locator(".lpad").waitFor();
+  const back = page.locator('a[data-return][href*="tab=materials"]:visible').first();
+  assert.equal(await back.evaluate(a => a.href),filtered);
+  await back.click();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+});
+
+for (const engine of engines) for(const width of [320,390,1320]) test(engine.name() + " the page of a course leads to the next lesson at "+width, async t=>{
+  const {page,go,programme,path}=await openCourse(t,{engine,lessonCards: true,author:true,viewport:{width,height:820}});
+  page.setDefaultTimeout(3500);
+  for(const [tab,title] of [["materials","Материалы"],["lives","Эфиры"]]){
+    await go(programme+"&tab="+tab);
+    assert.equal(await page.locator("main h1").innerText(),title);
+    assert.deepEqual(await overflow(page),[]);
+  }
+  await go(programme);
+  await page.evaluate(()=>document.fonts.ready);
+  const header=page.locator(".ncc-head");
+  assert.match(await header.locator("h1").innerText(),/Подкаст и видео с нуля/);
+  assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
+  assert.deepEqual(await overflow(page),[]);
+  const action=header.locator(".iprimary");
+  assert.equal(await action.getAttribute("href"),path(3));
+  const button=await action.boundingBox();
+  assert.ok(button.height>=44);
+  if(width<700) assert.ok(button.width>=width-80,"the button takes the width of the card on a phone");
+  // The first chapter starts on the first screen.
+  assert.ok((await page.locator(".prog .mod").first().boundingBox()).y<820);
+  await action.click();
+  await page.waitForURL(u=>u.pathname===path(3));
+});
+
+test("mobile studio keeps course filters, vertical cards and a sliding dock while navigating", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
   const dock = page.locator("body > .nav");
@@ -3081,38 +2352,22 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await page.locator('.catalog-segments [href="/courses?mine=1"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/courses?mine=1");
-  await page
-    .locator('.catalog-segments [href="/courses?mine=1"][aria-current]')
-    .waitFor();
-  assert.equal(
-    await page
-      .locator("main")
-      .evaluate((el) => getComputedStyle(el).outlineStyle),
-    "none",
-  );
-  assert.equal(await page.locator(".section-tabs").count(), 0);
+  await page.locator('.catalog-segments [href="/courses?mine=1"][aria-current]').waitFor();
+  assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
+  assert.equal(await page.locator(".section-tabs").count(),0);
   await page.locator('.catalog-segments [href="/courses"]').tap();
   await page.waitForURL("**/courses");
   const card = page.locator(".ccards .ccard").first();
   const first = await card.boundingBox();
   const second = await page.locator(".ccards .ccard").nth(1).boundingBox();
-  assert.ok(
-    first.width > 340 &&
-      second.x === first.x &&
-      second.y >= first.y + first.height,
-  );
-  await page.screenshot({ path: join(args.out, "mobile-personal.png") });
+  assert.ok(first.width > 340 && second.x === first.x && second.y >= first.y + first.height);
+  await page.screenshot({path:join(args.out,"mobile-personal.png")});
   await dock.locator('[href="/"]').tap();
   await page.locator(".hm").waitFor();
-  assert.notEqual(
-    await dock.evaluate(
-      (el) => getComputedStyle(el, "::before").transitionDuration,
-    ),
-    "0s",
-  );
+  assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
   const requests = [];
   const gate = Promise.withResolvers();
-  await page.route("**/courses", async (route) => {
+  await page.route("**/courses", async route => {
     requests.push(route.request().url());
     await gate.promise;
     await route.continue();
@@ -3135,84 +2390,56 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
     gate.resolve();
   }
   await page.waitForURL("**/courses");
-  assert.equal(requests.length, 1);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.ok(
-    await dock.evaluate(
-      (el) =>
-        parseFloat(getComputedStyle(el, "::before").transitionDuration) < 0.001,
-    ),
-  );
+  assert.equal(requests.length,1);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
 });
 
-test("the author can move the cover to an earlier image and reload the saved draft", async (t) => {
-  const { page, go, state } = await openCourse(t, {
-    lessonCards: true,
-    author: true,
-  });
+test("the author can move the cover to an earlier image and reload the saved draft", async t => {
+  const {page,go,state} = await openCourse(t,{lessonCards: true,author:true});
   state.draft = {
-    id: id(401),
-    title: "Практика записи",
-    blocks: [1, 2].map((n) => ({
-      id: id(600 + n),
-      version: 1,
-      alternatives: [],
-      body: {
-        kind: "image",
-        text: "Иллюстрация " + n,
-        assetId: id(900 + n),
-        ...(n === 2 ? { cover: true } : {}),
-      },
+    id:id(401),title:"Практика записи",
+    blocks:[1,2].map(n => ({
+      id:id(600+n),version:1,alternatives:[],
+      body:{kind:"image",text:"Иллюстрация " + n,assetId:id(900+n),...(n===2?{cover:true}:{})},
     })),
   };
   page.setDefaultTimeout(4000);
   await go("/author/materials/" + state.draft.id);
-  const selected = () =>
-    page
-      .locator('form.blockform:has([name="cover"]:checked)')
-      .evaluateAll((forms) => forms.map((form) => form.dataset.block));
-  assert.deepEqual(await selected(), [id(602)]);
-  for (const n of [602, 601]) {
-    await page
-      .locator('[data-toggle="edit-' + id(n) + '"]')
-      .first()
-      .click();
-    await page
-      .locator('form[data-block="' + id(n) + '"] [name="cover"]')
-      .setChecked(n === 601);
+  const selected = () => page.locator('form.blockform:has([name="cover"]:checked)')
+    .evaluateAll(forms => forms.map(form => form.dataset.block));
+  assert.deepEqual(await selected(),[id(602)]);
+  for (const n of [602,601]) {
+    await page.locator('[data-toggle="edit-' + id(n) + '"]').first().click();
+    await page.locator('form[data-block="' + id(n) + '"] [name="cover"]').setChecked(n===601);
   }
   await Promise.all([
     page.waitForEvent("domcontentloaded"),
     page.locator("[data-save-draft]").first().click(),
   ]);
-  assert.deepEqual(await selected(), [id(601)]);
+  assert.deepEqual(await selected(),[id(601)]);
 });
 
 test("studio material cover stays above the caption", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    withCover: true,
-  });
-  await page.route("**/assets/" + id(901) + "*", (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
-    }),
-  );
+  const { page, go } = await openCourse(t, { lessonCards: true, withCover: true });
+  await page.route("**/assets/" + id(901) + "*", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
+  }));
   await go("/courses/library");
   const card = page.locator(".kc:has(.kc-art img)").first();
   await card.locator("img").waitFor({ timeout: 3000 });
-  await card.locator("img").evaluate((img) => img.decode());
+  await card.locator("img").evaluate(img => img.decode());
   for (const width of [440, 390, 320, 768, 1320]) {
     await page.setViewportSize({ width, height: 900 });
     const cover = await card.locator("img").boundingBox();
     const caption = await card.locator(".kc-info").boundingBox();
     assert.ok(cover.y + cover.height <= caption.y + 0.5, "overlap at " + width);
-    assert.ok(Math.abs(cover.height - (cover.width * 9) / 16) < 1);
+    assert.ok(Math.abs(cover.height - cover.width * 9 / 16) < 1);
   }
 });
 
-test("studio library excludes demo recordings from the catalogue and search", async (t) => {
+test("studio library excludes demo recordings from the catalogue and search", async t => {
   const { page, go } = await openCourse(t, { lessonCards: true });
   for (const suffix of ["", "?q=звук"]) {
     await go("/courses/library" + suffix);
@@ -3221,78 +2448,42 @@ test("studio library excludes demo recordings from the catalogue and search", as
   }
 });
 
-test("studio sessions keep their parts apart when nothing is planned", async (t) => {
+test("studio sessions keep their parts apart when nothing is planned", async t => {
   const { page, state, go } = await openCourse(t, { lessonCards: true });
-  const recorded = {
-    id: id(601),
-    courseId: null,
-    title: "Разбор",
-    at: "2026-01-01T10:00:00Z",
-    link: "https://example.test/live",
-    version: 1,
-    announced: true,
-    started: true,
-    materials: [id(401)],
-    remind: false,
-  };
+  const recorded = { id: id(601), courseId: null, title: "Разбор", at: "2026-01-01T10:00:00Z",
+    link: "https://example.test/live", version: 1, announced: true, started: true,
+    materials: [id(401)], remind: false };
   for (const lives of [[recorded], []]) {
     state.lives = lives;
     await go("/courses/live");
     for (const width of [390, 1100]) {
       await page.setViewportSize({ width, height: 800 });
       const planned = await page.locator(".emptycard").boundingBox();
-      const next = await page
-        .getByRole("heading", { name: "Записи" })
-        .boundingBox();
-      assert.ok(
-        next.y - planned.y - planned.height >= 24,
-        `${lives.length} at ${width}`,
-      );
+      const next = await page.getByRole("heading", { name: "Записи" }).boundingBox();
+      assert.ok(next.y - planned.y - planned.height >= 24, `${lives.length} at ${width}`);
     }
   }
 });
 
-test("mobile studio shows recent courses and keeps author tools in the menu", async (t) => {
-  const additionalCourses = [2, 4, 3].map((day) => ({
-    id: id(800 + day),
-    title: "Курс " + day,
-    cover: "first",
-    modules: 1,
-    lessons: 4,
-    club: false,
-    updated: false,
-    stopped: null,
-    progress: {
-      done: 1,
-      total: 4,
-      completedAt: null,
-      newLessons: [],
-      missing: null,
-      resume: null,
-      visitedAt: "2026-12-0" + day + "T10:00:00.000Z",
-    },
+test("mobile studio shows recent courses and keeps author tools in the menu", async t => {
+  const additionalCourses = [2, 4, 3].map(day => ({
+    id: id(800 + day), title: "Курс " + day, cover: "first", modules: 1, lessons: 4,
+    club: false, updated: false, stopped: null,
+    progress: { done: 1, total: 4, completedAt: null, newLessons: [], missing: null,
+      resume: null, visitedAt: "2026-12-0" + day + "T10:00:00.000Z" },
   }));
   const { page, go, programme } = await openCourse(t, {
-    lessonCards: true,
-    author: true,
-    hasTouch: true,
-    additionalCourses,
+    lessonCards: true, author: true, hasTouch: true, additionalCourses,
   });
   page.setDefaultTimeout(3000);
   await go("/");
   const title = await page.locator(".hm-study h2").boundingBox();
   const thumb = await page.locator(".hm-cover").boundingBox();
   assert.ok(title.y >= thumb.y + thumb.height && title.width >= 315);
-  assert.deepEqual(await page.locator(".hm .ccard .ctitle").allTextContents(), [
-    "Курс 3",
-    "Курс 2",
-    "Подкаст и видео с нуля",
-  ]);
+  assert.deepEqual(await page.locator(".hm .ccard .ctitle").allTextContents(),
+    ["Курс 3", "Курс 2", "Подкаст и видео с нуля"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
-  assert.equal(
-    await page.getByText("Смотреть как", { exact: true }).count(),
-    0,
-  );
+  assert.equal(await page.getByText("Смотреть как", { exact: true }).count(), 0);
   // The theme has one place, the account.
   assert.equal(await page.locator("[data-theme-flip]").count(), 0);
   await go("/account");
@@ -3302,338 +2493,196 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   await page.locator('.hm-more[href="/courses"]').tap();
   await page.waitForURL("**/courses");
   assert.equal(await page.locator(".ccards .ccard").count(), 4);
-  await page.setViewportSize({ width: 320, height: 710 });
+  await page.setViewportSize({width:320, height:710});
   await go("/courses");
-  assert.ok(
-    await page
-      .locator(".catalog-segments")
-      .evaluate(
-        (el) =>
-          el.scrollWidth <= el.clientWidth &&
-          el.getBoundingClientRect().right <= innerWidth,
-      ),
-  );
+  assert.ok(await page.locator(".catalog-segments").evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
   for (const route of ["/courses/library", programme]) {
     await go(route);
-    assert.ok(!(await page.locator(".ghead .logo").isVisible()));
-    assert.ok(
-      await page
-        .locator(".section-tabs a[aria-current]")
-        .evaluate((a) => a.offsetHeight >= 44),
-    );
-    assert.ok(
-      await page
-        .locator(".section-tabs")
-        .evaluate((el) => el.scrollWidth <= el.clientWidth),
-    );
+    assert.ok(!await page.locator(".ghead .logo").isVisible());
+    assert.ok(await page.locator(".section-tabs a[aria-current]").evaluate(a => a.offsetHeight >= 44));
+    assert.ok(await page.locator(".section-tabs").evaluate(el => el.scrollWidth <= el.clientWidth));
   }
 });
 
-for (const width of [390, 1000, 1360])
-  test("studio time codes scroll in one column at " + width, async (t) => {
-    const { page, go, path } = await openCourse(t, {
-      lessonCards: true,
-      rich: true,
-      viewport: { width, height: 800 },
-    });
-    page.setDefaultTimeout(3000);
-    // The fixture links to its recording. Here the page gets a player and a long list.
-    const rows = Array.from(
-      { length: 15 },
-      (_, i) =>
-        `<button type="button" data-seek="${i * 60}"><time>${i}:00</time><span>Часть ${i + 1}</span></button>`,
-    ).join("");
-    await page.route("**" + path(1), async (route) => {
-      const reply = await route.fetch();
-      const body = (await reply.text()).replace(
-        /(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
-        `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section><p><a href="#t=95">01:35</a></p>`,
-      );
-      await route.fulfill({ response: reply, body });
-    });
-    await go(path(1));
-    const list = page.locator(".linked-recording nav");
-    await list.waitFor();
-    const state = await list.evaluate((nav) => ({
-      left: new Set(
-        [...nav.children].map((row) => row.getBoundingClientRect().left),
-      ).size,
-      scrolls: nav.scrollHeight > nav.clientHeight,
-      height: nav.clientHeight,
-    }));
-    assert.deepEqual([state.left, state.scrolls], [1, true]);
-    assert.ok(state.height < 320);
-    assert.deepEqual(await overflow(page), []);
-    if (width >= 960) {
-      const side = (await page.locator(".side").boundingBox()).width;
-      assert.ok(side >= 264 && side <= width / 3, "sidebar " + side);
-    }
-    // A chosen part plays where it is: the page stays where the reader left it.
-    const place = () =>
-      page.evaluate(() => [scrollY, document.querySelector(".view").scrollTop]);
-    await list.evaluate((nav) => {
-      for (const box of [
-        document.documentElement,
-        document.querySelector(".view"),
-      ])
-        box.scrollTop += nav.getBoundingClientRect().top - 120;
-    });
-    const before = await place();
-    assert.ok(before.some((top) => top > 0));
-    await list.locator("button").nth(2).click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector(".linked-recording video").currentTime === 120,
-    );
-    assert.deepEqual(await place(), before);
-    // A time in the text plays from its second, also between the parts of the list.
-    await page.locator('.prose a[href="#t=95"]').click();
-    assert.equal(
-      await page
-        .locator(".linked-recording video")
-        .evaluate((video) => video.currentTime),
-      95,
-    );
+for (const width of [390, 1000, 1360]) test("studio time codes scroll in one column at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // The fixture links to its recording. Here the page gets a player and a long list.
+  const rows = Array.from({length: 15}, (_, i) =>
+    `<button type="button" data-seek="${i * 60}"><time>${i}:00</time><span>Часть ${i + 1}</span></button>`).join("");
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls preload="none" style="display:block;width:100%;aspect-ratio:16/9"></video><nav aria-label="Таймкоды">${rows}</nav></section><p><a href="#t=95">01:35</a></p>`);
+    await route.fulfill({response: reply, body});
   });
+  await go(path(1));
+  const list = page.locator(".linked-recording nav");
+  await list.waitFor();
+  const state = await list.evaluate(nav => ({
+    left: new Set([...nav.children].map(row => row.getBoundingClientRect().left)).size,
+    scrolls: nav.scrollHeight > nav.clientHeight,
+    height: nav.clientHeight,
+  }));
+  assert.deepEqual([state.left, state.scrolls], [1, true]);
+  assert.ok(state.height < 320);
+  assert.deepEqual(await overflow(page), []);
+  if (width >= 960) {
+    const side = (await page.locator(".side").boundingBox()).width;
+    assert.ok(side >= 264 && side <= width / 3, "sidebar " + side);
+  }
+  // A chosen part plays where it is: the page stays where the reader left it.
+  const place = () => page.evaluate(() => [scrollY, document.querySelector(".view").scrollTop]);
+  await list.evaluate(nav => {
+    for (const box of [document.documentElement, document.querySelector(".view")])
+      box.scrollTop += nav.getBoundingClientRect().top - 120;
+  });
+  const before = await place();
+  assert.ok(before.some(top => top > 0));
+  await list.locator("button").nth(2).click();
+  await page.waitForFunction(() => document.querySelector(".linked-recording video").currentTime === 120);
+  assert.deepEqual(await place(), before);
+  // A time in the text plays from its second, also between the parts of the list.
+  await page.locator('.prose a[href="#t=95"]').click();
+  assert.equal(await page.locator(".linked-recording video").evaluate(video => video.currentTime), 95);
+});
 
 // Firefox paints its own timeline blue and lets nobody change it.
-for (const engine of [chromium, firefox])
-  for (const width of [320, 1360])
-    test(`a recording has the timeline of the site in ${engine.name()} at ${width}`, async (t) => {
-      const { page, go, path } = await openCourse(t, {
-        engine,
-        hasTouch: width === 320,
-        lessonCards: true,
-        rich: true,
-        viewport: { width, height: 800 },
-      });
-      page.setDefaultTimeout(3000);
-      // Twenty seconds without sound: a build machine has no audio device, and Firefox needs one for a track.
-      const blank = await readFile(new URL("blank-20s.webm", import.meta.url));
-      await page.route("**/recordings/blank.webm", (route) =>
-        route.fulfill({
-          contentType: "video/webm",
-          headers: { "accept-ranges": "bytes" },
-          body: blank,
-        }),
-      );
-      await page.route("**" + path(1), async (route) => {
-        const reply = await route.fetch();
-        const body = (await reply.text()).replace(
-          /(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
-          `$1<video controls playsinline preload="auto" src="/recordings/blank.webm"></video></section>`,
-        );
-        await route.fulfill({ response: reply, body });
-      });
-      await go(path(1));
-      const video = page.locator(".rec video");
-      const seek = page.getByRole("slider", { name: "Перемотка" });
-      await page.waitForFunction(
-        () => document.querySelector(".rec-seek")?.disabled === false,
-      );
-      assert.equal(await video.evaluate((v) => v.controls), false);
-      assert.deepEqual(await overflow(page), []);
-      assert.equal(
-        await page.locator(".rec").evaluate((rec) => {
-          const edge = rec.getBoundingClientRect();
-          return [...rec.querySelectorAll("button,input")].every(
-            (el) => el.getBoundingClientRect().right <= edge.right,
-          );
-        }),
-        true,
-      );
-      const box = await seek.boundingBox();
-      await seek.click({ position: { x: box.width / 2, y: box.height / 2 } });
-      assert.ok(
-        Math.abs((await video.evaluate((v) => v.currentTime)) - 10) < 1,
-      );
-      assert.match(
-        await page.locator(".rec-time").innerText(),
-        /^0:(09|10) \/ 0:20$/,
-      );
-      // The played part takes the orange of the site, not a colour of the browser.
-      const shot = [...(await seek.screenshot())];
-      const [played, left, site] = await seek.evaluate(async (input, shot) => {
-        const image = await createImageBitmap(
-          new Blob([new Uint8Array(shot)], { type: "image/png" }),
-        );
-        const canvas = document.createElement("canvas");
-        [canvas.width, canvas.height] = [image.width, image.height];
-        const paint = canvas.getContext("2d");
-        paint.drawImage(image, 0, 0);
-        const pixel = (part) => [
-          ...paint.getImageData(image.width * part, image.height / 2, 1, 1)
-            .data,
-        ];
-        const seen = [pixel(0.25), pixel(0.75)];
-        paint.fillStyle = getComputedStyle(input).getPropertyValue("--acc");
-        paint.fillRect(0, 0, image.width, image.height);
-        return [...seen, pixel(0.25)];
-      }, shot);
-      const far = (a, b) =>
-        Math.max(...a.map((part, i) => Math.abs(part - b[i])));
-      assert.ok(far(played, site) < 12, `${played} instead of ${site}`);
-      assert.ok(far(left, site) > 40);
-      await page.screenshot({ path: join(args.out, `recording-${width}.png`) });
-      const at = await video.evaluate((v) => v.currentTime);
-      await seek.press("ArrowRight");
-      assert.ok(
-        Math.abs((await video.evaluate((v) => v.currentTime)) - at - 5) < 0.1,
-      );
-      await page.getByRole("button", { name: "Смотреть", exact: true }).click();
-      await page.getByRole("button", { name: "Пауза", exact: true }).waitFor();
-      await page.waitForFunction(
-        () => document.querySelector(".rec").classList.contains("idle"),
-        null,
-        { timeout: 5000 },
-      );
-      const paused = () => video.evaluate((v) => v.paused);
-      if (width === 320) {
-        // A touch where a hidden button lies brings the bar back and presses nothing.
-        await video.evaluate((v) => {
-          v.currentTime = 0;
-        });
-        for (const name of ["mute", "play", "seek"]) {
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".rec").classList.contains("idle") &&
-              getComputedStyle(document.querySelector(".rec-bar")).opacity ===
-                "0",
-            null,
-            { timeout: 5000 },
-          );
-          const spot = await page.locator(".rec-" + name).boundingBox();
-          const from = await video.evaluate((v) => v.currentTime);
-          await page.touchscreen.tap(
-            spot.x + spot.width / 4,
-            spot.y + spot.height / 2,
-          );
-          await page.waitForFunction(
-            () => !document.querySelector(".rec").classList.contains("idle"),
-          );
-          assert.deepEqual(
-            await video.evaluate(
-              (v, from) => [v.paused, v.muted, v.currentTime - from < 3],
-              from,
-            ),
-            [false, false, true],
-          );
-        }
-        return;
-      }
-      // After a press on the picture the keys belong to the player.
-      await video.click({ position: { x: 200, y: 100 } });
-      assert.equal(await paused(), true);
-      await page.keyboard.press("Space");
-      await page.waitForFunction(
-        () => !document.querySelector(".rec video").paused,
-      );
-      const volume = page.getByRole("slider", { name: "Громкость" });
-      const level = await volume.boundingBox();
-      await page.mouse.move(
-        level.x + level.width - 8,
-        level.y + level.height / 2,
-      );
-      await page.mouse.down();
-      await page.mouse.move(level.x - 20, level.y + level.height / 2, {
-        steps: 8,
-      });
-      await page.mouse.up();
-      assert.equal(await video.evaluate((v) => v.volume), 0);
-      await page.getByRole("button", { name: "Включить звук" }).click();
-      assert.deepEqual(await video.evaluate((v) => [v.muted, v.volume]), [
-        false,
-        1,
-      ]);
-      // A recording that fails does not look like one that plays.
-      await video.evaluate((v) => {
-        v.src = "/recordings/absent.mp4";
-        void v.play().catch(() => {});
-      });
-      await page.waitForFunction(
-        () => document.querySelector(".rec video").error,
-      );
-      await page
-        .getByRole("button", { name: "Смотреть", exact: true })
-        .waitFor();
-      assert.ok(
-        await page
-          .locator(".rec")
-          .evaluate((rec) => rec.classList.contains("paused")),
-      );
-      // The next press tries again.
-      const again = page.waitForRequest("**/recordings/absent.mp4");
-      await page.getByRole("button", { name: "Смотреть", exact: true }).click();
-      await again;
-    });
-
-for (const height of [900, 620])
-  test(
-    "studio the sidebar of a lesson keeps its chapter in sight at " + height,
-    async (t) => {
-      const { page, go, path } = await openCourse(t, {
-        viewport: { width: 1280, height },
-      });
-      page.setDefaultTimeout(3000);
-      await page.addInitScript(() =>
-        addEventListener("DOMContentLoaded", () => {
-          const tall = document.createElement("style");
-          tall.textContent = ".side .cpb .les.les {min-height: 340px}";
-          document.head.append(tall);
-        }),
-      );
-      await go(path(4));
-      const side = page.locator(".side");
-      const head = side.locator("[data-chapter-toggle]");
-      const here = side.locator('a[aria-current="page"]');
-      const inside = (target) =>
-        target.evaluate((el) => {
-          const box = el.closest(".nc-tree").getBoundingClientRect();
-          const at = el.getBoundingClientRect();
-          return at.top >= box.top - 1 && at.bottom <= box.bottom + 1;
-        });
-      assert.match(await head.innerText(), /Глава 2 из 2/);
-      assert.ok(await inside(head));
-      assert.ok(await inside(here));
-      // The end of the list leaves the name of the chapter in place.
-      await side.locator(".nc-tree, .cpl:visible").evaluateAll((all) =>
-        all.forEach((el) => {
-          el.scrollTop = el.scrollHeight;
-        }),
-      );
-      assert.ok(await inside(head));
-      await head.click();
-      await side.locator(".cpc").first().click();
-      assert.match(await head.innerText(), /Вне глав/);
-      assert.equal(await here.isVisible(), false);
-      assert.ok(await inside(head));
-      await side.getByRole("button", { name: "К текущему уроку" }).click();
-      assert.match(await head.innerText(), /Глава 2 из 2/);
-      // The row starts below the name of its chapter, not under it.
-      const clear = () =>
-        page.evaluate(() => {
-          const box = (s) =>
-            document.querySelector(".side " + s).getBoundingClientRect();
-          const row = box('a[aria-current="page"]');
-          return (
-            row.top < box(".nc-tree").bottom &&
-            row.bottom > box("[data-chapter-toggle]").bottom
-          );
-        });
-      assert.ok(await clear());
-      await head.click();
-      await page.keyboard.press("Escape");
-      assert.ok(await clear());
-    },
-  );
-
-test("a phone keeps the mark named, the way back in the bar and no empty strip over the text", async (t) => {
-  const { page, go, path, state } = await openCourse(t, {
-    lessonCards: true,
-    isMobile: true,
-    hasTouch: true,
-    viewport: { width: 390, height: 844 },
+for (const engine of [chromium, firefox]) for (const width of [320, 1360]) test(`a recording has the timeline of the site in ${engine.name()} at ${width}`, async t => {
+  const { page, go, path } = await openCourse(t, {engine, hasTouch: width === 320, lessonCards: true, rich: true, viewport: {width, height: 800}});
+  page.setDefaultTimeout(3000);
+  // Twenty seconds without sound: a build machine has no audio device, and Firefox needs one for a track.
+  const blank = await readFile(new URL("blank-20s.webm", import.meta.url));
+  await page.route("**/recordings/blank.webm", route =>
+    route.fulfill({contentType: "video/webm", headers: {"accept-ranges": "bytes"}, body: blank}));
+  await page.route("**" + path(1), async route => {
+    const reply = await route.fetch();
+    const body = (await reply.text()).replace(/(<section class="linked-recording"[^>]*>)[^]*?<\/section>/,
+      `$1<video controls playsinline preload="auto" src="/recordings/blank.webm"></video></section>`);
+    await route.fulfill({response: reply, body});
   });
+  await go(path(1));
+  const video = page.locator(".rec video");
+  const seek = page.getByRole("slider", {name: "Перемотка"});
+  await page.waitForFunction(() => document.querySelector(".rec-seek")?.disabled === false);
+  assert.equal(await video.evaluate(v => v.controls), false);
+  assert.deepEqual(await overflow(page), []);
+  assert.equal(await page.locator(".rec").evaluate(rec => {
+    const edge = rec.getBoundingClientRect();
+    return [...rec.querySelectorAll("button,input")].every(el => el.getBoundingClientRect().right <= edge.right);
+  }), true);
+  const box = await seek.boundingBox();
+  await seek.click({position: {x: box.width / 2, y: box.height / 2}});
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - 10) < 1);
+  assert.match(await page.locator(".rec-time").innerText(), /^0:(09|10) \/ 0:20$/);
+  // The played part takes the orange of the site, not a colour of the browser.
+  const shot = [...await seek.screenshot()];
+  const [played, left, site] = await seek.evaluate(async (input, shot) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(shot)], {type: "image/png"}));
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const paint = canvas.getContext("2d");
+    paint.drawImage(image, 0, 0);
+    const pixel = part => [...paint.getImageData(image.width * part, image.height / 2, 1, 1).data];
+    const seen = [pixel(0.25), pixel(0.75)];
+    paint.fillStyle = getComputedStyle(input).getPropertyValue("--acc");
+    paint.fillRect(0, 0, image.width, image.height);
+    return [...seen, pixel(0.25)];
+  }, shot);
+  const far = (a, b) => Math.max(...a.map((part, i) => Math.abs(part - b[i])));
+  assert.ok(far(played, site) < 12, `${played} instead of ${site}`);
+  assert.ok(far(left, site) > 40);
+  await page.screenshot({path: join(args.out, `recording-${width}.png`)});
+  const at = await video.evaluate(v => v.currentTime);
+  await seek.press("ArrowRight");
+  assert.ok(Math.abs(await video.evaluate(v => v.currentTime) - at - 5) < 0.1);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await page.getByRole("button", {name: "Пауза", exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle"), null, {timeout: 5000});
+  const paused = () => video.evaluate(v => v.paused);
+  if (width === 320) {
+    // A touch where a hidden button lies brings the bar back and presses nothing.
+    await video.evaluate(v => { v.currentTime = 0; });
+    for (const name of ["mute", "play", "seek"]) {
+      await page.waitForFunction(() => document.querySelector(".rec").classList.contains("idle") &&
+        getComputedStyle(document.querySelector(".rec-bar")).opacity === "0", null, {timeout: 5000});
+      const spot = await page.locator(".rec-" + name).boundingBox();
+      const from = await video.evaluate(v => v.currentTime);
+      await page.touchscreen.tap(spot.x + spot.width / 4, spot.y + spot.height / 2);
+      await page.waitForFunction(() => !document.querySelector(".rec").classList.contains("idle"));
+      assert.deepEqual(await video.evaluate((v, from) => [v.paused, v.muted, v.currentTime - from < 3], from), [false, false, true]);
+    }
+    return;
+  }
+  // After a press on the picture the keys belong to the player.
+  await video.click({position: {x: 200, y: 100}});
+  assert.equal(await paused(), true);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !document.querySelector(".rec video").paused);
+  const volume = page.getByRole("slider", {name: "Громкость"});
+  const level = await volume.boundingBox();
+  await page.mouse.move(level.x + level.width - 8, level.y + level.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(level.x - 20, level.y + level.height / 2, {steps: 8});
+  await page.mouse.up();
+  assert.equal(await video.evaluate(v => v.volume), 0);
+  await page.getByRole("button", {name: "Включить звук"}).click();
+  assert.deepEqual(await video.evaluate(v => [v.muted, v.volume]), [false, 1]);
+  // A recording that fails does not look like one that plays.
+  await video.evaluate(v => { v.src = "/recordings/absent.mp4"; void v.play().catch(() => {}); });
+  await page.waitForFunction(() => document.querySelector(".rec video").error);
+  await page.getByRole("button", {name: "Смотреть", exact: true}).waitFor();
+  assert.ok(await page.locator(".rec").evaluate(rec => rec.classList.contains("paused")));
+  // The next press tries again.
+  const again = page.waitForRequest("**/recordings/absent.mp4");
+  await page.getByRole("button", {name: "Смотреть", exact: true}).click();
+  await again;
+});
+
+for (const height of [900, 620]) test("studio the sidebar of a lesson keeps its chapter in sight at " + height, async t => {
+  const { page, go, path } = await openCourse(t, {viewport: {width: 1280, height}});
+  page.setDefaultTimeout(3000);
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    const tall = document.createElement("style");
+    tall.textContent = ".side .cpb .les.les {min-height: 340px}";
+    document.head.append(tall);
+  }));
+  await go(path(4));
+  const side = page.locator(".side");
+  const head = side.locator("[data-chapter-toggle]");
+  const here = side.locator('a[aria-current="page"]');
+  const inside = target => target.evaluate(el => {
+    const box = el.closest(".nc-tree").getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    return at.top >= box.top - 1 && at.bottom <= box.bottom + 1;
+  });
+  assert.match(await head.innerText(), /Глава 2 из 2/);
+  assert.ok(await inside(head));
+  assert.ok(await inside(here));
+  // The end of the list leaves the name of the chapter in place.
+  await side.locator(".nc-tree, .cpl:visible").evaluateAll(all => all.forEach(el => { el.scrollTop = el.scrollHeight; }));
+  assert.ok(await inside(head));
+  await head.click();
+  await side.locator(".cpc").first().click();
+  assert.match(await head.innerText(), /Вне глав/);
+  assert.equal(await here.isVisible(), false);
+  assert.ok(await inside(head));
+  await side.getByRole("button", {name: "К текущему уроку"}).click();
+  assert.match(await head.innerText(), /Глава 2 из 2/);
+  // The row starts below the name of its chapter, not under it.
+  const clear = () => page.evaluate(() => {
+    const box = (s) => document.querySelector(".side " + s).getBoundingClientRect();
+    const row = box('a[aria-current="page"]');
+    return row.top < box(".nc-tree").bottom && row.bottom > box("[data-chapter-toggle]").bottom;
+  });
+  assert.ok(await clear());
+  await head.click();
+  await page.keyboard.press("Escape");
+  assert.ok(await clear());
+});
+
+test("a phone keeps the mark named, the way back in the bar and no empty strip over the text", async t => {
+  const { page, go, path, state } = await openCourse(t, {lessonCards: true, isMobile: true, hasTouch: true, viewport: {width: 390, height: 844}});
   const top = { top: 59, bottom: 34, left: 0, right: 0 };
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: top });
@@ -3644,69 +2693,29 @@ test("a phone keeps the mark named, the way back in the bar and no empty strip o
       await page.setViewportSize({ width, height: 844 });
       const word = await box(".acts:not(.end) [data-completed] .abl");
       const panel = await box(".acts:not(.end)");
-      assert.ok(
-        word.width > 45 && word.x + word.width < panel.x + panel.width,
-        `${to} ${width}`,
-      );
+      assert.ok(word.width > 45 && word.x + word.width < panel.x + panel.width, `${to} ${width}`);
     }
     const bar = await box(".lbar");
     assert.ok(bar.y >= top.top, "the bar clears the notch");
-    assert.ok(
-      (await box(".acts:not(.end)")).y >= bar.y + bar.height,
-      "the actions stand below the bar",
-    );
+    assert.ok((await box(".acts:not(.end)")).y >= bar.y + bar.height, "the actions stand below the bar");
     const nav = await box(".nav");
-    assert.ok(
-      nav.y + nav.height <= 844 - top.bottom,
-      "the tabs clear the home indicator",
-    );
-    const scroll = (y) =>
-      page
-        .locator(".view")
-        .evaluate(
-          (view, y) => view.scrollTo({ top: y, behavior: "instant" }),
-          y,
-        );
+    assert.ok(nav.y + nav.height <= 844 - top.bottom, "the tabs clear the home indicator");
+    const scroll = (y) => page.locator(".view").evaluate((view, y) => view.scrollTo({ top: y, behavior: "instant" }), y);
     // The text takes the place of the bar on the way down, and the bar returns on the way up.
-    const under = () =>
-      page.evaluate(
-        (y) => Boolean(document.elementFromPoint(200, y)?.closest(".view")),
-        bar.y + 20,
-      );
+    const under = () => page.evaluate((y) => Boolean(document.elementFromPoint(200, y)?.closest(".view")), bar.y + 20);
     assert.equal(await under(), false);
     await scroll(400);
-    await page.waitForFunction(
-      (y) => document.elementFromPoint(200, y)?.closest(".view"),
-      bar.y + 20,
-    );
+    await page.waitForFunction((y) => document.elementFromPoint(200, y)?.closest(".view"), bar.y + 20);
     await scroll(300);
-    await page.waitForFunction(
-      (y) => document.elementFromPoint(24, y)?.closest(".lbk"),
-      bar.y + 20,
-    );
+    await page.waitForFunction((y) => document.elementFromPoint(24, y)?.closest(".lbk"), bar.y + 20);
   }
   // A session ahead has no reading progress, its bar leaves all the same.
-  state.lives = [
-    {
-      id: id(602),
-      courseId: null,
-      title: "Разбор выпуска",
-      at: "2099-06-01T10:00:00Z",
-      link: "https://example.test/live",
-      version: 1,
-      announced: true,
-      started: false,
-      materials: [],
-      remind: false,
-    },
-  ];
+  state.lives = [{ id: id(602), courseId: null, title: "Разбор выпуска", at: "2099-06-01T10:00:00Z", link: "https://example.test/live", version: 1, announced: true, started: false, materials: [], remind: false }];
   await page.setViewportSize({ width: 390, height: 360 });
   await go("/courses/live/" + id(602));
   await page.locator(".await").waitFor();
   assert.ok((await box(".lbar")).y >= top.top);
-  await page
-    .locator(".view")
-    .evaluate((view) => view.scrollTo({ top: 150, behavior: "instant" }));
+  await page.locator(".view").evaluate((view) => view.scrollTo({ top: 150, behavior: "instant" }));
   await page.locator(".lbar.hid").waitFor({ state: "attached" });
   // A short sheet keeps the height of its list.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -3715,23 +2724,14 @@ test("a phone keeps the mark named, the way back in the bar and no empty strip o
   const sheet = page.locator("#notifications");
   await sheet.waitFor();
   assert.equal(await sheet.evaluate((e) => e.scrollHeight - e.clientHeight), 0);
-  await page.waitForFunction(
-    () =>
-      document.querySelector("#notifications").getBoundingClientRect().top >
-      300,
-  );
+  await page.waitForFunction(() => document.querySelector("#notifications").getBoundingClientRect().top > 300);
 });
 
-test("the sticky bars of a page that scrolls as a document stay below the notch", async (t) => {
+test("the sticky bars of a page that scrolls as a document stay below the notch", async t => {
   const { page, web } = await open(t);
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setSafeAreaInsetsOverride", {
-    insets: { top: 59, bottom: 34, left: 0, right: 0 },
-  });
-  for (const [path, bar] of [
-    ["/author/courses/" + course, ".ebar"],
-    ["/author/guides/" + guide, ".cbar"],
-  ]) {
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
+  for (const [path, bar] of [["/author/courses/" + course, ".ebar"], ["/author/guides/" + guide, ".cbar"]]) {
     await page.goto(web.url + path);
     await page.evaluate(() => scrollTo({ top: 300, behavior: "instant" }));
     await page.waitForFunction(() => scrollY > 100);
@@ -3743,76 +2743,44 @@ test("the sticky bars of a page that scrolls as a document stay below the notch"
   }
 });
 
-test("cards without a date keep the title clear of the bookmark and carry a badge", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    funnel: true,
-    viewport: { width: 1320, height: 900 },
-  });
-  for (const [path, card, title, save] of [
-    ["/courses/library", ".kc-item", ".kc-title", ".kc-save"],
-  ]) {
+test("cards without a date keep the title clear of the bookmark and carry a badge", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, funnel: true, viewport: {width: 1320, height: 900}});
+  for (const [path, card, title, save] of [["/courses/library", ".kc-item", ".kc-title", ".kc-save"]]) {
     await go(path);
     const cards = page.locator(card + ":visible");
     await cards.first().waitFor();
-    const bad = await cards.evaluateAll(
-      (all, [title, save]) =>
-        all
-          .filter((e) => {
-            const button = e.querySelector(save);
-            return (
-              !e.querySelector(".art-badge") ||
-              (button &&
-                button.getBoundingClientRect().bottom >
-                  e.querySelector(title).getBoundingClientRect().top + 6)
-            );
-          })
-          .map((e) => e.textContent),
-      [title, save],
-    );
+    const bad = await cards.evaluateAll((all, [title, save]) => all.filter((e) => {
+      const button = e.querySelector(save);
+      return !e.querySelector(".art-badge") ||
+        (button && button.getBoundingClientRect().bottom > e.querySelector(title).getBoundingClientRect().top + 6);
+    }).map((e) => e.textContent), [title, save]);
     assert.deepEqual(bad, [], path);
   }
 });
 
-test("studio the actions of a lesson stay in one row", async (t) => {
-  const { page, go, path } = await openCourse(t, {
-    lessonCards: true,
-    viewport: { width: 390, height: 800 },
-  });
+test("studio the actions of a lesson stay in one row", async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
   // The first lesson leads to the next one, the last one to the programme.
   const texts = [];
   for (const n of [1, 6]) {
     await go(path(n));
     texts.push(await page.locator(".acts:not(.end) .go").innerText());
-    for (const [from, to] of [
-      [320, 440],
-      [690, 710],
-      [950, 1100],
-      [1360, 1360],
-    ])
+    for (const [from, to] of [[320, 440], [690, 710], [950, 1100], [1360, 1360]])
       for (let width = from; width <= to; width += 3) {
-        await page.setViewportSize({ width, height: 800 });
-        const rows = await page
-          .locator(".acts:not(.end) .ab:visible")
-          .evaluateAll(
-            (all) =>
-              new Set(
-                all.map((e) => {
-                  const box = e.getBoundingClientRect();
-                  return Math.round((box.top + box.bottom) / 2);
-                }),
-              ).size,
-          );
+        await page.setViewportSize({width, height: 800});
+        const rows = await page.locator(".acts:not(.end) .ab:visible").evaluateAll(all => new Set(all.map(e => {
+          const box = e.getBoundingClientRect();
+          return Math.round((box.top + box.bottom) / 2);
+        })).size);
         assert.equal(rows, 1, `lesson ${n} at ${width}`);
       }
   }
   assert.deepEqual(texts, ["Дальше", "Программа"]);
 });
 
-test("studio standalone text lessons keep one centered status mark", async (t) => {
+test("studio standalone text lessons keep one centered status mark", async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    lessonCards: true,
-    viewport: { width: 390, height: 1100 },
+    lessonCards: true, viewport: { width: 390, height: 1100 },
   });
   await go(programme);
   const lessons = page.locator(".prog > .mod > .les");
@@ -3823,520 +2791,277 @@ test("studio standalone text lessons keep one centered status mark", async (t) =
     assert.ok(Math.abs(mark.y + mark.height / 2 - row.y - row.height / 2) < 1);
     assert.ok(mark.x - row.x >= 12);
     assert.ok((await lesson.locator(".tyi").boundingBox()).width <= 1);
-    await lesson.getByRole("img", { name: "Текст" }).waitFor({ timeout: 1500 });
+    await lesson.getByRole("img", { name: "Текст" }).waitFor({timeout:1500});
   }
   const done = lessons.first().locator(".sti.done");
   assert.ok(await done.isVisible());
-  assert.equal(
-    await done.evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgba(0, 0, 0, 0)",
-  );
-  assert.ok(
-    await done
-      .locator("svg")
-      .evaluate((el) => parseFloat(getComputedStyle(el).strokeWidth) <= 2),
-  );
+  assert.equal(await done.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+  assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
   await lessons.first().click();
-  await page.waitForURL((u) => u.pathname === path(1), { timeout: 3500 });
+  await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });
 
-test("studio club shows only available steps and checks membership again on return", async (t) => {
-  const chat = {
-    id: id(552),
-    kind: "group",
-    title: "Сообщество",
-    state: "preparing",
-  };
-  const community = { linked: false, introduction: null, rows: [chat] };
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    membership: true,
-    community,
-  });
+test("studio club shows only available steps and checks membership again on return", async t => {
+  const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
+  const community = {linked:false,introduction:null,rows:[chat]};
+  const {page,go} = await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   page.setDefaultTimeout(3000);
   const panel = page.locator(".clubPanel");
-  await panel
-    .locator('a[href="/account?connect=telegram#connect-telegram"]')
-    .waitFor();
-  assert.equal(await panel.locator("[data-invite]").count(), 0);
+  await panel.locator('a[href="/account?connect=telegram#connect-telegram"]').waitFor();
+  assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
-  assert.equal(await panel.locator(".clubToggle").count(), 0);
-  await page.screenshot({ path: join(args.out, "club-unlinked.png") });
-  const refresh = () =>
-    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.equal(await panel.locator(".clubToggle").count(),0);
+  await page.screenshot({path:join(args.out,"club-unlinked.png")});
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
-  community.rows.push({
-    id: id(553),
-    kind: "channel",
-    title: "Канал",
-    state: "member",
-    url: "https://t.me/c/12346/1",
-  });
+  community.rows.push({id:id(553),kind:"channel",title:"Канал",state:"member",url:"https://t.me/c/12346/1"});
   await refresh();
   await panel.locator("[data-invite]").waitFor();
-  assert.ok(
-    await panel.getByRole("link", { name: "Открыть канал" }).isVisible(),
-  );
-  assert.match(await panel.innerText(), /Ты в канале/);
+  assert.ok(await panel.getByRole("link",{name:"Открыть канал"}).isVisible());
+  assert.match(await panel.innerText(),/Ты в канале/);
   chat.state = "requested";
   await refresh();
-  await panel
-    .getByText(/Заявка отправлена/)
-    .first()
-    .waitFor();
+  await panel.getByText(/Заявка отправлена/).first().waitFor();
   chat.state = "member";
   chat.url = "https://t.me/c/12345/1";
   await refresh();
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
-  assert.match(await panel.innerText(), /Подключён/);
-  assert.match(await panel.innerText(), /Ты в группе/);
-  assert.doesNotMatch(await panel.innerText(), /Клуб/);
-  for (const width of [1440, 390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    assert.equal(await panel.locator(".clubIcon svg:visible").count(), 3);
-    assert.match(
-      await panel.innerText(),
-      /Telegram.*Подключён.*Сообщество.*Открыть чат/s,
-    );
-    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await page.screenshot({ path: join(args.out, "club-" + width + ".png") });
+  assert.match(await panel.innerText(),/Подключён/);
+  assert.match(await panel.innerText(),/Ты в группе/);
+  assert.doesNotMatch(await panel.innerText(),/Клуб/);
+  for(const width of [1440,390,320]) {
+    await page.setViewportSize({width,height:900});
+    assert.equal(await panel.locator(".clubIcon svg:visible").count(),3);
+    assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.screenshot({path:join(args.out,"club-"+width+".png")});
   }
 });
 
-test("studio club gives the author the chat without claiming a subscription", async (t) => {
-  const community = { linked: true, introduction: null, rows: [] };
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    authorChat: "-100123456",
-    author: true,
-    community,
-    secondCourse: true,
-  });
+test("studio club gives the author the chat without claiming a subscription",async t=>{
+  const community = {linked:true,introduction:null,rows:[]};
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
-  const chat = page.locator(".hm-chat");
-  assert.equal(await chat.getAttribute("href"), "https://t.me/c/123456/1");
-  assert.equal(await page.locator(".clubPanel").count(), 0);
-  assert.doesNotMatch(
-    await page.locator(".hm").innerText(),
-    /Подписка|Бессрочный|Вступить/,
-  );
-  for (const width of [390, 768, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({
-      path: join(args.out, "overview-" + width + ".png"),
-      animations: "disabled",
-    });
+  const chat=page.locator(".hm-chat");
+  assert.equal(await chat.getAttribute("href"),"https://t.me/c/123456/1");
+  assert.equal(await page.locator(".clubPanel").count(),0);
+  assert.doesNotMatch(await page.locator(".hm").innerText(),/Подписка|Бессрочный|Вступить/);
+  for (const width of [390,768,1024,1440]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:join(args.out,"overview-"+width+".png"),animations:"disabled"});
   }
-  community.rows.push({
-    id: id(552),
-    kind: "group",
-    title: "Группа клуба",
-    state: "outside",
-  });
+  community.rows.push({id:id(552),kind:"group",title:"Группа клуба",state:"outside"});
   await go("/");
-  assert.match(await chat.first().innerText(), /Группа клуба[^]*Вступить/);
+  assert.match(await chat.first().innerText(),/Группа клуба[^]*Вступить/);
 });
 
-test("studio club recovers after signing back in with the same role", async (t) => {
-  const community = { linked: true, introduction: null, rows: [] };
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    membership: true,
-    community,
-  });
+test("studio club recovers after signing back in with the same role", async t => {
+  const community = {linked:true,introduction:null,rows:[]};
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
-  const panel = page.locator(".clubPanel");
-  await panel.waitFor({ timeout: 3000 });
-  await page.route(
-    "**/community/club/steps",
-    (route) => route.fulfill({ status: 401 }),
-    { times: 1 },
-  );
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await panel.waitFor({ state: "hidden", timeout: 3000 });
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await panel.waitFor({ timeout: 3000 });
-  assert.match(await panel.innerText(), /Подключён/);
+  const panel=page.locator(".clubPanel");
+  await panel.waitFor({timeout:3000});
+  await page.route("**/community/club/steps", route => route.fulfill({status:401}), {times:1});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.waitFor({state:"hidden",timeout:3000});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.waitFor({timeout:3000});
+  assert.match(await panel.innerText(),/Подключён/);
   // The community has a row before its chat is ready.
-  assert.match(await panel.innerText(), /Сообщество\s+Готовим доступ/);
-  await panel.getByRole("button", { name: "Проверить" }).waitFor();
+  assert.match(await panel.innerText(),/Сообщество\s+Готовим доступ/);
+  await panel.getByRole("button",{name:"Проверить"}).waitFor();
 });
 
-test("studio club keeps a text-only introduction until the chat is joined", async (t) => {
-  const chat = {
-    id: id(552),
-    kind: "group",
-    title: "Сообщество",
-    state: "outside",
-  };
-  const community = {
-    linked: true,
-    introduction: { text: "Добро пожаловать" },
-    rows: [chat],
-  };
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    membership: true,
-    community,
-  });
+test("studio club keeps a text-only introduction until the chat is joined", async t => {
+  const chat = {id:id(552),kind:"group",title:"Сообщество",state:"outside"};
+  const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[chat]};
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
-  assert.match(
-    await page.locator(".clubPanel").innerText(),
-    /Добро пожаловать/,
-  );
-  Object.assign(chat, { state: "member", url: "https://t.me/c/12345/1" });
+  assert.match(await page.locator(".clubPanel").innerText(),/Добро пожаловать/);
+  Object.assign(chat,{state:"member",url:"https://t.me/c/12345/1"});
   await go("/");
   await page.locator(".hm-chat").waitFor();
-  assert.equal(await page.locator(".clubPanel").count(), 0);
+  assert.equal(await page.locator(".clubPanel").count(),0);
 });
 
-test("studio club leaves only the chat after the welcome step", async (t) => {
-  const community = {
-    linked: true,
-    introduction: { video: "https://intro.example.test/lesson" },
-    rows: [
-      {
-        id: id(552),
-        kind: "group",
-        title: "Сообщество",
-        state: "member",
-        url: "https://t.me/c/12345/1",
-      },
-    ],
-  };
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    membership: true,
-    community,
-  });
-  await page
-    .context()
-    .route("https://intro.example.test/**", (route) =>
-      route.fulfill({ body: "welcome" }),
-    );
-  await page.setViewportSize({ width: 390, height: 900 });
+test("studio club leaves only the chat after the welcome step", async t => {
+  const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
+    {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
+  ]};
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
+  await page.context().route("https://intro.example.test/**", route => route.fulfill({body:"welcome"}));
+  await page.setViewportSize({width:390,height:900});
   await go("/");
   page.setDefaultTimeout(3000);
-  const panel = page.locator(".clubPanel");
+  const panel=page.locator(".clubPanel");
   await panel.getByText("Знакомство с платформой").waitFor();
-  await page.screenshot({ path: join(args.out, "club-welcome.png") });
+  await page.screenshot({path:join(args.out,"club-welcome.png")});
   await panel.locator("[data-welcome]").click();
   await panel.getByText("Просмотрено").waitFor();
-  assert.match(
-    await panel.innerText(),
-    /Telegram.*Подключён.*Сообщество.*Открыть чат/s,
-  );
+  assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
   await go("/");
   await page.locator('.hm-chat[href="https://t.me/c/12345/1"]').waitFor();
-  assert.equal(await panel.count(), 0);
+  assert.equal(await panel.count(),0);
 });
 
-test("studio club drops the author shortcut when the active account changes", async (t) => {
-  const { page, go, state } = await openCourse(t, {
-    lessonCards: true,
-    author: true,
-    authorChat: "-100123456",
-    community: { linked: true, introduction: null, rows: [] },
-  });
+test("studio club drops the author shortcut when the active account changes", async t => {
+  const {page,go,state}=await openCourse(t,{lessonCards: true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
   await go("/");
-  const link = page.locator('a[href="https://t.me/c/123456/1"]');
-  await link.waitFor({ timeout: 3000 });
-  state.author = false;
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await link.waitFor({ state: "detached", timeout: 3000 });
-  await page
-    .locator('[data-home-role="reader-basic"]')
-    .waitFor({ timeout: 3000 });
-  state.membership = true;
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await page.locator(".clubPanel").waitFor({ timeout: 3000 });
-  state.membership = false;
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await page
-    .locator('[data-home-role="reader-basic"]')
-    .waitFor({ timeout: 3000 });
-  assert.equal(await page.locator(".clubPanel").count(), 0);
+  const link=page.locator('a[href="https://t.me/c/123456/1"]');
+  await link.waitFor({timeout:3000});
+  state.author=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await link.waitFor({state:"detached",timeout:3000});
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  state.membership=true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(".clubPanel").waitFor({timeout:3000});
+  state.membership=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  assert.equal(await page.locator(".clubPanel").count(),0);
 });
 
-test("studio club keeps the author shortcut out of a course buyer's dashboard", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    authorChat: "-100123456",
-  });
+test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456"});
   await go("/");
-  assert.equal(
-    await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),
-    0,
-  );
+  assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
-test("studio home keeps one column until the course has room beside the news", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    secondCourse: true,
-  });
+test("studio home keeps one column until the course has room beside the news", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, secondCourse: true});
   await go("/");
-  for (const [width, beside] of [
-    [390, false],
-    [700, false],
-    [960, false],
-    [1179, false],
-    [1180, true],
-    [1440, true],
-  ]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const [width, beside] of [[390, false], [700, false], [960, false], [1179, false], [1180, true], [1440, true]]) {
+    await page.setViewportSize({width, height: 900});
     const state = await page.evaluate(() => {
-      const box = (selector) =>
-        document.querySelector(selector).getBoundingClientRect();
-      const study = box(".hm-study"),
-        latest = box(".hm-latest");
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const study = box(".hm-study"), latest = box(".hm-latest");
       return {
         beside: study.left >= latest.right,
         // In one column the course to continue comes first.
         first: study.top <= latest.top,
-        cut: [...document.querySelectorAll(".hm-card")].flatMap((card) => {
+        cut: [...document.querySelectorAll(".hm-card")].flatMap(card => {
           const edge = card.getBoundingClientRect().right;
           return [...card.querySelectorAll("a,b,small,h2,h3")]
-            .filter((e) => e.getBoundingClientRect().right > edge + 1)
-            .map((e) => e.textContent);
+            .filter(e => e.getBoundingClientRect().right > edge + 1).map(e => e.textContent);
         }),
         wide: document.documentElement.scrollWidth > innerWidth,
       };
     });
-    assert.deepEqual(
-      state,
-      { beside, first: true, cut: [], wide: false },
-      String(width),
-    );
+    assert.deepEqual(state, {beside, first: true, cut: [], wide: false}, String(width));
   }
 });
 
-test("studio headings of groups keep one size and a focused row of Home shows its whole ring", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    secondCourse: true,
-  });
-  for (const [width, size] of [
-    [390, "19px"],
-    [1440, "22px"],
-  ]) {
-    await page.setViewportSize({ width, height: 900 });
+test("studio headings of groups keep one size and a focused row of Home shows its whole ring", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true, secondCourse: true});
+  for (const [width, size] of [[390, "19px"], [1440, "22px"]]) {
+    await page.setViewportSize({width, height: 900});
     for (const path of ["/courses/library", "/account"]) {
       await go(path);
-      const styles = await page
-        .locator("main.view :is(.page, .lpad) h2.h2")
-        .evaluateAll((all) =>
-          all.map((e) => {
-            const style = getComputedStyle(e);
-            return style.fontSize + " " + style.fontWeight;
-          }),
-        );
+      const styles = await page.locator("main.view :is(.page, .lpad) h2.h2").evaluateAll(all => all.map(e => {
+        const style = getComputedStyle(e);
+        return style.fontSize + " " + style.fontWeight;
+      }));
       assert.ok(styles.length, path);
-      assert.deepEqual(
-        [...new Set(styles)],
-        [size + " 600"],
-        path + " " + width,
-      );
+      assert.deepEqual([...new Set(styles)], [size + " 600"], path + " " + width);
     }
     await go("/");
     await page.keyboard.press("Tab");
     await page.locator(".hm-first").focus();
-    assert.equal(
-      await page
-        .locator(".hm-first")
-        .evaluate((e) => getComputedStyle(e).outlineOffset),
-      "-3px",
-    );
+    assert.equal(await page.locator(".hm-first").evaluate(e => getComputedStyle(e).outlineOffset), "-3px");
   }
 });
 
-test("studio home puts the first steps first and then gives their place to the chat", async (t) => {
-  const community = { linked: false, introduction: null, rows: [] };
-  const { page, go, state } = await openCourse(t, {
-    lessonCards: true,
-    membership: true,
-    community,
-    secondCourse: true,
-  });
-  state.news = [
-    {
-      id: id(700),
-      title: "Новый урок",
-      text: "Урок открыт",
-      link: null,
-      pinned: true,
-      publishedAt: "2026-01-04T10:00:00Z",
-    },
-  ];
-  state.lives = [
-    {
-      id: id(601),
-      courseId: null,
-      title: "Запись",
-      at: "2026-01-01T10:00:00Z",
-      link: "https://example.test/live",
-      version: 1,
-      announced: true,
-      started: true,
-      materials: [id(401)],
-      remind: false,
-    },
-  ];
-  const ordered = async (names) => {
+test("studio home puts the first steps first and then gives their place to the chat", async t => {
+  const community = {linked:false,introduction:null,rows:[]};
+  const { page, go, state } = await openCourse(t, {lessonCards: true, membership: true, community, secondCourse: true});
+  state.news = [{id:id(700), title:"Новый урок", text:"Урок открыт", link:null, pinned:true, publishedAt:"2026-01-04T10:00:00Z"}];
+  state.lives = [{
+    id:id(601), courseId:null, title:"Запись", at:"2026-01-01T10:00:00Z", link:"https://example.test/live",
+    version:1, announced:true, started:true, materials:[id(401)], remind:false,
+  }];
+  const ordered = async names => {
     await go("/");
-    await page.setViewportSize({ width: 390, height: 900 });
-    const tops = await page.evaluate(
-      (names) =>
-        names.map(
-          (name) => document.querySelector(name).getBoundingClientRect().top,
-        ),
-      names,
-    );
-    assert.deepEqual(
-      tops,
-      tops.toSorted((a, b) => a - b),
-      names.join(),
-    );
+    await page.setViewportSize({width: 390, height: 900});
+    const tops = await page.evaluate(names => names
+      .map(name => document.querySelector(name).getBoundingClientRect().top), names);
+    assert.deepEqual(tops, tops.toSorted((a, b) => a - b), names.join());
   };
   const rest = [".hm-latest", ".hm-pin", ".hm-air", ".hm .ccards"];
   await ordered([".clubPanel", ".hm-study", ...rest]);
-  assert.match(
-    await page.locator(".clubPanel").innerText(),
-    /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить/,
-  );
+  assert.match(await page.locator(".clubPanel").innerText(), /Telegram\s+Подключить\s+Сообщество\s+Откроется после Telegram\s+Вступить/);
   assert.equal(await page.locator(".hm-chat").count(), 0);
   // The line about unlimited access leads nowhere, yet looks like the rest of the panel.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  assert.deepEqual(
-    await page
-      .locator(".railfoot > .term")
-      .evaluate((el) => [el.tagName, getComputedStyle(el).display]),
-    ["SPAN", "flex"],
-  );
+  await page.setViewportSize({width: 1280, height: 900});
+  assert.deepEqual(await page.locator(".railfoot > .term").evaluate(el => [el.tagName, getComputedStyle(el).display]), ["SPAN", "flex"]);
   community.linked = true;
-  community.rows.push({
-    id: id(552),
-    kind: "group",
-    title: "Чат клуба",
-    state: "member",
-    url: "https://t.me/c/12345/1",
-  });
+  community.rows.push({id:id(552),kind:"group",title:"Чат клуба",state:"member",url:"https://t.me/c/12345/1"});
   await ordered([".hm-study", ".hm-chat", ...rest]);
   assert.equal(await page.locator(".clubPanel").count(), 0);
-  assert.equal(
-    await page.locator(".hm-chat").getAttribute("href"),
-    "https://t.me/c/12345/1",
-  );
+  assert.equal(await page.locator(".hm-chat").getAttribute("href"), "https://t.me/c/12345/1");
   // A chat that cannot be checked right now does not bring the first steps back.
-  Object.assign(community.rows[0], { state: "unavailable", url: undefined });
+  Object.assign(community.rows[0], {state:"unavailable", url:undefined});
   await ordered([".hm-study", ".hm-chat", ...rest]);
   // A course buyer outside the club has the chat of the course there.
   state.membership = false;
-  Object.assign(community.rows[0], { title: "Группа курса", state: "outside" });
+  Object.assign(community.rows[0], {title:"Группа курса", state:"outside"});
   await ordered([".hm-study", ".hm-chat", ...rest]);
-  assert.match(
-    await page.locator(".hm-chat").innerText(),
-    /Группа курса[^]*Вступить/,
-  );
+  assert.match(await page.locator(".hm-chat").innerText(), /Группа курса[^]*Вступить/);
 });
 
-test("studio covers and progress fit the responsive home", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    secondCourse: true,
-  });
+test("studio covers and progress fit the responsive home", async t => {
+  const { page, go } = await openCourse(t, {lessonCards: true,secondCourse:true});
   await go("/");
   for (const width of [1440, 1100, 960, 768, 390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({
-      path: join(args.out, "home-courses-" + width + ".png"),
-      animations: "disabled",
-    });
-    const hero = page.locator(".hm-study");
-    const cover = await hero.locator(".hm-cover").boundingBox();
-    const svg = await hero.locator(".hm-cover svg").boundingBox();
-    assert.ok(
-      svg.width > cover.width - 1 && svg.height > cover.height - 1,
-      width + " " + JSON.stringify({ cover, svg }),
-    );
-    assert.equal(
-      await hero.getByRole("progressbar").getAttribute("aria-valuenow"),
-      "1",
-    );
-    assert.ok(
-      await page.locator(width >= 960 ? ".side" : "body > .nav").isVisible(),
-    );
+    await page.setViewportSize({width,height:900});
+    await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
+    const hero=page.locator(".hm-study");
+    const cover=await hero.locator(".hm-cover").boundingBox();
+    const svg=await hero.locator(".hm-cover svg").boundingBox();
+    assert.ok(svg.width>cover.width-1 && svg.height>cover.height-1, width+" "+JSON.stringify({cover,svg}));
+    assert.equal(await hero.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
+    assert.ok(await page.locator(width>=960 ? ".side" : "body > .nav").isVisible());
     // Home has no sections of its own.
     assert.equal(await page.locator(".section-tabs").count(), 0);
-    assert.ok(
-      await page
-        .locator(".hm")
-        .evaluate((el) => el.scrollWidth <= el.clientWidth),
-    );
-    const title = await hero.locator("h2").boundingBox();
+    assert.ok(await page.locator(".hm").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const title=await hero.locator("h2").boundingBox();
     // On a tablet the lessons stand beside the cover, elsewhere below it.
-    if (width >= 700 && width < 1180)
-      assert.ok(title.x >= cover.x + cover.width, String(width));
-    else assert.ok(title.y >= cover.y + cover.height, String(width));
-    const go = await hero.locator(".hm-go").boundingBox();
-    assert.ok(
-      go.height >= 44 &&
-        (await hero.locator('[aria-current="step"]').isVisible()),
-      String(width),
-    );
+    if(width>=700 && width<1180) assert.ok(title.x>=cover.x+cover.width, String(width));
+    else assert.ok(title.y>=cover.y+cover.height, String(width));
+    const go=await hero.locator(".hm-go").boundingBox();
+    assert.ok(go.height>=44 && await hero.locator('[aria-current="step"]').isVisible(), String(width));
   }
 });
 
-test("studio themes filter publications without a duration cutoff", async (t) => {
-  const { page, go, programme } = await openCourse(t, {
-    lessonCards: true,
-    withTopics: true,
-    viewport: { width: 1440, height: 900 },
-  });
+test("studio themes filter publications without a duration cutoff", async t => {
+  const {page,go,programme}=await openCourse(t,{lessonCards: true,withTopics:true,viewport:{width:1440,height:900}});
   page.setDefaultTimeout(4000);
   await go("/courses/library?duration=long");
-  assert.equal(await page.locator(".kc-grid .kc").count(), 6);
+  assert.equal(await page.locator(".kc-grid .kc").count(),6);
   await page.locator('[aria-controls="kf-topic"]').click();
   await page.locator('#kf-topic button[value="Монтаж"]').click();
-  await page.waitForFunction(
-    () => document.querySelectorAll(".kc-grid .kc").length === 2,
-  );
-  for (const path of ["/courses/library", programme + "&tab=materials"]) {
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
+  for(const path of ["/courses/library",programme+"&tab=materials"]){
     await go(path);
-    assert.equal(await page.locator(".kf").count(), 1);
-    assert.equal(await page.locator('.kf [name="duration"]').count(), 0);
+    assert.equal(await page.locator(".kf").count(),1);
+    assert.equal(await page.locator('.kf [name="duration"]').count(),0);
   }
 });
 
-test("a library menu opens under its button in a window of any width", async (t) => {
-  const { page, go } = await openCourse(t, {
-    lessonCards: true,
-    withTopics: true,
-  });
+test("a library menu opens under its button in a window of any width", async t => {
+  const {page, go} = await openCourse(t, {lessonCards: true, withTopics: true});
   page.setDefaultTimeout(3000);
   for (const width of [390, 1360, 2300, 2560, 3000, 3840]) {
-    await page.setViewportSize({ width, height: 1400 });
+    await page.setViewportSize({width, height: 1400});
     await go("/courses/library");
     for (const name of ["type", "topic", "order"]) {
       const button = page.locator(`[aria-controls="kf-${name}"]`);
       await button.click();
       // The menu takes its place when the browser reports it open.
-      await page
-        .locator(`[aria-controls="kf-${name}"][aria-expanded="true"]`)
-        .waitFor();
+      await page.locator(`[aria-controls="kf-${name}"][aria-expanded="true"]`).waitFor();
       const at = await button.boundingBox();
       const menu = await page.locator("#kf-" + name).boundingBox();
       const label = `${name} at ${width}`;
@@ -4345,272 +3070,175 @@ test("a library menu opens under its button in a window of any width", async (t)
       // Right edges meet unless the menu would leave a narrow window.
       const shift = menu.x + menu.width - at.x - at.width;
       assert.ok(Math.abs(shift) < 3 || menu.x < 12, `${label}: ${shift} aside`);
-      assert.ok(
-        menu.x >= 0 && menu.x + menu.width <= width,
-        label + ": outside the window",
-      );
+      assert.ok(menu.x >= 0 && menu.x + menu.width <= width, label + ": outside the window");
       await page.keyboard.press("Escape");
     }
   }
 });
 
-test("studio the courses of a material open over the cards below", async (t) => {
-  const { page, go } = await openCourse(t, { lessonCards: true });
+test("studio the courses of a material open over the cards below", async t => {
+  const {page, go} = await openCourse(t, {lessonCards: true});
   page.setDefaultTimeout(3000);
   for (const width of [390, 1000, 1360]) {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({width, height: 900});
     await go("/courses/library");
     const card = page.locator(".kc-grid .kc-item").first();
     // The fixture has one course: the card gets the choice the server draws for two.
-    await card.evaluate((item) => {
+    await card.evaluate(item => {
       const article = document.createElement("article");
       const tile = item.querySelector(".kc");
       tile.before(article);
       article.append(tile);
-      article.insertAdjacentHTML(
-        "beforeend",
-        '<details class="kc-courses"><summary>Выбрать курс</summary><ul><li><a href="/courses">Первый</a></li><li><a href="/courses">Второй</a></li></ul></details>',
-      );
+      article.insertAdjacentHTML("beforeend", '<details class="kc-courses"><summary>Выбрать курс</summary><ul><li><a href="/courses">Первый</a></li><li><a href="/courses">Второй</a></li></ul></details>');
     });
     const summary = card.locator("summary");
     await summary.click();
     // A click reaches the link itself, not a card under the list.
-    for (const link of await card.locator("li a").all())
-      await link.click({ trial: true });
+    for (const link of await card.locator("li a").all()) await link.click({trial: true});
     await page.keyboard.press("Escape");
     assert.ok(await card.locator("ul").isHidden());
-    assert.ok(await summary.evaluate((e) => e === document.activeElement));
+    assert.ok(await summary.evaluate(e => e === document.activeElement));
   }
 });
 
-test("studio standalone material stays in received and uses a full-width title", async (t) => {
-  const { page, go } = await openCourse(t, { lessonCards: true, funnel: true });
-  const hash = "#file-" + "a".repeat(64);
-  await go("/courses/library" + hash);
-  await page.waitForURL(
-    (u) => u.search === "?filter=received" && u.hash === hash,
-    { timeout: 3000 },
-  );
-  await page.locator(hash).waitFor({ state: "visible", timeout: 3000 });
+test("studio standalone material stays in received and uses a full-width title",async t=>{
+  const {page,go}=await openCourse(t,{lessonCards: true,funnel:true});
+  const hash="#file-"+"a".repeat(64);
+  await go("/courses/library"+hash);
+  await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
+  await page.locator(hash).waitFor({state:"visible",timeout:3000});
   await go("/");
   // What came from the bot is not news of the club.
-  await page.locator(".hm-latest").waitFor({ timeout: 3000 });
-  assert.ok(
-    !(await page.locator(".hm-latest").innerText()).includes(lessonTitles[0]),
-  );
+  await page.locator(".hm-latest").waitFor({timeout:3000});
+  assert.ok(!(await page.locator(".hm-latest").innerText()).includes(lessonTitles[0]));
   await go("/courses/library");
-  await page.locator("#materials").waitFor({ timeout: 3000 });
-  assert.ok(
-    !(await page.locator(".view").innerText()).includes(lessonTitles[0]),
-  );
-  await go("/lessons/" + id(401) + "?from=%2F");
-  await page.locator(".mhd").waitFor({ timeout: 3000 });
-  for (const width of [320, 390, 430]) {
-    await page.setViewportSize({ width, height: 844 });
-    const box = await page.locator(".mhd h1").boundingBox();
-    assert.ok(box.width >= width - 40);
-    if (width >= 390) assert.ok(box.height < 62);
-    assert.ok(
-      (await page.locator(".acts:not(.end)").boundingBox()).width >= width - 32,
-    );
-    assert.doesNotMatch(
-      await page.locator("article").innerText(),
-      /Получен в боте/,
-    );
-    await page.screenshot({ path: join(args.out, "reader-" + width + ".png") });
+  await page.locator("#materials").waitFor({timeout:3000});
+  assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
+  await go("/lessons/"+id(401)+"?from=%2F");
+  await page.locator(".mhd").waitFor({timeout:3000});
+  for(const width of [320,390,430]){
+    await page.setViewportSize({width,height:844});
+    const box=await page.locator(".mhd h1").boundingBox();
+    assert.ok(box.width>=width-40);
+    if(width>=390) assert.ok(box.height<62);
+    assert.ok((await page.locator(".acts:not(.end)").boundingBox()).width>=width-32);
+    assert.doesNotMatch(await page.locator("article").innerText(),/Получен в боте/);
+    await page.screenshot({path:join(args.out,"reader-"+width+".png")});
   }
   await page.locator("article [data-bookmark]").click();
-  await page
-    .locator("article [data-bookmark][aria-pressed=true]")
-    .waitFor({ timeout: 3000 });
+  await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
 });
 
-for (const width of [390, 1440])
-  test(
-    "resource cards separate link, advice, copy and backdrop at " + width,
-    async (t) => {
-      const { page, go } = await openCourse(t, {
-        membership: true,
-        hasTouch: width === 390,
-      });
-      page.setDefaultTimeout(2600);
-      await page.setViewportSize({ width, height: 844 });
-      await page.addInitScript(() =>
-        Object.defineProperty(navigator, "clipboard", {
-          value: { writeText: async (text) => (window.copied = text) },
-        }),
-      );
-      await go("/courses/resources");
-      const card = page.locator("article").filter({ hasText: "Студия света" });
-      await card.waitFor();
-      await page
-        .getByRole("button", { name: "Инструменты автора", exact: true })
-        .click();
-      await page.waitForURL(/topic=/);
-      assert.equal(await page.locator("article:visible").count(), 1);
-      const advice = card.getByRole("button", { name: /Совет/ });
-      if (width > 500) await advice.hover();
-      else await advice.tap();
-      await page.getByText("Проверь свет.", { exact: true }).first().waitFor();
-      await page.keyboard.press("Escape");
-      await card
-        .getByRole("button", { name: /Скопировать для агента/ })
-        .click();
-      const copied = await page.evaluate(() => window.copied);
-      assert.match(copied, /https:\/\/example.test\/lamp/);
-      assert.match(copied, /Проверь свет/);
-      await card.getByRole("button", { name: /Посмотреть текст/ }).click();
-      const dialog = page.locator("dialog[open]");
-      await dialog.getByText("Текст для агента").click();
-      assert.ok(await dialog.isVisible());
-      const textBox = await dialog.locator(".rs-text").boundingBox();
-      await page.mouse.move(textBox.x + 20, textBox.y + 15);
-      await page.mouse.down();
-      await page.mouse.move(5, 5);
-      await page.mouse.up();
-      assert.ok(await dialog.isVisible());
-      await dialog.getByRole("button", { name: "Только ссылку" }).click();
-      await page.waitForFunction(
-        () => window.copied === "https://example.test/lamp",
-      );
-      if (!(await dialog.isVisible()))
-        await card.getByRole("button", { name: /Посмотреть текст/ }).click();
-      await page.mouse.click(5, 5);
-      await dialog.waitFor({ state: "hidden" });
-      await card.getByRole("button", { name: /Посмотреть текст/ }).focus();
-      await page.keyboard.press("Enter");
-      await dialog.waitFor();
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "hidden" });
-      assert.ok(await card.locator('[data-rs="preview"]:focus').count());
-      await page
-        .getByRole("button", { name: "Инструменты автора", exact: true })
-        .click();
-      await page.waitForURL((url) => !url.searchParams.has("topic"));
-      await page.getByText("Сценарии", { exact: true }).first().waitFor();
-      await go("/courses/resources?source=repo");
-      assert.equal(await page.locator("article:visible").count(), 1);
-      assert.match(
-        await page.locator("article:visible h3").first().innerText(),
-        /Сценарии/,
-      );
-      await go("/courses/resources");
-      await card.getByRole("button", { name: /В закладки/ }).click();
-      await card.getByRole("button", { name: /Убрать из закладок/ }).waitFor();
-      if (width === 390)
-        assert.equal(
-          await page
-            .locator(
-              'a[href="/courses/resources?filter=saved"] [data-resource-count]',
-            )
-            .textContent(),
-          "1",
-        );
-      await page.reload();
-      await page
-        .locator('a[href="/courses/resources?filter=saved"]:visible')
-        .first()
-        .click();
-      await page.waitForURL(/filter=saved/);
-      await page.locator("article:visible").nth(1).waitFor({ state: "hidden" });
-      await card.waitFor();
-      assert.equal(await page.locator("article:visible").count(), 1);
-      await page.evaluate(() =>
-        document.addEventListener(
-          "click",
-          (event) => {
-            event.preventDefault();
-            window.destination = event.target.closest("a")?.href;
-          },
-          { once: true },
-        ),
-      );
-      await card.click({ position: { x: 18, y: 70 } });
-      assert.equal(
-        await page.evaluate(() => window.destination),
-        "https://example.test/lamp",
-      );
-    },
-  );
-test("author manages resources and explicitly publishes a saved version", async (t) => {
-  const { web, page } = await open(t, { desktop: true });
-  page.setDefaultTimeout(2800);
-  await page.goto(web.url + "/author/resources");
-  await page.getByLabel("Название", { exact: true }).fill("Свет");
-  await page
-    .getByLabel("Ссылка", { exact: true })
-    .fill("https://example.test/lamp");
-  await page.getByLabel("Краткое описание").fill("Настроить свет.");
-  await page.getByLabel("Дизайн", { exact: true }).check();
-  await page.getByRole("button", { name: "Сохранить черновик" }).click();
-  await page.getByRole("button", { name: "Опубликовать", exact: true }).click();
-  await page.getByRole("button", { name: "Снять с публикации" }).click();
-  await page
-    .getByRole("button", { name: "Опубликовать", exact: true })
-    .waitFor();
+for(const width of [390,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
+  const {page,go}=await openCourse(t,{membership:true,hasTouch:width===390});
+  page.setDefaultTimeout(2600);
+  await page.setViewportSize({width,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  await go("/courses/resources");
+  const card=page.locator("article").filter({hasText:"Студия света"});
+  await card.waitFor();
+  await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
+  await page.waitForURL(/topic=/);
+  assert.equal(await page.locator("article:visible").count(),1);
+  const advice=card.getByRole("button",{name:/Совет/});
+  if(width>500) await advice.hover(); else await advice.tap();
+  await page.getByText("Проверь свет.",{exact:true}).first().waitFor();
+  await page.keyboard.press("Escape");
+  await card.getByRole("button",{name:/Скопировать для агента/}).click();
+  const copied=await page.evaluate(()=>window.copied);
+  assert.match(copied,/https:\/\/example.test\/lamp/);
+  assert.match(copied,/Проверь свет/);
+  await card.getByRole("button",{name:/Посмотреть текст/}).click();
+  const dialog=page.locator("dialog[open]");
+  await dialog.getByText("Текст для агента").click();
+  assert.ok(await dialog.isVisible());
+  const textBox=await dialog.locator(".rs-text").boundingBox();
+  await page.mouse.move(textBox.x+20,textBox.y+15);
+  await page.mouse.down();
+  await page.mouse.move(5,5);
+  await page.mouse.up();
+  assert.ok(await dialog.isVisible());
+  await dialog.getByRole("button",{name:"Только ссылку"}).click();
+  await page.waitForFunction(()=>window.copied==="https://example.test/lamp");
+  if(!await dialog.isVisible())await card.getByRole("button",{name:/Посмотреть текст/}).click();
+  await page.mouse.click(5,5);
+  await dialog.waitFor({state:"hidden"});
+  await card.getByRole("button",{name:/Посмотреть текст/}).focus();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  assert.ok(await card.locator('[data-rs="preview"]:focus').count());
+  await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
+  await page.waitForURL(url=>!url.searchParams.has("topic"));
+  await page.getByText("Сценарии",{exact:true}).first().waitFor();
+  await go("/courses/resources?source=repo");
+  assert.equal(await page.locator("article:visible").count(),1);
+  assert.match(await page.locator("article:visible h3").first().innerText(),/Сценарии/);
+  await go("/courses/resources");
+  await card.getByRole("button",{name:/В закладки/}).click();
+  await card.getByRole("button",{name:/Убрать из закладок/}).waitFor();
+  if (width===390) assert.equal(await page.locator('a[href="/courses/resources?filter=saved"] [data-resource-count]').textContent(),"1");
+  await page.reload();
+  await page.locator('a[href="/courses/resources?filter=saved"]:visible').first().click();
+  await page.waitForURL(/filter=saved/);
+  await page.locator("article:visible").nth(1).waitFor({state:"hidden"});
+  await card.waitFor();
+  assert.equal(await page.locator("article:visible").count(),1);
+  await page.evaluate(()=>document.addEventListener("click",event=>{event.preventDefault();window.destination=event.target.closest("a")?.href},{once:true}));
+  await card.click({position:{x:18,y:70}});
+  assert.equal(await page.evaluate(()=>window.destination),"https://example.test/lamp");
 });
-for (const width of [390, 1440])
-  test(
-    "a card of the CRM opens over its list and returns the focus at " + width,
-    async (t) => {
-      const { web, page } = await open(t, { desktop: true });
-      page.setDefaultTimeout(4000);
-      await page.setViewportSize({ width, height: 850 });
-      await page.goto(web.url + "/author/bot/people?filter=account");
-      // The menu of the window leads to every section of the bot.
-      const menu = page.getByRole("navigation", {
-        name: width < 1200 ? "Telegram-бот" : "Основная навигация",
-      });
-      for (const name of ["Сводка", "Воронки", "Подписчики", "Рассылки"])
-        assert.ok(await menu.getByRole("link", { name }).isVisible(), name);
-      assert.ok(
-        (await page.evaluate(
-          () => document.documentElement.scrollWidth - innerWidth,
-        )) <= 0,
-      );
-      await page.evaluate(() => (window.same = true));
-      const person = page.locator("[data-person]").nth(3);
-      const name = await person.innerText();
-      // A hurried double click still opens one card and leaves one step in the history.
-      await person.dblclick();
-      const card = page.getByRole("dialog");
-      await card.waitFor();
-      assert.equal(
-        await card.getByRole("heading", { level: 2 }).innerText(),
-        name,
-      );
-      assert.match(page.url(), /filter=account&person=/);
-      // The keyboard stays inside the card.
-      for (let step = 0; step < 6; step++) {
-        assert.ok(
-          await card.evaluate((el) => el.contains(document.activeElement)),
-          "focus " + step,
-        );
-        await page.keyboard.press("Tab");
-      }
-      await page.keyboard.press("Escape");
-      await card.waitFor({ state: "detached" });
-      await page.waitForURL((url) => !url.searchParams.has("person"));
-      assert.ok(await person.evaluate((el) => el === document.activeElement));
-      await page.goForward();
-      await card.waitFor();
-      await page.goBack();
-      await card.waitFor({ state: "detached" });
-      assert.ok(
-        await page.evaluate(() => window.same),
-        "the list was not loaded again",
-      );
-      // An address sent from another place opens the card and closes to the same list.
-      await page.goto(
-        web.url + "/author/bot/people?filter=account&person=" + id(103),
-      );
-      await card.getByRole("link", { name: "Закрыть карточку" }).click();
-      await card.waitFor({ state: "detached" });
-      assert.match(page.url(), /people\?filter=account$/);
-      assert.ok(
-        await page.evaluate(() =>
-          document.activeElement.matches("[data-person]"),
-        ),
-      );
-    },
-  );
+test("author manages resources and explicitly publishes a saved version",async t=>{
+ const {web,page}=await open(t,{desktop:true});
+ page.setDefaultTimeout(2800);
+ await page.goto(web.url+"/author/resources");
+ await page.getByLabel("Название",{exact:true}).fill("Свет");
+ await page.getByLabel("Ссылка",{exact:true}).fill("https://example.test/lamp");
+ await page.getByLabel("Краткое описание").fill("Настроить свет.");
+ await page.getByLabel("Дизайн",{exact:true}).check();
+ await page.getByRole("button",{name:"Сохранить черновик"}).click();
+ await page.getByRole("button",{name:"Опубликовать",exact:true}).click();
+ await page.getByRole("button",{name:"Снять с публикации"}).click();
+ await page.getByRole("button",{name:"Опубликовать",exact:true}).waitFor();
+});
+for (const width of [390, 1440]) test("a card of the CRM opens over its list and returns the focus at " + width, async (t) => {
+  const { web, page } = await open(t, { desktop: true });
+  page.setDefaultTimeout(4000);
+  await page.setViewportSize({ width, height: 850 });
+  await page.goto(web.url + "/author/bot/people?filter=account");
+  // The menu of the window leads to every section of the bot.
+  const menu = page.getByRole("navigation", { name: width < 1200 ? "Telegram-бот" : "Основная навигация" });
+  for (const name of ["Сводка", "Воронки", "Подписчики", "Рассылки"])
+    assert.ok(await menu.getByRole("link", { name }).isVisible(), name);
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0);
+  await page.evaluate(() => (window.same = true));
+  const person = page.locator("[data-person]").nth(3);
+  const name = await person.innerText();
+  // A hurried double click still opens one card and leaves one step in the history.
+  await person.dblclick();
+  const card = page.getByRole("dialog");
+  await card.waitFor();
+  assert.equal(await card.getByRole("heading", { level: 2 }).innerText(), name);
+  assert.match(page.url(), /filter=account&person=/);
+  // The keyboard stays inside the card.
+  for (let step = 0; step < 6; step++) {
+    assert.ok(await card.evaluate((el) => el.contains(document.activeElement)), "focus " + step);
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Escape");
+  await card.waitFor({ state: "detached" });
+  await page.waitForURL((url) => !url.searchParams.has("person"));
+  assert.ok(await person.evaluate((el) => el === document.activeElement));
+  await page.goForward();
+  await card.waitFor();
+  await page.goBack();
+  await card.waitFor({ state: "detached" });
+  assert.ok(await page.evaluate(() => window.same), "the list was not loaded again");
+  // An address sent from another place opens the card and closes to the same list.
+  await page.goto(web.url + "/author/bot/people?filter=account&person=" + id(103));
+  await card.getByRole("link", { name: "Закрыть карточку" }).click();
+  await card.waitFor({ state: "detached" });
+  assert.match(page.url(), /people\?filter=account$/);
+  assert.ok(await page.evaluate(() => document.activeElement.matches("[data-person]")));
+});
