@@ -821,3 +821,84 @@ await test("an open personal link shows one plan and never asks for the catalogu
   assert.doesNotMatch(html, /class="pper"/);
   assert.ok(!asked.some((url) => url?.startsWith("/api/v1/commerce/offers?")));
 });
+
+await test("a personal link to a course asks for the terms, and its closed order says why", async (t) => {
+  const id = randomUUID(),
+    course = randomUUID(),
+    order = randomUUID();
+  const offer = {
+    id,
+    title: "Ритм",
+    amount: 28300,
+    currency: "RUB",
+    parts: [{ kind: "course", id: course, title: "Ритм", days: null }],
+    methods: ["test"],
+    purchaseQuote: {
+      url: "https://example.test/legal/purchase/v1",
+      text: "Синтетическая редакция",
+      label: "Принимаю тестовую оферту",
+      summary: "Доступ после оплаты",
+      baseAmount: 30000,
+      materialsAmount: 28300,
+      supportAmount: 0,
+      edition: 1,
+      digest: "a".repeat(64),
+      token: "b".repeat(64),
+    },
+  };
+  let answer: unknown = {
+    offers: [offer],
+    methods: ["test"],
+    link: { state: "open" },
+  };
+  let editLocked = true;
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url?.startsWith("/api/v1/commerce/orders")
+        ? [
+            {
+              ...offer,
+              id: order,
+              offer: id,
+              methods: [],
+              saleClosed: true,
+              ...(editLocked ? { editLocked } : {}),
+              link: { state: "disabled" },
+              state: "awaiting",
+              paid: false,
+              issued: false,
+              payments: 0,
+            },
+          ]
+        : answer,
+    ),
+  );
+  t.after(web.close);
+  const page = async (path: string) =>
+    (await fetch(web.url + path, { redirect: "manual" })).text();
+  const open = await page("/offers/" + id);
+  assert.match(open, /Купить курс[\s\S]*Принимаю тестовую оферту/);
+  assert.ok(open.includes(`value="${"b".repeat(64)}"`));
+
+  // A form opened at the bank before the author disabled the link can still be paid.
+  const waiting = await page("/orders/" + order);
+  assert.match(waiting, /Ждём ответ банка/);
+  assert.doesNotMatch(waiting, /Ссылка отключена/);
+  editLocked = false;
+  const closed = await page("/orders/" + order);
+  assert.match(closed, /Заказ не оплачен[\s\S]*Ссылка отключена/);
+  assert.doesNotMatch(closed, /data-order=/);
+
+  // The owner of the course goes there, even by a link that is over.
+  answer = {
+    offers: [],
+    methods: [],
+    link: { state: "used" },
+    openCourse: course,
+  };
+  const reply = await fetch(web.url + "/offers/" + id, { redirect: "manual" });
+  assert.equal(reply.status, 303);
+  assert.equal(reply.headers.get("location"), `/courses/${course}?published=1`);
+});

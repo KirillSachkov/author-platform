@@ -493,8 +493,8 @@ function unfinishedOrder(
     o.editLocked &&
     !o.renewalBlocked &&
     !o.automatic &&
-    !!clubPart(o.parts) &&
-    !view;
+    // Neither can be paid again here: the link is closed or the club has no terms to show.
+    (!!o.link || (!!clubPart(o.parts) && !view));
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
@@ -924,6 +924,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         methods: z.array(methods),
         openClub: z.literal(true).optional(),
         link: linkStatus.optional(),
+        openCourse: z.uuid().optional(),
       })
       .parse(await response.json());
   };
@@ -932,6 +933,14 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   );
   if (singleOffer && catalog?.openClub) {
     res.writeHead(303, { location: "/club" }).end();
+    return;
+  }
+  if (singleOffer && catalog?.openCourse) {
+    res
+      .writeHead(303, {
+        location: "/courses/" + catalog.openCourse + "?published=1",
+      })
+      .end();
     return;
   }
   if (singleOffer && catalog?.link && catalog.link.state !== "open") {
