@@ -74,6 +74,7 @@ class ScopeTest(unittest.TestCase):
                      "packages/contracts/transfer.ts", "apps/server/transfer.ts", "apps/server/worker.ts",
                      "apps/server/modules/access/adapters/transfer.ts",
                      "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py",
+                     "tests/previous-release-stand.py", "tests/previous_release.py",
                      "tests/deploy-stand.py", "tests/deploy_fixture.py", "tests/publish-image.py", "tools/deploy_server.py"):
             with self.subTest(path):
                 self.assertLessEqual(HEAVY, self.files("apps/web/page.ts", path))
