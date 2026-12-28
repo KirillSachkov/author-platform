@@ -4,7 +4,7 @@ import type { ClubAgreement } from "../../packages/contracts/club-agreement.js";
 // A lost acknowledgement can be safely repeated for the same presentation.
 export function prepareAgreement(form: HTMLFormElement) {
   const el = form.querySelector<HTMLElement>("[data-club-proof]");
-  if (!el?.dataset.clubProof || form.dataset.preview) return;
+  if (!el?.dataset.clubProof) return;
   const proof = JSON.parse(el.dataset.clubProof) as ClubAgreement;
   const acceptance = el.querySelector<HTMLInputElement>(
     '[name="clubAcceptance"]',
@@ -70,8 +70,11 @@ export function prepareAgreement(form: HTMLFormElement) {
       threshold: [0, 0.5, 1],
     },
   );
-  observer.observe(link);
-  document.addEventListener("visibilitychange", observe);
+  // The author's preview has nothing to record.
+  if (!form.dataset.preview) {
+    observer.observe(link);
+    document.addEventListener("visibilitychange", observe);
+  }
   return {
     acceptance,
     consent,

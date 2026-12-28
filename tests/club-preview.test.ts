@@ -41,8 +41,8 @@ await test("only the author sees the buyer's path while sales are closed, and it
     return json(res, 404, {});
   });
   t.after(web.close);
-  const page = (step: string, cookie?: string) =>
-    fetch(`${web.url}/club/preview/${step}?price=700`, {
+  const page = (step: string, cookie?: string, query = "") =>
+    fetch(`${web.url}/club/preview/${step}?price=700${query}`, {
       headers: cookie ? { cookie } : {},
     });
   assert.equal((await page("order")).status, 404);
@@ -72,6 +72,8 @@ await test("only the author sees the buyer's path while sales are closed, and it
       step,
     );
   }
+  const unlinked = await page("stopped", "session=author", "&card=none");
+  assert.match(await unlinked.text(), /Карта •••• 0000 отвязана/);
   assert.ok(
     calls.every(
       (call) =>

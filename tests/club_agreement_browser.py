@@ -68,7 +68,7 @@ def exposed_link(browser, *, covered):
     )
 
 
-def early_offer(offer):
+def early_offer(author, offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
         browser("set", "viewport", "390", "390")
@@ -124,6 +124,13 @@ def early_offer(offer):
         browser("open", web + "/club-terms/1#offer")
         browser("wait", "--text", edition()["offer"])
         capture("terms-first-text")
+        login(author, "/club/preview/order?price=700")
+        press(browser, "form[data-preview] button[type=submit]")
+        browser("wait", "--text", "Подтверди принятие оферты клуба")
+        check(browser, "clubAcceptance")
+        check(browser, "consent")
+        press(browser, "form[data-preview] button[type=submit]")
+        browser("wait", "--text", "Ты в клубе")
 
 
 def checkout(author, checks):

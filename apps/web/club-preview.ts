@@ -151,7 +151,7 @@ export async function serveClubPreview(
         amount,
         months: 1,
         last4: "0000",
-        prohibited: false,
+        prohibited: url.searchParams.get("card") === "none",
         reconciling: false,
         next_due: state === "active" ? expires : null,
       },
@@ -160,9 +160,10 @@ export async function serveClubPreview(
       orders: [order],
       cabinet: buyer,
     })
+      .replace(`data-stop-renewal="${id}"`, `data-preview="${link("stopped")}"`)
       .replace(
-        new RegExp(`data-(stop-renewal|refuse-charges)="${id}"`, "g"),
-        `data-preview="${link("stopped")}"`,
+        `data-refuse-charges="${id}"`,
+        `data-preview="${link("stopped")}&amp;card=none"`,
       )
       .replaceAll(`href="/orders/${id}"`, `href="${link("paid")}"`)
       .replaceAll(`href="/offers/${id}"`, `href="${link("order")}"`);

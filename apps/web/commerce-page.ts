@@ -446,7 +446,7 @@ function unfinishedOrder(
       : "";
   const notes =
     (termsChanged && !waitingForBank
-      ? '<p role="status">Условия заказа обновились. Проверь показанную редакцию перед оплатой.</p>'
+      ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
       : "") + orderNotes(o, returning);
   const views = {
     awaiting: () =>

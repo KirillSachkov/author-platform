@@ -98,7 +98,7 @@ def check_documents():
     call("club-terms", author, edition(1, offer="Правка"), 409)
     assert call("club-terms/1", buyer) == edition()
     if "--browser" in sys.argv:
-        early_offer(offer)
+        early_offer(author, offer)
     key = order(buyer, offer)
     view = show(buyer, order=key, seen=False)
     assert view["document"] == edition()
