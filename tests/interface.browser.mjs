@@ -1841,7 +1841,8 @@ for (const engine of engines) for (const scenario of ["blocked", "seek failed", 
     r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted})` }));
   await page.goto(url);
   await page.locator("[data-visit-ready]").waitFor();
-  assert.equal(state.permits, 0);
+  await page.locator(".video iframe").waitFor({state:"attached"});
+  assert.deepEqual(state, { permits: 1, saved: [] });
   await page.getByRole("button", { name: "Воспроизвести" }).click();
   await page.locator("[data-video-cover][hidden], [data-video-error]:visible").first().waitFor({ state: "attached" });
   assert.equal(await page.locator("[data-video-error]").isVisible(), false, "Видео не загрузилось");
@@ -1899,6 +1900,7 @@ for (const engine of engines) await test(engine.name() + " lesson poster fills t
         }}};
       `});
     });
+    const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
     await page.goto(web.url+path);
     const video = page.locator(".video");
     const poster = video.locator("img");
@@ -1907,12 +1909,10 @@ for (const engine of engines) await test(engine.name() + " lesson poster fills t
     assert.ok((await poster.evaluate(img=>img.currentSrc)).includes("/assets/"+id(8)+"?w="));
     assert.deepEqual(await poster.boundingBox(),await video.boundingBox());
     assert.match(await video.innerText(),/Остановился на 00:30/);
-    assert.deepEqual(requests,[]);
     const play = page.getByRole("button",{name:"Воспроизвести"});
     try {
-      const both = Promise.all([page.waitForRequest("**/playback/*"),page.waitForRequest("**/iframe.player.js")]);
-      await play.click();
       await both;
+      await play.click();
       assert.ok(await poster.isVisible());
     } finally { permit.resolve() }
     await page.waitForFunction(()=>Boolean(window.releasePlay));
@@ -1927,7 +1927,7 @@ for (const engine of engines) await test(engine.name() + " lesson poster fills t
   }
 });
 
-for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+for (const engine of engines) for (const retry of [false, true]) await test(engine.name() + " protected lesson shows chapters before playback and saves immediate Play, retry=" + retry, async t => {
   const path = "/lessons/" + id(64);
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{
@@ -1948,7 +1948,7 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
       window.starts = 0;
       window.instances = [];
       window.Kinescope = {IframePlayer:{async create(target, options){
-        const instance = {initial:options.playlist};
+        const instance = {initial:options.playlist, autoPlay:options.behavior.autoPlay};
         window.instances.push(instance);
         const handlers = {};
         return {Events:{Play:"play", TimeUpdate:"time"},
@@ -1986,12 +1986,17 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   await page.goto(web.url + path);
   try {
     await started;
-    await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
+    await page.locator("[data-video-cover]").waitFor();
     if (!retry) {
       visit.resolve();
       await page.locator("article[data-visit-ready]").waitFor();
     }
-    assert.equal(permits,0);
+    await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+    assert.equal(permits,1);
+    assert.equal(await page.evaluate(() => window.starts),0);
+    assert.deepEqual(saved,[]);
+    assert.equal(await page.evaluate(() => window.instances[0].autoPlay),false);
+    assert.ok(await page.getByRole("button",{name:"Субтитры: ru"}).isVisible());
     await page.getByRole("button",{name:"Воспроизвести"}).click();
   } finally {
     visit.resolve();
@@ -2029,6 +2034,8 @@ await test("automatic poster leaves a long title clear of Play on a phone", asyn
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:320,height:680}});
+  await page.route("https://player.kinescope.io/**", r => r.fulfill({contentType:"application/javascript",body:"window.Kinescope={IframePlayer:{async create(){return {Events:{},on(){}}}}}"}));
+  await page.route("**/playback/*", r => r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example"}}));
   await page.goto(web.url+path);
   await page.evaluate(()=>document.fonts.ready);
   const play = await page.getByRole("button",{name:"Воспроизвести"}).boundingBox();
@@ -2078,10 +2085,11 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   ready.resolve();
   await page.waitForFunction(() => window.calls?.includes("1 play"));
   assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), ["1 seek 65","1 play"]);
-  if (defer) await page.locator("#video-"+id(2)+" [data-video-cover] button").click();
   await page.locator("#video-"+id(2)).getByRole("navigation",{name:"Таймкоды"}).waitFor();
-  await page.waitForFunction(d => !d || window.calls.includes("2 play"), defer);
-  await page.evaluate(() => window.calls.splice(0));
+  const chapter = page.locator("#video-"+id(2)).getByRole("button",{name:/Глава/});
+  await chapter.click();
+  await page.locator('#video-'+id(2)+' [aria-current="time"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.calls.splice(0)),["2 seek 120"]);
   // The recording that lists the time takes the link, any other time stays with the first one.
   await page.getByRole("link",{name:"2:00"}).click();
   await page.waitForFunction(() => window.calls.length === 2);
@@ -2102,11 +2110,10 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   await retry.waitFor();
   await page.getByRole("link",{name:"к записи"}).click();
   await page.waitForFunction(() => document.querySelector("[id=видеозапись]").getClientRects().length);
-  await page.getByRole("link",{name:"2:00"}).click();
   await page.evaluate(() => { window.refuse = false; window.calls.splice(0); });
   await retry.click();
   await page.waitForFunction(() => window.calls.length === 2);
-  assert.deepEqual(await page.evaluate(() => window.calls), ["1 seek 120","1 play"]);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["1 seek 65","1 play"]);
   assert.equal(await page.locator("#video-"+id(1)).getByRole("navigation",{name:"Таймкоды"}).count(), 1);
 });
 

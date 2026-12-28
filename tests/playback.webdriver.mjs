@@ -25,18 +25,18 @@ await test(
     const caps = await driver.getCapabilities();
     t.diagnostic(caps.get("browserName") + " " + caps.get("browserVersion"));
     await driver.manage().window().setRect({ width: 1280, height: 900 });
-    await driver.get(url);
+    await driver.get(new URL("/login", url).href);
     await driver
       .manage()
       .addCookie({ name: "session", value: "subscriber", path: "/" });
-    await driver.navigate().refresh();
     const locate = (selector) =>
       driver.wait(until.elementLocated(By.css(selector)), 10000);
-    await locate("[data-visit-ready]");
-    assert.equal(state.permits, 0);
-    // Safari WebDriver has no network routing. Supply only the external SDK at
-    // its script boundary, leaving the built page and all HTTP calls intact.
-    await driver.executeScript(`
+    // Safari WebDriver has no network routing. Install the controlled SDK
+    // before loading the lesson module, which now requests it immediately.
+    await driver.executeScript(
+      `
+    const url = arguments[0];
+    history.replaceState(null, "", url);
     const append = document.head.append.bind(document.head);
     document.head.append = (...nodes) => {
       const script = nodes[0];
@@ -46,7 +46,20 @@ await test(
       (${gesturePlayer})();
       script.dispatchEvent(new Event("load"));
     };
-  `);
+    return fetch(url).then(r => r.text()).then(html => {
+      const lesson = new DOMParser().parseFromString(html, "text/html");
+      document.body.replaceChildren(...lesson.body.childNodes);
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = lesson.querySelector('script[src^="/learning.js"]').src;
+      document.head.append(script);
+    });
+  `,
+      url,
+    );
+    await locate("[data-visit-ready]");
+    await locate(".video iframe");
+    assert.deepEqual(state, { permits: 1, saved: [] });
     await (await locate("[data-video-cover] button")).click();
     await locate("[data-video-cover][hidden]");
     await driver.switchTo().frame(await locate(".video iframe"));

@@ -98,7 +98,7 @@ const players = new WeakMap<HTMLElement, Mounted>();
 const wanted = new WeakMap<HTMLElement, number>();
 async function mount(
   section: HTMLElement,
-  visitId: string | null,
+  visit: Promise<string | null> | null,
   play = false,
 ) {
   const path = location.pathname;
@@ -109,7 +109,28 @@ async function mount(
   const facade = section.querySelector<HTMLElement>("[data-video-cover]");
   const failure = section.querySelector<HTMLElement>("[data-video-error]");
   const frame = section.querySelector<HTMLElement>(".video");
+  const button = facade?.querySelector("button");
+  const listeners = new AbortController();
+  // A press on the poster while the player loads belongs to this same attempt.
+  let start: (() => Promise<void>) | undefined;
+  if (button) {
+    button.disabled = play;
+    button.addEventListener(
+      "click",
+      () => {
+        if (start) {
+          start().catch(() => fail("Видео не загрузилось"));
+        } else {
+          play = true;
+          button.disabled = true;
+        }
+      },
+      { signal: listeners.signal },
+    );
+  }
   function fail(text: string) {
+    listeners.abort();
+    players.delete(section);
     if (frame) frame.hidden = true;
     if (failure) failure.hidden = false;
     const title = failure?.querySelector(".bt");
@@ -120,7 +141,7 @@ async function mount(
     () => {
       failure.hidden = true;
       if (frame) frame.hidden = false;
-      mount(section, visitId, play).catch(() => fail("Видео не загрузилось"));
+      mount(section, visit, play).catch(() => fail("Видео не загрузилось"));
     },
     { once: true },
   );
@@ -185,12 +206,10 @@ async function mount(
       await player
         .seekTo(session.seconds)
         .catch(() => notify("Не удалось продолжить с места остановки."));
-    const listeners = new AbortController();
     let starts = 0;
     async function startPlayback() {
       if (!facade) return;
-      // The first click loaded the iframe. A browser may require another
-      // gesture inside it, even while the SDK is still waiting for play().
+      // The browser may require a gesture inside the iframe.
       facade.hidden = true;
       const before = starts;
       try {
@@ -206,17 +225,11 @@ async function mount(
         )
           return;
         facade.hidden = false;
-        if (!play) return;
-        listeners.abort();
-        players.delete(section);
+        play = true;
         await player.destroy().catch(() => undefined);
         fail("Видео не загрузилось");
       }
     }
-    if (!play)
-      facade?.querySelector("button")?.addEventListener("click", () => {
-        startPlayback().catch(() => fail("Видео не загрузилось"));
-      });
     let playing = false;
     player.on(player.Events.Play, () => {
       starts++;
@@ -288,8 +301,10 @@ async function mount(
     });
     const jump = async (seconds: number) => {
       await player.seekTo(seconds);
+      wanted.set(section, seconds);
       await startPlayback();
     };
+    start = startPlayback;
     players.set(section, { positions: chapters.map((c) => c.position), jump });
     const begin = async () => {
       const seconds = wanted.get(section);
@@ -299,10 +314,11 @@ async function mount(
           .catch(() => notify("Не удалось перейти к этому месту записи."));
       if (play || seconds !== undefined) await startPlayback();
     };
-    if (!visitId) {
+    if (!visit) {
       await begin();
       return;
     }
+    const ready = visit;
     let latest = session.seconds;
     let sent = session.seconds;
     let pending = false;
@@ -314,6 +330,8 @@ async function mount(
       const seconds = latest;
       pending = false;
       try {
+        const visitId = await ready;
+        if (!visitId) return;
         await save(
           { block, recording: session.recording, seconds, visitId },
           path,
@@ -344,6 +362,7 @@ async function mount(
     });
     let sample = 0;
     function readPosition(ended = false) {
+      if (!starts) return;
       const order = ++sample;
       (ended ? player.getDuration() : player.getCurrentTime())
         .then((seconds) => {
@@ -383,48 +402,23 @@ async function mount(
   }
 }
 async function startVisit(article: HTMLElement) {
-  let visitId: string | null = null;
-  if (article.hasAttribute("data-visit")) {
-    try {
-      const response = await save({ visit: true });
-      visitId = visitReply.parse(await response.json()).visitId;
-      article.dataset.visitReady = "";
-    } catch {
-      if (article.isConnected)
-        notify("Не удалось начать сохранение прогресса. Обнови страницу.");
-    }
+  try {
+    const response = await save({ visit: true });
+    const { visitId } = visitReply.parse(await response.json());
+    article.dataset.visitReady = "";
+    return visitId;
+  } catch {
+    if (article.isConnected)
+      notify("Не удалось начать сохранение прогресса. Обнови страницу.");
+    return null;
   }
-  return visitId;
 }
 async function startLesson(article: HTMLElement) {
-  const visit = startVisit(article);
-  async function load(section: HTMLElement, play = false) {
-    const visitId = await visit;
-    if (article.isConnected) await mount(section, visitId, play);
-  }
+  const visit = article.hasAttribute("data-visit") ? startVisit(article) : null;
   await Promise.all(
     Array.from(
       article.querySelectorAll<HTMLElement>("[data-recording-player]"),
-      (section) => {
-        const button = section.querySelector<HTMLButtonElement>(
-          "[data-video-cover] button",
-        );
-        if (!article.hasAttribute("data-defer-playback") || !button)
-          return load(section);
-        button.addEventListener(
-          "click",
-          () => {
-            button.disabled = true;
-            load(section, true)
-              .catch(() => notify("Не удалось загрузить видео."))
-              .finally(() => {
-                button.disabled = false;
-              });
-          },
-          { once: true },
-        );
-        return Promise.resolve();
-      },
+      (section) => mount(section, visit),
     ),
   );
 }
@@ -456,9 +450,6 @@ function followTimes(article: HTMLElement) {
       const failure = section.querySelector<HTMLElement>("[data-video-error]");
       if (failure && !failure.hidden)
         failure.scrollIntoView({ block: "center" });
-      section
-        .querySelector<HTMLButtonElement>("[data-video-cover] button")
-        ?.click();
     });
   }
 }

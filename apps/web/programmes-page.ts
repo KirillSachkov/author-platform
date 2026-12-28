@@ -715,7 +715,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         author: z.boolean(),
         completed: z.boolean().nullable(),
         saved: z.boolean().nullable().optional(),
-        deferPlayback: z.boolean().default(false),
         fact: publicationFact.optional(),
         club: z.boolean().default(false),
         received: z
@@ -747,7 +746,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           text: deliveryText(material),
           delivered: Boolean(received),
           own: !received && Boolean(cabinet),
-          deferPlayback: reply.deferPlayback,
         }),
       );
       return;
@@ -830,7 +828,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         completed: reply.completed,
         markable: !standalone || reply.inCourse,
         saved: reply.saved ?? null,
-        deferPlayback: reply.deferPlayback,
         fact,
         club: reply.club,
         received: reply.received[0],
