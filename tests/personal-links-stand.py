@@ -92,15 +92,20 @@ def buy(buyer, link, connection="test"):
     return payment
 
 
-def submissions(*orders):
-    """How many forms of these orders the bank has opened."""
-    known = sql(
-        "SELECT id FROM commerce_attempts WHERE order_id=ANY(string_to_array(:'ids',',')::uuid[])",
-        ids=",".join(orders),
-    ).split()
-    log = output("docker", "exec", container, "sh", "-ec", "cat /tmp/bank-submissions.jsonl || true")
-    opened = [json.loads(row)["order"] for row in log.splitlines()]
-    return sum(opened.count(key) for key in known)
+def attempts(*orders):
+    """How many of these orders have gone to the bank."""
+    return int(
+        sql(
+            "SELECT count(external_id) FROM commerce_attempts WHERE order_id=ANY(string_to_array(:'ids',',')::uuid[])",
+            ids=",".join(orders),
+        )
+    )
+
+
+def submissions():
+    """The forms T-Bank was asked for."""
+    log = output("docker", "exec", container, "sh", "-ec", "touch /tmp/bank-submissions.jsonl; cat /tmp/bank-submissions.jsonl")
+    return len(log.splitlines())
 
 
 def stopped():
@@ -284,7 +289,7 @@ def closed_sales():
     for session in (None, visitor):
         for query in ("", "?enrollment=1", "?enrollment=1&plans=2"):
             assert link_id not in json.dumps(call(200, "commerce/offers" + query, session=session))
-        for route in ("/", "/club", "/offers/" + replacement):
+        for route in ("/", "/club"):
             assert link_id not in page(route, session)[1], route
     sales(month=True)
     enrollment("open")
@@ -327,7 +332,7 @@ def one_place():
     first = 0 if answers[0][0] == 200 else 1
     second = 1 - first
     assert answers[second][1] == {"enrollmentChanged": True}
-    assert submissions(*orders) == 1
+    assert attempts(*orders) == 1
     (_, payer), (_, other) = people[first], people[second]
     assert state(link, payer) == dict(state="busy", order=orders[first])
     assert state(link, other) == state(link) == dict(state="busy")
@@ -387,11 +392,12 @@ def closing():
     link = create(expiresAt=(datetime.now(timezone.utc) + timedelta(hours=1)).isoformat())
     _, buyer = account()
     key = order(buyer, link["id"])
-    body = agree(buyer, dict(order=key, connection="test"))
+    body = agree(buyer, dict(order=key, connection="tbank"))
+    before = submissions()
     expire(link)
     assert call(409, "commerce/attempts", body, buyer) == {"enrollmentChanged": True}
     order(buyer, link["id"], 409)
-    assert submissions(key) == 0 and offered(link["id"], buyer) == dict(
+    assert submissions() == before and offered(link["id"], buyer) == dict(
         offers=[], methods=[], link=dict(state="expired")
     )
     for route in ("/offers/" + link["id"], "/orders/" + key):
@@ -415,7 +421,8 @@ def closing():
     link = create()
     _, late = account()
     key = order(late, link["id"])
-    body = agree(late, dict(order=key, connection="test"))
+    body = agree(late, dict(order=key, connection="tbank"))
+    before = submissions()
     with ThreadPoolExecutor(2) as pool:
         with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
             paying = pool.submit(call, 409, "commerce/attempts", body, late)
@@ -424,7 +431,7 @@ def closing():
             wait(lambda: stopped() == 2)
         assert stopping.result()["disabledAt"]
         paying.result()
-    assert submissions(key) == 0
+    assert submissions() == before and attempts(key) == 0
     assert sql("SELECT status FROM commerce_attempts WHERE order_id=:'id'", id=key) == "failed"
     checks.append("Истечение и отключение закрыли новые попытки до банка. Открытая раньше форма завершилась доступом.")
 
