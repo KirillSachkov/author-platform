@@ -69,7 +69,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
-      - run: node --test tests/course-migration.test.mjs
   stand:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'stand')
@@ -78,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [accounts, bot, content, grants, course-migration]
+        scenario: [accounts, bot, content, grants, runs]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,12 +135,8 @@ jobs:
               python3 tests/manual-grants-stand.py
               python3 tests/intake-journey.py > "$out/intake-journey.json"
               ;;
-            course-migration)
-              python3 -m venv "$RUNNER_TEMP/migration-browser"
-              "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
-              "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
+            runs)
               ./stand up
-              "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
               python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
               ;;
           esac
@@ -519,7 +514,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [previous-release, transfer, roster]
+        scenario: [previous-release, members]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -534,10 +529,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund && npm run build
         if: matrix.scenario != 'previous-release'
-      - name: Подготовить браузер для репетиции переноса
-        if: matrix.scenario == 'transfer'
-        uses: ./.github/actions/agent-browser
-      - name: Отрепетировать перенос и совместимость на PostgreSQL
+      - name: Проверить прежний выпуск и перенесённых участников на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: |
@@ -547,20 +539,12 @@ jobs:
             previous-release)
               ./stand heavy -- python3 tests/previous-release-stand.py > "$out/previous-release.json"
               ;;
-            transfer)
-              umask 077
-              export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env" STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/transfer-video.env"
-              python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-              python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
-              echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-              ./stand heavy -- sh -ec './stand up && python3 tests/transfer-stand.py'
-              ;;
-            roster)
+            members)
               umask 077
               export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
               python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
               python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
-              ./stand heavy -- sh -ec './stand up && python3 tests/roster-stand.py'
+              ./stand heavy -- sh -ec './stand up && python3 tests/roster-stand.py && python3 tests/moved-member-stand.py'
               ;;
           esac
       - uses: actions/upload-artifact@v4

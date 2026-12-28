@@ -53,8 +53,8 @@ HEAVY = re.compile(
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts|apps/web/release-ingress\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
-    r"|test-callback|roster|transfer).*")
+    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|moved[-_]member|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
+    r"|test-callback|roster).*")
 # A migration belongs here too: the load of the copy applies the migrations of the branch to real rows.
 CONTROL = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+"
