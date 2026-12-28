@@ -35,7 +35,7 @@ export async function processRenewalNotice() {
           day: string;
           channel: string | null;
         }>(
-          `SELECT amount,next_due::text AS due,to_char(next_due AT TIME ZONE 'UTC','YYYY-MM-DD') AS day,
+          `SELECT amount,next_due::text AS due,to_char(next_due AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS day,
  (SELECT p.snapshot->'reminder'->>'channel' ${currentPresentation}) AS channel
  FROM commerce_club_consents s WHERE s.account_id=$1 AND s.parent_attempt=$2 AND ${upcoming}
  FOR NO KEY UPDATE OF s SKIP LOCKED`,

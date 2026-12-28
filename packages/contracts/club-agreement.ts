@@ -93,7 +93,7 @@ export function renewalSchedule(club: ClubPart, firstAmount: number) {
 }
 // Membership extends the preceding *actual* month end. Adding all months to
 // the first date in a single step would revive a lost 29th, 30th or 31st.
-function advance(date: string, step: number, count: number) {
+export function advance(date: string, step: number, count: number) {
   const d = new Date(date + "T00:00:00Z");
   while (count > 0 && d.getUTCDate() > 28) {
     const day = d.getUTCDate();
@@ -187,62 +187,34 @@ export type PresentationRequest = z.infer<typeof presentationRequest>;
 export function renewalPermission(
   club: ClubPart,
   schedule: ClubPresentation["calendar"],
+  // The exact moment of the next charge. The buyer reads its day in Moscow.
+  due: string | null,
   change = false,
 ) {
-  if (!schedule || club.months === null) return null;
+  if (!schedule || !due || club.months === null) return null;
   const period = cadence(club.months);
+  const day = (date: string) => membershipDate(date + due.slice(10));
   const consent = change
     ? "Разрешаю списывать с сохранённой карты"
-    : "Разрешаю сохранить карту для автоплатежей и списывать";
-  const first =
-    "Следующее списание " +
-    chargeDate(schedule.nextDate) +
-    " – " +
-    price(schedule.nextAmount) +
-    ".";
+    : "Разрешаю сохранить карту и списывать";
   const stop = "Отключить можно в кабинете.";
+  const next = "следующее списание – " + day(schedule.nextDate);
   if (!club.discount)
-    return [
-      consent + " " + price(schedule.nextAmount) + " " + period + ".",
-      first,
-      stop,
-    ].join(" ");
+    return `${consent} ${price(schedule.nextAmount)} ${period}, ${next}. ${stop}`;
+  const first = `${consent} плату ${period}, ${next}, ${price(schedule.nextAmount)}.`;
   const transition = schedule.regularFrom
-    ? "Платежей со скидкой – " +
-      schedule.periods +
-      (change ? ", начиная со следующего. С " : ", включая первый. С ") +
-      chargeDate(schedule.regularFrom) +
-      " – " +
-      price(schedule.regularAmount) +
-      " " +
-      period +
-      "."
-    : "Скидка действует до перерыва в подписке. Обычная цена – " +
-      price(schedule.regularAmount) +
-      ".";
-  return [
-    consent + " плату " + period + " по этому графику.",
-    first,
-    transition,
-    stop,
-  ].join(" ");
+    ? `Платежей со скидкой – ${schedule.periods}${change ? ", начиная со следующего" : ", включая первый"}. С ${day(schedule.regularFrom)} – ${price(schedule.regularAmount)} ${period}.`
+    : `Скидка действует до перерыва в подписке. Обычная цена – ${price(schedule.regularAmount)}.`;
+  return [first, transition, stop].join(" ");
 }
 export function reminderDisclosure(channel: "email" | "telegram") {
-  const destination =
-    channel === "email"
-      ? "на подтверждённую почту"
-      : "в личном чате с ботом в Telegram";
-  return (
-    "За три дня до списания напомним " +
-    destination +
-    ". Уведомление также будет в кабинете."
-  );
+  return `Напомним за три дня до списания ${channel === "email" ? "на почту" : "в Telegram"} и в кабинете.`;
 }
 
 export function chargeReminder(amount: number, date: string) {
   return (
     "Продление клуба запланировано на " +
-    chargeDate(date) +
+    membershipDate(date) +
     ". К списанию " +
     price(amount) +
     ". Отключить автопродление можно в кабинете."
@@ -258,24 +230,14 @@ const membershipDay = new Intl.DateTimeFormat("ru", {
 export function membershipDate(instant: string) {
   return membershipDay.format(new Date(instant)).replace(/\s*г\.$/, "");
 }
-// A forecast can move within the day only if both the membership end
-// in the cabinet and the charge date in the mandate stay the same.
+// A forecast can move within the day only if both the day shown to the buyer
+// (Moscow) and the charge date of the recorded mandate (UTC) stay the same.
 export function sameTermDates(a?: string | null, b?: string | null) {
   if (a == null || b == null) return a == null && b == null;
   return (
     a.slice(0, 10) === b.slice(0, 10) && membershipDate(a) === membershipDate(b)
   );
 }
-const chargeDay = new Intl.DateTimeFormat("ru", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-export function chargeDate(date: string) {
-  return chargeDay.format(new Date(date)).replace(/\s*г\.$/, "") + " (UTC)";
-}
-
 export function price(amount: number) {
   return new Intl.NumberFormat("ru-RU", {
     style: "currency",

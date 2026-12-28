@@ -55,9 +55,7 @@ async function post(route: string, body: unknown, orderId?: string) {
         "/orders/" + encodeURIComponent(orderId) + "?terms=changed",
       );
     else location.reload();
-    throw new CheckoutError(
-      "Проверь условия заказа и прими показанную редакцию.",
-    );
+    throw new CheckoutError("Проверь условия заказа и прими их ещё раз.");
   }
   if (
     r.status === 409 &&
@@ -260,6 +258,10 @@ function prepare(form: HTMLFormElement) {
       }
     if (signIn) {
       location.assign(signIn.href);
+      return;
+    }
+    if (form.dataset.preview) {
+      location.assign(form.dataset.preview);
       return;
     }
     wait(true);

@@ -31,6 +31,7 @@ import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { appOpenPath } from "../../packages/contracts/telegram-profile.js";
 import { proxyAppOpen } from "./app-open.js";
 import { serveCommerce } from "./commerce-page.js";
+import { clubPreviewRoute, serveClubPreview } from "./club-preview.js";
 import { serveCourses } from "./programmes-page.js";
 import {
   webhookPath,
@@ -157,6 +158,10 @@ const serve: RequestListener = (req, res) => {
   }
   if (req.method === "GET" && req.url === "/author/clients") {
     serveDelegation(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (clubPreviewRoute.test((req.url ?? "").split("?")[0] ?? "")) {
+    serveClubPreview(req, res).catch(() => unavailable(res));
     return;
   }
   if (

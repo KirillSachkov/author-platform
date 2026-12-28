@@ -6,7 +6,10 @@ import {
   serveDocument,
   forCheckout,
 } from "./club-agreement-page.js";
-import type { ClubPresentation } from "../../packages/contracts/club-agreement.js";
+import {
+  membershipDate,
+  type ClubPresentation,
+} from "../../packages/contracts/club-agreement.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -274,11 +277,11 @@ function pausedEnrollment(o: Offer, guestDestination?: string) {
         : "";
   return pending + enrollmentNotice(o.enrollment, guestDestination);
 }
-function receiptField(email: string | null, detailed = false) {
+function receiptField(email: string | null) {
   const receiptLabel = "Почта или телефон для чека";
-  return `<label class="field"><span class="flab" data-receipt-label>${email && !detailed ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email && !detailed ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
+  return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
 }
-function offerPage(
+export function offerPage(
   o: Offer,
   clubOffers: Offer[],
   cabinet: Cabinet | null,
@@ -318,7 +321,7 @@ function offerPage(
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const contact = cabinet
-    ? receiptField(cabinet.email, !!club)
+    ? receiptField(cabinet.email)
     : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
   const course = courses[0];
   const payLabel = `Оплатить · ${price(o.amount)}`;
@@ -338,11 +341,11 @@ function offerPage(
     step: "Шаг 1 из 3: заказ",
     main: o.renewalBlocked
       ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${periods}${contact}<span class="ferr" role="alert" data-error hidden></span>${
+      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${periods}${contact}${
           o.methods.length
             ? club && cabinet && !view
               ? noDocument
-              : `${terms(o, view)}${action}${club || courses.length ? "" : offerTerms()}`
+              : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${action}${club || courses.length ? "" : offerTerms()}`
             : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
         }</form>`,
     aside: saleCard(o, cabinet),
@@ -443,7 +446,7 @@ function unfinishedOrder(
       : "";
   const notes =
     (termsChanged && !waitingForBank
-      ? '<p role="status">Условия заказа обновились. Проверь показанную редакцию перед оплатой.</p>'
+      ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
       : "") + orderNotes(o, returning);
   const views = {
     awaiting: () =>
@@ -558,6 +561,30 @@ function unfinishedOrder(
     aside: saleCard(o, cabinet),
   });
 }
+// A new member sees one next step. Everything about the order itself stays
+// in a closed section for the day it is needed.
+export function welcomePage(
+  o: OrderView,
+  cabinet: Cabinet | null,
+  navigation: boolean,
+  actions: string,
+) {
+  const expires = cabinet?.club.expires;
+  const term = cabinet?.club.lifetime
+    ? "Доступ бессрочный"
+    : expires
+      ? "Доступ до " + membershipDate(expires)
+      : "";
+  return checkoutPage({
+    title: "Ты в клубе",
+    cabinet,
+    back: { label: "Мои покупки", route: "/orders" },
+    grid: "one",
+    steps: ["good", "good", "good"],
+    step: "Шаг 3 из 3: доступ",
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div><details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${orderNotes(o, false)}${actions}</div></details>`,
+  });
+}
 async function issuedOrder(
   o: OrderView,
   cabinet: Cabinet | null,
@@ -575,31 +602,21 @@ async function issuedOrder(
     () => [],
   );
   const navigation = guides.some((g) => g.kind === "navigation");
+  if (club) return welcomePage(o, cabinet, navigation, actions);
   const next: Tile[] = [
-    ...(club ? [{ label: "Клуб", icon: "doc", route: "/", cls: "cur" }] : []),
-    ...(club
-      ? chats.length
-        ? [{ label: "Чат", icon: "chat", route: "/#community" }]
-        : []
-      : chats.length === 1 && chats[0]
-        ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]
-        : []),
-    ...(navigation && (club ?? course)
+    ...(chats.length === 1 && chats[0]
+      ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]
+      : []),
+    ...(navigation && course
       ? [
           {
-            label: club ? "Старт" : "Навигация",
+            label: "Навигация",
             icon: "first",
-            route: club
-              ? "/club/navigation"
-              : `/courses/${course?.id ?? ""}/navigation`,
+            route: `/courses/${course.id}/navigation`,
           },
         ]
       : []),
-    ...(club
-      ? cabinet?.lives
-        ? [{ label: "Эфир", icon: "radio", route: "/courses/live" }]
-        : []
-      : [{ label: "Знания", icon: "book", route: "/courses/library" }]),
+    { label: "Знания", icon: "book", route: "/courses/library" },
     ...(course
       ? [{ label: "Курс", icon: "doc", route: partRoute(course) }]
       : []),
@@ -608,16 +625,13 @@ async function issuedOrder(
     course && resume && own
       ? `<a class="pstart" href="${h(resume.route)}"><span class="pcov">${courseCover(own.cover)}<span class="pplay">${icon("play", 22)}</span></span><span class="pot"><span class="rt"><span class="mono">${progressOf(own).started ? "Продолжить" : "Урок 1"}</span><b>${h(resume.title)}</b></span>${icon("chevron", 18)}</span></a>`
       : "";
-  const title = club
-    ? "Ты в клубе"
-    : course
-      ? "Курс твой"
-      : courses.length
-        ? "Курсы твои"
-        : "Доступ открыт";
+  const title = course
+    ? "Курс твой"
+    : courses.length
+      ? "Курсы твои"
+      : "Доступ открыт";
   // A single course and its group already have their own tiles.
-  const listed =
-    course && chats.length < 2 ? "" : club ? "" : contents(o.parts);
+  const listed = course && chats.length < 2 ? "" : contents(o.parts);
   return checkoutPage({
     title,
     cabinet,
@@ -625,7 +639,7 @@ async function issuedOrder(
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}${next.length ? `<div class="navc"><div class="pnh">${club ? "Первые шаги" : "Дальше"}</div>${tiles(next)}</div>` : ""}${club ? `<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a>` : ""}<a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}${actions}`,
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}<div class="navc"><div class="pnh">Дальше</div>${tiles(next)}</div><a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}${actions}`,
   });
 }
 function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {

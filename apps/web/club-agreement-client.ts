@@ -70,8 +70,11 @@ export function prepareAgreement(form: HTMLFormElement) {
       threshold: [0, 0.5, 1],
     },
   );
-  observer.observe(link);
-  document.addEventListener("visibilitychange", observe);
+  // The author's preview has nothing to record.
+  if (!form.dataset.preview) {
+    observer.observe(link);
+    document.addEventListener("visibilitychange", observe);
+  }
   return {
     acceptance,
     consent,

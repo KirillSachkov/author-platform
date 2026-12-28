@@ -68,7 +68,7 @@ def exposed_link(browser, *, covered):
     )
 
 
-def early_offer(offer):
+def early_offer(author, offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
         browser("set", "viewport", "390", "390")
@@ -124,6 +124,13 @@ def early_offer(offer):
         browser("open", web + "/club-terms/1#offer")
         browser("wait", "--text", edition()["offer"])
         capture("terms-first-text")
+        login(author, "/club/preview/order?price=700")
+        press(browser, "form[data-preview] button[type=submit]")
+        browser("wait", "--text", "Подтверди принятие оферты клуба")
+        check(browser, "clubAcceptance")
+        check(browser, "consent")
+        press(browser, "form[data-preview] button[type=submit]")
+        browser("wait", "--text", "Ты в клубе")
 
 
 def checkout(author, checks):
@@ -189,13 +196,14 @@ def checkout(author, checks):
         assert record["presentation"]["document"] == edition(5) and record["action"] == "pay"
         assert record["shownAt"] <= record["actedAt"] <= record["paidAt"]
         browser("open", web + "/orders/" + oid)
+        press(browser, ".order-details > summary")
         press(browser, "[data-order-agreement] summary")
-        browser("wait", "--text", "Платёж подтверждён")
+        browser("wait", "--text", "Оплата подтверждена")
         on_screen(browser, "[data-order-agreement]")
         capture("terms-paid-mobile")
         assert browser("get", "count", "[data-request-refund]") == "0"
         assert "Запросить возврат" not in browser("get", "text", "body")
-        assert "Для возврата напиши в поддержку" in browser("get", "text", "[data-order-agreement]")
+        assert "Для возврата напиши на" in browser("get", "text", "[data-order-agreement]")
         assert (
             browser("get", "attr", '[data-order-agreement] a[href^="mailto:"]', "href")
             == "mailto:" + edition(5)["support"]
@@ -212,7 +220,7 @@ def checkout(author, checks):
             on_screen(browser, "[data-refuse-charges]")
             capture("terms-refuse-mobile")
             press(browser, "[data-refuse-charges]")
-            browser("wait", "--text", "Списания запрещены")
+            browser("wait", "--text", "отвязана")
             assert commerce("subscription", who)["prohibited"]
             capture("terms-prohibited-mobile")
         finally:

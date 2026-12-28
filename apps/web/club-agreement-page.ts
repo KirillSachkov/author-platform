@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { z } from "zod";
 import {
   appliesTo,
   clubEdition,
@@ -68,7 +69,8 @@ export async function fetchPresentation(
   if (
     schedule === undefined ||
     !isDeepStrictEqual(schedule, view.calendar) ||
-    view.permission !== renewalPermission(club, schedule, !!change)
+    view.permission !==
+      renewalPermission(club, schedule, change?.due ?? view.expires, !!change)
   )
     return;
   if (
@@ -128,7 +130,6 @@ function offerLabel(view: ClubPresentation) {
 }
 export function agreementForm(view: ClubPresentation) {
   const { id, digest, document: doc, calendar, edition, amount, offer } = view;
-  const club = clubPart(view.parts)!;
   const { action } = acceptanceFor(doc, !!view.change);
   const label = offerLabel(view);
   const proof = {
@@ -138,24 +139,20 @@ export function agreementForm(view: ClubPresentation) {
     amount,
     action,
   };
-  const title = view.change ? "Новая цена" : "К оплате";
   const acceptance =
     action === "accept"
       ? `<label class="pcons"><input type="checkbox" name="clubAcceptance" required autocomplete="off"><span>${label}</span></label>`
       : `<p class="club-statement">${label}</p>`;
   const permission =
     calendar && view.permission
-      ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия автопродления")}</span></label>`
+      ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия")}</span></label>`
       : "";
-  const through = view.expires
-    ? `<p>При оплате сегодня клуб будет доступен до ${membershipDate(view.expires)} (мск).</p>`
-    : "";
-  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">
- <div><b>${title} · ${price(amount)}</b><p>${clubTerm(club.months)} · ${h(doc.composition)}</p>${through}</div>
- <p>${h(doc.telegram)} ${h(doc.limitations)}</p>
- ${view.reminder ? `<p>${h(view.reminder.text)}</p>` : ""}
- <p>Редакция ${edition} · ${termLink(edition, "seller", "Продавец")} · ${termLink(edition, "refund", "Возврат")}</p>
- ${acceptance}${permission}</section>`;
+  // The rest of the terms is one tap away, in the offer itself.
+  const until =
+    view.expires && !permission
+      ? `<p>Доступ до ${membershipDate(view.expires)}</p>`
+      : "";
+  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">${view.change ? `<b>Новая цена · ${price(amount)}</b>` : ""}${until}${acceptance}${permission}${view.reminder ? `<p class="fine">${h(view.reminder.text)}</p>` : ""}</section>`;
 }
 
 export async function serveDocument(edition: string | undefined) {
@@ -192,23 +189,21 @@ export function refusal(
   prohibited?: boolean,
   last4?: string | null,
 ) {
-  const card = last4 ? "Карта •••• " + last4 : "Сохранённый способ оплаты";
+  const card = last4 ? "карту •••• " + last4 : "сохранённую карту";
   return prohibited
-    ? `<p>${card} · Списания запрещены</p>`
-    : `<details class="club-request"><summary>Запретить списания с карты${last4 ? " •••• " + last4 : ""}</summary>
- <p>Остановим автопродление и больше не будем использовать эти реквизиты для подписки. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат после сверки.</p>
- <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Запретить списания</button>
+    ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана</p>`
+    : `<details class="club-request"><summary>Отвязать ${card}</summary>
+ <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат.</p>
+ <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Отвязать</button>
  <p role="status"></p></details>`;
 }
 
-function at(date: string) {
-  return (
-    date.slice(0, 10).split("-").reverse().join(".") +
-    ", " +
-    date.slice(11, 16) +
-    " (UTC)"
-  );
-}
+const moment = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Moscow",
+  dateStyle: "long",
+  timeStyle: "short",
+});
+const at = (date: string) => moment.format(new Date(date));
 async function receipt(cookie: string, order: string) {
   const res = await fetch(
     new URL(
@@ -223,29 +218,28 @@ async function receipt(cookie: string, order: string) {
   );
   if (res.status === 404) return "";
   if (!res.ok) throw new Error("Cannot read club agreement");
-  const data = clubEvidence.parse(await res.json());
-  const {
-    document: doc,
-    edition,
-    statement,
-    permission,
-    reminder,
-  } = data.presentation;
-  const { title, amount, parts, expires, calendar } = data.presentation;
+  return orderAgreementView(clubEvidence.parse(await res.json()));
+}
+export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
+  const { document: doc, edition, permission } = data.presentation;
+  const { title, amount, parts, calendar } = data.presentation;
   const club = clubPart(parts);
   if (!club) throw new Error("Club agreement is missing the plan");
   const signed =
-    data.action === "accept" ? "Подтверждение условий" : "Переход к оплате";
-  return `<details class="club-request" data-order-agreement><summary>Условия заказа · Редакция ${edition}</summary>
- <p>${termLink(edition, "offer", "Оферта клуба")} · ${termLink(edition, "refund", "Возврат")} · ${termLink(edition, "seller", "Продавец")}</p>
+    data.action === "accept" ? "Условия приняты" : "Переход к оплате";
+  const links = [
+    termLink(edition, "offer", "Оферта"),
+    permission ? termLink(edition, "renewal", "Автопродление") : "",
+    termLink(edition, "refund", "Возврат"),
+    termLink(edition, "seller", "Продавец"),
+  ];
+  return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${expires ? `<p>Доступ по расчёту на день показа · до ${membershipDate(expires)} (мск)</p>` : ""}
- <p>${h(doc.composition)} ${h(doc.telegram)} ${h(doc.limitations)}</p>
- <p>${h(statement)}</p>${permission ? `<p>${h(permission)} ${termLink(edition, "renewal", "Условия автопродления")}</p>` : ""}
- ${reminder ? `<p>${h(reminder.text)}</p>` : ""}
- <p>Показ условий · ${at(data.shownAt)}<br>${signed} · ${at(data.actedAt)}${data.paidAt ? `<br>Платёж подтверждён · ${at(data.paidAt)}` : ""}</p>
- <p>Для возврата напиши в поддержку на ${address(doc)}. Укажи номер заказа.</p></details>`;
+ ${permission ? `<p>${h(permission)}</p>` : ""}
+ <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>
+ <p>${links.filter(Boolean).join(" · ")}</p>
+ <p>Для возврата напиши на ${address(doc)} и укажи номер заказа.</p></details>`;
 }
 
 export async function orderAgreement(cookie: string, order: OrderView) {

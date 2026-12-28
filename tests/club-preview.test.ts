@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { clubId } from "../packages/contracts/club-id.js";
+import { advance } from "../packages/contracts/club-agreement.js";
+import { subscriptionPage } from "../apps/web/club-page.js";
+import type { Offer } from "../apps/web/orders.js";
+import { json, startWebFixture } from "./web-auth.fixture.js";
+
+const terms = {
+  edition: 3,
+  acceptance: "separate",
+  plans: [{ months: 1, recurring: true }],
+  offer: "Учебная оферта",
+  renewal: "Повторные платежи",
+  seller: "Условный продавец",
+  composition: "Лекции клуба",
+  telegram: "Обсуждения в Telegram",
+  limitations: "Без передачи доступа",
+  refund: "Как вернуть деньги",
+  support: "club@example.test",
+};
+
+await test("only the author sees the buyer's path while sales are closed, and it sends nothing to commerce", async (t) => {
+  const calls: string[] = [];
+  const web = await startWebFixture((req, res) => {
+    calls.push(`${req.method} ${req.url}`);
+    if (req.url === "/api/v1/author")
+      return json(
+        res,
+        req.headers.cookie === "session=author" ? 200 : 403,
+        req.headers.cookie === "session=author"
+          ? {
+              accountId: crypto.randomUUID(),
+              email: "author@example.test",
+              role: "author",
+            }
+          : { error: "forbidden" },
+      );
+    if (req.url === "/api/v1/commerce/club-terms/current")
+      return json(res, 200, terms);
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const page = (step: string, cookie?: string, query = "") =>
+    fetch(`${web.url}/club/preview/${step}?price=700${query}`, {
+      headers: cookie ? { cookie } : {},
+    });
+  assert.equal((await page("order")).status, 404);
+  assert.equal((await page("order", "session=reader")).status, 404);
+
+  const expected = {
+    order: [
+      "Вступить в клуб",
+      'name="clubAcceptance"',
+      'name="consent"',
+      "списывать 700",
+      "каждый месяц",
+      "/club/preview/paid?price=700",
+    ],
+    paid: ["Ты в клубе", "Доступ до", "Детали заказа", "Оплачено 700"],
+    subscription: ["Следующее списание 700", "/club/preview/stopped?price=700"],
+    stopped: ["Отключено"],
+  };
+  for (const [step, parts] of Object.entries(expected)) {
+    const reply = await page(step, "session=author");
+    assert.equal(reply.status, 200, step);
+    const html = (await reply.text()).replaceAll("&amp;", "&");
+    for (const part of parts) assert.ok(html.includes(part), step + part);
+    assert.doesNotMatch(
+      html,
+      /data-stop-renewal|data-refuse-charges|href="\/(orders|offers)\/0/,
+      step,
+    );
+  }
+  const unlinked = await page("stopped", "session=author", "&card=none");
+  assert.match(await unlinked.text(), /Карта •••• 0000 отвязана/);
+  assert.ok(
+    calls.every(
+      (call) =>
+        call === "GET /api/v1/author" ||
+        call === "GET /api/v1/commerce/club-terms/current",
+    ),
+    calls.join(),
+  );
+});
+
+await test("a month from the end of January ends in February", () => {
+  assert.equal(advance("2027-01-31", 1, 1), "2027-02-28");
+  assert.equal(advance("2027-02-28", 1, 1), "2027-03-28");
+});
+
+await test("a member is offered every plan except the one already renewing", () => {
+  const plan = (id: string, amount: number, months: 1 | 6 = 1): Offer => ({
+    id: `00000000-0000-4000-8000-00000000000${id}`,
+    title: "Клуб",
+    amount,
+    currency: "RUB",
+    parts: [
+      {
+        kind: "club",
+        id: clubId,
+        title: "Клуб",
+        days: null,
+        months,
+        recurring: true,
+      },
+    ],
+    methods: ["tbank"],
+  });
+  const html = subscriptionPage({
+    data: { author: false, expires: "2028-07-14T21:00:00.000Z", items: [] },
+    sub: {
+      id: crypto.randomUUID(),
+      state: "active",
+      amount: 100000,
+      months: 1,
+      prohibited: false,
+      reconciling: false,
+      next_due: "2028-07-14T21:00:00.000Z",
+    },
+    restore: null,
+    offers: [plan("2", 100000), plan("3", 70000), plan("4", 100000, 6)],
+    orders: [],
+    cabinet: null,
+  });
+  assert.doesNotMatch(html, /href="\/offers\/[0-]+4000-8000-0+2"/);
+  assert.match(html, /href="\/offers\/[0-]+4000-8000-0+3"/);
+  assert.match(html, /href="\/offers\/[0-]+4000-8000-0+4"/);
+});
