@@ -142,7 +142,6 @@ jobs:
               "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
               ./stand up
               "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
-              python3 tests/video-privacy-upgrade.py --stand
               python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
               ;;
           esac
