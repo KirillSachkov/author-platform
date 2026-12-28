@@ -1996,7 +1996,7 @@ await test("protected lesson shows chapters before playback and seeks on the fir
   visit.resolve();
   await page.locator("article[data-visit-ready]").waitFor();
   await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
-  assert.ok(await page.getByRole("button",{name:"Субтитры: ru"}).isVisible());
+  assert.equal(await page.getByRole("button",{name:/субтитры/i}).count(),0);
   assert.equal(await page.evaluate(() => window.instances[0].autoPlay),false);
   await page.getByRole("button",{name:/Пример/}).click();
   await page.locator('.timecodes [aria-current="time"]',{hasText:"Пример"}).waitFor();
@@ -2044,7 +2044,7 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   }
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
   assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),1);
-  assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
+  assert.equal(await page.getByRole("button",{name:/субтитры/i}).count(),0);
   assert.equal(permits(),retry ? 2 : 1);
   // The SDK serializes create options in the iframe URL. Keep lesson data out.
   const instances = await page.evaluate(() => window.instances);
