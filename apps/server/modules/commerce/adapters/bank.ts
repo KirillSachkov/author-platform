@@ -9,6 +9,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
 import { payformLink } from "./prodamus.js";
+import { bankDispatcher, type TrustedRequest } from "./bank-trust.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import { receiptDestination, type FiscalOrder } from "../receipt.js";
@@ -234,11 +235,12 @@ export function notice(connection: Method, raw: string, headers: Headers) {
 async function post(
   endpoint: string,
   body: unknown,
-  headers: Record<string, string> = {},
+  options: TrustedRequest = {},
 ): Promise<unknown> {
   const r = await fetch(endpoint, {
+    ...options,
     method: "POST",
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", ...options.headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(5000),
     redirect: "error",
@@ -251,11 +253,12 @@ async function bank(action: string, body: Record<string, unknown>) {
   return post(
     (process.env.TBANK_URL ?? "https://securepay.tinkoff.ru/v2") + "/" + action,
     { ...fields, Token: token(fields, process.env.TBANK_PASSWORD!) },
+    { dispatcher: bankDispatcher },
   );
 }
 function testBank(action: string, body: unknown) {
   return post(process.env.TEST_BANK_URL + "/" + action, body, {
-    authorization: "Bearer " + process.env.TEST_BANK_SECRET,
+    headers: { authorization: "Bearer " + process.env.TEST_BANK_SECRET },
   });
 }
 const fiscalSettings = z.object({
