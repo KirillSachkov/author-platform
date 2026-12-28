@@ -23,6 +23,71 @@ const statistics = {
     },
   ],
 };
+const clock = (utc: string, local: string) => ({ utc, local });
+const nobody = {
+  delivered: 0,
+  rejected: 0,
+  unknown: 0,
+  suppressed: 0,
+  waiting: 0,
+};
+const spring = {
+  id: uuid(271),
+  title: "Весна <1>",
+  mode: "open",
+  status: "open",
+  startsAt: clock("2030-01-02T07:00:00.000Z", "2030-01-02 10:00"),
+  endsAt: clock("2030-01-05T07:00:00.000Z", "2030-01-05 10:00"),
+  earlyAt: null,
+  after: "waitlist",
+  messages: {
+    revision: 1,
+    state: "approved",
+    items: [
+      {
+        key: "opening",
+        enabled: true,
+        when: { from: "start", minutes: 0 },
+        text: "Открыли <b>",
+        button: { label: "В клуб" },
+        at: clock("2030-01-02T07:00:00.000Z", "2030-01-02 10:00"),
+        outcomes: { ...nobody, delivered: 2 },
+      },
+    ],
+  },
+};
+const windowsReply = (action: string): object =>
+  action === "statistics"
+    ? {
+        windows: [
+          {
+            window: spring.id,
+            title: spring.title,
+            status: "open",
+            waited: 5,
+            received: 2,
+            opened: 1,
+            bought: 1,
+            boughtAll: 3,
+          },
+        ],
+      }
+    : {
+        revision: 7,
+        timeZone: "Europe/Moscow",
+        now: clock("2030-01-03T07:00:00.000Z", "2030-01-03 10:00"),
+        mode: "waitlist",
+        effective: "closed",
+        next: { at: spring.endsAt, mode: "waitlist" },
+        payment: {
+          authorized: false,
+          open: false,
+          explanation: "Нет разрешения владельца.",
+        },
+        invitation: null,
+        list: { waiting: 5, agreed: 2, withoutConsent: 2, stopped: 1 },
+        windows: [spring],
+      };
 async function cabinet(funnels: object = statistics) {
   const seen: { url: string; body: unknown; cookie: string | undefined }[] = [];
   const web = await startWebFixture(async (req, res) => {
@@ -33,6 +98,8 @@ async function cabinet(funnels: object = statistics) {
     if (req.headers.cookie !== "session=author")
       return json(res, req.headers.cookie ? 403 : 401, { error: "closed" });
     if (req.url === "/api/v1/funnels") return json(res, 200, funnels);
+    if (req.url === "/api/v1/commerce/club-windows")
+      return json(res, 200, windowsReply((body as { action: string }).action));
     if (req.url !== "/api/v1/crm") return json(res, 503, {});
     const reply = crmReply(body);
     return reply ? json(res, 200, reply) : json(res, 404, {});
@@ -56,6 +123,7 @@ const pages = [
   "/author/people",
   "/author/learning",
   "/author/members",
+  "/author/waitlist",
 ];
 
 await test("the CRM opens to the author only", async (t) => {
@@ -218,4 +286,22 @@ await test("an opening of an app passes from the same site without a session", a
       cookie: undefined,
     },
   ]);
+});
+
+await test("the waitlist page shows what the agent sees and changes nothing", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const { page } = await web.read("/author/waitlist?filter=agreed");
+  assert.match(page, /Нет разрешения владельца/);
+  assert.match(page, /Весна &lt;1&gt;/);
+  assert.match(page, /Открыли &lt;b&gt;/);
+  assert.match(page, /ждали 5, получили сообщение 2, открыли предложение 1/);
+  assert.match(page, /получили 2/);
+  assert.match(page, /filter=agreed"[^>]*aria-current="true"/);
+  assert.doesNotMatch(page, /method="post"|data-enrollment/);
+  assert.ok(
+    web.seen.some(
+      ({ body }) => (body as { filter?: string } | null)?.filter === "agreed",
+    ),
+  );
 });

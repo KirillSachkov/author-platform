@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { enrollmentNotice } from "../apps/web/enrollment-page.js";
 import {
+  waitlistNotice,
   clubWindowsCommand,
   windowMessage,
 } from "../packages/contracts/club-windows.js";
@@ -178,4 +180,17 @@ await test("a command cannot open payment, skip the revision or send without con
     !windowMessage.safeParse({ ...message, format: "rich", text: "<b>" })
       .success,
   );
+});
+
+await test("the site asks for a consent under the text of the messages", () => {
+  const view = { revision: 4, mode: "waitlist", waiting: false } as const;
+  const join = enrollmentNotice(view);
+  assert.ok(join.includes(waitlistNotice.site));
+  assert.match(join, /data-club-waitlist="join" [^>]*data-notices="1"/);
+  const silent = enrollmentNotice({ ...view, waiting: true, notices: false });
+  assert.match(silent, /Получать сообщения/);
+  assert.match(silent, /data-club-waitlist="leave"/);
+  const agreed = enrollmentNotice({ ...view, waiting: true, notices: true });
+  assert.doesNotMatch(agreed, /data-club-waitlist="join"/);
+  assert.match(agreed, /напишет бот/);
 });

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import { readUpdate } from "../apps/telegram/update.js";
 import {
   publishAbout,
   publishCommands,
   publishNotice,
 } from "../apps/telegram/notice.js";
-import { processUpdate } from "../apps/telegram/delivery.js";
+import { funnelMessage, processUpdate } from "../apps/telegram/delivery.js";
 import {
   botAbout,
   funnelEvent,
@@ -406,4 +407,55 @@ await test("only an entry sent after the notice appeared carries it", async (t) 
     sent.map(({ notice }) => notice),
     [startNotice.edition, undefined, undefined, undefined, undefined],
   );
+});
+
+await test("the waitlist opens by a command or a tagged link, and only a tap joins it", () => {
+  const read = (text: string) =>
+    readUpdate({ update_id: 79, message: { ...message, text } });
+  const open = {
+    updateId: 79,
+    telegramId: "123",
+    action: "waitlist",
+    step: "open",
+  };
+  assert.deepEqual(read("/waitlist"), open);
+  assert.deepEqual(read("/start waitlist"), open);
+  assert.deepEqual(read("/start w_video"), { ...open, source: "video" });
+  assert.equal(read("/start w_" + "a".repeat(40)), null);
+  const button = funnelMessage({
+    id: randomUUID(),
+    chat: "123",
+    text: "Лист ожидания",
+    waitlist: {
+      step: "join",
+      label: "Записаться",
+      edition: 1,
+      source: "video",
+    },
+  });
+  const { reply_markup: markup } = JSON.parse(button.body as string) as {
+    reply_markup: { inline_keyboard: { callback_data: string }[][] };
+  };
+  const data = markup.inline_keyboard[0]![0]!.callback_data;
+  assert.ok(Buffer.byteLength(data) <= 64);
+  const tap = (value: string) =>
+    readUpdate({
+      update_id: 80,
+      callback_query: {
+        id: "tap",
+        from: message.from,
+        message: { chat: message.chat },
+        data: value,
+      },
+    });
+  assert.deepEqual(tap(data), {
+    updateId: 80,
+    telegramId: "123",
+    action: "waitlist",
+    step: "join",
+    edition: 1,
+    source: "video",
+  });
+  assert.equal(tap("w:open:1:"), null);
+  assert.equal(tap("w:join:1:Видео"), null);
 });
