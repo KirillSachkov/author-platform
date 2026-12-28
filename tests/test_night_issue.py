@@ -6,8 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/checks/night_issue.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import github_api  # noqa: E402
+
 RUN = "https://github.com/KirillSachkov/author-platform/actions/runs/900"
 FAKE_GH = """#!{python}
 import json, os, sys
@@ -30,8 +34,10 @@ elif what == "actions/runs/900/jobs":
 elif what == "labels":
     print(json.dumps([dict(name=name) for name in world["labels"]]))
 elif what == "issues":
+    # GitHub filters first and cuts to a page after that.
     assert query["state"] == ["open"], query
-    print(json.dumps(world["issues"]))
+    author = query.get("creator", [None])[0]
+    print(json.dumps([issue for issue in world["issues"] if author in (None, issue["user"]["login"])][:int(query["per_page"][0])]))
 else:
     sys.exit("unexpected gh " + what)
 """
@@ -68,6 +74,10 @@ class NightIssueTest(unittest.TestCase):
         self.assertEqual(what, "issues/41/comments")
         self.assertIn("scope", comment["body"])
         self.assertIn(RUN, comment["body"])
+        # Newer Issues of other people do not push it out of the page.
+        crowd = [dict(ours, number=number, user=dict(login="someone")) for number in range(200, 300)]
+        (what, _), = self.report(jobs=[("commerce (club)", "failure")], issues=[*crowd, ours])
+        self.assertEqual(what, "issues/41/comments")
         # The repository is public: a stranger's issue or a pull request with the same text is not ours.
         for foreign in (dict(ours, user=dict(login="someone")), dict(ours, pull_request={})):
             (what, _), = self.report(jobs=[("commerce (club)", "failure")], issues=[foreign])
@@ -82,6 +92,12 @@ class NightIssueTest(unittest.TestCase):
     def test_an_absent_label_is_not_invented(self):
         (_, issue), = self.report(jobs=[("code", "failure")], labels=["idea"])
         self.assertEqual(issue["labels"], ["idea"])
+
+    def test_github_that_never_answers_does_not_hold_the_job(self):
+        with mock.patch("github_api.subprocess.run") as run:
+            run.return_value.stdout = "{}"
+            github_api.api("labels")
+        self.assertEqual(run.call_args.kwargs["timeout"], 60)
 
     def test_a_green_night_stays_silent(self):
         self.assertEqual(self.report("success", jobs=[("scope", "success")]), [])

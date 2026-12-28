@@ -48,20 +48,25 @@ FIXED = {"full": list(JOBS), "image": ["release", "receive-release"], "idle": []
 # Documents and agent instructions. No build and no product test reads them: the scope job checks
 # their links, the pipeline rules and land.py itself.
 QUIET = re.compile(r"docs/.+\.md|[^/]+\.md|\.agents/.+|\.claude/.+|docs/agents/.+")
+# These choose and prove the jobs of their own pull request, so their change is checked by everything.
+CHOICE = r"tools/checks/(?:scope|proof|night_issue|github_api)\.py"
 HEAVY = re.compile(
-    r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.node-version|package(?:-lock)?\.json|\.github/.+"
+    CHOICE + r"|stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.node-version|package(?:-lock)?\.json|\.github/.+"
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts|apps/web/release-ingress\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|moved[-_]member|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
-    r"|test-callback|roster).*")
+    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
+    r"|test-callback|roster).*"
+    # Shared with the ordinary checks: accounts, purchase, communities, video and the browser of the heavy ones.
+    r"|tests/(?:[^/]*[_-]fixture\.(?:py|mjs)|(?:commerce|community)-profile\.py|video-playback-stand\.py"
+    r"|(?:bank_server|community_purchase|controlled_evidence|approved_message|stand_browser|club_tariff_browser)\.py)")
 # A migration belongs here too: the load of the copy applies the migrations of the branch to real rows.
 CONTROL = re.compile(
-    r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+"
+    CHOICE + r"|stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+"
     r"|tools/(?:stand_|backup|docker_retry|migrate|release).*|apps/server/modules/(?:stand/.+|[^/]+/migrations/.+)"
     r"|tests/stand-.*")
 DEPLOY = re.compile(
-    r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+|tools/(?:deploy|release|publish_image|migrate|docker_retry)[^/]*"
+    CHOICE + r"|stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+|tools/(?:deploy|release|publish_image|migrate|docker_retry)[^/]*"
     r"|tools/checks/live\.py|apps/web/release-ingress\.ts"
     r"|tests/(?:deploy|publish-|release).*")
 

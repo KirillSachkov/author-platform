@@ -15,13 +15,8 @@ const needs = (name: string) => [jobs[name]?.needs ?? []].flat();
 const waitsForResult = (name: string): boolean =>
   needs(name).some((next) => next === "result" || waitsForResult(next));
 
-// The result sees only the jobs it names. A job left out of its list could fail while the
-// merge and the release go on. What runs after the result is free to have any name.
-await test("Harness aggregates all checks before publishing the image", () => {
-  const checks = Object.keys(jobs).filter(
-    (name) => name !== "result" && !waitsForResult(name),
-  );
-  assert.deepEqual(needs("result").sort(), checks.sort());
+// tools/checks/scope.py refuses a result that does not wait for every job of its table.
+await test("Harness publishes the image only after its result", () => {
   const publishing = Object.keys(jobs).filter(
     (name) => jobs[name]?.permissions?.packages === "write",
   );

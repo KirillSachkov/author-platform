@@ -1,0 +1,10 @@
+name: playwright
+description: Install Playwright with Chromium and name its folder in BROWSER_TOOLS.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
+        (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
+        echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"

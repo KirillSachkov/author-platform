@@ -1,6 +1,6 @@
 # Репетиция переключения редактора и возврата (#120)
 
-В Harness открой артефакт `recovery-<SHA>` задания `backup-restore` и проверь `revision` в `recovery.json`. Для повторения из чистой копии этой ревизии проверь [условия запуска](local-stand.md) и `./stand budget`. На свободном полном слоте с `agent-browser`, Chromium и `ffmpeg` выполни `./stand heavy -- python3 tests/backup-stand.py --browser`. Три временные установки запускаются по очереди. Результат находится в `.evidence/stand-<SHA>/recovery.json`. Локальная запись #120 отражает только эту часть приёмки.
+В [прогоне Harness с артефактами](stand-acceptance.md#где-взять-артефакты-harness) открой `recovery-<SHA>` задания `backup-restore` и проверь `revision` в `recovery.json`. Для повторения из чистой копии этой ревизии проверь [условия запуска](local-stand.md) и `./stand budget`. На свободном полном слоте с `agent-browser`, Chromium и `ffmpeg` выполни `./stand heavy -- python3 tests/backup-stand.py --browser`. Три временные установки запускаются по очереди. Результат находится в `.evidence/stand-<SHA>/recovery.json`. Локальная запись #120 отражает только эту часть приёмки.
 
 ## Что сверить в cutover
 

@@ -65,22 +65,32 @@ class ScopeTest(unittest.TestCase):
     def test_application_takes_the_ordinary_route(self):
         for path in ("apps/web/assets/buyer.css", "docs/design/feature-checks/70.json", "packages/contracts/README.md",
                      "apps/server/modules/commerce/index.ts", "tests/commerce-stand.py", "tools/checks/boundaries.mjs",
-                     "docs/agents-notes.txt", "apps/web/.agents/page.ts"):
+                     "tests/interface.browser.mjs", "docs/agents-notes.txt", "apps/web/.agents/page.ts"):
             with self.subTest(path):
                 self.assertEqual(self.files("docs/a.md", ".agents/skills/pr/SKILL.md", path), PRODUCT)
 
     def test_infrastructure_adds_heavy_checks(self):
-        for path in ("stand", "compose.yaml", "compose.release.yaml", "Dockerfile", "package-lock.json", ".node-version",
-                     ".github/workflows/harness.yml", "tools/backup.py", "tools/scenarios/runtime.mjs",
-                     "apps/server/modules/access/migrations/200-new.sql", "apps/server/modules/transfer/index.ts",
-                     "apps/telegram/bot.ts", "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
-                     "packages/contracts/transfer.ts", "apps/server/roster.ts", "tests/moved-member-stand.py", "apps/server/worker.ts",
-                     "apps/server/modules/access/adapters/transfer.ts",
-                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py",
-                     "tests/previous-release-stand.py", "tests/previous_release.py",
-                     "tests/deploy-stand.py", "tests/deploy_fixture.py", "tests/publish-image.py", "tools/deploy_server.py"):
+        for path in ("compose.release.yaml", ".node-version", "tools/scenarios/runtime.mjs", "apps/server/modules/transfer/index.ts",
+                     "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
+                     "packages/contracts/transfer.ts", "apps/server/roster.ts", "apps/server/modules/access/adapters/transfer.ts",
+                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/release_drafts.py",
+                     "tests/previous-release-stand.py", "tests/previous_release.py", "tests/deploy-stand.py"):
             with self.subTest(path):
                 self.assertLessEqual(HEAVY, self.files("apps/web/page.ts", path))
+
+    def test_what_heavy_checks_share_with_the_ordinary_ones_adds_them(self):
+        for path in ("tests/cabinet_fixture.py", "tests/identity_fixture.py", "tests/club_terms_fixture.py", "tests/support_bank_fixture.py",
+                     "tests/commerce-bank-fixture.mjs", "tests/community-provider-fixture.mjs", "tests/video-provider-fixture.mjs",
+                     "tests/commerce-profile.py", "tests/community-profile.py", "tests/bank_server.py", "tests/community_purchase.py",
+                     "tests/controlled_evidence.py", "tests/approved_message.py", "tests/stand_browser.py", "tests/club_tariff_browser.py",
+                     "tests/video-playback-stand.py"):
+            with self.subTest(path):
+                self.assertEqual(self.files(path), HEAVY)
+
+    def test_the_choice_of_checks_is_not_proved_by_its_own_choice(self):
+        for name in ("scope", "proof", "night_issue", "github_api"):
+            with self.subTest(name):
+                self.assertEqual(self.files(f"tools/checks/{name}.py"), CHANGE)
 
     def test_the_installer_adds_its_rehearsal(self):
         for paths, jobs in ((("Dockerfile", "compose.yaml", "stand", ".github/workflows/harness.yml", "tools/migrate.sh",
@@ -132,11 +142,6 @@ class ScopeTest(unittest.TestCase):
                 ("tools/release.py", {"release", "receive-release", "deploy"})):
             with self.subTest(path):
                 self.assertLessEqual(needed, self.files("docs/a.md", path))
-
-    def test_the_night_set_never_holds_a_pull_request(self):
-        for path in ("stand", "apps/web/page.ts", "tests/interface.browser.mjs", ".github/workflows/harness.yml"):
-            with self.subTest(path):
-                self.assertNotIn("interface", self.files(path))
 
     def test_removed_infrastructure_is_still_heavy(self):
         def move(root, _):

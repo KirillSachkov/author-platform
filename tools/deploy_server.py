@@ -275,7 +275,7 @@ class Host:
             problems = [] if busy else self.problems()
         except Failure as error:
             problems = [str(error)]
-        migrations = []
+        migrations = None  # Not read. An empty list would make every migration look new.
         if not busy:
             try:
                 migrations = self.psql("SELECT name FROM platform_migrations").splitlines()
