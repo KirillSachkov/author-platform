@@ -48,7 +48,6 @@ export interface LessonView {
   signIn: string;
   completed: boolean | null;
   saved: boolean | null;
-  deferPlayback?: boolean;
   fact?: PublicationFact | undefined;
   club?: boolean;
   received?: { at: string; personal: boolean } | undefined;
@@ -68,8 +67,7 @@ function signInCard(view: LessonView) {
 
 // A signed-in reader's visit keeps the place to return to.
 const visits = (view: LessonView) =>
-  (view.completed === null ? "" : " data-visit") +
-  (view.deferPlayback ? " data-defer-playback" : "");
+  view.completed === null ? "" : " data-visit";
 
 // A phone keeps the way back in the bar above the page, beside the place in the course,
 // so the actions below have room for their words. A computer hides the bar.
@@ -85,7 +83,6 @@ export function alonePage(view: {
   about: string;
   content: string;
   text: string;
-  deferPlayback: boolean;
   // The link of the bot reports that its material was shown.
   delivered?: boolean;
   own?: boolean;
@@ -98,7 +95,7 @@ export function alonePage(view: {
     cabinet: null,
     screen: "solo",
     bars: reading,
-    body: `<div class="lwrap"><article class="lpad alone"${view.delivered ? " data-delivered" : ""}${view.own ? " data-visit" : ""}${view.deferPlayback ? " data-defer-playback" : ""}><div class="acts">${place}<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
+    body: `<div class="lwrap"><article class="lpad alone"${view.delivered ? " data-delivered" : ""}${view.own ? " data-visit" : ""}><div class="acts">${place}<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
     scripts: ["/learning.js", "/delivery.js"],
   });
 }
