@@ -48,10 +48,10 @@ await test(
     };
     return fetch(url).then(r => r.text()).then(html => {
       const lesson = new DOMParser().parseFromString(html, "text/html");
-      document.body.replaceChildren(...lesson.body.childNodes);
       const script = document.createElement("script");
       script.type = "module";
       script.src = lesson.querySelector('script[src^="/learning.js"]').src;
+      document.body.replaceChildren(...lesson.body.childNodes);
       document.head.append(script);
     });
   `,
