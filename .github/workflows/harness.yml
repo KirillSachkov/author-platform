@@ -476,6 +476,21 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean --light
         if: always()
+  stand-rules:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'stand-rules')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Проверить восстановление управления стендом и правила копии данных
+        run: |
+          python3 tests/stand-recovery.py
+          python3 tests/stand-data.py
+          python3 tests/test-callback-origin.py
   stand-control:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'stand-control')
@@ -490,13 +505,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Проверить управление стендом и правила копии данных
+      - name: Проверить управление стендом
         if: matrix.part == 'lifecycle'
-        run: |
-          python3 tests/stand-recovery.py
-          python3 tests/stand-data.py
-          python3 tests/test-callback-origin.py
-          ./stand heavy -- python3 tests/stand-lifecycle.py
+        run: ./stand heavy -- python3 tests/stand-lifecycle.py
       - name: Загрузить синтетическую копию данных в стенд
         if: matrix.part == 'data-load'
         run: ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/stand-data-load.py && ./stand clean --light'
@@ -574,6 +585,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - run: python3 tests/backup-contract.py
       - run: python3 tests/reliability-contract.py
       - run: ./stand heavy -- python3 tests/reliability-check.py
       - uses: actions/upload-artifact@v4
@@ -585,7 +597,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: python3 tests/backup-contract.py
       - name: Подготовить браузер для восстановления
         uses: ./.github/actions/agent-browser
       - name: Восстановить PostgreSQL и медиа, проверить кабинет до и после отката
@@ -714,11 +725,39 @@ jobs:
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/author-acceptance.json
           include-hidden-files: true
           if-no-files-found: error
+  # Only a full run has it: touch, keyboard, focus, sign-in and the player in Chromium.
+  interface:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'interface')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
+          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
+          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+      - run: node tests/interface-core.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: interface-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/interface/
+          include-hidden-files: true
   # The one result a merge waits for. It always runs and accepts a skipped job only when the route left it out.
   result:
     name: Harness
     if: always()
-    needs: [scope, code, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
+    needs: [scope, code, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-rules, stand-control, rehearsal, backup-restore, release, receive-release, deploy, interface, author-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

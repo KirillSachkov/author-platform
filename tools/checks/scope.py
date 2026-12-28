@@ -21,7 +21,9 @@ import proof
 # A new job goes here, into the workflow with the same `if`, and into the `needs` of the last job.
 # product: any change that a build or a test can read.
 # heavy: the change reaches storage, delivery or the stand itself.
+# control: the change reaches the control of the stand or the copy of real data in it.
 # deploy: the change reaches the installer, whose rehearsal is the longest job.
+# night: no change waits for it, only a full run has it.
 JOBS = {
     "code": "product",
     "stand": "product",
@@ -31,13 +33,15 @@ JOBS = {
     "course-release": "product",
     "club-tariffs": "product",
     "club-agreements": "product",
-    "stand-control": "heavy",
+    "stand-rules": "heavy",
+    "stand-control": "control",
     "rehearsal": "heavy",
     "backup-restore": "heavy",
     "release": "heavy",
     "receive-release": "heavy",
     "author-acceptance": "heavy",
     "deploy": "deploy",
+    "interface": "night",
 }
 FIXED = {"full": list(JOBS), "image": ["release", "receive-release"], "idle": []}
 
@@ -48,18 +52,24 @@ HEAVY = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.node-version|package(?:-lock)?\.json|\.github/.+"
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
-    r"|apps/server/modules/materials/adapters/objects\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|reliability|scenario-|stand-"
-    r"|test-callback|roster|transfer|video-privacy).*")
+    r"|apps/server/modules/materials/adapters/objects\.ts|apps/web/release-ingress\.ts"
+    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|recovery_|reliability|scenario-|stand-"
+    r"|test-callback|roster|transfer).*")
+# A migration belongs here too: the load of the copy applies the migrations of the branch to real rows.
+CONTROL = re.compile(
+    r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+"
+    r"|tools/(?:stand_|backup|docker_retry|migrate|release).*|apps/server/modules/(?:stand/.+|[^/]+/migrations/.+)"
+    r"|tests/stand-.*")
 DEPLOY = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+|tools/(?:deploy|release|publish_image|migrate|docker_retry)[^/]*"
+    r"|tools/checks/live\.py|apps/web/release-ingress\.ts"
     r"|tests/(?:deploy|publish-|release).*")
 
 
 def jobs_for(paths):
-    """The jobs that protect these changed paths. No paths means nothing is known: everything."""
+    """The jobs that protect these changed paths. No paths means nothing is known: everything a change can need."""
     kinds = {kind for kind, applies in (("product", lambda path: not QUIET.fullmatch(path)),
-                                        ("heavy", HEAVY.fullmatch), ("deploy", DEPLOY.fullmatch))
+                                        ("heavy", HEAVY.fullmatch), ("control", CONTROL.fullmatch), ("deploy", DEPLOY.fullmatch))
              if not paths or any(applies(path) for path in paths)}
     return [job for job, kind in JOBS.items() if kind in kinds]
 
