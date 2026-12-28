@@ -63,10 +63,12 @@ async function gather() {
       .map((row) => ({ ...row, account: owner(row.account) }))
       .filter((row) => row.account !== identity.author);
   const payments = others(money.payments);
-  // The newest agreement of an account decides. The rows arrive newest first.
+  // The newest agreement of an account decides. The rows arrive newest first. One that was
+  // never paid changed nothing: the card was refused or the person gave up.
   const agreements = new Map<string, (typeof money.subscriptions)[number]>();
   for (const s of others(money.subscriptions))
-    if (!agreements.has(s.account)) agreements.set(s.account, s);
+    if ((s.paid || s.state === "active") && !agreements.has(s.account))
+      agreements.set(s.account, s);
   const facts: Facts = {
     now: new Date(),
     ...identity,
@@ -125,9 +127,8 @@ const appsSince = ({ facts }: Gathered, app?: string | null) =>
  *  A first payment that failed made nobody a member. */
 const declinedCharges = ({ agreements, payments, facts }: Gathered) =>
   [...agreements.values()].filter(
-    ({ account, state, paid, stopped }) =>
+    ({ account, state, stopped }) =>
       state === "declined" &&
-      paid &&
       stopped &&
       +stopped > +facts.now - 30 * day &&
       !payments.some((p) => p.club && p.account === account && p.at > stopped),

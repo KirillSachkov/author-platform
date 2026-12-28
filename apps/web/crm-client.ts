@@ -5,8 +5,13 @@ let opener: HTMLElement | null = null;
 // The last thing asked for wins: a slow card does not open after it was closed or replaced.
 let asked = 0;
 
-async function show(address: string, remember: boolean) {
+function show(address: string, remember: boolean) {
   const turn = ++asked;
+  load(address, remember, turn).catch(() => {
+    if (turn === asked) location.assign(address);
+  });
+}
+async function load(address: string, remember: boolean, turn: number) {
   const reply = await fetch(address);
   const page = new DOMParser().parseFromString(await reply.text(), "text/html");
   if (turn !== asked) return;
@@ -22,7 +27,9 @@ function focus() {
 }
 function hide() {
   asked++;
-  pane()?.remove();
+  // The Back button also passes the anchors of the page, with no card open.
+  if (!pane()) return;
+  pane()!.remove();
   // A card opened by its address has no opener. The keyboard goes on from the list.
   (
     opener ?? document.querySelector<HTMLElement>(".adm [data-person]")
@@ -38,7 +45,7 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   if (link.matches("[data-person]")) {
     opener = link;
-    show(link.href, true).catch(() => location.assign(link.href));
+    show(link.href, true);
   } else close(link.href);
 });
 function close(address: string) {
@@ -69,7 +76,7 @@ document.addEventListener("keydown", (event) => {
 });
 addEventListener("popstate", () => {
   if (new URL(location.href).searchParams.has("person"))
-    show(location.href, false).catch(() => location.reload());
+    show(location.href, false);
   else hide();
 });
 if (pane()) focus();

@@ -56,15 +56,14 @@ const compact = (amount: number) =>
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(amount / 100);
+const get = (path: string, cookie: string) =>
+  fetch(new URL("/api/v1/commerce/" + path, process.env.API_URL), {
+    headers: { cookie, ...extendedClubPlans },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
 async function read(path: string, cookie: string): Promise<unknown> {
-  const reply = await fetch(
-    new URL("/api/v1/commerce/" + path, process.env.API_URL),
-    {
-      headers: { cookie, ...extendedClubPlans },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    },
-  );
+  const reply = await get(path, cookie);
   if (!reply.ok) throw new Error("Commerce unavailable");
   return reply.json();
 }
@@ -278,12 +277,16 @@ function paymentsTable(url: URL, report: Report) {
 export async function serveSales(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie ?? "";
   const url = new URL(req.url ?? "/author/payments", "http://localhost");
-  const crm = await readCrm(cookie, { action: "sales" });
-  if (crm === 401 || crm === 403) return refuse(res, crm);
   if (url.searchParams.get("courses") === "1") {
-    const sales = await read("course-sales", cookie)
-      .then((data) => courseSales.parse(data))
-      .catch(() => null);
+    const reply = await get("course-sales", cookie);
+    if (reply.status === 401 || reply.status === 403)
+      return refuse(res, reply.status);
+    const sales = reply.ok
+      ? await reply
+          .json()
+          .then((data) => courseSales.parse(data))
+          .catch(() => null)
+      : null;
     sendAdmin(
       res,
       sales ? 200 : 503,
@@ -301,9 +304,8 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
-  // The tariffs stay open for editing when the report fails.
-  const report = typeof crm === "number" ? null : crm;
-  const [waiting, catalog, sales, drawer] = await Promise.all([
+  const [crm, waiting, catalog, sales, drawer] = await Promise.all([
+    readCrm(cookie, { action: "sales" }),
     unissued(req).catch(() => null),
     readOffers(cookie).catch(() => null),
     read("club-sales", cookie)
@@ -311,6 +313,9 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       .catch(() => null),
     openPerson(cookie, url),
   ]);
+  if (crm === 401 || crm === 403) return refuse(res, crm);
+  // The tariffs stay open for editing when the report fails.
+  const report = typeof crm === "number" ? null : crm;
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
   const month = adminDate(new Date().toISOString(), { month: "long" });
   sendAdmin(

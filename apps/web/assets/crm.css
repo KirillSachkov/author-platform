@@ -407,6 +407,10 @@ a.cr-tile:hover {
   position: absolute;
   inset: 0;
 }
+.cr-table td:not(:first-child) a {
+  position: relative;
+  z-index: 1;
+}
 .cr-table .cr-r {
   text-align: right;
   white-space: nowrap;

@@ -3241,4 +3241,12 @@ for (const width of [390, 1440]) test("a card of the CRM opens over its list and
   await card.waitFor({ state: "detached" });
   assert.match(page.url(), /people\?filter=account$/);
   assert.ok(await page.evaluate(() => document.activeElement.matches("[data-person]")));
+  // An anchor of the page is not a card: the focus stays. A payment leads both to its person and order.
+  await page.goto(web.url + "/author/payments");
+  await page.locator('a[href="#tariff"]').click();
+  assert.ok(await page.evaluate(() => !document.activeElement.matches("[data-person]")));
+  const order = page.getByRole("link", { name: "Клуб <на месяц>" }).first();
+  const address = await order.getAttribute("href");
+  await order.click();
+  await page.waitForURL((url) => url.pathname === address);
 });
