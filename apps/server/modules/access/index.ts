@@ -414,3 +414,10 @@ export function resetStandRights(
 export function grantStandLearner(account: string, courses: string[]) {
   return persistStandLearner(account, courses);
 }
+
+export function clubTerms() {
+  return club.clubTerms();
+}
+export function publicationReaders(bot: string) {
+  return publications.publicationReaders(bot);
+}

@@ -7,7 +7,7 @@ import {
   withCurrentAccount,
 } from "../../identity/index.js";
 import { randomUUID } from "node:crypto";
-const db = guarded(new Pool(poolSettings(4)));
+export const db = guarded(new Pool(poolSettings(4)));
 
 export async function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
@@ -173,4 +173,12 @@ export async function hasContact(
     [bot, person],
   );
   return rows.length > 0;
+}
+
+export async function contactPeople(bot: string) {
+  const { rows } = await db.query<{ person: string }>(
+    "SELECT person FROM activity.contact WHERE bot=$1",
+    [bot],
+  );
+  return rows.map((r) => r.person);
 }

@@ -1,0 +1,286 @@
+import {
+  crmCommand,
+  noSource,
+  type CrmReport,
+} from "../packages/contracts/crm.js";
+import { cohorts, revenue } from "../apps/server/modules/crm/club.js";
+import {
+  botTotals,
+  funnelRows,
+  growthOf,
+  joinPeople,
+  moscowDay,
+  peopleList,
+  publicPerson,
+  stepsOf,
+  type Facts,
+} from "../apps/server/modules/crm/people.js";
+
+export const uuid = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+export const author = uuid(1);
+const hour = 3_600_000;
+const day = 24 * hour;
+const names = ["Анна", "Борис", "Вера", "Глеб", "Дина", "Егор", "Жанна"];
+const surnames = ["Тестова", "Примерный", "Образцова", "Пробный"];
+
+export const noFacts = (now: Date): Facts => ({
+  now,
+  author,
+  owners: new Map(),
+  accounts: [],
+  entries: [],
+  active: new Map(),
+  contacts: [],
+  profiles: [],
+  received: [],
+  read: [],
+  opens: [],
+  sources: [],
+  views: new Map(),
+  visited: new Map(),
+  club: [],
+  payments: [],
+});
+
+/** An invented audience: 180 people of the bot, 60 accounts, 12 places in the club. */
+export function sampleFacts(now: Date): Facts {
+  const facts = noFacts(now);
+  const sources = ["tier", "guide", "models", null];
+  facts.sources = [
+    {
+      source: "tier",
+      title: "Тир-лист <моделей>",
+      kind: "app",
+      app: "/tier/",
+      stopped: false,
+    },
+    {
+      source: "guide",
+      title: "Гайд по агентам",
+      kind: "publication",
+      app: null,
+      stopped: false,
+    },
+    {
+      source: "models",
+      title: "Команда /models",
+      kind: "app",
+      app: "/tier/",
+      stopped: true,
+    },
+  ];
+  facts.views = new Map([["tier", 4200]]);
+  const active = new Map<string, Date>();
+  for (let i = 0; i < 180; i++) {
+    const person = String(7000 + i);
+    const source =
+      sources[i % 9 < 5 ? 0 : i % 9 < 7 ? 1 : i % 9 === 7 ? 2 : 3]!;
+    const first = new Date(+now - ((i * i * 0.21) % 330) * hour - i * 60_000);
+    facts.entries.push({
+      person,
+      contact: uuid(7000 + i),
+      source,
+      first,
+      last: first,
+      entries: 1 + (i % 3 === 0 ? 1 : 0),
+    });
+    active.set(uuid(7000 + i), first);
+    if (source) {
+      if (i % 11) facts.received.push({ id: person, source });
+      if (source === "guide" && i % 3) facts.read.push({ id: person, source });
+      if (source === "tier" && i % 4 === 0)
+        facts.opens.push({ id: person, app: "/tier/", first });
+      facts.contacts.push({
+        id: person,
+        subscribed: i % 5 < 3 ? first : null,
+        left: i % 25 === 4 ? first : null,
+      });
+    }
+    // Every seventh person has no username, and one has hidden everything.
+    if (i !== 5)
+      facts.profiles.push({
+        id: person,
+        firstName: names[i % names.length]!,
+        lastName: i % 2 ? surnames[i % surnames.length]! : null,
+        username: i % 7 ? "sample_" + i : null,
+      });
+  }
+  facts.active = active;
+  const visited = new Map<string, Date>();
+  for (let i = 0; i < 60; i++) {
+    const id = uuid(100 + i);
+    facts.accounts.push({
+      id,
+      email: i % 10 === 9 ? null : `reader-${i}@example.test`,
+      telegram: i < 20 ? String(7000 + i * 3) : i % 10 === 9 ? "9" + i : null,
+      registered: new Date(+now - i * 2 * day),
+      imported: i >= 30,
+    });
+    if (i % 3 === 0) visited.set(id, new Date(+now - i * 5 * hour));
+  }
+  facts.visited = visited;
+  facts.club = Array.from({ length: 14 }, (_, i) => ({
+    account: uuid(100 + i * 2),
+    since: new Date(+now - (i * 9 + 1) * day),
+    until:
+      i % 6 === 5 ? null : new Date(+now + (i < 12 ? i * 9 + 3 : -2) * day),
+    active: i < 12,
+  }));
+  facts.payments = facts.club.slice(0, 9).map(({ account }, i) => ({
+    account,
+    amount: 490_000,
+    refunded: i === 8,
+  }));
+  return facts;
+}
+
+/** Answers the pages of the CRM as the API does, over the invented audience. */
+export function crmReply(
+  input: unknown,
+  now = new Date(),
+  facts = sampleFacts(now),
+) {
+  const command = crmCommand.parse(input);
+  const people = joinPeople(facts);
+  const bot = botTotals(people, now);
+  const first = facts.opens.map((o) => o.first).sort((a, b) => +a - +b)[0];
+  const appsSince = first?.toISOString() ?? null;
+  const payments = facts.payments.map((p, i) => ({
+    ...p,
+    at: new Date(+now - i * 24 * day),
+  }));
+  const months = revenue(payments, now);
+  const shared = { funnels: funnelRows(people, facts), appsSince };
+  const reports = {
+    overview: (): CrmReport<"overview"> => ({
+      ...shared,
+      bot,
+      accounts: { total: facts.accounts.length, week: 4, active: 16 },
+      members: 12,
+      revenue: {
+        month: months.at(-1)!.amount,
+        previous: months.at(-2)!.amount,
+      },
+      enrollment: "closed",
+      growth: growthOf(people, now),
+      steps: stepsOf(people),
+      attention: bot.undecided
+        ? [
+            { kind: "delivery_waiting", count: 3 },
+            { kind: "charge_declined", count: 1 },
+            { kind: "undecided", count: bot.undecided },
+          ]
+        : [],
+    }),
+    bot: (): CrmReport<"bot"> => ({
+      ...shared,
+      bot,
+      growth: growthOf(people, now),
+    }),
+    source: (): CrmReport<"source"> | null => {
+      const source = command.action === "source" ? command.source : "";
+      const funnel = shared.funnels.find((f) => f.source === source);
+      return funnel
+        ? {
+            funnel,
+            growth: growthOf(people, now, source),
+            message: { text: "Держи тир-лист.\nОн внутри.", button: "Открыть" },
+            appsSince,
+          }
+        : null;
+    },
+    people: () =>
+      command.action === "people" ? peopleList(people, command, now) : null,
+    person: (): CrmReport<"person"> | null => {
+      const id = command.action === "person" ? command.id : "";
+      const known = people.find((p) => p.id === id);
+      return known
+        ? {
+            person: publicPerson(known),
+            history: [
+              {
+                kind: "app.opened",
+                at: now.toISOString(),
+                source: "tier",
+                title: null,
+              },
+              {
+                kind: "bot.entered",
+                at: known.entered ?? now.toISOString(),
+                source: known.source,
+                title: null,
+              },
+            ],
+          }
+        : null;
+    },
+    learning: (): CrmReport<"learning"> => ({
+      days: Array.from({ length: 14 }, (_, i) => ({
+        day: new Date(+moscowDay(now, 13 - i) + 3 * hour)
+          .toISOString()
+          .slice(0, 10),
+        people: (i * 7) % 11,
+      })),
+      week: 16,
+      month: 31,
+      courses: [
+        { id: uuid(500), title: "Первый проект с агентом", people: 24 },
+        { id: uuid(501), title: "Звук", people: 9 },
+      ],
+      lessons: [
+        { id: uuid(510), title: "Чистый <голос>", people: 21 },
+        { id: uuid(511), title: "Настройка", people: 13 },
+      ],
+    }),
+    club: (): CrmReport<"club"> => ({
+      members: 12,
+      lifetime: 2,
+      ending: 1,
+      chats: 9,
+      waiting: 0,
+      enrollment: "closed",
+      subscriptions: { active: 7, cancelled: 2, declined: 1 },
+      cohorts: cohorts(facts.club, now),
+      declined: people
+        .filter((p) => p.club)
+        .slice(0, 1)
+        .map((p) => ({ person: publicPerson(p), amount: 490_000 })),
+    }),
+    sales: (): CrmReport<"sales"> => ({
+      months,
+      buyers: 8,
+      sources: [
+        {
+          source: "tier",
+          title: "Тир-лист <моделей>",
+          buyers: 5,
+          amount: 2_450_000,
+        },
+        {
+          source: null,
+          title: "Источник неизвестен",
+          buyers: 3,
+          amount: 1_470_000,
+        },
+      ],
+      payments: [],
+    }),
+  };
+  const report = reports[command.action]();
+  return (
+    report && {
+      ...report,
+      menu: {
+        bot: bot.people,
+        funnels: facts.sources.filter((s) => !s.stopped).length,
+        accounts: facts.accounts.length,
+        members: people.filter((p) => p.club).length,
+      },
+      titles: Object.fromEntries([
+        ...facts.sources.map((s) => [s.source, s.title]),
+        [noSource, "Без метки"],
+      ]) as Record<string, string>,
+    }
+  );
+}

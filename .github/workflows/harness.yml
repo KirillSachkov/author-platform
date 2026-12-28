@@ -173,6 +173,7 @@ jobs:
               python3 tests/telegram-stand.py > "$out/telegram.json"
               python3 tests/telegram-entry-stand.py > "$out/telegram-entry.json"
               python3 tests/funnels-stand.py > "$out/funnels.json"
+              python3 tests/crm-stand.py > "$out/crm.json"
               python3 tests/live-stand.py > "$out/live.json"
               python3 tests/announcements-stand.py > "$out/announcements.json"
               python3 tests/community-introduction-stand.py

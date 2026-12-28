@@ -453,3 +453,24 @@ export function withCurrentAccount(
     return true;
   });
 }
+
+export async function audience() {
+  const [{ rows }, author, owners] = await Promise.all([
+    database.query<{
+      id: string;
+      email: string | null;
+      telegram: string | null;
+      registered: Date;
+      imported: boolean;
+    }>(
+      `SELECT u.id,CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram,
+         u."createdAt" AS registered,i.account_id IS NOT NULL AS imported
+       FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
+       LEFT JOIN identity.imported_buyer i ON i.account_id=u.id WHERE ${hasContact}`,
+      [process.env.TELEGRAM_BOT_ID ?? "controlled"],
+    ),
+    database.query<{ id: string }>("SELECT user_id AS id FROM identity.author"),
+    historyOwners(database.query.bind(database)),
+  ]);
+  return { accounts: rows, author: author.rows[0]?.id ?? null, owners };
+}

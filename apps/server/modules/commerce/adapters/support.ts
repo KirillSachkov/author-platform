@@ -97,3 +97,35 @@ export async function readSupport(id: string, clubTerms = false) {
     client.release();
   }
 }
+
+/** Confirmed payments and club subscriptions of all buyers, for the author's reports. */
+export async function salesFacts() {
+  const [payments, subscriptions] = await Promise.all([
+    db.query<{
+      order: string;
+      account: string;
+      title: string;
+      amount: number;
+      at: Date;
+      refunded: boolean;
+      club: boolean;
+    }>(
+      `SELECT o.id AS "order",o.account_id AS account,o.title,m.amount,m.confirmed_at AS at,
+         EXISTS(SELECT FROM commerce_refunds f WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed') AS refunded,
+         o.parts @> '[{"kind":"club"}]' AS club
+       FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
+       ORDER BY m.confirmed_at DESC,o.id`,
+    ),
+    db.query<{
+      account: string;
+      state: string;
+      amount: number;
+      stopped: Date | null;
+      due: Date | null;
+    }>(
+      `SELECT account_id AS account,state,amount,stopped_at AS stopped,CASE WHEN state='active' THEN next_due END AS due
+       FROM commerce_club_consents WHERE state<>'pending' ORDER BY agreed_on DESC`,
+    ),
+  ]);
+  return { payments: payments.rows, subscriptions: subscriptions.rows };
+}

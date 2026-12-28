@@ -15,7 +15,7 @@ export const delegationPage = adminShell({
   active: "settings",
   narrow: true,
   scripts: ["/delegation.js"],
-  body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Агентские клиенты")}
+  body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Система</a>${adminHead("Агентские клиенты")}
 <p class="fine adm-note" id="status" role="status">Загружаем…</p>
 <section class="card adm-stack" id="context" data-route="${contextPath}" hidden><div class="field"><span class="flab">Кабинет автора</span><output class="mono" id="account"></output></div>
 <form class="adm-form" id="register" method="post" action="${connectPath}" hidden><p class="rts">Для локального стенда выполни <code class="mono" id="command"></code> и введи полученный отпечаток.</p>

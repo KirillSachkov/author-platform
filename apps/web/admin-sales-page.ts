@@ -25,6 +25,17 @@ import {
   sendAdmin,
   sendClosed,
 } from "./admin-shell.js";
+import type { CrmView } from "../../packages/contracts/crm.js";
+import { plural } from "./cabinet-shell.js";
+import { readCrm } from "./crm-api.js";
+import {
+  crmCard,
+  emptyCard,
+  funnelRoute,
+  meters,
+  plainChart,
+  share,
+} from "./crm-parts.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { sendSupportCommand } from "./support-api.js";
@@ -35,6 +46,12 @@ type Period = "month" | "year";
 // The list of confirmed payments ends at this number of the latest ones.
 const paymentsLimit = 200;
 
+// A column of a chart has room for a few characters.
+const compact = (amount: number) =>
+  new Intl.NumberFormat("ru-RU", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(amount / 100);
 export const price = (amount: number) =>
   new Intl.NumberFormat("ru-RU", {
     style: "currency",
@@ -61,13 +78,6 @@ export async function readOffers(cookie: string) {
     .object({ offers: z.array(offer), methods: z.array(methods) })
     .parse(await read("offers", cookie));
 }
-export const clubTitles = (offers: z.infer<typeof offer>[]) =>
-  new Set(
-    offers
-      .filter((o) => o.parts.some((p) => p.kind === "club"))
-      .map((o) => o.title),
-  );
-
 export async function paidOrders(
   req: IncomingMessage,
   pages: number,
@@ -187,22 +197,34 @@ export function salesKpis(
     },
   ];
 }
-export function monthBars(
-  payments: Payment[],
-  refunded: Set<string>,
-  now: Date,
-) {
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const from = since(now, 11 - i);
+/** The author's own goal for a month, in rubles. It is set on the server, not in the code. */
+function goalNote(month: number) {
+  const goal = Number(process.env.CRM_REVENUE_GOAL ?? "");
+  return Number.isSafeInteger(goal) && goal > 0
+    ? `<p class="fine">Цель на месяц – ${price(goal * 100)}, сделано ${share(month, goal * 100)}.</p>`
+    : "";
+}
+function trends(view: CrmView<"sales">) {
+  const months = view.months.map(({ month, amount }) => {
+    const at = month + "-15T12:00:00Z";
     return {
-      name: adminDate(from.toISOString(), { month: "short" }).slice(0, 3),
-      amount: total(inPeriod(payments, from, since(now, 10 - i)), refunded),
+      label: adminDate(at, { month: "short" }).slice(0, 3),
+      title: `${adminDate(at, { month: "long", year: "numeric" })} – ${price(amount)}`,
+      value: amount,
+      shown: compact(amount),
     };
   });
-  const top = Math.max(...months.map((m) => m.amount), 1);
-  const height = (amount: number) =>
-    amount ? Math.max(2, Math.round((80 * amount) / top)) : 0;
-  return `<div class="bars" role="img" aria-label="${h(months.map((m) => `${m.name} ${price(m.amount)}`).join(", "))}">${months.map((m, i) => `<span class="${i === 11 ? "hi" : ""}" style="height: ${height(m.amount)}%"></span>`).join("")}</div><div class="blbl" aria-hidden="true">${months.map((m) => `<span>${m.name}</span>`).join("")}</div>`;
+  const sources = view.sources.length
+    ? meters(
+        view.sources.map((s) => ({
+          title: s.title,
+          value: s.amount,
+          label: `${price(s.amount)} · ${plural(s.buyers, ["покупатель", "покупателя", "покупателей"])}`,
+          ...(s.source ? { route: funnelRoute(s.source) } : {}),
+        })),
+      )
+    : '<p class="lead">Здесь появится, из каких воронок пришли покупатели.</p>';
+  return `<div class="cr-split">${crmCard("Выручка по месяцам", plainChart("Выручка по месяцам", months) + goalNote(view.months.at(-1)?.amount ?? 0))}${crmCard("Откуда покупатели", sources)}</div>`;
 }
 export function periodSwitch(
   route: string,
@@ -329,14 +351,16 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const payments = z.array(payment).parse(await reply.json());
-  const [orders, refunded, catalog, sales] = await Promise.all([
+  const [orders, refunded, catalog, sales, crm] = await Promise.all([
     paidOrders(req, 8).catch(() => null),
     readRefunded(req).catch(() => null),
     readOffers(cookie).catch(() => null),
     read("club-sales", cookie)
       .then((value) => clubSales.parse(value))
       .catch(() => null),
+    readCrm(cookie, { action: "sales" }),
   ]);
+  const report = typeof crm === "number" ? null : crm;
   const now = new Date();
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
   const month = adminDate(now.toISOString(), { month: "long" });
@@ -355,9 +379,11 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       title: "Продажи",
       active: "sales",
       scripts: ["/club.js"],
+      ...(report ? { context: report } : {}),
       body: `${adminHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
 ${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты", value: String(returned ?? "нет данных") }, { label: "Ждут выдачи", value: String(inactive ?? "нет данных") }])}
-<div class="two" style="margin-top: 16px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
+<div style="margin-top: 16px">${report ? trends(report) : emptyCard("Не удалось загрузить отчёт", "Платежи и тарифы ниже работают. Обнови страницу позже.")}</div>
+<div class="two" style="margin-top: 28px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
 <div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2><a class="link" href="/author/payments?courses=1">Курсы</a></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffEditor(sales)}</div></div>`,
     }),
   );

@@ -158,7 +158,7 @@ try {
       "analytics",
       {
         description:
-          "Читать ленту событий по курсору, историю контакта и отчёт по источникам, заказам и группам. recordViews изменяет число просмотров известной метки.",
+          "Читать ленту событий по курсору, историю контакта и отчёт по источникам, заказам и группам. overview, bot, source, people, person, learning, club и sales отдают те же сводки, что страницы кабинета: люди бота с именами и @username, шаги воронок, участники, обучение, клуб и выручка. recordViews изменяет число просмотров известной метки.",
         inputSchema: z.strictObject({ command: analyticsCommand }),
       },
       ({ command }) => run({ tool: "analytics", command }, profile),

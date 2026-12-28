@@ -19,6 +19,7 @@ import {
 } from "./delivery.js";
 
 import { publishAbout, publishCommands, publishNotice } from "./notice.js";
+import { rememberSender, reviewNames } from "./names.js";
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
@@ -87,6 +88,7 @@ async function run(file: string) {
         reply.description?.includes("member not found")
       )
         return { status: "left" };
+      if (method === "getChat" && reply.error_code === 400) return null;
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") &&
@@ -217,6 +219,20 @@ async function run(file: string) {
       await publishAbout(call);
     }
   }
+  async function keepNames() {
+    for (;;) {
+      let reviewed = 0;
+      try {
+        reviewed = await reviewNames((id) =>
+          call("getChat", JSON.stringify({ chat_id: id })),
+        );
+      } catch {
+        console.error("Telegram names review delayed");
+      }
+      await delay(reviewed ? 1000 : 600_000);
+    }
+  }
+  keepNames().catch(() => console.error("Telegram names review stopped"));
   keepNotice().catch(() => console.error("Telegram start notice stopped"));
   for (;;) {
     try {
@@ -281,6 +297,7 @@ async function run(file: string) {
             "answerCallbackQuery",
             JSON.stringify({ callback_query_id: update.callback_query.id }),
           );
+        await rememberSender(update);
         offset = update.update_id + 1;
       }
     } catch {

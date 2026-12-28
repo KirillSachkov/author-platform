@@ -23,7 +23,7 @@ class RefusedRequest extends Error {
     super("Telegram application API refused the request");
   }
 }
-async function internal(
+export async function internal(
   path: string,
   body: unknown,
   timeout = 10000,

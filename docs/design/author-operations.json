@@ -1,15 +1,14 @@
 {
   "routes": {
     "/author/resources": ["club.resources", "club.saveResource", "club.publishResource", "club.hideResource"],
-    "/author": [
-      "programme.list",
-      "programme.live.list",
-      "sales.payments",
-      "sales.offers",
-      "support.list",
-      "programme.read",
-      "author_context"
-    ],
+    "/author": ["analytics.overview"],
+    "/author/bot": ["analytics.bot"],
+    "/author/bot/funnels": ["analytics.bot", "analytics.source", "analytics.people", "analytics.person", "analytics.recordViews", "funnel.list"],
+    "/author/bot/people": ["analytics.people", "analytics.person"],
+    "/author/bot/mail": ["analytics.bot", "funnel.list"],
+    "/author/people": ["analytics.people", "analytics.person"],
+    "/author/learning": ["analytics.learning"],
+    "/author/members": ["analytics.club", "analytics.people", "analytics.person"],
     "/author/announcements/new": [
       "programme.reviewAnnouncement",
       "programme.announce",
@@ -88,7 +87,7 @@
     "/author/events/contact": [
       "analytics.contact"
     ],
-    "/author/telegram-stats": ["funnel.list"],
+    "/author/telegram-stats": ["analytics.bot"],
     "/author/funnels": [
       "funnel.list",
       "funnel.save",
@@ -167,7 +166,7 @@
       "club.save",
       "programme.syncVideoPrivacy"
     ],
-    "/author/payments": [
+    "/author/payments": ["analytics.sales",
       "sales.offers",
       "sales.payments",
       "sales.tariff",

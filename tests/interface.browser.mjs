@@ -3202,3 +3202,41 @@ test("author manages resources and explicitly publishes a saved version",async t
  await page.getByRole("button",{name:"Снять с публикации"}).click();
  await page.getByRole("button",{name:"Опубликовать",exact:true}).waitFor();
 });
+for (const width of [390, 1440]) test("a card of the CRM opens over its list and returns the focus at " + width, async (t) => {
+  const { web, page } = await open(t, { desktop: true });
+  page.setDefaultTimeout(4000);
+  await page.setViewportSize({ width, height: 850 });
+  await page.goto(web.url + "/author/bot/people?filter=account");
+  // The menu of the window leads to every section of the bot.
+  const menu = page.getByRole("navigation", { name: width < 1200 ? "Telegram-бот" : "Основная навигация" });
+  for (const name of ["Сводка", "Воронки", "Подписчики", "Рассылки"])
+    assert.ok(await menu.getByRole("link", { name }).isVisible(), name);
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0);
+  await page.evaluate(() => (window.same = true));
+  const person = page.locator("[data-person]").nth(3);
+  const name = await person.innerText();
+  await person.click();
+  const card = page.getByRole("dialog");
+  await card.waitFor();
+  assert.equal(await card.getByRole("heading", { level: 2 }).innerText(), name);
+  assert.match(page.url(), /filter=account&person=/);
+  // The keyboard stays inside the card.
+  for (let step = 0; step < 6; step++) {
+    assert.ok(await card.evaluate((el) => el.contains(document.activeElement)), "focus " + step);
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Escape");
+  await card.waitFor({ state: "detached" });
+  await page.waitForURL((url) => !url.searchParams.has("person"));
+  assert.ok(await person.evaluate((el) => el === document.activeElement));
+  await page.goForward();
+  await card.waitFor();
+  await page.goBack();
+  await card.waitFor({ state: "detached" });
+  assert.ok(await page.evaluate(() => window.same), "the list was not loaded again");
+  // An address sent from another place opens the card and closes to the same list.
+  await page.goto(web.url + "/author/bot/people?filter=account&person=" + id(103));
+  await card.getByRole("link", { name: "Закрыть карточку" }).click();
+  await card.waitFor({ state: "detached" });
+  assert.match(page.url(), /people\?filter=account$/);
+});

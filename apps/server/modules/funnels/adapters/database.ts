@@ -32,7 +32,7 @@ import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
-const pool = guarded(new Pool(poolSettings(3)));
+export const pool = guarded(new Pool(poolSettings(3)));
 type Db = PoolClient;
 type Command = FunnelCommand;
 type DraftRow = { slug: string; revision: number; content: FunnelDraft };

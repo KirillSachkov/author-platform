@@ -78,8 +78,8 @@ export function composeNews(
 <button type="submit" class="btn acc" data-news-submit>Закрепить</button></form>`;
   return editPage({
     title: "Закреплённое",
-    active: "overview",
-    body: `${backBar("Обзор", "/author", inlineAuthorModes())}<div class="pg"><h1 class="h1">Закреплённое</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Закрепить на главной">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}<section class="card" data-preview-panel hidden><div data-announcement-card></div><p style="white-space: pre-wrap" data-announcement-text></p></section></div></div>${kinds}</div>`,
+    active: "lives",
+    body: `${backBar("Система", "/author/settings", inlineAuthorModes())}<div class="pg"><h1 class="h1">Закреплённое</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Закрепить на главной">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}<section class="card" data-preview-panel hidden><div data-announcement-card></div><p style="white-space: pre-wrap" data-announcement-text></p></section></div></div>${kinds}</div>`,
     scripts: ["/programmes.js"],
   });
 }

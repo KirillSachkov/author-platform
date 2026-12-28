@@ -735,3 +735,8 @@ import { publishedProgrammeIds as readPublishedIds } from "./adapters/database.j
 export function publishedProgrammeIds() {
   return readPublishedIds();
 }
+
+import { programmeTitles as readProgrammeTitles } from "./adapters/database.js";
+export function programmeTitles() {
+  return readProgrammeTitles();
+}

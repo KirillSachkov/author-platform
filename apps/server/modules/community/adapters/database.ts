@@ -360,3 +360,11 @@ export async function transferAdmission(
     [account, target, bot, person, next, nextTarget, chat],
   );
 }
+
+/** Accounts Telegram has confirmed in a closed group. */
+export async function confirmedMembers() {
+  const { rows } = await db.query<{ account: string }>(
+    "SELECT DISTINCT account_id AS account FROM community_membership_observations WHERE member",
+  );
+  return rows.map((r) => r.account);
+}

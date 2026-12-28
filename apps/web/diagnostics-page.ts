@@ -77,7 +77,7 @@ export async function serveDiagnostics(
       title: "Диагностика",
       active: "settings",
       narrow: true,
-      body: `<a class="link adm-back" href="/author/settings">Настройки</a>${adminHead("Диагностика")}<p class="rts">Версия ${revision.slice(0, 12)}</p>${adminTitle(summary)}${body}`,
+      body: `<a class="link adm-back" href="/author/settings">Система</a>${adminHead("Диагностика")}<p class="rts">Версия ${revision.slice(0, 12)}</p>${adminTitle(summary)}${body}`,
     }),
   );
 }

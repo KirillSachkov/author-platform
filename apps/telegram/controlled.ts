@@ -1,3 +1,4 @@
+import { rememberSender, reviewNames } from "./names.js";
 import {
   processUpdate,
   delivery,
@@ -20,6 +21,15 @@ if (command === "reserve" || command === "previous-reserve") {
   const dispatch = await dispatchFunnel(id, outcome);
   if (dispatch === "send") await acknowledgeFunnel(id, "delivered");
   console.log(JSON.stringify(dispatch));
+} else if (command === "names") {
+  // What Telegram would tell about each chat. A chat missing here does not exist.
+  const chats = JSON.parse(process.argv[3] ?? "{}") as Record<string, object>;
+  const reviewed = await reviewNames(
+    (id) =>
+      Promise.resolve(chats[id] ? { id: Number(id), ...chats[id] } : null),
+    () => Promise.resolve(),
+  );
+  console.log(JSON.stringify({ reviewed }));
 } else if (command === "tick" || command === "legacy-tick") {
   const outcome = process.argv[3] ?? "delivered";
   if (
@@ -53,10 +63,12 @@ if (command === "reserve" || command === "previous-reserve") {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin as AsyncIterable<Buffer>)
     chunks.push(chunk);
+  const update: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   const result = await processUpdate(
-    JSON.parse(Buffer.concat(chunks).toString("utf8")),
+    update,
     process.argv[3] === "notice" ? 0 : undefined,
   );
+  await rememberSender(update);
   if (!result) console.log(JSON.stringify({ kind: "ignored" }));
   else if ("queued" in result) console.log(JSON.stringify({ kind: "queued" }));
   else {

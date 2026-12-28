@@ -8,6 +8,11 @@ const events = toNodeHandler((request: Request) =>
     : handleReport(request, knownSource, activeClubAccounts),
 );
 import { supportPath } from "../../packages/contracts/support.js";
+import { crmPath } from "../../packages/contracts/crm.js";
+import { handleCrm } from "./modules/crm/index.js";
+const crm = toNodeHandler(handleCrm);
+import { appOpenPath } from "../../packages/contracts/telegram-profile.js";
+const appOpens = toNodeHandler(handleAppOpen);
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler((request: Request) =>
   handleCommunity(request, recordRosterJoin),
@@ -20,6 +25,7 @@ import {
 import { workshopPath } from "../../packages/contracts/workshop.js";
 import {
   handleWorkshop,
+  handleAppOpen,
   handleFunnels,
   knownSource,
 } from "./modules/funnels/index.js";
@@ -166,6 +172,13 @@ const serve: RequestListener = (req, res) => {
   if (eventRoutes.includes(req.url?.split("?")[0] ?? "")) {
     res.setHeader("Cache-Control", "private, no-store");
     events(req, res).catch(() => unavailable(res));
+    return;
+  }
+  if (req.url === crmPath || req.url === appOpenPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    (req.url === crmPath ? crm : appOpens)(req, res).catch(() =>
+      unavailable(res),
+    );
     return;
   }
   if (req.url === workshopPath) {

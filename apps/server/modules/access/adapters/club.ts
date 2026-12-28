@@ -171,3 +171,20 @@ export async function activeClubAccounts(query: TransactionQuery) {
  AND (expires_at IS NULL OR expires_at>access_term_now())`);
   return new Set(rows.map((r) => r.account_id));
 }
+
+/** Terms of everyone who has ever been in the club. `until` is null for a lifetime place. */
+export async function clubTerms() {
+  const { rows } = await db.query<{
+    account: string;
+    since: Date | null;
+    until: Date | null;
+    active: boolean;
+  }>(
+    `SELECT account_id AS account,nullif(min(starts_at),'-infinity') AS since,
+       CASE WHEN bool_or(expires_at IS NULL) THEN NULL ELSE max(expires_at) END AS until,
+       bool_or(expires_at IS NULL OR expires_at>access_term_now()) AS active
+     FROM access_purchase_rights WHERE kind='club' AND revoked_at IS NULL AND starts_at<=access_term_now()
+     GROUP BY account_id`,
+  );
+  return rows;
+}
