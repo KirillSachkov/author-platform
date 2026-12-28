@@ -643,6 +643,9 @@ body:has(.cr-over) {
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: 14px;
   }
+  .cr-tiles:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(3, 1fr);
+  }
   .cr-value {
     font-size: 30px;
   }
