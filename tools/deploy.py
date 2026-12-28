@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.deploy_migrations import findings  # noqa: E402
 from tools.release_bundle import checksum, verify_archive  # noqa: E402
 
 REPOSITORY = "KirillSachkov/author-platform"
@@ -182,22 +183,67 @@ def short(revision):
     return revision[:8] if revision else "неизвестно"
 
 
-def losses(sha, migration):
-    """Statements after which a previous version may miss something. `rollback` does not bring it back."""
-    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", output("git", "show", f"{sha}:{MIGRATIONS}{migration}"), flags=re.DOTALL)
-    found = []
-    for statement in re.sub(r"\s+", " ", text).split(";"):
-        table = re.search(r"\bALTER TABLE (?:IF EXISTS )?(?:ONLY )?(\S+)", statement, re.IGNORECASE)
-        for action in re.findall(r"(?<!ON COMMIT )\b(?:DROP (?!NOT NULL|DEFAULT|EXPRESSION|IDENTITY)|RENAME )[^,]+", statement, re.IGNORECASE):
-            found.append((table[1] + " " if table else "") + action.strip()[:100])
-    return found
+def image_sources(sha):
+    """What the image is built from, as git paths: the COPY lines of the Dockerfile and the file itself. In doubt everything."""
+    text = output("git", "show", f"{sha}:Dockerfile", check=False).stdout
+    sources = {"Dockerfile", ".dockerignore"}
+    for line in re.findall(r"^\s*(?:COPY|ADD)\b.*|--mount=.*", text, re.MULTILINE | re.IGNORECASE):
+        command, *words = line.split()
+        paths = [word for word in words if not word.startswith("--")]
+        if any(word.startswith("--from=") for word in words):
+            continue
+        if command.upper() != "COPY" or len(paths) < 2 or re.search(r"[\[\\$]|<<", line):
+            return ["."]
+        sources.update(paths[:-1])
+    return sorted(sources) if "COPY" in text else ["."]
+
+
+def product_changed(old, sha):
+    return output("git", "diff", "--quiet", "--no-renames", old, sha, "--", *image_sources(sha), check=False).returncode != 0
+
+
+def migrations_of(revision):
+    files = output("git", "ls-tree", "-r", "--name-only", revision, "--", MIGRATIONS).splitlines()
+    return {path.removeprefix(MIGRATIONS) for path in files if re.search(r"/migrations/[^/]+\.sql$", path)}
+
+
+def returning(facts, sha):
+    """Migrations the database will lose when the interrupted release is resolved: the copy made before them returns.
+
+    The host decides the same way in Host.changed_data. Without a known earlier version every migration may return."""
+    operation = facts["operation"]
+    if not operation or operation["kind"] != "apply" or operation["phase"] not in ("migrating", "switching"):
+        return set()
+    earlier = (facts["current"] or {}).get("revision")
+    return set(facts["migrations"]) - (migrations_of(earlier) if earlier and is_ancestor(earlier, sha) else set())
+
+
+def show_migrations(sha, pending, allowed):
+    """Print what the new migrations do to the data. Return the refusals and the names that needed a permission."""
+    refusals, dangerous = [], []
+    print("Новые миграции: " + (str(len(pending)) if pending else "нет"))
+    for name in pending:
+        print("  " + name)
+        lines = []
+        for item in findings(output("git", "show", f"{sha}:{MIGRATIONS}{name}")):
+            print(f"    строка {item.line}: {item.meaning} – {item.command}")
+            if item.dangerous:
+                lines.append(str(item.line))
+        if lines:
+            dangerous.append(name)
+        if lines and name not in allowed:
+            refusals.append(f"Опасная миграция {name}, строки: {', '.join(lines)}. Продолжить можно только с ключом "
+                            f"--allow-migration {name}, его даёт владелец")
+    if dangerous:
+        print("После rollback база останется изменённой. Проверь, что прежняя версия с ней работает и нужные данные не пропадут")
+    return refusals, dangerous
 
 
 def describe(release):
     return "нет" if not release else short(release["revision"]) + ("" if release["digest"] else " (ручная установка)")
 
 
-def prepare(settings, requested, scratch):
+def prepare(settings, requested, scratch, allowed=()):
     """Collect everything a deployment depends on and print it. Nothing changes here."""
     if requested and not re.fullmatch(r"[a-f0-9]{40}", requested):
         raise SystemExit("Укажи полный SHA из 40 знаков")
@@ -235,19 +281,19 @@ def prepare(settings, requested, scratch):
             print("  " + line)
         if len(commits) > 15:
             print(f"  и ещё {len(commits) - 15}")
-    files = output("git", "ls-tree", "-r", "--name-only", sha, "--", MIGRATIONS).splitlines()
-    target = {path.removeprefix(MIGRATIONS) for path in files if re.search(r"/migrations/[^/]+\.sql$", path)}
-    pending = sorted(target - set(facts["migrations"]))
-    print("Новые миграции: " + (str(len(pending)) if pending else "нет"))
-    lossy = False
-    for name in pending:
-        print("  " + name)
-        for action in losses(sha, name):
-            print("    удаляет или переименовывает: " + action)
-            lossy = True
-    if lossy:
-        print("После rollback прежняя версия будет работать без этого. Проверь, что ей это не нужно")
+    target = migrations_of(sha)
+    guard, dangerous = show_migrations(sha, sorted(target - set(facts["migrations"]) | target & returning(facts, sha)), allowed)
     foreign = sorted(set(facts["migrations"]) - target)
+    versions = {(facts["services"].get(name) or {}).get("revision") for name in SERVICES}
+    # A stopped service, a missing migration or an unfinished release leaves something to install.
+    nothing = (not facts["operation"] and target == set(facts["migrations"]) and versions == known
+               and all(facts["services"][name].get("running") for name in SERVICES)
+               and not any(product_changed(version, sha) for version in known))
+    if nothing:
+        for problem in facts["problems"]:
+            print("Внимание: " + problem)
+        print("Выпускать нечего: продукт не менялся, работает " + ", ".join(short(version) for version in sorted(known)))
+        return dict(sha=sha, facts=facts, nothing=True, guard=[], dangerous=[], refusals=[])
     if foreign:
         refusals.append("В базе есть миграции, которых нет в цели: " + ", ".join(foreign))
     if facts["downtime"] is not None:
@@ -258,7 +304,8 @@ def prepare(settings, requested, scratch):
         delivery = "сервер скачает из реестра" if public else "пакет закрыт, образ пойдёт через ssh"
         print(f"Образ: {digest}, " + ("уже на сервере" if facts["image"] else delivery))
     refusals.extend(facts["problems"])
-    return dict(sha=sha, run=run, digest=digest, public=public, facts=facts, refusals=refusals)
+    return dict(sha=sha, run=run, digest=digest, public=public, facts=facts, nothing=False,
+                refusals=refusals, guard=guard, dangerous=dangerous)
 
 
 def write_archive(channel, images, digest, name):
@@ -312,25 +359,36 @@ def refuse(reasons):
         raise SystemExit(1)
 
 
-def show_plan(settings, requested):
+def show_plan(settings, requested, allowed):
     with tempfile.TemporaryDirectory() as directory:
-        plan = prepare(settings, requested, Path(directory))
+        plan = prepare(settings, requested, Path(directory), allowed)
     operation = plan["facts"]["operation"]
-    refuse([*plan["refusals"], *([operation.get("choice") or "Есть незавершённый выпуск, команда apply сначала разберёт его"]
-                                 if operation else [])])
-    print("Можно ставить: python3 tools/deploy.py apply " + plan["sha"])
+    refuse([*excess(plan, allowed), *plan["guard"], *plan["refusals"],
+            *([operation.get("choice") or "Есть незавершённый выпуск, команда apply сначала разберёт его"] if operation else [])])
+    if plan["nothing"]:
+        return
+    print("Можно ставить: python3 tools/deploy.py apply " + " ".join([plan["sha"], *("--allow-migration " + name for name in allowed)]))
 
 
-def apply(settings, requested):
+def excess(plan, allowed):
+    return [f"Ключ --allow-migration назван для {name}, но такой опасной миграции в этом выпуске нет"
+            for name in allowed if name not in plan["dangerous"]]
+
+
+def apply(settings, requested, allowed):
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
-        plan = prepare(settings, requested, scratch)
-        if plan["facts"]["operation"]:
-            refuse(filter(None, [plan["facts"]["operation"].get("choice")]))
+        plan = prepare(settings, requested, scratch, allowed)
+        operation = plan["facts"]["operation"]
+        # The guard comes before everything that changes the server, the way back from an interrupted release included.
+        refuse([*excess(plan, allowed), *plan["guard"], *filter(None, [operation and operation.get("choice")])])
+        if operation:
             print("Сначала разбираю незавершённый выпуск")
             change(settings, "resolve")
-            plan = prepare(settings, requested, scratch)
-        refuse(plan["refusals"])
+            plan = prepare(settings, requested, scratch, allowed)
+        refuse([*plan["guard"], *plan["refusals"]])
+        if plan["nothing"]:
+            return
         if not plan["public"] and not plan["facts"]["image"]:
             send_image(settings, plan, scratch)
         before = {name: plan["facts"]["services"][name]["revision"] for name in SERVICES}
@@ -374,14 +432,18 @@ if __name__ == "__main__":
                       help="rollback прерванного выпуска: оставить текущую базу")
     data.add_argument("--restore-data", dest="data", action="store_const", const="restore",
                       help="rollback прерванного выпуска: вернуть базу из копии, новые записи пропадут с сайта")
+    parser.add_argument("--allow-migration", dest="allowed", action="append", default=[], metavar="МИГРАЦИЯ",
+                        help="plan и apply: разрешить одну опасную миграцию, название как в plan. Ключ даёт только владелец")
     args = parser.parse_args()
     if args.data and args.action != "rollback":
         parser.error("флаги о базе относятся только к rollback")
+    if args.allowed and args.action not in ("plan", "apply"):
+        parser.error("--allow-migration относится только к plan и apply")
     sys.stdout.reconfigure(line_buffering=True)
     os.umask(0o077)
     options = read_settings()
     if args.action in ("plan", "apply"):
-        {"plan": show_plan, "apply": apply}[args.action](options, args.sha)
+        {"plan": show_plan, "apply": apply}[args.action](options, args.sha, args.allowed)
     elif args.action == "rollback":
         rollback(options, args.data)
     else:

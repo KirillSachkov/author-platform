@@ -297,7 +297,7 @@ def scenario_release(case):
     assert {name: value for name, value in case.processes().items() if name in ("postgres", "mailpit")} == {
         name: value for name, value in before.items() if name in ("postgres", "mailpit")}
     installed = case.processes()
-    assert "уже установлена" in case.deploy("apply") and case.processes() == installed
+    assert "Выпускать нечего" in case.deploy("apply") and case.processes() == installed
     case.psql("UPDATE stand.samples SET title = 'written-later'")
     case.deploy("rollback")
     # The data stays. Images made by hand were never ours to remove.
