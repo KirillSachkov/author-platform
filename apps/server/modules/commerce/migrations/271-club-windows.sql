@@ -72,7 +72,7 @@ CREATE INDEX commerce_club_notices_subject ON commerce_club_notices(subject);
 -- Joins two records of one person: the chat with its cabinet, or two cabinets. The earliest
 -- place in the list stays, and an opt-out in either record wins over a consent in the other.
 CREATE FUNCTION commerce_move_waitlist(old_subject text, new_subject text)
-RETURNS void LANGUAGE plpgsql AS $$
+RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
  WITH moved AS (DELETE FROM commerce_club_waitlist WHERE account_id=old_subject RETURNING *)
  INSERT INTO commerce_club_waitlist AS q(account_id,joined_at,source,via,consented_at,consent_edition,stopped_at)

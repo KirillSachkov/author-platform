@@ -4,7 +4,7 @@
 CREATE FUNCTION identity.bind_waitlist() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='UPDATE' AND NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW; END IF;
- PERFORM commerce_move_waitlist('bot:'||NEW.telegram_id,NEW.account_id);
+ PERFORM public.commerce_move_waitlist('bot:'||NEW.telegram_id,NEW.account_id);
  RETURN NULL;
 END $$;
 CREATE TRIGGER bind_waitlist AFTER INSERT OR UPDATE ON identity.telegram_link

@@ -445,6 +445,9 @@ jobs:
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      AUTHOR_AGENT_ENVIRONMENT: test
+      AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000271
     steps:
       - uses: actions/checkout@v4
         with:
@@ -466,9 +469,9 @@ jobs:
           export TEST_LIGHT_STAND=1
           ./stand heavy -- sh -ec '
             ./stand up --light
+            "$RUNNER_TEMP/enrollment/bin/python" tests/club-windows-stand.py
             python3 tests/club-tariffs-stand.py
             python3 tests/club-enrollment-stand.py --browser
-            "$RUNNER_TEMP/enrollment/bin/python" tests/club-windows-stand.py
             python3 tests/combine-accounts-stand.py
             python3 tests/receipt-stand.py
             python3 tests/club-sale-stand.py
