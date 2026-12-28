@@ -319,6 +319,9 @@ jobs:
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      AUTHOR_AGENT_ENVIRONMENT: test
+      AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000296
     steps:
       - uses: actions/checkout@v4
         with:
@@ -327,10 +330,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: npm ci --no-audit --no-fund && npm run build
+      - run: |
+          npm ci --no-audit --no-fund && npm run build
+          python3 -m venv "$RUNNER_TEMP/course-links"
+          "$RUNNER_TEMP/course-links/bin/pip" install mcp==1.26.0
       - name: Подготовить браузер для проверки курса
         uses: ./.github/actions/agent-browser
-      - name: Проверить публикацию, поддержку и возвращение к уроку с другого браузера
+      - name: Проверить публикацию, поддержку, возвращение к уроку с другого браузера и личные ссылки на курсы
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
@@ -341,6 +347,7 @@ jobs:
             python3 tests/author-browser-stand.py
             python3 tests/student-support-stand.py
             python3 tests/course-sale-browser-stand.py
+            "$RUNNER_TEMP/course-links/bin/python" tests/personal-course-links-stand.py
           '
       - uses: actions/upload-artifact@v4
         if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
@@ -357,6 +364,8 @@ jobs:
             .evidence/feature-checks/66.json
             .evidence/feature-checks/68.json
             .evidence/feature-checks/70.json
+            .evidence/stand-*/personal-course-links.json
+            .evidence/feature-checks/296.json
           include-hidden-files: true
       - run: ./stand clean --light
         if: always()
