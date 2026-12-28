@@ -125,7 +125,10 @@ def course_set(browser, capture, parts, offer):
     browser("select", '[name="expiry"]', "until")
     zone = browser("eval", "Intl.DateTimeFormat().resolvedOptions().timeZone").strip('"')
     assert zone in browser("get", "text", "[data-zone]")
-    browser("fill", '[name="until"]', "2099-01-05T20:00")
+    # Typing into a date field depends on the system: set its value as the picker does.
+    browser("eval", """(field=>{field.value='2099-01-05T20:00';
+        for(const type of ['input','change'])field.dispatchEvent(new Event(type,{bubbles:true}))
+        })(document.querySelector('[name="until"]'))""")
     capture("links-form-phone")
     at = browser("eval", "new Date(2099,0,5,20).toISOString()").strip('"')
     known = {link["id"] for link in links()}

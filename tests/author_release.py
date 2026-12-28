@@ -358,10 +358,42 @@ async def assistance(owner, writer, editor, same, course, material, news):
     expect(404, announcement, session=buyer)
 
 
+async def private_sale(writer, editor, cabinet, course):
+    """A purchase for whoever is given its address, made and closed by an agent."""
+    path = "commerce/personal-links"
+    link = dict(
+        id=uid(),
+        product=dict(
+            kind="courses",
+            parts=[dict(kind="course", id=course, title="Звук", days=None)],
+            terms=dict(
+                url="https://example.test/terms",
+                label="Условия покупки",
+                summary="Доступ навсегда",
+                text="Условия для проверки",
+                baseAmount=25000,
+                materialsAmount=25000,
+                supportAmount=0,
+            ),
+        ),
+        amount=25000,
+        limit=1,
+    )
+    await denied(writer, "sales", "createPersonalLink", link=link)
+    created = await request(editor, "sales", "createPersonalLink", link=link)
+    assert created == cabinet(path, link) and created["state"] == "open"
+    assert await request(editor, "sales", "personalLinks") == cabinet(path)
+    await denied(writer, "sales", "disablePersonalLink", link=created["id"])
+    await request(editor, "sales", "disablePersonalLink", link=created["id"])
+    shown = next(row for row in cabinet(path)["links"] if row["id"] == created["id"])
+    assert shown["state"] == "disabled" and expect(200, "commerce/offers/" + created["id"])[1]["offers"] == []
+
+
 async def release_operations(owner, writer, editor):
     cabinet, same = comparison(editor, owner)
     course, material = await course_release(writer, editor, same)
     await guides(writer, editor, same, material)
     news = await sessions(editor, same, course, cabinet)
     await trials(owner, writer, editor, same)
+    await private_sale(writer, editor, cabinet, course)
     await assistance(owner, writer, editor, same, course, material, news)
