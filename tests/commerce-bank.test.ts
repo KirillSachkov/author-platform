@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { notice } from "../apps/server/modules/commerce/adapters/bank.js";
+import {
+  bankDispatcher,
+  type TrustedRequest,
+} from "../apps/server/modules/commerce/adapters/bank-trust.js";
 
 const signedBankReply = (v: Record<string, unknown>) => ({
   ...v,
@@ -435,6 +439,7 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
     assert.ok(typeof init.body === "string");
     const body = JSON.parse(init.body) as { Receipt: Record<string, unknown> };
     const path = new URL(url).pathname;
+    assert.equal((init as TrustedRequest).dispatcher, bankDispatcher);
     calls.push({ path, receipt: body.Receipt });
     return Response.json({
       TerminalKey: "sandbox",
