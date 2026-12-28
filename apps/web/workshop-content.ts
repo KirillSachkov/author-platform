@@ -20,7 +20,7 @@ const dates =
   field("Окончание по местному времени", "endsAt", "datetime-local");
 /** Said above the button. The person chooses nothing: signing up is the request. */
 const promise = (view: WorkshopView, what: string) =>
-  `<p class="fine">${what} сообщит бот. ${view.canEmailBackup ? "Если он не сможет написать, письмо о практикуме придёт на почту. " : ""}Остановить сообщения бота – /stop.</p>`;
+  `<p class="fine">${what} сообщит бот. ${view.canEmailBackup ? "Если Telegram не подключён или бот заблокирован, письмо о практикуме придёт на почту. " : ""}Остановить сообщения бота – /stop.</p>`;
 function session(e: WorkshopItem, view: WorkshopView) {
   const r = e.registration;
   const after = e.phase === "offer";
@@ -54,11 +54,11 @@ export function workshopContent(view: WorkshopView) {
   const items = view.items.filter((e) => e.phase !== "closed");
   const list = items.length
     ? items.map((e) => session(e, view)).join("")
-    : "<p>Следующую дату объявим позже. Оставь заявку в лист ожидания.</p>";
+    : `<p>Следующую дату объявим позже.${w ? "" : " Оставь заявку в лист ожидания."}</p>`;
   const wait = guest
     ? '<a class="btn pri" href="/account?returnTo=%2Fworkshop">Войти и записаться</a>'
     : w || !items.length
-      ? `<form class="card adm-form"><h2 class="h2">${w ? "Ты в листе ожидания" : "Следующий практикум"}</h2>${w ? "<p>Напишем, когда откроется запись.</p>" + button("Выйти из листа ожидания", "leave") : promise(view, "О новой дате") + button("Встать в лист ожидания", "wait", true)}</form>`
+      ? `<form class="card adm-form"><h2 class="h2">${w ? "Ты в листе ожидания" : "Следующий практикум"}</h2>${w ? (items.length ? "<p>Дата уже открыта, запишись выше.</p>" : "<p>Напишем, когда откроется запись.</p>") + button("Выйти из листа ожидания", "leave") : promise(view, "О новой дате") + button("Встать в лист ожидания", "wait", true)}</form>`
       : "";
   return list + wait;
 }
