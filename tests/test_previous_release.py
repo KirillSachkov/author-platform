@@ -133,6 +133,7 @@ class PreviousTests(History):
         self.commit("old", "apps/server/modules/access/migrations/001-old.sql")
         previous = self.commit("other", "apps/web/page.ts")
         self.assertEqual(previous_release.new_migrations(self.root, previous), [])
+        self.commit("query", "apps/server/modules/access/adapters/query.sql")
         self.commit("new", "apps/server/modules/access/migrations/002-new.sql")
         self.assertEqual(previous_release.new_migrations(self.root, previous), ["access/migrations/002-new.sql"])
 

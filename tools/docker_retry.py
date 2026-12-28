@@ -1,7 +1,7 @@
 """Run a Docker command that builds or fetches an image, with one retry for two failures of the infrastructure.
 
-Both names come from red Harness runs whose code was fine. Any other failure is final, so wrap only a build,
-a pull or a push here, never a test. A retry leaves a warning in the log and a line in the summary of the run.
+Both names come from red Harness runs whose code was fine. Any other failure is final, so wrap only
+a command that may fetch or send an image. A retry leaves a warning in the log and a line in the summary of the run.
 """
 import os
 from pathlib import Path

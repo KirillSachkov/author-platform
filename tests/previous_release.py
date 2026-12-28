@@ -1,4 +1,5 @@
 """Which release a rollback returns after this change, and which of its own tests prove that it works."""
+import re
 import subprocess
 import sys
 
@@ -59,4 +60,4 @@ def scripts(root, previous, wanted):
 
 def new_migrations(root, previous):
     paths = git(root, "diff", "--name-only", "--no-renames", "--diff-filter=A", previous, "HEAD", "--", MIGRATIONS)
-    return [path.removeprefix(MIGRATIONS) for path in paths.splitlines() if path.endswith(".sql")]
+    return [path.removeprefix(MIGRATIONS) for path in paths.splitlines() if re.search(r"/migrations/[^/]+\.sql$", path)]

@@ -233,10 +233,7 @@ jobs:
           persist-credentials: false
       - name: Подготовить браузер для глав и субтитров
         if: matrix.scenario == 'annotations'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
-          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
-          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+        uses: ./.github/actions/playwright
       - name: Проверить видео и обучение на выделенном стенде
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -738,10 +735,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить Chromium
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
-          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
-          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+        uses: ./.github/actions/playwright
       - run: node tests/interface-core.mjs
       - uses: actions/upload-artifact@v4
         if: failure()
