@@ -13,9 +13,11 @@ const { id, months, recurring, discount, amount } = tariffCommand.shape;
 const instant = z.iso.datetime({ offset: true });
 const clubProduct = z.strictObject({
   kind: z.literal("club"),
-  months,
-  recurring,
-  discount,
+  months: months.describe("Срок в месяцах, null – бессрочно"),
+  recurring: recurring.describe("Автопродление. Для бессрочного участия false"),
+  discount: discount.describe(
+    "amount действует на первые periods платежей, затем regularAmount. Без поля – на все",
+  ),
 });
 const { url, label, summary, ...amounts } = purchaseTerms.omit({
   text: true,
@@ -23,7 +25,12 @@ const { url, label, summary, ...amounts } = purchaseTerms.omit({
 /** The latest edition of an ordinary offer gives the text. The amounts are always the author's:
  *  the platform never divides a price. */
 const termsOfOffer = z.strictObject({
-  offer: z.uuid().toLowerCase(),
+  offer: z
+    .uuid()
+    .toLowerCase()
+    .describe(
+      "Обычное предложение, чей текст взять: id из offers или courseSales, где есть и остановленные",
+    ),
   ...amounts,
 });
 const coursesProduct = z.strictObject({
@@ -32,14 +39,29 @@ const coursesProduct = z.strictObject({
   title: offerInput.shape.title.optional(),
   parts: z
     .array(
-      regularPart
-        .extend({ id: z.uuid().toLowerCase() })
-        .partial({ days: true }),
+      regularPart.extend({
+        id: z
+          .uuid()
+          .toLowerCase()
+          .describe(
+            "Курс – id из programme.published. Группа – id части community из offers или personalLinks. Нет там – спроси автора",
+          ),
+        days: regularPart.shape.days
+          .optional()
+          .describe(
+            "Доступ в днях, null – навсегда. Обязателен, если курсов несколько",
+          ),
+      }),
     )
     .max(50)
     .refine((parts) => parts.some((p) => p.kind === "course")),
   /** Optional only for the refusal to name what is missing. */
-  terms: z.union([purchaseTerms, termsOfOffer]).optional(),
+  terms: z
+    .union([purchaseTerms, termsOfOffer])
+    .optional()
+    .describe(
+      "Условия покупки: целиком или offer с суммами. baseAmount – цена до скидки. materialsAmount и supportAmount вместе равны amount, их называет автор: сам цену не дели",
+    ),
 });
 export type CoursesProduct = z.infer<typeof coursesProduct>;
 export const linkProduct = z.discriminatedUnion("kind", [
@@ -66,17 +88,29 @@ const recipient = z.union([
 ]);
 
 export const personalLinkCommand = z.strictObject({
-  /** The number of the command. A repeat with it returns the same link. */
-  id,
+  id: id.describe("Номер команды. Повтор с ним вернёт ту же ссылку"),
   product: linkProduct,
-  amount,
-  /** How many people may buy. null sells without a limit. */
-  limit: z.int().positive().max(2147483647).nullable().default(1),
-  expiresAt: instant.optional(),
-  /** Who alone may buy. Without it, whoever has the address. */
-  recipient: recipient.optional(),
-  /** For the author alone. */
-  note: z.string().trim().min(1).max(1000).optional(),
+  amount: amount.describe("Цена в копейках"),
+  limit: z
+    .int()
+    .positive()
+    .max(2147483647)
+    .nullable()
+    .default(1)
+    .describe("Сколько человек могут купить, null – без ограничения"),
+  expiresAt: instant.optional().describe("Когда ссылка закроется"),
+  recipient: recipient
+    .optional()
+    .describe(
+      "Кто один может купить: подтверждённая почта кабинета или Telegram – номер либо @имя из тех, кого знает бот. Без поля – любой, у кого есть адрес",
+    ),
+  note: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe("Заметка, её видит только автор"),
 });
 export type PersonalLinkCommand = z.infer<typeof personalLinkCommand>;
 export const disableLink = z.strictObject({ link: z.uuid().toLowerCase() });

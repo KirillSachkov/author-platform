@@ -11,8 +11,8 @@ Start with the [product brief](docs/product/brief.md). What is built on what: [p
 | Интерфейс | [Дизайн и его проверка](docs/design/interface.md) |
 | Материалы | [Видео](docs/design/video-materials.md), [клиенты автора и MCP](docs/design/author-clients.md) |
 | Бот и продвижение | [Цепочки](docs/design/funnels.md), [путь от ролика до выдачи](docs/design/intake-journey.md), [лента событий](docs/design/event-feed.md) |
-| Клуб | [Тарифы и набор](docs/design/club-tariffs.md), [окна продаж](docs/design/club-windows.md), [личные ссылки](docs/design/personal-links.md), [условия и карта](docs/design/club-terms.md) |
-| Оплата | [Продамус](docs/design/prodamus.md) |
+| Клуб | [Тарифы и набор](docs/design/club-tariffs.md), [окна продаж](docs/design/club-windows.md), [условия и карта](docs/design/club-terms.md) |
+| Оплата | [Личные ссылки на клуб и курсы](docs/design/personal-links.md), [Продамус](docs/design/prodamus.md) |
 | Вход и контакты | [Почта](docs/design/email-sign-in.md), [Telegram](docs/design/telegram-sign-in.md), [смена контактов](docs/design/contact-change.md) |
 | Работа сайта | [Выпуск](docs/design/deploy.md), [восстановление и оповещения](docs/design/reliability.md), [стенд](docs/design/local-stand.md) |
 

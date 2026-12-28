@@ -183,6 +183,7 @@
       "sales.personalLinks",
       "sales.createPersonalLink",
       "sales.disablePersonalLink",
+      "programme.published",
       "support.list"
     ],
     "/author/settings": [
@@ -256,6 +257,12 @@
       "operation": "Лично принять результат",
       "api": "POST /api/v1/author/checks",
       "access": "Отметка owner доступна только из сессии владельца. Технический отчёт принимает и MCP."
+    },
+    {
+      "route": "/author/payments",
+      "operation": "Прочитать группы и предложения с условиями, из которых собирают личную ссылку",
+      "api": "GET /api/v1/commerce/personal-links/sources",
+      "access": "Полномочия автора. Отдельной команды MCP нет: клиент берёт предложения из sales.offers и sales.courseSales, группы – из частей предложений и прежних ссылок."
     },
     {
       "route": "/author/settings",
