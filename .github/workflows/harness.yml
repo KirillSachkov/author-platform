@@ -20,13 +20,14 @@ jobs:
     outputs:
       documents: ${{ steps.changes.outputs.documents }}
       heavy: ${{ steps.changes.outputs.heavy }}
+      deploy: ${{ steps.changes.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py
+      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py tests/test_check_land.py tests/test_check_live.py
       - run: python3 tools/checks/links.py
       - name: Выбрать проверки по изменённым файлам
         id: changes
@@ -639,7 +640,7 @@ jobs:
         run: python3 tests/publish-image.py .ci/bundle .ci/checked/release/release-*.json
   deploy:
     needs: scope
-    if: needs.scope.outputs.heavy == 'true'
+    if: needs.scope.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -700,14 +701,15 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
           jq -e '
-            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "deploy", "author-acceptance"] as $heavy
+            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "author-acceptance"] as $heavy
             | .scope.outputs as $scope
             | def expected($run): if $run then "success" else "skipped" end;
-              all($scope.documents, $scope.heavy; . == "true" or . == "false")
+              all($scope.documents, $scope.heavy, $scope.deploy; . == "true" or . == "false")
               and all(to_entries[];
                 .key as $job | .value.result == (
                   if $job == "scope" then "success"
                   elif $heavy | index($job) then expected($scope.heavy == "true")
+                  elif $job == "deploy" then expected($scope.deploy == "true")
                   else expected($scope.documents != "true") end))' <<< "$RESULTS"
   # Only a push to main gets here, after every job above. Nothing is built: this is the image
   # that release and receive-release have started. A pull request never receives these permissions.

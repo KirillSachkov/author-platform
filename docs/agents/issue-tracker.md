@@ -21,7 +21,9 @@ A task or an idea is an Issue of this repository. One label says where it stands
 Other labels, like `bug`, say what kind of task it is and stay beside these.
 <!-- /tasks -->
 
-- The merge of its PR closes an Issue: the [owner gate](owner-gate.md) decides here. A remark after the look on the stand is a new Issue.
+- An Issue to build has the heading «Что должно работать»: results a user can see or repeat, one per line. The review and the verification judge the change by them.
+- The merge of its PR closes an Issue. The owner's look comes before it only when the [owner gate](owner-gate.md) or the owner's words say so; a remark afterwards is a new Issue.
+- An assignment to build is the owner's word to file its Issue. Work split by `to-tickets` files its tickets the same way.
 - A finding outside the ticket may be filed at once, as `idea`.
 - A wayfinder map carries a state like any task. Its tickets carry their `wayfinder:` label alone.
 
