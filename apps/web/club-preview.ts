@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { clubId } from "../../packages/contracts/club-id.js";
 import {
   acceptanceFor,
+  advance,
   appliesTo,
   clubEdition,
   reminderDisclosure,
@@ -62,9 +63,8 @@ export async function serveClubPreview(
       : 100_000;
   const link = (next: string) => `/club/preview/${next}?price=${amount / 100}`;
   const now = new Date();
-  const end = new Date(now);
-  end.setUTCMonth(end.getUTCMonth() + 1);
-  const expires = end.toISOString();
+  const [today, time] = now.toISOString().split("T") as [string, string];
+  const expires = advance(today, 1, 1) + "T" + time;
   const calendar = renewalCalendar(club, amount, expires.slice(0, 10))!;
   const member = step !== "order";
   const buyer: Cabinet = {
@@ -159,9 +159,12 @@ export async function serveClubPreview(
       offers: [offer],
       orders: [order],
       cabinet: buyer,
-    }).replace(
-      `data-stop-renewal="${id}"`,
-      `data-preview="${link("stopped")}"`,
-    );
+    })
+      .replace(
+        new RegExp(`data-(stop-renewal|refuse-charges)="${id}"`, "g"),
+        `data-preview="${link("stopped")}"`,
+      )
+      .replaceAll(`href="/orders/${id}"`, `href="${link("paid")}"`)
+      .replaceAll(`href="/offers/${id}"`, `href="${link("order")}"`);
   res.end(pages[step as keyof typeof pages]());
 }

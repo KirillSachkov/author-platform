@@ -176,10 +176,11 @@ form?.addEventListener("submit", (event) => {
     form.querySelector("button")!,
   );
 });
-document
-  .querySelector<HTMLButtonElement>("button[data-preview]")
-  ?.addEventListener("click", ({ currentTarget }) => {
-    location.assign((currentTarget as HTMLElement).dataset.preview!);
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "button[data-preview]",
+))
+  button.addEventListener("click", () => {
+    location.assign(button.dataset.preview!);
   });
 document.addEventListener("click", (event) => {
   const button =

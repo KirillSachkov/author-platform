@@ -582,7 +582,7 @@ export function welcomePage(
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div><details class="order-details"><summary>Детали заказа</summary><div>${orderNotes(o, false)}${actions}</div></details>`,
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div><details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${orderNotes(o, false)}${actions}</div></details>`,
   });
 }
 async function issuedOrder(

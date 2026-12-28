@@ -193,7 +193,7 @@ export function refusal(
   return prohibited
     ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана</p>`
     : `<details class="club-request"><summary>Отвязать ${card}</summary>
- <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока.</p>
+ <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат.</p>
  <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Отвязать</button>
  <p role="status"></p></details>`;
 }
@@ -234,7 +234,7 @@ export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
     termLink(edition, "seller", "Продавец"),
   ];
   return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
- <p>${h(title)} · ${clubTerm(club.months)} · ${price(amount)}</p>
+ <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
  ${permission ? `<p>${h(permission)}</p>` : ""}
  <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>

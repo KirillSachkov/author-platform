@@ -93,7 +93,7 @@ export function renewalSchedule(club: ClubPart, firstAmount: number) {
 }
 // Membership extends the preceding *actual* month end. Adding all months to
 // the first date in a single step would revive a lost 29th, 30th or 31st.
-function advance(date: string, step: number, count: number) {
+export function advance(date: string, step: number, count: number) {
   const d = new Date(date + "T00:00:00Z");
   while (count > 0 && d.getUTCDate() > 28) {
     const day = d.getUTCDate();

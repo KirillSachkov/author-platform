@@ -307,12 +307,18 @@ export function subscriptionPage(view: SubscriptionPage) {
   const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.
-  const current = (club: ReturnType<typeof clubPart>) =>
-    sub?.state === "active" &&
-    club?.recurring &&
-    club.months === (sub.months ?? 1);
+  const current = (o: Offer) => {
+    const club = clubPart(o.parts);
+    return (
+      sub?.state === "active" &&
+      club?.recurring &&
+      !club.discount &&
+      club.months === (sub.months ?? 1) &&
+      o.amount === sub.amount
+    );
+  };
   const all = view.offers.filter((o) => clubPart(o.parts));
-  const tariffs = closed ? [] : all.filter((o) => !current(clubPart(o.parts)));
+  const tariffs = closed ? [] : all.filter((o) => !current(o));
   const notice =
     enrollment && (closed || enrollment.waiting)
       ? enrollmentNotice(enrollment, data ? undefined : "/club")

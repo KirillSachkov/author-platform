@@ -191,12 +191,12 @@ def checkout(author, checks):
         browser("open", web + "/orders/" + oid)
         press(browser, ".order-details > summary")
         press(browser, "[data-order-agreement] summary")
-        browser("wait", "--text", "Платёж подтверждён")
+        browser("wait", "--text", "Оплата подтверждена")
         on_screen(browser, "[data-order-agreement]")
         capture("terms-paid-mobile")
         assert browser("get", "count", "[data-request-refund]") == "0"
         assert "Запросить возврат" not in browser("get", "text", "body")
-        assert "Для возврата напиши в поддержку" in browser("get", "text", "[data-order-agreement]")
+        assert "Для возврата напиши на" in browser("get", "text", "[data-order-agreement]")
         assert (
             browser("get", "attr", '[data-order-agreement] a[href^="mailto:"]', "href")
             == "mailto:" + edition(5)["support"]
