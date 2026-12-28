@@ -28,7 +28,7 @@ Take the default unless a fact speaks against it.
 
 | Decision | Default |
 | --- | --- |
-| Delivery | **PR** when changes already come through PRs, or when a merge or a release reaches other people and a mistake there is costly. **Main** otherwise: the checks run here before the push |
+| Delivery | **PR** when changes already come through PRs, or when a merge or a release reaches other people and a mistake there is costly. **Main** otherwise, and wherever there is no CI and none may be added: the merge gate needs at least one job. The checks run here before the push |
 | Workplace | A worktree of the task, `~/Worktrees/<repo>/<task>`. A project whose rules keep every session in one checkout stays so |
 | Checks | One command that runs all that is fast and needs no network. Several commands today → one line that joins them, a script when it does not fit a line |
 | CI | The same command on GitHub. None yet: propose a workflow for a PR project, leave a local tool without |
@@ -51,7 +51,7 @@ Work the way this project delivers changes. Take the shape from the templates be
 | `docs/agents/project-settings.md` | [project-settings.md](project-settings.md) | Only what this project decides. What `pipeline` already says stays there. Release commands you could not run are named in the report |
 | `docs/agents/verify.md` | [verify.md](verify.md) | Every command in it has been run by you, and one state of its table seen in the program. What could not run goes under "Cannot be shown here" |
 | `docs/agents/testing.md` | [testing.md](testing.md) | From the tests that exist. A project document that says it already → point there instead |
-| `docs/agents/issue-tracker.md` | [issue-tracker.md](issue-tracker.md) | Common rules come from `task-kit rules put <project>`; put the template's text below them. Another tracker than GitHub: templates in `setup-matt-pocock-skills` of the library |
+| `docs/agents/issue-tracker.md` | [issue-tracker.md](issue-tracker.md) | Common rules come from `task-kit rules put <project>`; put the template's text below them. Another tracker than GitHub: templates in [`setup-matt-pocock-skills`](https://github.com/mattpocock/skills/tree/main/skills/engineering/setup-matt-pocock-skills) of the author |
 | `docs/agents/triage-labels.md` | [triage-labels.md](triage-labels.md) | As is |
 | `docs/agents/domain.md` | [domain.md](domain.md) | With the places where this project keeps its words and decisions |
 | `docs/agents/pipeline.json` | below | PR delivery only |
@@ -76,13 +76,13 @@ Copy the names of checks from `gh pr checks <PR>`: a matrix job carries its valu
 | Change these instructions or a skill | `writing-for-agents`. Skills are copies from the library: change them with `skill-library` |
 ```
 
-`.evidence/` goes into `.gitignore`.
+`.evidence/` goes into `.gitignore`. A project with Main delivery whose tasks are started by a tool of the owner's own keeps the line that tool reads, such as `Session mode: main`.
 
 **Habits of code** the owner names, such as "no `any`": a fixed shape becomes a check of the linter by [code-rules.md](code-rules.md), a judgement becomes a line in `CODING_STANDARDS.md`, which the reviewer reads.
 
 ## 5. Try
 
-1. Run the check command. Break something it should catch, see it fail, undo, see it pass.
+1. Run the check command in a fresh worktree: ignored files of the primary checkout are missing there. Break something it should catch, see it fail, undo, see it pass.
 2. Start the program by `verify.md` and stop it the same way.
 3. PR delivery: `land.py check <a recent PR>` names the right needs for its files, and every name in `checks` is a job that ran there. No PRs yet → the gate is untried: say so, and check it on the first one.
 4. Start a fresh agent in the folder and ask, without letting it change anything: which steps and commands would it take for «Сделай …», «Сначала покажи …» and «Выпусти» on a real change of this project; which route each of three recent commits would take; what it may not do without the owner. A wrong or hesitant answer is mended in the text, then asked again. You cannot start one → answer from the written files alone and say so in the report.

@@ -1,7 +1,7 @@
 - An Issue to build has the heading «Что должно работать»: results a user can see or repeat, one per line. The review and the verification judge the change by them.
-- An Issue closes with the delivery of its change, by the merge of its PR or by hand with the result. The owner's look comes before it only when the owner gate or the owner's words say so; a remark afterwards is a new Issue.
+- An Issue closes with the delivery of its change, by the merge of its PR, without a PR by hand after the push with the result. The owner's look comes before it only when the owner gate or the owner's words say so; a remark afterwards is a new Issue.
 - An assignment to build is the owner's word to file its Issue. Work split by `to-tickets` files its tickets the same way.
-- A wayfinder map carries a state like any task. Its tickets carry their `wayfinder:` label alone.
+- A wayfinder map carries a state like any task. Its tickets carry their `wayfinder:` label alone. A label that does not exist yet is made first: `gh label create`.
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
@@ -17,7 +17,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`, with `--reason "not planned"` when it is not needed. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
+Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone. In a fork run `gh repo set-default <owner>/<repo>` once, or it may choose the parent.
 
 ## Wording
 
