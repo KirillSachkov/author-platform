@@ -155,7 +155,7 @@ def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):
     desktop("wait", "#telegram-login")
     desktop("open", order)
     desktop("find", "role", "link", "click", "--name", "Войти в кабинет")
-    desktop("wait", "#telegram-login")
+    desktop("wait", "#telegram-login:not([disabled])")
     desktop("focus", "#telegram-login")
     desktop("press", "Enter")
     approve(desktop, person, "login")
