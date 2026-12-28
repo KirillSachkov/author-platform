@@ -5,11 +5,16 @@ export const offerBodyBytes = 96 * 1024;
 export function commerceBodyBytes(route: string) {
   if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
   if (route.split("/").at(-1) === "club-windows") return 256 * 1024;
-  if (route.endsWith("/purchase-terms")) return 640 * 1024;
+  // Both carry the full text of the terms.
+  if (
+    route.endsWith("/purchase-terms") ||
+    route.split("/").at(-1) === "personal-links"
+  )
+    return 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }
 import { clubId } from "./club-id.js";
-const regularPart = z.strictObject({
+export const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
   id: z.uuid(),
   title: z.string().trim().min(1).max(200),

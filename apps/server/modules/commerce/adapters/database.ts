@@ -21,7 +21,12 @@ import {
   withSupportContacts,
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
-import { lockPlaces, readLink } from "./personal-links.js";
+import {
+  admitsLink,
+  linkEditions,
+  lockPlaces,
+  readLink,
+} from "./personal-links.js";
 import {
   sellingOffer,
   sellingOrder,
@@ -163,10 +168,20 @@ async function lockPurchaseChange(
   );
 }
 const editionJoin = (offer: string) => `LEFT JOIN LATERAL
-  (SELECT edition,terms FROM commerce_offer_editions WHERE offer_id=${offer} ORDER BY edition DESC LIMIT 1) e ON true`;
+  (SELECT edition,terms FROM (SELECT offer_id,edition,terms FROM commerce_offer_editions UNION ALL ${linkEditions}) all_editions
+   WHERE offer_id=${offer} ORDER BY edition DESC LIMIT 1) e ON true`;
 interface Edition {
   edition: number | null;
   terms: unknown;
+}
+/** The terms an ordinary offer is sold on now. */
+export async function latestTerms(c: PoolClient, offer: string) {
+  return (
+    await c.query<{ terms: Record<string, unknown> }>(
+      "SELECT terms FROM commerce_offer_editions WHERE offer_id=$1 ORDER BY edition DESC LIMIT 1",
+      [offer],
+    )
+  ).rows[0]?.terms;
 }
 export async function memberOffers() {
   return new Set(
@@ -362,6 +377,8 @@ export async function reserve(
         ))
       )
         return "closed" as const;
+      if (!club && (await admitsLink(c, offer, account, id)) === false)
+        return "closed" as const;
       await c.query(
         `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
  SELECT $1,$2,$3,sale.id,title,amount,currency,parts,$5 FROM (
@@ -444,7 +461,7 @@ export type CheckCourses = (
   ids: string[],
 ) => Promise<boolean>;
 
-function groupsAvailable(parts: Part[]) {
+export function groupsAvailable(parts: Part[]) {
   const targets = new Set(configuredCommunityIds());
   return parts.every(
     (p) => p.kind !== "community" || targets.has(p.id.toLowerCase()),
@@ -473,9 +490,11 @@ async function coursesIfDeliverable(
 // under the same locks as the bank request. A bundle must be deliverable in full.
 async function checkoutAccess(
   client: PoolClient,
-  order: Order,
+  order: CheckoutOrder,
   lifetimePurchase: boolean,
   checkCourses: CheckCourses,
+  /** The attempt is written in this transaction, so its place is counted alone. */
+  reserving = false,
 ) {
   const courses = await coursesIfDeliverable(client, order, checkCourses);
   if (!courses) return "closed";
@@ -483,14 +502,25 @@ async function checkoutAccess(
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
-  const sale = (
-    await client.query<{ members: boolean }>(
-      `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+  if (reserving) await lockPlaces(client, order.offer_id);
+  // A personal link sells whatever the course sales are, to members too: the author has given it.
+  const personal = await admitsLink(
+    client,
+    order.offer_id,
+    order.account_id,
+    order.id,
+  );
+  if (personal === false) return "linkClosed";
+  const sale = personal
+    ? { members: true }
+    : (
+        await client.query<{ members: boolean }>(
+          `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
     LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
     WHERE o.id=$1 AND ${sellingOrder}`,
-      [order.id],
-    )
-  ).rows[0];
+          [order.id],
+        )
+      ).rows[0];
   if (!sale) return "closed";
   // Check in-flight money first: a worker may issue its rights between the two reads.
   const pending = await client.query<{ id: string }>(
@@ -565,8 +595,15 @@ export async function startAttempt(
       expectedContact !== receiptDestination(o)
     )
       return { receiptChanged: true } as const;
-    const checkout = await checkoutAccess(c, o, lifetimePurchase, checkCourses);
+    const checkout = await checkoutAccess(
+      c,
+      o,
+      lifetimePurchase,
+      checkCourses,
+      true,
+    );
     if (checkout === "owned") return { existingAccess: true } as const;
+    if (checkout === "linkClosed") return { enrollmentChanged: true } as const;
     if (checkout !== "pay") return null;
     if (
       (
@@ -794,6 +831,8 @@ export async function initializeCheckout(
       ).rowCount
     ) {
       await failUnsent(c, attempt.id);
+      if (checkout === "linkClosed")
+        return { enrollmentChanged: true } as const;
       return checkout === "owned"
         ? ({ existingAccess: true } as const)
         : undefined;

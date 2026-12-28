@@ -1,16 +1,23 @@
 import {
   offerInput,
-  type Part,
+  purchaseTerms,
 } from "../../../../packages/contracts/commerce.js";
 import {
   disableLink as disableCommand,
   personalLinkCommand,
+  type CoursesProduct,
   type PersonalLink,
   type PersonalLinkCommand,
 } from "../../../../packages/contracts/personal-links.js";
 import { contactsOf } from "../identity/index.js";
 import { applicable } from "./adapters/club-agreements.js";
-import { db, transaction } from "./adapters/database.js";
+import {
+  type CheckCourses,
+  db,
+  groupsAvailable,
+  latestTerms,
+  transaction,
+} from "./adapters/database.js";
 import { salesAuthorized } from "./adapters/enrollment.js";
 import { enabledMethods } from "./adapters/methods.js";
 import {
@@ -21,12 +28,38 @@ import {
 } from "./adapters/personal-links.js";
 import { Refusal, siteLink } from "./enrollment.js";
 import { clubOfferInput } from "./club-offer.js";
+import { quotePurchase, type Sale } from "./purchase-terms.js";
+
+type Client = Parameters<Parameters<typeof transaction>[0]>[0];
+
+/** The courses name the sale when the author did not. */
+function coursesTitle({ title, parts }: CoursesProduct) {
+  const courses = parts.filter((p) => p.kind === "course");
+  const names = courses.map((p) => p.title).join(", ");
+  return title ?? (names.length > 200 ? `Курсы: ${courses.length}` : names);
+}
+
+/** The terms the buyer will accept. They are copied to the link, so later editions of the offer
+ *  they came from do not change it. */
+async function agreedTerms(c: Client, { terms }: CoursesProduct, sale: Sale) {
+  let agreed: unknown = terms;
+  if (terms && "offer" in terms) {
+    const { offer, ...amounts } = terms;
+    const latest = await latestTerms(c, offer);
+    agreed = latest && { ...latest, ...amounts };
+  }
+  const complete = purchaseTerms.safeParse(agreed);
+  if (!complete.success) throw new Refusal(422, "purchase_terms_missing");
+  if (!quotePurchase("", sale, 1, complete.data))
+    throw new Refusal(422, "purchase_terms_mismatch");
+  return complete.data;
+}
 
 /** What would stop the buyer at the payment stops the author here, with its reason. */
 async function requireSale(
-  c: Parameters<typeof applicable>[0],
-  parts: Part[],
-  amount: number,
+  c: Client,
+  { parts, amount }: Sale,
+  checkCourses: CheckCourses,
 ) {
   const club = parts.find((p) => p.kind === "club");
   if (club) {
@@ -34,20 +67,36 @@ async function requireSale(
     if (!(await applicable(c, club)))
       throw new Refusal(422, "club_terms_missing");
   }
+  const courses = parts.filter((p) => p.kind === "course").map((p) => p.id);
+  if (courses.length && !(await checkCourses(c.query.bind(c), courses)))
+    throw new Refusal(422, "course_unavailable");
+  if (!groupsAvailable(parts)) throw new Refusal(422, "group_unavailable");
   if (!enabledMethods(parts, amount).length)
     throw new Refusal(422, "payment_method_missing");
 }
 
-function create(author: string, command: PersonalLinkCommand) {
+function create(
+  author: string,
+  command: PersonalLinkCommand,
+  checkCourses: CheckCourses,
+) {
+  const { product, amount } = command;
   const offer = offerInput.safeParse(
-    clubOfferInput(command.product, command.amount),
+    product.kind === "club"
+      ? clubOfferInput(product, amount)
+      : { title: coursesTitle(product), amount, parts: product.parts },
   );
   if (!offer.success) throw new Refusal(400, "request_rejected");
   return transaction(async (c) => {
     const prior = await repeatedLink(c, author, command);
     if (prior) return prior;
-    await requireSale(c, offer.data.parts, offer.data.amount);
-    return insertLink(c, author, command, offer.data);
+    const sale: Sale = { ...offer.data, currency: "RUB" };
+    await requireSale(c, sale, checkCourses);
+    const terms =
+      product.kind === "courses"
+        ? await agreedTerms(c, product, sale)
+        : undefined;
+    return insertLink(c, author, command, sale, terms);
   });
 }
 
@@ -70,6 +119,7 @@ async function view(link?: string): Promise<PersonalLink[]> {
 export async function handleLinks(
   author: string,
   action: "links" | "disable",
+  checkCourses: CheckCourses,
   body?: unknown,
 ) {
   try {
@@ -83,7 +133,7 @@ export async function handleLinks(
     } else {
       const command = personalLinkCommand.safeParse(body);
       if (!command.success) throw new Refusal(400, "request_rejected");
-      link = await create(author, command.data);
+      link = await create(author, command.data, checkCourses);
     }
     return Response.json((await view(link))[0]);
   } catch (error) {

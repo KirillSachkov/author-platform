@@ -324,3 +324,63 @@ await test("a personal link needs the right to sell, and its reply must be about
       false,
     );
 });
+
+await test("a link to courses keeps the parts and the terms the author gave", () => {
+  const course = randomUUID();
+  const group = randomUUID();
+  const part = { kind: "course", id: course, title: "Ритм" };
+  const terms = {
+    url: "https://example.test/legal/purchase/v1",
+    text: "Синтетическая редакция",
+    label: "Принимаю",
+    summary: "Доступ после оплаты",
+    baseAmount: 30000,
+    materialsAmount: 20000,
+    supportAmount: 1000,
+  };
+  const parse = (product: unknown) =>
+    authorCall.safeParse({
+      tool: "sales",
+      command: {
+        action: "createPersonalLink",
+        link: { id: randomUUID(), amount: 21000, product },
+      },
+    });
+  const product = {
+    kind: "courses",
+    parts: [
+      { ...part, id: course.toUpperCase() },
+      { kind: "community", id: group, title: "Практикум", days: 30 },
+    ],
+    terms,
+  };
+  const sent = parse(product);
+  assert.ok(
+    sent.success &&
+      sent.data.tool === "sales" &&
+      sent.data.command.action === "createPersonalLink" &&
+      sent.data.command.link.product.kind === "courses",
+  );
+  assert.equal(sent.data.command.link.product.parts[0]?.id, course);
+  const amounts = {
+    baseAmount: 30000,
+    materialsAmount: 20000,
+    supportAmount: 1000,
+  };
+  // The missing terms are refused by the server, which names the reason.
+  for (const right of [
+    { ...product, title: "Для своих" },
+    { ...product, terms: { offer: randomUUID(), ...amounts } },
+    { ...product, terms: undefined },
+  ])
+    assert.ok(parse(right).success, JSON.stringify(right));
+  for (const wrong of [
+    { ...product, parts: [] },
+    { ...product, parts: [product.parts[1]] },
+    { ...product, parts: [{ ...part, kind: "club" }] },
+    { ...product, terms: { offer: randomUUID() } },
+    { ...product, terms: { ...terms, offer: randomUUID() } },
+    { ...product, months: 6 },
+  ])
+    assert.ok(!parse(wrong).success, JSON.stringify(wrong));
+});

@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { linkStatus, tariffCommand } from "./commerce.js";
+import {
+  linkStatus,
+  offerInput,
+  purchaseTerms,
+  regularPart,
+  tariffCommand,
+} from "./commerce.js";
 
 const { id, months, recurring, discount, amount } = tariffCommand.shape;
 const instant = z.iso.datetime({ offset: true });
@@ -9,7 +15,44 @@ const clubProduct = z.strictObject({
   recurring,
   discount,
 });
-export const linkProduct = z.discriminatedUnion("kind", [clubProduct]);
+const { url, label, summary, ...amounts } = purchaseTerms.omit({
+  text: true,
+}).shape;
+/** The latest edition of an ordinary offer gives the text. The amounts are always the author's:
+ *  the platform never divides a price. */
+const termsOfOffer = z.strictObject({
+  offer: z.uuid().toLowerCase(),
+  ...amounts,
+});
+const coursesProduct = z.strictObject({
+  kind: z.literal("courses"),
+  /** Without it the courses name the sale. */
+  title: offerInput.shape.title.optional(),
+  parts: z
+    .array(
+      regularPart
+        .extend({ id: z.uuid().toLowerCase() })
+        .partial({ days: true }),
+    )
+    .max(50)
+    .refine((parts) => parts.some((p) => p.kind === "course")),
+  /** Optional only for the refusal to name what is missing. */
+  terms: z.union([purchaseTerms, termsOfOffer]).optional(),
+});
+export type CoursesProduct = z.infer<typeof coursesProduct>;
+export const linkProduct = z.discriminatedUnion("kind", [
+  clubProduct,
+  coursesProduct,
+]);
+/** What a created link sells. The full text of the terms is on the page of the link. */
+const soldProduct = z.discriminatedUnion("kind", [
+  clubProduct,
+  z.strictObject({
+    kind: z.literal("courses"),
+    parts: z.array(regularPart).min(1),
+    terms: z.strictObject({ url, label, summary, ...amounts }),
+  }),
+]);
 
 export const personalLinkCommand = z.strictObject({
   /** The number of the command. A repeat with it returns the same link. */
@@ -30,7 +73,7 @@ export const personalLink = z.strictObject({
   request: z.uuid(),
   url: z.url(),
   title: z.string(),
-  product: linkProduct,
+  product: soldProduct,
   amount,
   currency: z.literal("RUB"),
   note: z.string().nullable(),

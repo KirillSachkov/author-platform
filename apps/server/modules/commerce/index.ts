@@ -290,7 +290,10 @@ export async function handleCommerce(
     return handleLinks(
       actor.accountId,
       disabling ? "disable" : "links",
-      req.method === "POST" ? await readJson(req) : undefined,
+      checkCourses,
+      req.method === "POST"
+        ? await readJson(req, commerceBodyBytes(route))
+        : undefined,
     );
   }
   if (route === "course-sales") {
@@ -426,7 +429,7 @@ export async function handleCommerce(
           parts,
           access,
           configured &&
-            memberOffers.has(offer) &&
+            (personal || memberOffers.has(offer)) &&
             enabledMethods(parts, amount).length > 0,
         ),
         ...(club && expiry
@@ -456,6 +459,16 @@ export async function handleCommerce(
       methods: enabledMethods(),
     };
   };
+  const soldByLink = async (link: links.LinkOffer) => ({
+    ...link,
+    ...(await checkoutTerms()).terms(
+      link.parts,
+      Boolean(link.purchaseQuote),
+      link.id,
+      link.amount,
+      { personal: true },
+    ),
+  });
   const followed = z.uuid().safeParse(query.get("notice"));
   if (req.method === "GET" && followed.success)
     await recordOpened(db.db, followed.data);
@@ -503,16 +516,7 @@ export async function handleCommerce(
       personal && (await links.linkStatus(db.db, offerId, account?.accountId));
     if (personal && !compatible(personal)) return fail(404);
     const offer = personal
-      ? {
-          ...personal,
-          ...(await checkoutTerms()).terms(
-            personal.parts,
-            false,
-            offerId,
-            personal.amount,
-            { personal: true },
-          ),
-        }
+      ? await soldByLink(personal)
       : (await catalog()).offers.find((o) => o.id === offerId);
     // A previous or disabled tariff link still has a destination for
     // an existing lifetime member. No price is exposed for a hidden plan.
@@ -529,8 +533,19 @@ export async function handleCommerce(
       return Response.json({ offers: [], methods: [], openClub: true });
     if (!offer) return fail(404);
     // No price and no product: it is not for this person any more.
-    if (link && link.state !== "open")
-      return Response.json({ offers: [], methods: [], link });
+    if (link && link.state !== "open") {
+      // Who has the course already goes to it by any link, as a lifetime member goes to the club.
+      const owned =
+        !offer.lifetimePurchase &&
+        !offer.groupSupport &&
+        offer.parts.filter((p) => p.kind === "course").length === 1;
+      return Response.json({
+        offers: [],
+        methods: [],
+        link,
+        ...(owned ? { openCourse: offer.openCourse } : {}),
+      });
+    }
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
     if (
@@ -778,11 +793,12 @@ export async function handleCommerce(
       })
       .safeParse(body);
     if (!b.success) return fail(400);
-    // A personal link is not in the catalogue. Its own limits are checked by the reservation.
-    if (!b.data.restore && !(await links.readLink(db.db, b.data.offer))) {
-      const selected = (await catalog()).offers.find(
-        (o) => o.id === b.data.offer,
-      );
+    if (!b.data.restore) {
+      // A personal link is not in the catalogue. Its own limits are checked by the reservation.
+      const link = await links.readLink(db.db, b.data.offer);
+      const selected = link
+        ? await soldByLink(link)
+        : (await catalog()).offers.find((o) => o.id === b.data.offer);
       if (!selected) return fail(404);
       if (selected.openCourse && !selected.lifetimePurchase)
         return Response.json({ existingAccess: true }, { status: 409 });

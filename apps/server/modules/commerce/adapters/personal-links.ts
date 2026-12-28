@@ -1,8 +1,9 @@
 import type { PoolClient } from "pg";
 import type {
   LinkStatus,
-  offerInput,
   Part,
+  PurchaseQuote,
+  purchaseTerms,
 } from "../../../../../packages/contracts/commerce.js";
 import type {
   PersonalLink,
@@ -10,6 +11,7 @@ import type {
 } from "../../../../../packages/contracts/personal-links.js";
 import type { z } from "zod";
 import { Refusal } from "../enrollment.js";
+import { quotePurchase } from "../purchase-terms.js";
 
 type Connection = Pick<PoolClient, "query">;
 
@@ -21,7 +23,13 @@ export interface LinkOffer {
   amount: number;
   currency: "RUB";
   parts: Part[];
+  /** The conditions of a course purchase. */
+  purchaseQuote?: PurchaseQuote;
 }
+
+/** The terms stored with a link are its only edition. */
+export const linkEditions = `SELECT offer_id,1 AS edition,purchase_terms AS terms
+  FROM commerce_personal_links WHERE purchase_terms IS NOT NULL`;
 
 // The orders that hold a place of the link `l`: bought, refunded or not, or with an attempt whose
 // outcome the bank has not settled. A form opened earlier can still be paid, so it keeps its place.
@@ -37,14 +45,21 @@ const state = `CASE WHEN l.disabled_at IS NOT NULL THEN 'disabled'
   WHEN l.expires_at<=clock_timestamp() THEN 'expired'
   WHEN t.taken>=l.purchase_limit THEN 'busy' ELSE 'open' END`;
 
-export async function readLink(c: Connection, offer: string) {
-  return (
-    await c.query<LinkOffer>(
-      `SELECT offer_id AS id,title,amount,currency,parts
-       FROM commerce_personal_links WHERE offer_id=$1`,
-      [offer],
-    )
-  ).rows[0];
+export async function readLink(
+  c: Connection,
+  offer: string,
+): Promise<LinkOffer | undefined> {
+  const { rows } = await c.query<
+    LinkOffer & { edition: number | null; terms: unknown }
+  >(
+    `SELECT l.offer_id AS id,title,amount,currency,parts,e.edition,e.terms
+     FROM commerce_personal_links l LEFT JOIN (${linkEditions}) e USING(offer_id) WHERE offer_id=$1`,
+    [offer],
+  );
+  if (!rows[0]) return undefined;
+  const { edition, terms, ...sale } = rows[0];
+  const purchaseQuote = quotePurchase(sale.id, sale, edition, terms);
+  return { ...sale, ...(purchaseQuote ? { purchaseQuote } : {}) };
 }
 
 /** The answer of each link to this person. An order does not compete with itself.
@@ -141,11 +156,12 @@ export async function insertLink(
   c: Connection,
   author: string,
   command: PersonalLinkCommand,
-  offer: z.infer<typeof offerInput>,
+  offer: Pick<LinkOffer, "title" | "amount" | "parts">,
+  terms?: z.infer<typeof purchaseTerms>,
 ) {
   const { rows } = await c.query<{ id: string }>(
-    `INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,purchase_limit,expires_at,note,author_id)
-     SELECT $1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9
+    `INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,purchase_limit,expires_at,note,author_id,purchase_terms)
+     SELECT $1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10
      WHERE $7::timestamptz IS NULL OR $7::timestamptz>clock_timestamp()
      RETURNING offer_id AS id`,
     [
@@ -158,6 +174,7 @@ export async function insertLink(
       command.expiresAt ?? null,
       command.note ?? null,
       author,
+      terms ? JSON.stringify(terms) : null,
     ],
   );
   if (!rows[0]) throw new Refusal(422, "expiry_in_past");
@@ -186,7 +203,8 @@ export async function authorLinks(c: Connection, link?: string) {
       disabledAt: Date | null;
     }
   >(
-    `SELECT l.offer_id AS id,l.request_id AS request,l.title,l.command->'product' AS product,l.amount,l.currency,
+    `SELECT l.offer_id AS id,l.request_id AS request,l.title,CASE WHEN l.purchase_terms IS NULL THEN l.command->'product'
+         ELSE jsonb_build_object('kind','courses','parts',l.parts,'terms',l.purchase_terms-'text') END AS product,l.amount,l.currency,
        l.note,l.purchase_limit AS "limit",l.expires_at AS "expiresAt",l.created_at AS "createdAt",
        l.disabled_at AS "disabledAt",${state} AS state,t.paid::int AS purchases,t.buyers
      FROM commerce_personal_links l
