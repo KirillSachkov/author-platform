@@ -207,8 +207,7 @@ export const clubWindowsState = z.strictObject({
   invitation: z.string().nullable(),
   list: z.strictObject({
     waiting: count,
-    /** Those who get the messages: everyone but those who sent /stop. */
-    reachable: count,
+    /** Sent /stop. Who gets a message is counted in the review of the messages. */
     stopped: count,
   }),
   windows: z.array(clubWindow),

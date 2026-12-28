@@ -396,35 +396,47 @@ async function waitlist(
   const places = await waitlistPeople();
   const byAccount = new Map(people.map((p) => [p.account, p]));
   const byTelegram = new Map(people.map((p) => [p.telegram, p]));
-  const received = (row: (typeof places)[number]) =>
+  const rows = places.map(({ subject, stopped, ...place }) => {
+    const telegram = subject.startsWith("bot:") ? subject.slice(4) : null;
+    const known = telegram
+      ? byTelegram.get(telegram)
+      : byAccount.get(facts.owners.get(subject) ?? subject);
+    return {
+      ...place,
+      person: known ? publicPerson(known) : null,
+      reach: place.leftAt
+        ? null
+        : stopped
+          ? ("left" as const)
+          : known?.reach === "blocked"
+            ? ("blocked" as const)
+            : (telegram ?? known?.telegram)
+              ? ("yes" as const)
+              : ("no_telegram" as const),
+    };
+  });
+  const received = (row: (typeof rows)[number]) =>
     row.messages.some((m) => m.state === "delivered");
   const matches = {
     waiting: (row) => !row.leftAt,
-    reachable: (row) => !row.leftAt && !row.stopped,
-    stopped: (row) => !row.leftAt && row.stopped,
+    reachable: (row) => row.reach === "yes",
+    unreachable: (row) => !row.leftAt && row.reach !== "yes",
     received,
     unreceived: (row) => !row.leftAt && !received(row),
     bought: (row) => row.bought,
     left: (row) => !!row.leftAt && !row.bought,
-  } satisfies Record<string, (row: (typeof places)[number]) => boolean>;
-  const found = places.filter(matches[filter]);
+  } satisfies Record<string, (row: (typeof rows)[number]) => boolean>;
+  const found = rows.filter(matches[filter]);
   return {
     counts: Object.fromEntries(
       waitlistFilter.options.map((name) => [
         name,
-        places.filter(matches[name]).length,
+        rows.filter(matches[name]).length,
       ]),
     ) as CrmReport<"waitlist">["counts"],
     found: found.length,
     offset,
-    rows: found
-      .slice(offset, offset + peoplePage)
-      .map(({ subject, ...place }) => {
-        const known = subject.startsWith("bot:")
-          ? byTelegram.get(subject.slice(4))
-          : byAccount.get(facts.owners.get(subject) ?? subject);
-        return { ...place, person: known ? publicPerson(known) : null };
-      }),
+    rows: found.slice(offset, offset + peoplePage),
   };
 }
 

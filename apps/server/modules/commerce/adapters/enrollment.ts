@@ -165,8 +165,8 @@ export async function admitsPayment(
   return modeFor(plan, term.active, await waitingFor(c, account)) === "open";
 }
 
-/** Takes a place, or turns the messages on again after /stop. `consented_at` tells when the person
- *  last asked for them, and the edition which text they saw. */
+/** Takes a place, or turns the messages on again after /stop. `consented_at` and
+ *  its edition stay empty unless the person saw the text about the messages. */
 export async function takePlace(
   c: Connection,
   subject: string,

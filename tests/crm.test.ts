@@ -175,13 +175,17 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
   assert.equal(opened(funnelRows(joinPeople(before), before)).tier, null);
 });
 
-await test("links of one chain are told apart, the busiest keeps the title", () => {
+await test("links of one chain are told apart, the first used keeps the title", () => {
   const titles = sourceTitles(
     ["models", "models_share", "video"].map((source) => ({
       source,
       title: "Тир-лист",
     })),
-    [{ source: "video" }, { source: "video" }, { source: "models_share" }],
+    [
+      { source: "models_share", first: at("2026-03-02T10:00:00Z") },
+      { source: "models_share", first: at("2026-03-03T10:00:00Z") },
+      { source: "video", first: at("2026-03-01T10:00:00Z") },
+    ],
   );
   assert.deepEqual(Object.fromEntries(titles), {
     video: "Тир-лист",

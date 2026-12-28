@@ -130,19 +130,19 @@ function windowCard(w: ClubWindow, result: Statistics | undefined) {
 const filters: Record<(typeof waitlistFilter.options)[number], string> = {
   waiting: "Ждут",
   reachable: "Можно писать",
-  stopped: "Отписались",
+  unreachable: "Нельзя писать",
   received: "Получили сообщение",
   unreceived: "Не получили",
   bought: "Купили",
   left: "Вышли",
 };
 type Row = CrmView<"waitlist">["rows"][number];
-const reach = ({ leftAt, stopped }: Row) =>
-  leftAt
-    ? "–"
-    : stopped
-      ? '<span class="badge err">Отписка</span>'
-      : '<span class="badge ok">Можно писать</span>';
+const reach: Record<NonNullable<Row["reach"]>, string> = {
+  yes: '<span class="badge ok">Можно писать</span>',
+  left: '<span class="badge err">Отписка</span>',
+  blocked: '<span class="badge err">Блокировка</span>',
+  no_telegram: '<span class="badge">Нет Telegram</span>',
+};
 function lastMessage({ messages: all }: Row) {
   const last = all.findLast((m) => m.state === "delivered") ?? all.at(-1);
   if (!last) return "–";
@@ -173,7 +173,7 @@ function people(url: URL, view: CrmView<"waitlist">, filter: string) {
           row.person ? personLink(url, row.person) : "Автор",
           `${h(row.source ? sourceTitle(view, row.source) : row.via === "bot" ? "Бот" : "Сайт")}`,
           `<span class="cr-nw">${when(row.joinedAt)}</span>`,
-          reach(row),
+          row.reach ? reach[row.reach] : "–",
           lastMessage(row),
           row.bought
             ? '<span class="badge gold">Купил</span>'

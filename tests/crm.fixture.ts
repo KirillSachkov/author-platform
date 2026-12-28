@@ -280,7 +280,7 @@ export function crmReply(
       counts: {
         waiting: 2,
         reachable: 1,
-        stopped: 1,
+        unreachable: 1,
         received: 1,
         unreceived: 1,
         bought: 0,
@@ -294,7 +294,7 @@ export function crmReply(
         via: i ? "site" : "bot",
         joinedAt: now.toISOString(),
         leftAt: null,
-        stopped: i > 0,
+        reach: i ? "left" : "yes",
         bought: false,
         messages: i
           ? []
@@ -422,6 +422,6 @@ export const windowsReply = (action: string): object =>
           explanation: "Нет разрешения владельца.",
         },
         invitation: null,
-        list: { waiting: 5, reachable: 4, stopped: 1 },
+        list: { waiting: 5, stopped: 1 },
         windows: [spring],
       };

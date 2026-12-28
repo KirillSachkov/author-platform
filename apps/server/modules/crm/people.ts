@@ -280,21 +280,23 @@ export const hasFullAccess = (p: Person) => !!p.club && !p.club.paid;
 const commands = new Map<string, string>(
   botCommands.flatMap((c) => ("source" in c ? [[c.source, c.command]] : [])),
 );
-/** One chain may serve several links, and its title alone does not tell them apart. The busiest
- *  link keeps the title, a command of the bot is named by itself, the others show their tag. */
+/** One chain may serve several links, and its title alone does not tell them apart. The first
+ *  link used keeps the title, a command of the bot is named by itself, the others show their tag. */
 export function sourceTitles(
   sources: { source: string; title: string }[],
-  entries: { source: string | null }[],
+  entries: { source: string | null; first: Date }[],
 ) {
-  const starts = (source: string) =>
-    entries.filter((e) => e.source === source).length;
+  const used = (source: string) =>
+    Math.min(
+      ...entries.filter((e) => e.source === source).map((e) => +e.first),
+      Number.MAX_SAFE_INTEGER,
+    );
   const taken = new Set<string>();
   return new Map(
     [...sources]
       .sort(
         (a, b) =>
-          starts(b.source) - starts(a.source) ||
-          a.source.localeCompare(b.source),
+          used(a.source) - used(b.source) || a.source.localeCompare(b.source),
       )
       .map(({ source, title }) => {
         const command = commands.get(source);

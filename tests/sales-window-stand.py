@@ -29,7 +29,7 @@ price = 32000
 tariff = str(uuid4())
 checks = []
 # Chats of the bot. The author has their own.
-first, second, silent, gone, owner_chat, quiet, again, bought = range(user, user + 8)
+first, second, silent, gone, owner_chat, quiet, again, bought, barred = range(user, user + 9)
 trial_id = str(uuid4())
 
 
@@ -71,7 +71,8 @@ def elapse(**span):
    early_at=early_at-interval 'SPAN' WHERE id=w.id;
  END LOOP; END $$;
  UPDATE commerce_club_enrollment SET changed_at=changed_at-interval 'SPAN';
- UPDATE commerce_club_waitlist SET joined_at=joined_at-interval 'SPAN',consented_at=consented_at-interval 'SPAN';
+ UPDATE commerce_club_waitlist SET joined_at=joined_at-interval 'SPAN',consented_at=consented_at-interval 'SPAN',
+  resumed_at=resumed_at-interval 'SPAN';
  UPDATE commerce_club_waitlist_past SET joined_at=joined_at-interval 'SPAN',left_at=left_at-interval 'SPAN';
  UPDATE commerce_club_notices SET claimed_at=claimed_at-interval 'SPAN',retry_at=retry_at-interval 'SPAN';
  UPDATE funnels.contact SET subscribed_at=subscribed_at-interval 'SPAN',unsubscribed_at=unsubscribed_at-interval 'SPAN';
@@ -198,7 +199,7 @@ async def join(reader):
     for _ in range(2):
         joined = chat(first, button=invitation["waitlist"])
         assert joined["waitlist"]["step"] == "leave"
-    assert (await reader.state())["list"] == dict(waiting=1, reachable=1, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=1, stopped=0)
     left = chat(first, button=joined["waitlist"])
     assert left["waitlist"]["step"] == "show" and (await reader.state())["list"]["waiting"] == 0
     chat(first, button=invitation["waitlist"])
@@ -208,9 +209,9 @@ async def join(reader):
     address, buyer = account()
     revision = (await reader.state())["revision"]
     expect(200, waitlist, dict(action="join", revision=revision), buyer)
-    assert (await reader.state())["list"] == dict(waiting=3, reachable=3, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=3, stopped=0)
     link_chat(address, second)
-    assert (await reader.state())["list"] == dict(waiting=2, reachable=2, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=2, stopped=0)
 
     # A page of the previous release names no edition of the notice. The place is the same.
     silent_address, silent_buyer = account()
@@ -218,12 +219,15 @@ async def join(reader):
     expect(200, waitlist, dict(action="join", revision=revision), silent_buyer)
     chat(gone, button=chat(gone, "/waitlist")["waitlist"])
     assert "Рассылка отключена" in chat(gone, "/stop")["text"]
-    assert (await reader.state())["list"] == dict(waiting=4, reachable=3, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=4, stopped=1)
     assert "отключены командой /stop" in chat(gone, "/waitlist")["text"]
     update(gone, "/subscribe")
     assert (await reader.state())["list"]["stopped"] == 0, "/subscribe returns every message"
+    assert sql(
+        "SELECT resumed_at>consented_at FROM commerce_club_waitlist WHERE account_id=:'id'", id=f"bot:{gone}"
+    ) == "t", "The consent keeps its own date"
     chat(gone, "/stop")
-    assert (await reader.state())["list"] == dict(waiting=4, reachable=3, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=4, stopped=1)
 
     people = (await reader.ask("people"))["rows"]
     assert len(people) == 4
@@ -231,7 +235,7 @@ async def join(reader):
     assert by_chat[str(first)]["source"] == "video" and by_chat[str(first)]["via"] == "bot"
     assert by_chat[str(second)]["person"]["email"] == address
     assert by_chat[str(second)]["source"] == "post"
-    assert by_chat[str(gone)]["stopped"] and not by_chat[str(silent)]["stopped"]
+    assert by_chat[str(gone)]["reach"] == "left" and by_chat[str(silent)]["reach"] == "yes"
     checks.append(
         "Вступление по метке, повтор, выход, объединение с кабинетом, отказ от сообщений."
     )
@@ -513,6 +517,11 @@ async def edges(planner, sender, reader, member):
     chat(again, "/stop")
     chat(again, button=chat(again, "/waitlist")["waitlist"])
     link_chat(again_address, again)
+    # Stopped the bot, then took a place on a page without the text about the messages.
+    barred_address, barred_buyer = account()
+    chat(barred, "/stop")
+    link_chat(barred_address, barred)
+    expect(200, waitlist, dict(action="join", revision=state["revision"]), barred_buyer)
     # Joined in the bot, then linked the cabinet that had bought already.
     chat(bought, button=chat(bought, "/waitlist")["waitlist"])
     link_chat(member, bought)
@@ -521,17 +530,20 @@ await releaseWaitingMembers();
 console.log("null");
 process.exit();
 """)
-    assert (await reader.state())["list"] == dict(waiting=5, reachable=4, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=6, stopped=1)
 
     chosen = dict(window=key, expectedRevision=1)
     await planner.ask("testMessages", **chosen, operationId=trial_id, error="operation_conflict")
     review = await sender.ask("reviewMessages", **chosen)
-    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 4
+    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 5
     await sender.ask("confirmMessages", **chosen, token=review["token"], confirmed=True)
     await planner.change("setTimeZone", timeZone="Europe/Moscow", error="permission_required")
     elapse(hours=3, minutes=1)
     assert chats(drain()) == [first, silent, again]
-    assert (await reader.state())["list"]["stopped"] == 2, "The chat had refused messages"
+    assert (await reader.state())["list"]["stopped"] == 3, "Two chats had refused messages"
+    update(gone, "/subscribe")
+    assert (await reader.state())["list"]["stopped"] == 2
+    assert drain() == [], "The time of this message passed before the return"
 
     # Early access may begin in the minute in which the previous window ended.
     await planner.change("close")

@@ -50,7 +50,8 @@ async function claim(): Promise<
     const claimed = await db.query<Job>(
       `INSERT INTO commerce_club_notices AS n(window_id,message,subject)
        SELECT $1,$2,w.account_id FROM commerce_club_waitlist w
-       WHERE greatest(w.joined_at,w.consented_at)<=$3 AND w.stopped_at IS NULL AND NOT EXISTS (
+       WHERE greatest(w.joined_at,w.consented_at)<=$3 AND w.stopped_at IS NULL
+         AND (w.resumed_at IS NULL OR w.resumed_at<=$4) AND NOT EXISTS (
          SELECT FROM commerce_club_notices o WHERE o.window_id=$1 AND o.message=$2 AND o.subject=w.account_id
            AND (o.state NOT IN ('waiting','rejected') OR o.retry_at IS NULL OR o.retry_at>clock_timestamp()))
        ORDER BY w.joined_at LIMIT 1
@@ -58,7 +59,12 @@ async function claim(): Promise<
          attempts=n.attempts+(n.state='rejected')::int
        WHERE n.state IN ('waiting','rejected') AND n.retry_at<=clock_timestamp()
        RETURNING id,subject`,
-      [window.id, message.key, new Date(sinceOf(message, window, at))],
+      [
+        window.id,
+        message.key,
+        new Date(sinceOf(message, window, at)),
+        new Date(at),
+      ],
     );
     const job = claimed.rows[0];
     if (job) return { ...job, window: window.id, key: message.key };
@@ -99,8 +105,8 @@ async function decide(
   }
   const {
     rows: [place],
-  } = await c.query<{ since: Date }>(
-    `SELECT greatest(joined_at,consented_at) AS since FROM commerce_club_waitlist WHERE account_id=$1 AND stopped_at IS NULL FOR UPDATE`,
+  } = await c.query<{ consented_at: Date | null }>(
+    `SELECT consented_at FROM commerce_club_waitlist WHERE account_id=$1 AND stopped_at IS NULL FOR UPDATE`,
     [subject],
   );
   if (!place) {
@@ -113,7 +119,9 @@ async function decide(
       ? { state: "waiting", minutes: 0 }
       : { state: "suppressed" };
   }
-  if (telegram && (await stoppedBot(c.query.bind(c), telegram, place.since))) {
+  // Only joining under the text about the messages undoes an earlier /stop.
+  const since = place.consented_at ?? new Date(0);
+  if (telegram && (await stoppedBot(c.query.bind(c), telegram, since))) {
     await c.query(
       "UPDATE commerce_club_waitlist SET stopped_at=clock_timestamp() WHERE account_id=$1",
       [subject],

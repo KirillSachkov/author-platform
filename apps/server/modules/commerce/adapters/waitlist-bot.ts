@@ -35,7 +35,7 @@ export async function waitlistInChat(
       break;
     case "resume":
       await c.query(
-        "UPDATE commerce_club_waitlist SET stopped_at=NULL,consented_at=clock_timestamp() WHERE account_id=$1 AND stopped_at IS NOT NULL",
+        "UPDATE commerce_club_waitlist SET stopped_at=NULL,resumed_at=clock_timestamp() WHERE account_id=$1 AND stopped_at IS NOT NULL",
         [subject],
       );
       break;

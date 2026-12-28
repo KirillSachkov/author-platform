@@ -234,7 +234,7 @@ export interface Actor {
   send: boolean;
 }
 
-/** Who gets a message: those who were in the list, with a consent, by this moment. Early access
+/** Who gets a message: those who were in the list by this moment. Early access
  *  is for those who were there when it began. */
 export function sinceOf(
   { when }: Pick<WindowMessage, "when">,

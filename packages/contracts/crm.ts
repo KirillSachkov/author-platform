@@ -26,7 +26,7 @@ export const peopleFilter = z.enum([
 export const waitlistFilter = z.enum([
   "waiting",
   "reachable",
-  "stopped",
+  "unreachable",
   "received",
   "unreceived",
   "bought",
@@ -310,7 +310,9 @@ export const waitlistView = z.strictObject({
   offset: count,
   rows: z
     .array(
-      waitlistPerson.omit({ subject: true }).extend({
+      waitlistPerson.omit({ subject: true, stopped: true }).extend({
+        /** Whether the bot may write about sales. null: has left the list. */
+        reach: z.enum(["yes", "left", "blocked", "no_telegram"]).nullable(),
         /** null: the author, or a person who has never written to the bot. */
         person: person.nullable(),
       }),
