@@ -525,7 +525,9 @@ def restore(buyer, parent, offer, amount):
 
 
 def stranger(link, buyer=None):
-    """What a guest and another person get: no recipient, product, title or price."""
+    """What a guest and another person get: no recipient, product, title or price.
+
+    The panel of the stand names a month and a lifetime itself, so these links sell a year."""
     answer = dict(state="other_account" if buyer else "sign_in")
     texts = []
     for query in ("", "?plans=2", "?enrollment=1", "?enrollment=1&plans=2"):
@@ -583,9 +585,10 @@ def connect_telegram(buyer, person):
 
 def chosen():
     """A link for one person, by email and by Telegram."""
+    enrollment("closed")
     # The cabinet does not exist yet, and its email is entered in another case.
     address = f"chosen-{uuid4().hex}@example.test"
-    body = command(recipient=dict(email=address.upper()))
+    body = command(club(12), recipient=dict(email=address.upper()))
     link = expect(200, path, body, author)[1]
     assert link["recipient"] == dict(email=address) and view(link) == link
     assert expect(200, path, body, author)[1] == link
@@ -602,8 +605,9 @@ def chosen():
     terms(plans=[dict(months=6, recurring=False)])
     stranger(link, other)
     terms()
+    # An older client does not know a lifetime plan: its refusal would name the product.
     forever = create(club(None), recipient=dict(email=address))
-    stranger(forever, other)
+    assert call(200, "commerce/offers/" + forever["id"], session=other)["link"] == dict(state="other_account")
     _, buyer = account(address)
     assert state(link, buyer) == dict(state="open") and "217,13" in page("/offers/" + link["id"], buyer)[1]
     # The return after the sign-in leads to the offer.
@@ -619,19 +623,19 @@ def chosen():
     # Telegram: the number itself, and a name which the bot turns into the number once.
     name = "sample_" + uuid4().hex[:10]
     update(user, "/start", name=dict(first_name="Анна", username=name))
-    numbered = create(recipient=dict(telegram=str(user)))
+    numbered = create(club(12), recipient=dict(telegram=str(user)))
     assert numbered["recipient"] == dict(telegram=str(user), username=None)
     entered = "@" + name.upper()
-    body = command(recipient=dict(telegram=entered))
+    body = command(club(12), recipient=dict(telegram=entered))
     named = expect(200, path, body, author)[1]
     assert named["recipient"] == dict(telegram=str(user), username=entered)
-    nobody = command(recipient=dict(telegram="@" + name[:-1]))
+    nobody = command(club(12), recipient=dict(telegram="@" + name[:-1]))
     assert expect(422, path, nobody, author)[1] == {"error": "recipient_unknown"}
     update(user + 1, "/start", name=dict(first_name="Вера", username=name))
-    assert expect(422, path, command(recipient=dict(telegram=entered)), author)[1] == {"error": "recipient_ambiguous"}
+    assert expect(422, path, command(club(12), recipient=dict(telegram=entered)), author)[1] == {"error": "recipient_ambiguous"}
     assert expect(200, path, body, author)[1] == named
     update(user, "/start", name=dict(first_name="Анна", username=name + "_new"))
-    later = create(recipient=dict(telegram=entered))
+    later = create(club(12), recipient=dict(telegram=entered))
     assert later["recipient"]["telegram"] == str(user + 1)
     assert view(named)["recipient"] == named["recipient"], "The name has passed on, the person is the same"
     _, reader = account()
@@ -649,7 +653,7 @@ def chosen():
 def moved():
     """The contact changes between opening the page and paying."""
     old, buyer = account()
-    link = create(recipient=dict(email=old))
+    link = create(club(12), recipient=dict(email=old))
     key = order(buyer, link["id"])
     body = agree(buyer, dict(order=key, connection="tbank"))
     before = submissions()
@@ -669,7 +673,7 @@ def moved():
     assert view(link)["state"] == "open"
 
     # The form is open at the bank: the payer still sees the order and gets the access.
-    link = create(recipient=dict(email=now), limit=2)
+    link = create(club(12), recipient=dict(email=now), limit=2)
     payment = attempt(buyer, order(buyer, link["id"]), price, "test")
     move(buyer, now)
     own = payment["order"]
