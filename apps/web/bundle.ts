@@ -65,7 +65,6 @@ const entries = {
   cabinet: "cabinet-client",
   account: "account-client",
   delegation: "delegation-client",
-  "mobile-prototype": "mobile-prototype-client",
 };
 // Validation messages in fifty languages were most of the script of a lesson.
 // Zod itself loads English; nothing here asks for another one.
