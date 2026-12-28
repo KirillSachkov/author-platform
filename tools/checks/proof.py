@@ -4,11 +4,10 @@ The proof belongs to a tree: Harness names the head of the pull request in every
 proves the tree of that head, not of the merge that GitHub prepares.
 """
 from functools import cache
-import json
-import os
 import subprocess
 
-REPOSITORY = os.environ.get("GITHUB_REPOSITORY") or "KirillSachkov/author-platform"
+import github_api
+
 # How many commits below may still lack a run of their own before the change is checked in full.
 DEPTH = 10
 
@@ -18,10 +17,10 @@ class Unproved(Exception):
 
 
 def api(path):
-    reply = subprocess.run(["gh", "api", f"repos/{REPOSITORY}/{path}"], capture_output=True, text=True, timeout=60)
-    if reply.returncode:
-        raise Unproved("GitHub не ответил: " + path)
-    return json.loads(reply.stdout)
+    try:
+        return github_api.api(path)
+    except subprocess.SubprocessError:
+        raise Unproved("GitHub не ответил: " + path) from None
 
 
 def git(*args):

@@ -2,23 +2,14 @@
 
   night_issue.py RUN_ID
 """
-import json
-import os
-import subprocess
 import sys
+from urllib.parse import quote
 
-REPOSITORY = os.environ.get("GITHUB_REPOSITORY") or "KirillSachkov/author-platform"
+from github_api import api
+
 TITLE = "Ночной прогон Harness не прошёл"
 MARK = "<!-- harness-night -->"
 AUTHOR = "github-actions[bot]"
-
-
-def api(path, data=None):
-    command = ["gh", "api", f"repos/{REPOSITORY}/{path}"]
-    if data is not None:
-        command[2:2] = ["--method", "POST", "--input", "-"]
-    reply = subprocess.run(command, input=None if data is None else json.dumps(data), check=True, stdout=subprocess.PIPE, text=True)
-    return json.loads(reply.stdout)
 
 
 def failures(run):
@@ -39,7 +30,7 @@ def report(run):
         return
     text = describe(run)
     # The repository is public, so the text alone does not make an Issue ours.
-    ours = [issue["number"] for issue in api("issues?state=open&sort=created&direction=desc&per_page=100")
+    ours = [issue["number"] for issue in api(f"issues?state=open&creator={quote(AUTHOR)}&sort=created&direction=desc&per_page=100")
             if issue["user"]["login"] == AUTHOR and "pull_request" not in issue and MARK in (issue["body"] or "")]
     if ours:
         api(f"issues/{ours[0]}/comments", dict(body=text))
