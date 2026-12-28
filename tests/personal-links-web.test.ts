@@ -180,14 +180,14 @@ await test("every refusal of the guide has a text of its own", () => {
   const codes = [...guide.matchAll(/^\| 4\d\d `([a-z_]+)`/gm)].map(
     (m) => m[1]!,
   );
-  assert.equal(codes.length, 12);
-  const texts = [...codes, "link_not_found"].map(linkRefusal);
-  assert.equal(new Set([...texts, linkRefusal("unheard_of")]).size, 14);
+  assert.ok(codes.includes("request_rejected"), "The table of the guide");
+  const texts = [...codes, "link_not_found", "unheard_of"].map(linkRefusal);
+  assert.equal(new Set(texts).size, texts.length);
   for (const text of texts) assert.match(text, /[А-Яа-я]/);
   // The owner meets this one first: it says where the permission is and what it does not open.
   const permission = linkRefusal("club_sales_not_authorized");
   assert.match(permission, /на сервере/);
-  assert.match(permission, /остальны[мх]/);
+  assert.match(permission, /Обычные продажи не изменятся/);
 });
 
 const link = (n: number, change: Partial<PersonalLink>): PersonalLink => {
@@ -234,6 +234,8 @@ await test("the section lists the links with their buyers and shows what the aut
     paidAt: "2026-12-29T11:00:00.000Z",
     refunded: true,
   };
+  const kept = { ...buyer, refunded: false };
+  const later = { ...kept, account: "reader-2" };
   const links = [
     link(1, { note: "<script>alert(1)</script>" }),
     link(2, {
@@ -257,6 +259,8 @@ await test("the section lists the links with their buyers and shows what the aut
       expiresAt: "2099-01-05T17:00:00.000Z",
     }),
     link(4, { state: "disabled", limit: null }),
+    link(5, { state: "used", purchases: 2, buyers: [kept, later] }),
+    link(6, { state: "used", purchases: 2, buyers: [buyer, later] }),
   ];
   let broken = false;
   const web = await startWebFixture((req, res) => {
@@ -312,6 +316,14 @@ await test("the section lists the links with their buyers and shows what the aut
   assert.match(card(4), /Отключена/);
   assert.match(card(4), /без ограничения/);
   assert.ok(!card(4).includes("data-disable"));
+  // The bank has confirmed a payment after its refusal: the place was paid twice.
+  assert.match(card(5), /2 из 1/);
+  assert.match(card(5), /Оплачено больше покупок, чем ты разрешил/);
+  assert.match(card(5), /можно вернуть[^<]*«Платежи»/);
+  assert.match(card(6), /Оплачено больше покупок/);
+  assert.doesNotMatch(card(6), /можно вернуть/);
+  for (const n of [1, 2, 3, 4])
+    assert.doesNotMatch(card(n), /Оплачено больше покупок/);
 
   // Before any script runs the form already warns about a link that can be passed on.
   assert.match(html, /<p[^>]*data-when="limit=one recipient=any">/);

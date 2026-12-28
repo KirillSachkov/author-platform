@@ -70,6 +70,12 @@ function buyers(link: PersonalLink) {
         .join("")}</ul>`
     : "";
 }
+/** The bank can confirm a payment after refusing it, when the place has gone to another buyer. */
+function paidTwice({ limit, purchases, buyers }: PersonalLink) {
+  if (limit === null || purchases <= limit) return "";
+  const kept = buyers.filter((b) => !b.refunded).length;
+  return `<p class="pl-warn">Оплачено больше покупок, чем ты разрешил: банк подтвердил одну из оплат уже после отказа.${kept > limit ? " Лишнюю можно вернуть: открой её заказ, раздел «Платежи»." : ""}</p>`;
+}
 function card(link: PersonalLink) {
   const [tone, state] = states[link.state];
   const sellable = link.state === "open" || link.state === "busy";
@@ -88,7 +94,7 @@ function card(link: PersonalLink) {
 <p class="rts">${h(contents(link))}</p>
 <p><span class="badge ${tone}">${state}</span></p>
 ${link.note ? `<p class="pl-note">${h(link.note)}</p>` : ""}
-<dl class="cr-facts">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>${buyers(link)}
+<dl class="cr-facts">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>${paidTwice(link)}${buyers(link)}
 ${sellable ? `<div class="adm-actions">${copyButton(link, "sm sec")}<button type="button" class="btn sm line" data-disable>Отключить</button></div><p class="fine" data-status role="status"></p>` : ""}</article>`;
 }
 function list(links: PersonalLink[] | null) {
@@ -270,7 +276,7 @@ export async function serveLinks(
       narrow: true,
       scripts: ["/personal-links.js"],
       body: `${adminHead("Личные ссылки", '<a class="link" href="/author/payments">Все продажи</a>')}
-<p class="lead pl-lead">Продай клуб или курс по своей цене, даже когда продажи закрыты. В каталоге её нет, адрес знает только тот, кому ты его дашь.</p>
+<p class="lead pl-lead">Продай клуб или курс по своей цене, даже когда продажи закрыты. Ссылки нет в каталоге, её адрес знает только тот, кому ты его дашь.</p>
 ${made ? created(made) : ""}${form(known(courses)?.courses ?? null, known(sources))}
 <div class="sh"><h2 class="h2">Созданные ссылки</h2></div>${list(links)}`,
     }),
