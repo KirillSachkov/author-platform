@@ -12,8 +12,11 @@ SCOPE = ROOT / "tools/checks/scope.py"
 WORKFLOW = (ROOT / ".github/workflows/harness.yml").read_text(encoding="utf-8")
 
 PRODUCT = {"code", "stand", "commerce", "learning-video", "editorial", "course-release", "club-tariffs", "club-agreements"}
-HEAVY = PRODUCT | {"stand-control", "rehearsal", "backup-restore", "author-acceptance", "release", "receive-release"}
-FULL = HEAVY | {"deploy"}
+HEAVY = PRODUCT | {"stand-rules", "rehearsal", "backup-restore", "author-acceptance", "release", "receive-release"}
+CONTROL = {"stand-control"}
+# Everything a change can need. A full run adds what is only watched at night.
+CHANGE = HEAVY | CONTROL | {"deploy"}
+FULL = CHANGE | {"interface"}
 IMAGE = {"release", "receive-release"}
 
 
@@ -80,13 +83,60 @@ class ScopeTest(unittest.TestCase):
                 self.assertLessEqual(HEAVY, self.files("apps/web/page.ts", path))
 
     def test_the_installer_adds_its_rehearsal(self):
-        for paths, jobs in ((("Dockerfile", "compose.yaml", "stand", ".github/workflows/harness.yml", "tools/deploy_server.py", "tools/migrate.sh",
-                                "tools/release_bundle.py", "tools/docker_retry.py", "tests/deploy_fixture.py", "tests/publish-image.py"), FULL),
-                              (("package-lock.json", "apps/server/worker.ts", "apps/telegram/bot.ts", "tools/backup.py", "tests/stand-lifecycle.py",
-                                "apps/server/modules/access/migrations/200-new.sql"), HEAVY)):
+        for paths, jobs in ((("Dockerfile", "compose.yaml", "stand", ".github/workflows/harness.yml", "tools/migrate.sh",
+                                "tools/release_bundle.py", "tools/docker_retry.py"), CHANGE),
+                              (("tools/deploy_server.py", "tests/deploy_fixture.py", "tests/publish-image.py"), HEAVY | {"deploy"}),
+                              (("tools/backup.py", "tests/stand-lifecycle.py", "apps/server/modules/access/migrations/200-new.sql"), HEAVY | CONTROL),
+                              (("package-lock.json", "apps/server/worker.ts", "apps/telegram/bot.ts"), HEAVY)):
             for path in paths:
                 with self.subTest(path):
                     self.assertEqual(self.files(path), jobs)
+
+    def test_the_control_of_the_stand_is_checked_when_the_stand_or_its_data_change(self):
+        # The copy of real data is loaded under the migrations of the branch, and its backup is read by tools/backup.py.
+        for path in ("stand", "compose.yaml", "compose.light.yaml", "Dockerfile", ".dockerignore", "tools/stand_data.py", "tools/stand_data_rules.py",
+                     "tools/stand_recording/stand-in.mp4", "tools/backup.py", "tools/docker_retry.py", "tools/migrate.sh", "tools/release_bundle.py",
+                     "apps/server/modules/stand/local-roles.ts", "apps/server/modules/access/migrations/200-new.sql",
+                     "tests/stand-data-load.py", "tests/stand-data.py", ".github/workflows/harness.yml"):
+            with self.subTest(path):
+                self.assertLessEqual(CONTROL, self.files(path))
+        for path in ("apps/web/page.ts", "apps/server/modules/commerce/index.ts", "apps/telegram/bot.ts", "apps/server/worker.ts",
+                     "package-lock.json", "tools/deploy_server.py", "tests/backup-stand.py"):
+            with self.subTest(path):
+                self.assertFalse(CONTROL & self.files(path))
+
+    def test_changed_code_never_skips_its_own_check(self):
+        # Money, access, personal data, migrations, backup and the return of a version. The names are those of the jobs that catch the break.
+        for path, needed in (
+                ("apps/server/modules/commerce/adapters/renewals.ts", {"commerce", "club-tariffs", "club-agreements", "stand"}),
+                ("tests/club-renewals-stand.py", {"commerce"}),
+                ("tests/commerce-bank-fixture.mjs", {"commerce", "club-tariffs", "club-agreements"}),
+                ("packages/contracts/commerce.ts", {"code", "commerce", "club-tariffs", "club-agreements"}),
+                ("apps/server/modules/access/adapters/club.ts", {"commerce", "stand", "learning-video"}),
+                ("apps/server/modules/identity/index.ts", {"stand", "commerce", "club-tariffs"}),
+                ("apps/server/combine-accounts.ts", {"club-tariffs"}),
+                ("apps/server/modules/commerce/migrations/200-new.sql", {"commerce", "stand", "stand-rules", "stand-control", "backup-restore", "rehearsal"}),
+                ("tools/migrate.sh", {"stand-rules", "stand-control", "backup-restore", "rehearsal", "deploy"}),
+                ("tools/stand_data_rules.py", {"stand-rules", "stand-control"}),
+                ("tests/stand-data.py", {"stand-rules"}),
+                ("tools/backup.py", {"backup-restore", "stand-control"}),
+                ("tools/reliability.py", {"backup-restore"}),
+                ("tests/backup-contract.py", {"backup-restore"}),
+                ("tests/reliability-contract.py", {"backup-restore"}),
+                ("tests/recovery_player.py", {"backup-restore"}),
+                ("tools/deploy.py", {"deploy", "release"}),
+                ("tools/deploy_migrations.py", {"deploy", "release"}),
+                ("tests/deploy-stand.py", {"deploy"}),
+                ("tools/checks/live.py", {"deploy"}),
+                ("apps/web/release-ingress.ts", {"release", "deploy"}),
+                ("tools/release.py", {"release", "receive-release", "deploy"})):
+            with self.subTest(path):
+                self.assertLessEqual(needed, self.files("docs/a.md", path))
+
+    def test_the_night_set_never_holds_a_pull_request(self):
+        for path in ("stand", "apps/web/page.ts", "tests/interface.browser.mjs", ".github/workflows/harness.yml"):
+            with self.subTest(path):
+                self.assertNotIn("interface", self.files(path))
 
     def test_removed_infrastructure_is_still_heavy(self):
         def move(root, _):
@@ -98,7 +148,7 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.scope(lambda root, _: (root / "apps/web/page.ts").rename(root / "docs/page.md")), PRODUCT)
 
     def test_an_empty_change_and_a_manual_run_are_checked_in_full(self):
-        self.assertEqual(self.scope(lambda *_: None), FULL)
+        self.assertEqual(self.scope(lambda *_: None), CHANGE)
         self.assertEqual(choose(ROOT, "--event", "workflow_dispatch"), ("full", FULL, "true"))
         self.assertEqual(choose(ROOT, "--event", "pull_request"), ("full", FULL, "true"))
 
@@ -138,7 +188,7 @@ class ResultTest(unittest.TestCase):
         return run.returncode == 0, run.stdout + run.stderr
 
     def test_every_route_accepts_its_own_skips(self):
-        for route, chosen in (("change", set()), ("change", PRODUCT), ("change", HEAVY), ("change", FULL),
+        for route, chosen in (("change", set()), ("change", PRODUCT), ("change", HEAVY), ("change", CHANGE),
                               ("full", FULL), ("image", IMAGE), ("idle", set())):
             with self.subTest(route, chosen=chosen):
                 self.assertTrue(self.result(route, chosen)[0])
