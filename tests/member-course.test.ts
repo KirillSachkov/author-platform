@@ -143,6 +143,12 @@ await test("a personal link for good says how the courses are open now, and a cl
   assert.doesNotMatch(closed, /Курс уже твой|Купить навсегда/);
   row = { state: "unknown" };
   assert.match(await page("/orders/" + order), /Проверяем оплату/);
+  // The buyer is back from the bank before its answer: the page waits for it.
+  row = { editLocked: true };
+  const begun = await page("/orders/" + order + "?return=payment");
+  assert.match(begun, /Ждём оплату[\s\S]*Проверить статус/);
+  assert.match(begun, /name="lifetimePurchase" value="true"/);
+  assert.doesNotMatch(begun, /Купить навсегда/);
 
   // The server names the course of an owner, whether the offer is still sold or not.
   answer = { openCourse: first };

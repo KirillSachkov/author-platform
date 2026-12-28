@@ -70,11 +70,11 @@ function buyers(link: PersonalLink) {
         .join("")}</ul>`
     : "";
 }
-/** The bank can confirm a payment after refusing it, when the place has gone to another buyer. */
+/** A refused or closed payment can still be confirmed after its place has gone to another buyer. */
 function paidTwice({ limit, purchases, buyers }: PersonalLink) {
   if (limit === null || purchases <= limit) return "";
   const kept = buyers.filter((b) => !b.refunded).length;
-  return `<p class="pl-warn">Оплачено больше покупок, чем ты разрешил: банк подтвердил одну из оплат уже после отказа.${kept > limit ? " Лишнюю можно вернуть: открой её заказ, раздел «Платежи»." : ""}</p>`;
+  return `<p class="pl-warn">Оплачено больше покупок, чем ты разрешил: одна из оплат подтвердилась, когда её место уже было свободно.${kept > limit ? " Лишнюю можно вернуть: открой её заказ, раздел «Платежи»." : ""}</p>`;
 }
 function card(link: PersonalLink) {
   const [tone, state] = states[link.state];

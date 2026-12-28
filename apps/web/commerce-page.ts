@@ -1090,8 +1090,13 @@ async function serveOrders(
     else res.end(await issuedOrder(order, cabinet, cookie, returning, actions));
   } else if (order.openCourse && !order.lifetimePurchase)
     res.end(ownedPage(order, cabinet, true));
-  // A payment being checked and a closed link show the order itself: there is nothing to buy now.
-  else if (order.openCourse && order.state !== "unknown" && !order.link)
+  // A payment already begun and a closed link show the order itself: there is nothing to buy anew.
+  else if (
+    order.openCourse &&
+    order.state !== "unknown" &&
+    !order.editLocked &&
+    !order.link
+  )
     res.end(memberCheckout(order, cabinet));
   else
     res.end(

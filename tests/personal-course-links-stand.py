@@ -400,7 +400,10 @@ def for_good(first, second):
         assert "Купить навсегда · 238,17" in page("/orders/" + key, buyer)[1]
         body = payment_body(buyer, key)
         assert call(409, "commerce/attempts", body, buyer) == {"existingAccess": True}
-        settle(buyer, key, call(200, "commerce/attempts", body | dict(lifetimePurchase=True), buyer)["url"])
+        form = call(200, "commerce/attempts", body | dict(lifetimePurchase=True), buyer)["url"]
+        waiting = page(f"/orders/{key}?return=payment", buyer)[1]
+        assert "Проверить статус" in waiting and "Купить навсегда" not in waiting
+        settle(buyer, key, form)
         assert rights(key) == opened and view(link)["purchases"] == 1
 
     # The club opens one course of the set. Its group is no reason to stop the sale.
