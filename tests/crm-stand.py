@@ -6,6 +6,7 @@ import subprocess
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+from cabinet_fixture import report
 from identity_fixture import account, begin, bot, decide, expect, output, revision, sql, start, status, update, web
 
 email, owner = account()
@@ -119,8 +120,7 @@ found = page("/author/people?q=" + quote(buyer_email))
 assert found.count(" data-person ") == 1 and "Вера Образцова" in found
 
 # A bought place takes its start from the period. A returned one is a loss of its month.
-report = lambda action, **fields: expect(200, "crm", {"action": action, **fields}, owner)[1]
-before = report("club")
+before = report(owner, "club")
 returned_email, _ = account()
 for email_of, revoked in ((buyer_email, "NULL"), (returned_email, "now()")):
     sql(f"""WITH place AS (INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,revoked_at)
@@ -128,12 +128,12 @@ for email_of, revoked in ((buyer_email, "NULL"), (returned_email, "now()")):
           FROM identity."user" WHERE email=:'email' RETURNING purchase_id,account_id)
         INSERT INTO access_club_periods(purchase_id,account_id,paid_at,months) SELECT purchase_id,account_id,now(),1 FROM place""",
         email=email_of)
-after = report("club")
+after = report(owner, "club")
 assert {k: after[k] - before[k] for k in ("members", "joined", "gone", "ending")} == {
     "members": 1, "joined": 2, "gone": 1, "ending": 1}
 month = after["cohorts"][0]
 assert month["buyers"] - month["kept"][0] >= 1
-ending = report("people", audience="club", filter="ending", query=buyer_email)["rows"]
+ending = report(owner, "people", audience="club", filter="ending", query=buyer_email)["rows"]
 assert [p["email"] for p in ending] == [buyer_email] and ending[0]["club"]["since"]
 assert steps(page(funnel)) == [2, 2, 1, 1, 1]
 assert page("/author/members?filter=ending").count(" data-person ") >= 1
@@ -141,7 +141,7 @@ assert page("/author/members?filter=ending").count(" data-person ") >= 1
 # A message Telegram refused leads the author to its person.
 update(reader, "/start f_" + tag)
 assert controlled("tick", "rejected")["chat"] == str(reader)
-failed = [d for d in report("bot")["undelivered"] if d["person"] and d["person"]["telegram"] == str(reader)]
+failed = [d for d in report(owner, "bot")["undelivered"] if d["person"] and d["person"]["telegram"] == str(reader)]
 assert [(d["kind"], d["state"]) for d in failed] == [("material", "rejected")]
 assert 'id="undelivered"' in page("/author/bot/mail")
 

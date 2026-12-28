@@ -257,7 +257,7 @@ await test("the sales name the buyer, the source and the kind of every payment",
   const page = await (await read(web.url + "/author/payments")).text();
   assert.match(page, /Выручка<\/span><span class="cr-value">[1-9][\d\s]*₽/);
   assert.match(page, /badge err">Возврат/);
-  assert.match(page, /Тир-лист &lt;моделей&gt;<\/td>/);
+  assert.match(page, /Тир-лист &lt;моделей&gt;<\/span><\/td>/);
   assert.match(page, /Клуб &lt;на месяц&gt;<\/a><span class="rts">Продление/);
   assert.match(page, /href="\/author\/payments\?person=/);
   const card = await (

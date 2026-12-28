@@ -266,18 +266,18 @@ function paymentsTable(url: URL, report: Report) {
   return table(
     "Последние платежи",
     [
-      { title: "Когда" },
       { title: "Кто" },
-      { title: "Откуда" },
-      { title: "За что" },
       { title: "Сумма", right: true },
+      { title: "За что" },
+      { title: "Откуда" },
+      { title: "Когда" },
     ],
     report.payments.map((p) => [
-      `<span class="cr-nw">${when(p.at)}</span>`,
       p.person ? personLink(url, p.person) : "–",
-      h(p.source ? sourceTitle(report, p.source) : "Неизвестно"),
-      `<a class="link" href="/author/support/${p.order}">${h(p.title)}</a><span class="rts">${p.renewal ? "Продление" : "Новая покупка"}</span>`,
-      `${price(p.amount)}${p.refunded ? '<br><span class="badge err">Возврат</span>' : ""}`,
+      `<span class="cr-nw">${price(p.amount)}</span>${p.refunded ? '<br><span class="badge err">Возврат</span>' : ""}`,
+      `<a class="link cr-nw" href="/author/support/${p.order}">${h(p.title)}</a><span class="rts">${p.renewal ? "Продление" : "Новая покупка"}</span>`,
+      `<span class="cr-nw">${h(p.source ? sourceTitle(report, p.source) : "Неизвестно")}</span>`,
+      `<span class="mut cr-nw">${when(p.at)}</span>`,
     ]),
   );
 }

@@ -168,7 +168,7 @@ export function crmReply(
     overview: (): CrmReport<"overview"> => ({
       ...shared,
       bot,
-      accounts: { total: facts.accounts.length, week: 4, active: 16 },
+      accounts: { total: facts.accounts.length, week: 4, active: 21 },
       members: 12,
       revenue: {
         month: months.at(-1)!.amount,

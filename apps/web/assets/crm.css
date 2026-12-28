@@ -128,7 +128,7 @@ a.cr-tile:hover {
 .cr-card {
   min-width: 0;
 }
-.pg > .cr-card + .cr-card {
+.pg > :is(.cr-card, .cr-split, .cr-empty) + :is(.cr-card, #undelivered) {
   margin-top: 14px;
 }
 .cr-title {

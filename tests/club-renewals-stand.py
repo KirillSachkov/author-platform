@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 from club_terms_fixture import configure_club, agree
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, report, revision, sql, status, web
 from community_purchase import wait
 
 profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
@@ -140,11 +140,8 @@ def expire_cancelled_form(old):
     wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=old)=="t")
     output(*exec_api,"rm","/tmp/expire-"+old)
 
-def report(action,**fields):
-    return expect(200,"crm",dict(action=action,**fields),author)[1]
-
 def refused(buyer):
-    return addresses[buyer] in [d["person"]["email"] for d in report("club")["declined"]]
+    return addresses[buyer] in [d["person"]["email"] for d in report(author,"club")["declined"]]
 
 def confirm_late(a):
     output(*exec_api,"touch","/tmp/resolve-"+a)
@@ -272,9 +269,9 @@ try:
             wait(lambda:received(buyer,"Банк отклонил оплату клуба","оплати новый период вручную"))
             # The author sees the refused renewal and when the paid place began.
             assert refused(buyer)
-            place=report("people",audience="club",query=addresses[buyer])["rows"][0]["club"]
+            place=report(author,"people",audience="club",query=addresses[buyer])["rows"][0]["club"]
             assert place["since"] and place["until"]
-            assert any(p["person"] and p["person"]["email"]==addresses[buyer] and not p["renewal"] for p in report("sales")["payments"])
+            assert any(p["person"] and p["person"]["email"]==addresses[buyer] and not p["renewal"] for p in report(author,"sales")["payments"])
             # Move the expired period back on this isolated account and pay after the lapse.
             sql("UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o'; UPDATE access_purchase_rights SET expires_at=now()-interval '1 month' WHERE purchase_id=:'o'",o=order)
             assert not expect(200,"courses/club",session=buyer)[1]["expires"]
