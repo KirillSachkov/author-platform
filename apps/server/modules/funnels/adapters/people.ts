@@ -1,6 +1,7 @@
 import type { TelegramName } from "../../../../../packages/contracts/telegram-profile.js";
 import type { FunnelDraft } from "../../../../../packages/contracts/funnels.js";
 import { contactPeople, knownContact } from "../../activity/index.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { pool as db } from "./database.js";
 import { reachable } from "./reach.js";
 
@@ -24,6 +25,19 @@ export async function saveProfile(
       : [bot, id],
   );
   return true;
+}
+/** The people whom the bot last saw under this @name. A name can pass to another person, and the
+ *  bot learns it with a delay, so there may be several. */
+export async function peopleNamed(
+  query: TransactionQuery,
+  bot: string,
+  username: string,
+) {
+  const { rows } = await query<{ id: string }>(
+    "SELECT id FROM funnels.profile WHERE bot=$1 AND lower(username)=lower($2) ORDER BY id",
+    [bot, username],
+  );
+  return rows.map((r) => r.id);
 }
 /** Telegram tells when a person blocks the bot and when they return. */
 export async function recordBlock(bot: string, id: string, blocked: boolean) {

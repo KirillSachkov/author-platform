@@ -249,15 +249,25 @@ export async function supportContacts(
   account: string,
   client: Pick<PoolClient, "query"> = database,
 ) {
-  const { rows } = await client.query<{
+  const contacts = await contactsOf([account], client.query.bind(client));
+  return contacts.get(account) ?? { email: null, telegram: null };
+}
+
+/** The confirmed contacts of several accounts at once. */
+export async function contactsOf(
+  accounts: string[],
+  query: TransactionQuery = (stmt, args) => database.query(stmt, args),
+) {
+  const { rows } = await query<{
+    id: string;
     email: string | null;
     telegram: string | null;
   }>(
-    `SELECT CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
-      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=$1`,
-    [account, process.env.TELEGRAM_BOT_ID ?? "controlled"],
+    `SELECT u.id,CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=ANY($1::text[])`,
+    [accounts, process.env.TELEGRAM_BOT_ID ?? "controlled"],
   );
-  return rows[0] ?? { email: null, telegram: null };
+  return new Map(rows.map(({ id, ...contacts }) => [id, contacts] as const));
 }
 
 export async function withSupportContacts<T>(

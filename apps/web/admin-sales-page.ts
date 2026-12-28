@@ -45,6 +45,7 @@ import {
 import { openPerson } from "./crm-people.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { linksRoute, serveLinks } from "./personal-links-page.js";
 import { sendSupportCommand } from "./support-api.js";
 
 type Period = "month" | "year";
@@ -277,6 +278,7 @@ function paymentsTable(url: URL, report: Report) {
 export async function serveSales(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie ?? "";
   const url = new URL(req.url ?? "/author/payments", "http://localhost");
+  if (url.searchParams.get("links") === "1") return serveLinks(req, res, url);
   if (url.searchParams.get("courses") === "1") {
     const reply = await get("course-sales", cookie);
     if (reply.status === 401 || reply.status === 403)
@@ -326,7 +328,7 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       active: "sales",
       scripts: ["/club.js", "/crm.js"],
       ...(report ? { context: report } : {}),
-      body: `${crmHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
+      body: `${crmHead("Продажи", `<a class="btn sm sec" href="${linksRoute}">Личные ссылки</a>` + periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
 ${
   report
     ? salesTiles(report, period, waiting) +

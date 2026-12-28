@@ -914,7 +914,7 @@ await test("a visible delivery reports opening and copies only the released Mark
     );
     await browser(
       "eval",
-      "navigator.clipboard.writeText=async()=>{throw Error()};true",
+      "navigator.clipboard.writeText=async()=>{throw Error()};document.execCommand=()=>false;true",
     );
     await browser("click", "[data-copy-delivery]");
     await browser("wait", "[data-delivery-text]");

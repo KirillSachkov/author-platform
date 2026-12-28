@@ -6,10 +6,13 @@ export function commerceBodyBytes(route: string) {
   if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
   if (route.split("/").at(-1) === "club-windows") return 256 * 1024;
   if (route.endsWith("/purchase-terms")) return 640 * 1024;
+  // The parts of an offer with the full text of its terms.
+  if (route.split("/").at(-1) === "personal-links")
+    return offerBodyBytes + 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }
 import { clubId } from "./club-id.js";
-const regularPart = z.strictObject({
+export const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
   id: z.uuid(),
   title: z.string().trim().min(1).max(200),
@@ -19,6 +22,11 @@ const discount = z.strictObject({
   regularAmount: z.int().positive().max(2147483647),
   periods: z.int().positive().max(2147483647).nullable(),
 });
+/** A discounted price is below the one that follows it. */
+export const isDiscount = (
+  amount: number,
+  { regularAmount }: Pick<z.infer<typeof discount>, "regularAmount">,
+) => regularAmount > amount;
 const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
@@ -93,7 +101,7 @@ export const offerInput = offerSnapshot
       (p) =>
         p.kind !== "club" ||
         !p.discount ||
-        (p.discount.regularAmount > amount &&
+        (isDiscount(amount, p.discount) &&
           (recurringClub(parts) || p.discount.periods === 1) &&
           discountFits(p, new Date())),
     ),
@@ -143,6 +151,20 @@ export const purchaseTerms = z.strictObject({
   materialsAmount: z.int().nonnegative(),
   supportAmount: z.int().nonnegative(),
 });
+/** What in the terms contradicts the price: the shares do not make it up, or it was lower before
+ *  the discount. */
+export function termsMismatch(
+  amount: number,
+  terms: Pick<
+    z.infer<typeof purchaseTerms>,
+    "baseAmount" | "materialsAmount" | "supportAmount"
+  >,
+) {
+  const { baseAmount, materialsAmount, supportAmount } = terms;
+  if (materialsAmount < 0 || materialsAmount + supportAmount !== amount)
+    return "shares";
+  return baseAmount < amount ? "base" : undefined;
+}
 export const purchaseQuote = purchaseTerms.extend({
   edition: z.int().positive().max(2147483647),
   digest: z.hash("sha256"),
@@ -210,7 +232,23 @@ export const cardBinding = z.strictObject({
 export const clubControls = z.strictObject({
   bindings: z.array(cardBinding),
 });
+export const linkState = z.enum([
+  "open",
+  "busy",
+  "used",
+  "expired",
+  "disabled",
+]);
+/** What a personal link answers to this person. `order` is their own one that took a place.
+ *  A link for one recipient asks a guest to sign in and answers the others other_account. */
+export const linkStatus = z.strictObject({
+  state: z.enum([...linkState.options, "sign_in", "other_account"]),
+  order: z.uuid().optional(),
+});
+export type LinkStatus = z.infer<typeof linkStatus>;
 export const orderView = offer.extend({
+  // Only while the personal link of an unpaid order takes no payment.
+  link: linkStatus.optional(),
   clubControls: clubControls.optional(),
   saleClosed: z.literal(true).optional(),
   editLocked: z.literal(true).optional(),

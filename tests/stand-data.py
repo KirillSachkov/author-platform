@@ -57,6 +57,12 @@ INSERT INTO commerce_club_notices(window_id,message,subject,state) VALUES
  ('00000000-0000-4000-8000-0000000000d1','open','anna','waiting');
 INSERT INTO commerce_offers(id,title,amount,parts)
  VALUES ('00000000-0000-4000-8000-0000000000a1','Курс',1000,'[]');
+INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,recipient_kind,recipient,note,author_id)
+ VALUES (gen_random_uuid(),'{"amount":1000,"note":"Борис просил"}','Клуб',1000,'[]','email','boris@people.example','Борис просил','owner');
+-- The terms of a course link name the public address of the author.
+INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,purchase_terms,author_id)
+ SELECT gen_random_uuid(),jsonb_build_object('product',jsonb_build_object('kind','courses','terms',terms)),'Курс',1000,'[]',terms,'owner'
+ FROM (SELECT '{"text":"Вопросы: help@studio.example"}'::jsonb AS terms) t;
 INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact) VALUES
  ('00000000-0000-4000-8000-0000000000b1','anna','anna@people.example','00000000-0000-4000-8000-0000000000a1','Курс',1000,'RUB','[]','+79990001122');
 INSERT INTO commerce_attempts(id,order_id,connection,method,external_id,terminal,receipt_contact) VALUES

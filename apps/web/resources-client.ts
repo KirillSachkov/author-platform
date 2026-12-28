@@ -1,3 +1,5 @@
+import { copyText } from "./copy-text.js";
+
 const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 function openTip(button: HTMLButtonElement, tip: HTMLElement) {
@@ -148,8 +150,7 @@ async function copyResource(
 ) {
   const text = card.querySelector<HTMLElement>(".rs-text")!;
   const url = card.dataset.url!;
-  try {
-    await navigator.clipboard.writeText(link ? url : text.textContent);
+  if (await copyText(link ? url : text.textContent)) {
     const preview = !dialog.open;
     dialog.close();
     toast(link ? "Ссылка скопирована" : "Текст для агента скопирован");
@@ -163,7 +164,7 @@ async function copyResource(
       };
       document.querySelector("[data-toasts] .toast")?.append(action);
     }
-  } catch {
+  } else {
     if (!dialog.open) dialog.showModal();
     const target = link ? dialog.querySelector<HTMLElement>("small")! : text;
     if (link) target.textContent = url;

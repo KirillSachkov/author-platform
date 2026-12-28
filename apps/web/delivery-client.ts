@@ -1,5 +1,7 @@
 // A material that stands alone: its text can be copied, and a page opened by the link of
 // the bot reports that it was shown.
+import { copyText } from "./copy-text.js";
+
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }
@@ -11,19 +13,19 @@ document.addEventListener("click", (event) => {
   const text = document.querySelector<HTMLTextAreaElement>(
     "[data-delivery-text]",
   );
-  if (button && text)
-    copy(text).catch(() => {
-      // The browser may refuse the clipboard, then the reader copies the text by hand.
-      text.hidden = false;
-      text.focus();
-      text.select();
-      notify("Выделенный текст можно скопировать вручную.");
-    });
+  if (button && text) copy(text).catch(() => undefined);
 });
 async function copy(text: HTMLTextAreaElement) {
-  await navigator.clipboard.writeText(text.value);
-  text.hidden = true;
-  notify("Скопировано");
+  if (await copyText(text.value)) {
+    text.hidden = true;
+    notify("Скопировано");
+    return;
+  }
+  // The browser may refuse the clipboard, then the reader copies the text by hand.
+  text.hidden = false;
+  text.focus();
+  text.select();
+  notify("Выделенный текст можно скопировать вручную.");
 }
 function opened() {
   if (document.visibilityState !== "visible") return;
@@ -39,4 +41,3 @@ if (document.querySelector("[data-delivered]")) {
   document.addEventListener("visibilitychange", opened);
   opened();
 }
-export {};

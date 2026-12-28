@@ -254,3 +254,166 @@ await test("planning sales, reading the people and sending to them are separate 
       false,
     );
 });
+
+await test("a personal link needs the right to sell, and its reply must be about the same command", () => {
+  const link = {
+    id: randomUUID(),
+    product: { kind: "club", months: 6, recurring: false },
+    amount: 28300,
+    note: "Для знакомого",
+  };
+  const id = randomUUID();
+  const create = { action: "createPersonalLink", link };
+  const disable = { action: "disablePersonalLink", link: id };
+  for (const command of [create, disable, { action: "personalLinks" }]) {
+    assert.ok(allowed("sales", command, "sales"), command.action);
+    assert.equal(
+      allowed("sales", command, "read", "publish", "payments", "support"),
+      false,
+    );
+  }
+  const call = authorCall.parse({ tool: "sales", command: create });
+  assert.ok(
+    call.tool === "sales" && call.command.action === "createPersonalLink",
+  );
+  assert.equal(call.command.link.limit, 1);
+  const view = {
+    id,
+    request: link.id,
+    url: "https://school.example.test/offers/" + id,
+    title: "Клуб на 6 месяцев",
+    product: link.product,
+    amount: link.amount,
+    currency: "RUB",
+    note: link.note,
+    recipient: null,
+    limit: 1,
+    expiresAt: null,
+    createdAt: "2030-01-02T10:00:00.000Z",
+    disabledAt: null,
+    state: "open",
+    purchases: 0,
+    buyers: [],
+  };
+  const reply = (command: unknown, answer: unknown) =>
+    parseAuthorReply(authorCall.parse({ tool: "sales", command }), {
+      status: 200,
+      view: answer,
+    }).view;
+  assert.deepEqual(reply(create, view), view);
+  assert.throws(() => reply(create, { ...view, request: randomUUID() }));
+  assert.throws(() => reply(disable, view), "The link is still open");
+  const disabled = {
+    ...view,
+    state: "disabled",
+    disabledAt: "2030-01-03T10:00:00.000Z",
+  };
+  assert.deepEqual(reply(disable, disabled), disabled);
+  assert.throws(() => reply(disable, { ...disabled, id: randomUUID() }));
+  // No silent loss of a field the author has set.
+  for (const wrong of [
+    { ...link, limit: 0 },
+    { ...link, product: { ...link.product, months: 3 } },
+    { ...link, expiresAt: "2030-01-02T10:00" },
+  ])
+    assert.equal(
+      authorCall.safeParse({
+        tool: "sales",
+        command: { action: "createPersonalLink", link: wrong },
+      }).success,
+      false,
+    );
+});
+
+await test("a link to courses keeps the parts and the terms the author gave", () => {
+  const course = randomUUID();
+  const group = randomUUID();
+  const part = { kind: "course", id: course, title: "Ритм" };
+  const terms = {
+    url: "https://example.test/legal/purchase/v1",
+    text: "Синтетическая редакция",
+    label: "Принимаю",
+    summary: "Доступ после оплаты",
+    baseAmount: 30000,
+    materialsAmount: 20000,
+    supportAmount: 1000,
+  };
+  const parse = (product: unknown) =>
+    authorCall.safeParse({
+      tool: "sales",
+      command: {
+        action: "createPersonalLink",
+        link: { id: randomUUID(), amount: 21000, product },
+      },
+    });
+  const product = {
+    kind: "courses",
+    parts: [
+      { ...part, id: course.toUpperCase() },
+      { kind: "community", id: group, title: "Практикум", days: 30 },
+    ],
+    terms,
+  };
+  const sent = parse(product);
+  assert.ok(
+    sent.success &&
+      sent.data.tool === "sales" &&
+      sent.data.command.action === "createPersonalLink" &&
+      sent.data.command.link.product.kind === "courses",
+  );
+  assert.equal(sent.data.command.link.product.parts[0]?.id, course);
+  const amounts = {
+    baseAmount: 30000,
+    materialsAmount: 20000,
+    supportAmount: 1000,
+  };
+  // The missing terms are refused by the server, which names the reason.
+  for (const right of [
+    { ...product, title: "Для своих" },
+    { ...product, terms: { offer: randomUUID(), ...amounts } },
+    { ...product, terms: undefined },
+  ])
+    assert.ok(parse(right).success, JSON.stringify(right));
+  for (const wrong of [
+    { ...product, parts: [] },
+    { ...product, parts: [product.parts[1]] },
+    { ...product, parts: [{ ...part, kind: "club" }] },
+    { ...product, terms: { offer: randomUUID() } },
+    { ...product, terms: { ...terms, offer: randomUUID() } },
+    { ...product, months: 6 },
+  ])
+    assert.ok(!parse(wrong).success, JSON.stringify(wrong));
+});
+
+await test("a personal link names its recipient by email or by Telegram, one of them", () => {
+  const link = {
+    id: randomUUID(),
+    product: { kind: "club", months: 1, recurring: false },
+    amount: 28300,
+  };
+  const parse = (recipient: unknown) => {
+    const { data } = authorCall.safeParse({
+      tool: "sales",
+      command: { action: "createPersonalLink", link: { ...link, recipient } },
+    });
+    return data?.tool === "sales" &&
+      data.command.action === "createPersonalLink"
+      ? data.command.link.recipient
+      : "refused";
+  };
+  assert.deepEqual(parse({ email: " Friend@Example.TEST " }), {
+    email: "friend@example.test",
+  });
+  for (const telegram of ["1000000295", "@Sample_Name"])
+    assert.deepEqual(parse({ telegram }), { telegram });
+  assert.equal(parse(undefined), undefined);
+  for (const wrong of [
+    {},
+    { email: "friend" },
+    { telegram: "Sample_Name" },
+    { telegram: "@a b" },
+    { telegram: "0" },
+    { email: "friend@example.test", telegram: "1000000295" },
+  ])
+    assert.equal(parse(wrong), "refused");
+});

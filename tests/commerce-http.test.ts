@@ -760,3 +760,169 @@ await test("Prodamus webhook proxy preserves signed form data without sending br
   assert.equal(await (await send(body)).text(), body);
   assert.equal((await send("x".repeat(65537))).status, 413);
 });
+
+await test("a closed personal link explains itself without a price", async (t) => {
+  const own = randomUUID();
+  const closed = [
+    [{ state: "busy" }, "По ссылке уже идёт оплата"],
+    [{ state: "used" }, "Ссылка уже использована"],
+    [{ state: "expired" }, "Срок ссылки закончился"],
+    [{ state: "disabled" }, "Ссылка отключена"],
+    [{ state: "busy", order: own }, "Твоя оплата уже идёт"],
+    [{ state: "used", order: own }, "Ссылка уже оплачена"],
+  ] as const;
+  for (const [link, title] of closed) {
+    const web = await startWebFixture((_req, res) =>
+      json(res, 200, { offers: [], methods: [], link }),
+    );
+    t.after(web.close);
+    const page = await fetch(web.url + "/offers/" + randomUUID());
+    const html = await page.text();
+    assert.equal(page.status, 200);
+    assert.match(html, new RegExp("<h1[^>]*>" + title));
+    assert.doesNotMatch(html, /₽|data-offer=|data-club-waitlist/);
+    assert.equal(html.includes("/orders/" + own), "order" in link);
+  }
+});
+
+await test("an open personal link shows one plan and never asks for the catalogue", async (t) => {
+  const id = randomUUID();
+  const asked: (string | undefined)[] = [];
+  const web = await startWebFixture((req, res) => {
+    asked.push(req.url);
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Клуб на 6 месяцев",
+          amount: 28300,
+          currency: "RUB",
+          parts: [
+            {
+              kind: "club",
+              id: "00000000-0000-4000-8000-000000000040",
+              title: "Членство в клубе",
+              days: null,
+              months: 6,
+              recurring: false,
+            },
+          ],
+          methods: ["test"],
+        },
+      ],
+      methods: ["test"],
+      link: { state: "open" },
+    });
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.match(html, /Вступить в клуб/);
+  assert.match(html, /283/);
+  assert.doesNotMatch(html, /class="pper"/);
+  assert.ok(!asked.some((url) => url?.startsWith("/api/v1/commerce/offers?")));
+});
+
+await test("a personal link to a course asks for the terms, and its closed order says why", async (t) => {
+  const id = randomUUID(),
+    course = randomUUID(),
+    order = randomUUID();
+  const offer = {
+    id,
+    title: "Ритм",
+    amount: 28300,
+    currency: "RUB",
+    parts: [{ kind: "course", id: course, title: "Ритм", days: null }],
+    methods: ["test"],
+    purchaseQuote: {
+      url: "https://example.test/legal/purchase/v1",
+      text: "Синтетическая редакция",
+      label: "Принимаю тестовую оферту",
+      summary: "Доступ после оплаты",
+      baseAmount: 30000,
+      materialsAmount: 28300,
+      supportAmount: 0,
+      edition: 1,
+      digest: "a".repeat(64),
+      token: "b".repeat(64),
+    },
+  };
+  let answer: unknown = {
+    offers: [offer],
+    methods: ["test"],
+    link: { state: "open" },
+  };
+  let editLocked = true;
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url?.startsWith("/api/v1/commerce/orders")
+        ? [
+            {
+              ...offer,
+              id: order,
+              offer: id,
+              methods: [],
+              saleClosed: true,
+              ...(editLocked ? { editLocked } : {}),
+              link: { state: "disabled" },
+              state: "awaiting",
+              paid: false,
+              issued: false,
+              payments: 0,
+            },
+          ]
+        : answer,
+    ),
+  );
+  t.after(web.close);
+  const page = async (path: string) =>
+    (await fetch(web.url + path, { redirect: "manual" })).text();
+  const open = await page("/offers/" + id);
+  assert.match(open, /Купить курс[\s\S]*Принимаю тестовую оферту/);
+  assert.ok(open.includes(`value="${"b".repeat(64)}"`));
+
+  // A form opened at the bank before the author disabled the link can still be paid.
+  const waiting = await page("/orders/" + order);
+  assert.match(waiting, /Ждём ответ банка/);
+  assert.doesNotMatch(waiting, /Ссылка отключена/);
+  editLocked = false;
+  const closed = await page("/orders/" + order);
+  assert.match(closed, /Заказ не оплачен[\s\S]*Ссылка отключена/);
+  assert.doesNotMatch(closed, /data-order=/);
+
+  // The owner of the course goes there, even by a link that is over.
+  answer = {
+    offers: [],
+    methods: [],
+    link: { state: "used" },
+    openCourse: course,
+  };
+  const reply = await fetch(web.url + "/offers/" + id, { redirect: "manual" });
+  assert.equal(reply.status, 303);
+  assert.equal(reply.headers.get("location"), `/courses/${course}?published=1`);
+});
+
+await test("a link for one person tells the others neither what it sells nor to whom", async (t) => {
+  const id = randomUUID();
+  const own = randomUUID();
+  const page = async (link: object) => {
+    const web = await startWebFixture((_req, res) =>
+      json(res, 200, { offers: [], methods: [], link }),
+    );
+    t.after(web.close);
+    const reply = await fetch(web.url + "/offers/" + id);
+    assert.equal(reply.status, 200);
+    const html = await reply.text();
+    assert.doesNotMatch(html, /₽|клуб\S* на |data-offer=/i);
+    return html;
+  };
+  const guest = await page({ state: "sign_in" });
+  assert.match(guest, /<h1[^>]*>Войди, чтобы открыть предложение/);
+  assert.ok(guest.includes("/account?returnTo=%2Foffers%2F" + id));
+  const other = await page({ state: "other_account" });
+  assert.match(other, /<h1[^>]*>Ссылка не для этого кабинета/);
+  assert.ok(!other.includes("/orders/"));
+  const payer = await page({ state: "other_account", order: own });
+  assert.ok(payer.includes("/orders/" + own));
+});

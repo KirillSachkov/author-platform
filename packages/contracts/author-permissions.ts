@@ -202,6 +202,10 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
         case "setTerms":
         case "setMemberSales":
         case "setCourseSales":
+        // The list names the buyers and holds the notes of the author.
+        case "personalLinks":
+        case "createPersonalLink":
+        case "disablePersonalLink":
           return ["sales"];
         case "tariff":
           return cmd.tariff.notify ? ["sales", "send"] : ["sales"];
