@@ -97,7 +97,7 @@ const totals = z.strictObject({
   reachable: count,
   left: count,
   blocked: count,
-  /** Those with full access. The steps of the funnels do not count them. */
+  /** Those with full access who never bought the club. The steps of the funnels do not count them. */
   full: count,
 });
 /** New people of the bot by the source of their first entry. */
@@ -123,7 +123,7 @@ export const funnelRow = z.strictObject({
   views: count.nullable(),
   first: count,
   entries: count,
-  /** People of the funnel with full access. The numbers below leave them out. */
+  /** People of the funnel with full access who never bought the club. Only `steps` leave them out. */
   full: count,
   steps,
   reachable: count,

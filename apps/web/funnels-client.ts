@@ -194,7 +194,7 @@ async function refresh() {
           : "");
       if (stats.starts !== undefined)
         row.append(
-          ` · Уникальные старты ${stats.starts} (новые ${stats.fresh}, вернулись ${stats.returning}) · Telegram принял ${stats.delivered} · Открыто ссылок ${stats.opened} · Подписались ${stats.subscriptions} · Отказались ${stats.stops}`,
+          ` · Уникальные старты ${stats.starts} (новые ${stats.fresh}, вернулись ${stats.returning}) · Telegram принял ${stats.delivered} · Открыто ссылок ${stats.opened} · Отписались ${stats.stops}`,
         );
       return row;
     }),

@@ -16,7 +16,7 @@ import {
   type Facts,
 } from "../apps/server/modules/crm/people.js";
 import { readLaunch } from "../apps/server/modules/funnels/app-launch.js";
-import { blockOf, senderOf } from "../apps/telegram/names.js";
+import { blockOf, isBlock, senderOf } from "../apps/telegram/names.js";
 import { crmCommand, crmViews, noSource } from "../packages/contracts/crm.js";
 import { author, crmReply, noFacts, uuid } from "./crm.fixture.js";
 
@@ -251,6 +251,12 @@ await test("full access is told apart from a purchase and stays out of the funne
   const tier = funnelRows(people, known).find((f) => f.source === "tier");
   assert.deepEqual([tier!.full, tier!.steps.started], [1, 1]);
   assert.deepEqual([tier!.steps.account, tier!.steps.bought], [0, 0]);
+  const listed = peopleList(
+    people,
+    { action: "people", audience: "bot", source: "tier" },
+    now,
+  );
+  assert.equal(tier!.reachable, listed.counts.reachable, "still written to");
   assert.equal(botTotals(people, now).people, 3, "the bot still has them");
   const { counts, total } = peopleList(
     people,
@@ -260,19 +266,22 @@ await test("full access is told apart from a purchase and stays out of the funne
   assert.deepEqual([total, counts.subscriber, counts.full], [1, 0, 1]);
 });
 
+const right = (
+  account: string,
+  purchase: string,
+  until: string | null,
+  active = true,
+  since = "2026-03-01T10:00:00Z",
+) => ({
+  account,
+  purchase,
+  since: at(since),
+  until: until ? at(until) : null,
+  active,
+});
+const sales = (orders: Record<string, boolean>) =>
+  new Map(Object.entries(orders).map(([id, kept]) => [id, { kept }]));
 await test("only a paid order makes a subscriber", () => {
-  const right = (
-    account: string,
-    purchase: string,
-    until: string | null,
-    active = true,
-  ) => ({
-    account,
-    purchase,
-    since: at("2026-03-01T10:00:00Z"),
-    until: until ? at(until) : null,
-    active,
-  });
   const { club, full } = splitTerms(
     [
       right("moved", "transfer", null),
@@ -282,7 +291,7 @@ await test("only a paid order makes a subscriber", () => {
       right("former", "order-2", "2026-03-05T10:00:00Z", false),
       right("former", "given", null),
     ],
-    new Set(["order-1", "order-2"]),
+    sales({ "order-1": true, "order-2": true }),
   );
   assert.deepEqual(
     club.map((t) => [t.account, t.active, t.until?.toISOString()]),
@@ -295,6 +304,55 @@ await test("only a paid order makes a subscriber", () => {
     full.map((t) => t.account),
     ["moved", "former"],
   );
+});
+
+await test("gifted days continue the subscription they follow", () => {
+  const ended = "2026-03-05T10:00:00Z";
+  const split = (gift: ReturnType<typeof right>, kept = true) => {
+    const { club, full } = splitTerms(
+      [gift, right("payer", "order", ended, false)],
+      sales({ order: kept }),
+    );
+    return [
+      club.map((t) => [t.active, t.until?.toISOString().slice(0, 10)]),
+      full.length,
+    ];
+  };
+  const days = (since: string, active = true) =>
+    right("payer", "gift", "2026-03-20T10:00:00Z", active, since);
+  assert.deepEqual(split(days("2026-03-04T10:00:00Z")), [
+    [[true, "2026-03-20"]],
+    0,
+  ]);
+  assert.deepEqual(
+    split(days("2026-03-04T10:00:00Z", false)),
+    [[[false, "2026-03-20"]], 0],
+    "the loss comes when the gift ends",
+  );
+  const apart = [[[false, "2026-03-05"]], 1];
+  assert.deepEqual(split(days("2026-03-07T10:00:00Z")), apart, "after a gap");
+  assert.deepEqual(split(days("2026-03-04T10:00:00Z"), false), apart, "refund");
+  assert.deepEqual(split(right("payer", "given", null)), apart, "for life");
+  // A place for life beside a running subscription does not make the subscription endless.
+  const { club, full } = splitTerms(
+    [
+      right("payer", "order", "2026-04-01T10:00:00Z"),
+      right("payer", "given", null),
+    ],
+    sales({ order: true }),
+  );
+  assert.equal(club[0]!.until?.toISOString(), "2026-04-01T10:00:00.000Z");
+  assert.equal(full.length, 0);
+});
+
+await test("a sale stays in the funnel after the author gives the buyer full access", () => {
+  const known = facts();
+  const [place] = known.club;
+  const people = joinPeople({ ...known, club: [], full: [place!] });
+  assert.equal(people.find((p) => p.id === uuid(100))!.stage, "full");
+  const tier = funnelRows(people, known).find((f) => f.source === "tier")!;
+  assert.deepEqual([tier.full, tier.steps.bought], [0, 1]);
+  assert.equal(botTotals(people, now).full, 0);
 });
 
 await test("the month counts those who came, left and stayed", () => {
@@ -451,4 +509,28 @@ await test("a block of the private chat is told apart from a group and a return"
   assert.deepEqual(change("private", "member"), { id: "11", blocked: false });
   assert.equal(change("supergroup", "kicked"), null);
   assert.equal(blockOf({ message: { chat: { type: "private" } } }), null);
+});
+
+await test("only a closed chat counts as a block", () => {
+  const refusal = (method: string, error_code: number, description: string) =>
+    isBlock(method, { error_code, description });
+  const closed = "Forbidden: bot was blocked by the user";
+  assert.equal(refusal("sendMessage", 403, closed), true);
+  assert.equal(
+    refusal("sendPhoto", 403, "Forbidden: user is deactivated"),
+    true,
+  );
+  assert.equal(
+    refusal(
+      "sendMessage",
+      403,
+      "Forbidden: bot can't initiate conversation with a user",
+    ),
+    false,
+  );
+  assert.equal(
+    refusal("sendMessage", 400, "Bad Request: chat not found"),
+    false,
+  );
+  assert.equal(refusal("getChat", 403, closed), false);
 });

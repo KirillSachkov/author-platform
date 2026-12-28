@@ -19,7 +19,13 @@ import {
 } from "./delivery.js";
 
 import { publishAbout, publishCommands, publishNotice } from "./notice.js";
-import { blockOf, rememberSender, reportBlock, reviewNames } from "./names.js";
+import {
+  blockOf,
+  isBlock,
+  rememberSender,
+  reportBlock,
+  reviewNames,
+} from "./names.js";
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
@@ -90,13 +96,7 @@ async function run(file: string) {
       )
         return { status: "left" };
       if (method === "getChat" && reply.error_code === 400) return null;
-      // Another refusal, such as a chat the person has never started, is not a block.
-      if (
-        method.startsWith("send") &&
-        reply.error_code === 403 &&
-        /blocked by the user|user is deactivated/.test(reply.description ?? "")
-      )
-        return blocked;
+      if (isBlock(method, reply)) return blocked;
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") &&
@@ -266,9 +266,10 @@ async function run(file: string) {
       );
       for (const update of updates) {
         const change = blockOf(update);
-        // A lost report delays nobody: the next message or refusal corrects it.
+        // In order: a return must not be saved before the block it ends. A lost report stops
+        // nobody: the next message or refusal corrects it.
         if (change)
-          reportBlock(change.id, change.blocked).catch(() =>
+          await reportBlock(change.id, change.blocked).catch(() =>
             console.error("Telegram block not saved"),
           );
         const join = joinRequest.safeParse(update.chat_join_request);

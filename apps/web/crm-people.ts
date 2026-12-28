@@ -163,7 +163,7 @@ const longDate = { day: "numeric", month: "long", year: "numeric" } as const;
 const historyNames: Record<string, string> = {
   ...eventLabels,
   "material.delivered": "Материал получен",
-  "bot.subscribed": "Согласие на сообщения",
+  "bot.subscribed": "Подписка на сообщения",
   "material.opened": "Материал открыт",
   "account.linked": "Вход на сайт через Telegram",
 };

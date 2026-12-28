@@ -273,19 +273,22 @@ export function botTotals(people: Known[], now: Date) {
     reachable: reach("yes"),
     left: reach("left"),
     blocked: reach("blocked"),
-    full: bot.filter(hasFullAccess).length,
+    full: bot.filter(outsideFunnels).length,
   };
 }
-/** The club is open to them without a subscription, so no funnel can sell it to them. */
 export const hasFullAccess = (p: Person) => !!p.club && !p.club.paid;
+/** The club is open to them without a subscription, so no funnel can sell it to them. A sale made
+ *  before the author gave the place stays a sale. */
+export const outsideFunnels = (p: Known) => hasFullAccess(p) && !p.bought;
 export const isSubscriber = (p: Person) => !!p.club?.paid;
 /** Everyone counts once per step, whichever funnel brought them to it. Those with full access
- *  are left out. */
+ *  who never bought the club are left out. */
 export function stepsOf(people: Known[], source?: string) {
   const visits = (p: Known) =>
     source ? [p.visits.get(source)] : [...p.visits.values()];
   const bot = people.filter(
-    (p) => !hasFullAccess(p) && (source ? p.visits.has(source) : p.visits.size),
+    (p) =>
+      !outsideFunnels(p) && (source ? p.visits.has(source) : p.visits.size),
   );
   const reached = (step: (p: Known) => unknown) => bot.filter(step).length;
   return {
@@ -310,7 +313,6 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
     .map(({ source, title, kind, app, stopped }) => {
       const visitors = people.filter((p) => p.visits.has(source));
       const visits = visitors.map((p) => p.visits.get(source)!);
-      const buyers = visitors.filter((p) => !hasFullAccess(p));
       const steps = stepsOf(people, source);
       // A text is read in the chat. An app counts since it first told about an opening.
       const measured =
@@ -328,9 +330,9 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
           received: kind === "none" ? null : steps.received,
           opened: measured ? steps.opened : null,
         },
-        full: visitors.length - buyers.length,
-        reachable: buyers.filter((p) => p.reach === "yes").length,
-        left: buyers.filter((p) => p.reach === "left").length,
+        full: visitors.filter(outsideFunnels).length,
+        reachable: visitors.filter((p) => p.reach === "yes").length,
+        left: visitors.filter((p) => p.reach === "left").length,
         lastEntry: iso(latest(...visits.map((v) => v.last))),
       };
     })

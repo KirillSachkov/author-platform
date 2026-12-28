@@ -67,9 +67,13 @@ async function gather() {
   const payments = others(money.payments);
   // The newest agreement of an account decides. The rows arrive newest first. One that was
   // never paid changed nothing: the card was refused or the person gave up.
-  const sold = new Map(
-    payments.filter((p) => p.club).map((p) => [p.order, p.at]),
-  );
+  const sold = new Map<string, { at: Date; kept: boolean }>();
+  for (const p of payments)
+    if (p.club)
+      sold.set(p.order, {
+        at: p.at,
+        kept: !p.refunded || !!sold.get(p.order)?.kept,
+      });
   const agreements = new Map<string, (typeof money.subscriptions)[number]>();
   for (const s of others(money.subscriptions))
     if ((s.paid || s.state === "active") && !agreements.has(s.account))
@@ -104,9 +108,9 @@ async function gather() {
     ...splitTerms(
       others(club).map((c) => ({
         ...c,
-        since: c.since ?? sold.get(c.purchase) ?? null,
+        since: c.since ?? sold.get(c.purchase)?.at ?? null,
       })),
-      new Set(sold.keys()),
+      sold,
     ),
     payments,
   };

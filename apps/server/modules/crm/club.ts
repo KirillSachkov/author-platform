@@ -14,25 +14,34 @@ function joined(terms: Term[]): Term {
   };
 }
 /** Money tells a subscriber from a person with full access. A moved or given place was never
- *  sold, so it takes no part in the funnels, the retention and the losses. */
+ *  sold, so it takes no part in the funnels, the retention and the losses. `sold` tells for each
+ *  order whether its money was kept. */
 export function splitTerms(
   terms: (Term & { purchase: string })[],
-  sold: ReadonlySet<string>,
+  sold: ReadonlyMap<string, { kept: boolean }>,
 ) {
   const club: Term[] = [];
   const full: Term[] = [];
   for (const account of new Set(terms.map((t) => t.account))) {
     const all = terms.filter((t) => t.account === account);
     const bought = all.filter((t) => sold.has(t.purchase));
-    const own = bought.length ? joined(bought) : null;
-    // A gift may prolong the bought place.
-    if (own?.active)
-      club.push({ ...own, until: joined(all.filter((t) => t.active)).until });
-    else {
-      if (own) club.push(own);
-      const given = all.filter((t) => t.active);
-      if (given.length) full.push(joined(given));
-    }
+    const given = all.filter((t) => !sold.has(t.purchase));
+    const paid = bought.filter((t) => sold.get(t.purchase)!.kept);
+    // Gifted days move the next charge, so they belong to the subscription they continue.
+    // A place for life, a gift after a gap and a gift after a refund do not.
+    let end = paid.length ? joined(paid).until : null;
+    const gifts: Term[] = [];
+    for (const gift of given.sort((a, b) => +(a.since ?? 0) - +(b.since ?? 0)))
+      if (end && gift.until && +(gift.since ?? 0) <= +end) {
+        gifts.push(gift);
+        end = new Date(Math.max(+end, +gift.until));
+      }
+    const own = bought.length
+      ? { ...joined([...bought, ...gifts]), since: joined(bought).since }
+      : null;
+    if (own) club.push(own);
+    const free = given.filter((t) => t.active && !gifts.includes(t));
+    if (!own?.active && free.length) full.push(joined(free));
   }
   return { club, full };
 }

@@ -40,6 +40,15 @@ export function blockOf(update: unknown) {
       }
     : null;
 }
+/** Whether Telegram refused a message because the person closed the chat. Another refusal, such as a
+ *  chat the person has never started, is not a block. */
+export const isBlock = (
+  method: string,
+  reply: { error_code?: number | undefined; description?: string | undefined },
+) =>
+  method.startsWith("send") &&
+  reply.error_code === 403 &&
+  /blocked by the user|user is deactivated/.test(reply.description ?? "");
 export const reportBlock = (id: string, blocked: boolean) =>
   internal(blockPath, { id, blocked });
 
