@@ -382,7 +382,7 @@ jobs:
           "$RUNNER_TEMP/enrollment/bin/pip" install mcp==1.26.0
       - name: Подготовить браузер для проверки набора
         uses: ./.github/actions/agent-browser
-      - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
+      - name: Проверить тарифы, набор в клуб, личные ссылки, объединение кабинетов и чеки
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
@@ -395,6 +395,7 @@ jobs:
             python3 tests/combine-accounts-stand.py
             python3 tests/receipt-stand.py
             python3 tests/club-sale-stand.py
+            "$RUNNER_TEMP/enrollment/bin/python" tests/personal-links-stand.py
           '
       - uses: actions/upload-artifact@v4
         if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
@@ -418,6 +419,8 @@ jobs:
             .evidence/feature-checks/149.json
             .evidence/stand-*/club-windows.json
             .evidence/feature-checks/271.json
+            .evidence/stand-*/personal-links.json
+            .evidence/feature-checks/294.json
             .evidence/feature-checks/117.json
           include-hidden-files: true
       - run: ./stand clean --light
