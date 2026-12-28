@@ -20,6 +20,8 @@ import {
   extendedClubPlans,
   commerceBodyBytes,
   orderView,
+  linkStatus,
+  type LinkStatus,
   methods,
   type OrderView,
   type Part,
@@ -39,6 +41,7 @@ import {
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
 import { clubWindowsPath } from "../../packages/contracts/club-windows.js";
+import { personalLinksPath } from "../../packages/contracts/personal-links.js";
 import { enrollmentNotice, enrollmentLabels } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
@@ -277,6 +280,54 @@ function pausedEnrollment(o: Offer, guestDestination?: string) {
         : "";
   return pending + enrollmentNotice(o.enrollment, guestDestination);
 }
+// A personal link that takes no payment from this person. Whose place it is stays unsaid.
+const closedLinks: Record<
+  Exclude<LinkStatus["state"], "open">,
+  { title: string; text: string; own?: { title: string; text: string } }
+> = {
+  busy: {
+    title: "По ссылке уже идёт оплата",
+    text: "Если она не пройдёт, ссылка снова заработает. Загляни позже.",
+    own: { title: "Твоя оплата уже идёт", text: "Продолжи её в своём заказе." },
+  },
+  used: {
+    title: "Ссылка уже использована",
+    text: "Купить по ней больше нельзя. Новую может дать автор.",
+    own: { title: "Ты уже купил по этой ссылке", text: "" },
+  },
+  expired: {
+    title: "Срок ссылки закончился",
+    text: "Купить по ней больше нельзя. Новую может дать автор.",
+  },
+  disabled: {
+    title: "Ссылка отключена",
+    text: "Купить по ней больше нельзя. Новую может дать автор.",
+  },
+};
+function linkNotice(link: LinkStatus, heading: "h1" | "h2", signIn?: string) {
+  if (link.state === "open") return "";
+  const closed = closedLinks[link.state];
+  const { title, text } = (link.order && closed.own) || closed;
+  const action = link.order
+    ? `<a class="btn btn-acc" href="/orders/${link.order}">Открыть заказ</a>`
+    : signIn
+      ? `<a class="btn btn-acc" href="${h(signIn)}">Войти в кабинет</a>`
+      : "";
+  return `<${heading} class="${heading}">${title}</${heading}>${text ? `<p class="lead">${text}</p>` : ""}${action}`;
+}
+function closedLinkPage(
+  link: LinkStatus,
+  cabinet: Cabinet | null,
+  signIn: string,
+) {
+  return cabinetPage({
+    title: "Ссылка на покупку",
+    cabinet,
+    screen: "solo",
+    bars: backBar("Главная", "/"),
+    body: `<div class="page cpage narrow clubp">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</div>`,
+  });
+}
 function receiptField(email: string | null) {
   const receiptLabel = "Почта или телефон для чека";
   return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
@@ -394,6 +445,7 @@ function statusView(s: Status, name = "", hidden = false) {
   return `<div class="pstat" role="status" aria-live="polite"${name ? ` data-payment-view="${name}"` : ""}${hidden ? " hidden" : ""}><span class="pring ${s.ring}">${s.mark}</span><h1 class="h1">${s.title}</h1>${s.text ? `<p class="psub">${s.text}</p>` : ""}${s.actions ?? ""}</div>`;
 }
 function payAgain(o: OrderView, label: string, view?: ClubPresentation) {
+  if (o.link) return linkNotice(o.link, "h2");
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
   const paused = pausedEnrollment(o);
   if (paused) return paused;
@@ -430,7 +482,11 @@ function unfinishedOrder(
   view?: ClubPresentation,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
-  const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
+  const paused =
+    o.state === "awaiting" &&
+    !o.automatic &&
+    // A form already opened at the bank can still be paid.
+    (o.link && !o.editLocked ? linkNotice(o.link, "h2") : pausedEnrollment(o));
   const waitingForBank =
     o.state === "awaiting" &&
     !paused &&
@@ -752,7 +808,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       path === "/api/v1/commerce/club-enrollment" ||
       path === clubWindowsPath ||
       path === "/api/v1/commerce/club-sales" ||
-      path === "/api/v1/commerce/tariffs"
+      path === "/api/v1/commerce/tariffs" ||
+      path === personalLinksPath ||
+      path === personalLinksPath + "/disable"
         ? req.headers.authorization
         : undefined;
     if (req.method !== "GET" && req.method !== "POST") {
@@ -865,6 +923,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         offers: z.array(offer),
         methods: z.array(methods),
         openClub: z.literal(true).optional(),
+        link: linkStatus.optional(),
       })
       .parse(await response.json());
   };
@@ -873,6 +932,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   );
   if (singleOffer && catalog?.openClub) {
     res.writeHead(303, { location: "/club" }).end();
+    return;
+  }
+  if (singleOffer && catalog?.link && catalog.link.state !== "open") {
+    res.end(closedLinkPage(catalog.link, cabinet, signIn));
     return;
   }
   const items = catalog?.offers;
@@ -910,8 +973,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     else res.end(ownedPage(item, cabinet));
     return;
   }
+  // A personal price stands alone, without the plans everyone sees.
   const clubOffers =
-    !item.restoration && clubPart(item.parts)
+    !item.restoration && !catalog?.link && clubPart(item.parts)
       ? ((await catalogOf("offers").catch(() => null))?.offers ?? [])
           .filter((o) => clubPart(o.parts))
           .sort(
