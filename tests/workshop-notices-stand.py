@@ -43,9 +43,9 @@ def times(minutes):
     start=datetime.now(timezone.utc)+timedelta(minutes=minutes)
     return dict(startsAt=start.isoformat(),endsAt=(start+timedelta(hours=1)).isoformat())
 
-def mail_count():
+def mail_count(email=None):
     with urlopen(status["mailboxUrl"] + "/api/v1/messages") as response:
-        return sum("Практика" in m["Subject"] and any(p["Address"]==reader_email for p in m["To"])
+        return sum("Практика" in m["Subject"] and any(p["Address"]==(email or reader_email) for p in m["To"])
                    for m in json.load(response)["messages"])
 
 def bot_request():
@@ -79,11 +79,16 @@ try:
     command("reschedule",owner,slug=slug,version=2,**times(30))
     assert any("Скоро начало" in m["text"] for m in drain())
     sql("UPDATE funnels.workshop SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE slug=:'s'",s=slug)
+    command("register",None,slug=slug,choice="replay",token=token)
+    # Whoever cancelled hears nothing more, by the bot or by email.
+    gone_email, gone=account()
+    command("register",gone,slug=slug,choice="replay")
+    command("leave",gone,slug=slug)
     command("record",owner,slug=slug,version=3,replayUrl="https://video.example.test")
     # Everyone registered is told of the offer, but advertising never goes by email.
     texts=sorted(m["text"].split(" · ")[0] for m in drain())
     assert texts==["Запись доступна","Открыто предложение клуба"] and drain()==[]
-    assert mail_count()==4
+    assert mail_count()==4 and mail_count(gone_email)==0
     linked_email, linked=account()
     sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
            SELECT id,:'chat','controlled' FROM identity."user" WHERE email=:'email'""",chat=chat,email=linked_email)

@@ -20,7 +20,7 @@ const dates =
   field("Окончание по местному времени", "endsAt", "datetime-local");
 /** Said above the button. The person chooses nothing: signing up is the request. */
 const promise = (view: WorkshopView, what: string) =>
-  `<p class="fine">${what} сообщит бот${view.canEmailBackup ? ", а если Telegram не подключён – письмо" : ""}. После эфира бот пришлёт предложение клуба. Отказаться от сообщений бота – /stop.</p>`;
+  `<p class="fine">${what} сообщит бот. ${view.canEmailBackup ? "Если он не сможет написать, письмо о практикуме придёт на почту. " : ""}Остановить сообщения бота – /stop.</p>`;
 function session(e: WorkshopItem, view: WorkshopView) {
   const r = e.registration;
   const after = e.phase === "offer";
@@ -43,7 +43,7 @@ function session(e: WorkshopItem, view: WorkshopView) {
          e,
          `${r ? `<strong>Ты записан · ${r.choice === "live" ? "Эфир" : "Запись"}</strong>` : ""}${links}
  ${after ? `<input type="hidden" name="choice" value="${choice}">` : `<fieldset class="adm-set"><legend>Как участвуешь?</legend><label class="adm-check"><input type="radio" name="choice" value="live" ${choice === "live" ? "checked" : ""}>Приду на эфир</label><label class="adm-check"><input type="radio" name="choice" value="replay" ${choice === "replay" ? "checked" : ""}>Посмотрю запись</label></fieldset>`}
- ${r ? "" : promise(view, "О переносе, начале и записи эфира")}${r && after ? "" : button(r ? "Сохранить выбор" : after ? "Записаться на просмотр" : "Записаться", "register", !r)}${r ? button("Отменить запись", "leave") : ""}`,
+ ${r ? "" : promise(view, e.phase === "upcoming" ? "О переносе, начале и записи эфира, а потом о предложении клуба" : "О записи эфира и предложении клуба")}${r && after ? "" : button(r ? "Сохранить выбор" : after ? "Записаться на просмотр" : "Записаться", "register", !r)}${r ? button("Отменить участие", "leave") : ""}`,
        )
  }
  </section>`;

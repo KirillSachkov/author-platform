@@ -88,12 +88,7 @@ async function send(
       starts_at.toISOString().slice(0, 16).replace("T", " ") + " UTC";
     const title = labels[kind] + " · " + workshopTitle;
     const link = await workshopLink(client, bot, contact);
-    const text =
-      title +
-      "\nНачало: " +
-      date +
-      "\nПрактикум и настройки уведомлений: " +
-      link;
+    const text = title + "\nНачало: " + date + "\nСтраница практикума: " + link;
     if (telegram) {
       // A blocked chat refuses the message, and the letter goes instead.
       const stopped = await client.query<{ left: boolean }>(

@@ -248,3 +248,35 @@ await test("a bot registration between bindings follows the next verified accoun
   assert.equal(row.siteRegistrations, 0);
   assert.equal(row.replay, 1);
 });
+
+await test("a cancelled registration leaves the report, and a new one counts by its own channel", () => {
+  const workshop = "march";
+  const joined = event("workshop.registered", 1, {
+    workshop,
+    contact,
+    choice: "live",
+  });
+  const cancelled = event("workshop.cancelled", 7, { workshop, account });
+  const row = (events: Parameters<typeof salesReport>[0]) => {
+    const w = salesReport(events, new Set()).workshops[0]!;
+    return [
+      w.registrations,
+      w.botRegistrations,
+      w.siteRegistrations,
+      w.live,
+      w.replay,
+    ];
+  };
+  assert.deepEqual(
+    row([joined, event("workshop.cancelled", 2, { workshop, contact })]),
+    [0, 0, 0, 0, 0],
+  );
+  // Registered in the bot, linked and then cancelled on the site.
+  assert.deepEqual(row([joined, link, cancelled]), [0, 0, 0, 0, 0]);
+  const again = event("workshop.registered", 8, {
+    workshop,
+    account,
+    choice: "replay",
+  });
+  assert.deepEqual(row([joined, link, cancelled, again]), [1, 0, 1, 0, 1]);
+});

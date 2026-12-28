@@ -108,7 +108,7 @@ function materials(report: z.infer<typeof funnelStatistics> | null) {
   if (!report.materials.length)
     return `<p class="lead">Бот ещё не выдавал материалы с сайта.</p>`;
   const titles = new Map(report.publications.map((p) => [p.id, p.title]));
-  return table(
+  const rows = table(
     "Материалы из бота",
     [
       { title: "Материал" },
@@ -120,6 +120,10 @@ function materials(report: z.infer<typeof funnelStatistics> | null) {
       number(m.people),
       `${number(m.engaged)} <span class="mut">${share(m.engaged, m.people)}</span>`,
     ]),
+  );
+  return (
+    rows +
+    '<p class="fine">Здесь считаются все, кто получил материал, вместе с людьми с полным доступом.</p>'
   );
 }
 async function serveFunnel(

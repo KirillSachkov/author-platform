@@ -113,7 +113,7 @@ const totals = z.strictObject({
   reachable: count,
   left: count,
   blocked: count,
-  /** Those with full access who never bought the club. The steps of the funnels do not count them. */
+  /** Those with full access who never bought the club. The funnels do not count them. */
   full: count,
 });
 /** New people of the bot by the source of their first entry. */

@@ -116,9 +116,16 @@ await test("public page returns after sign-in and offers the waitlist without an
     waiting: false,
     identity: "account",
   });
-  assert.match(open, /бот пришлёт предложение клуба.*\/stop/);
-  assert.match(joined, /value="leave">Отменить запись/);
-  for (const page of [mail, bot, open, joined])
+  const late = workshopContent({
+    items: [{ ...item, phase: "offer" }],
+    waiting: false,
+    identity: "telegram",
+  });
+  assert.match(open, /О переносе, начале и записи.*предложении клуба.*\/stop/);
+  assert.doesNotMatch(late, /перенос|начале|письмо/);
+  assert.doesNotMatch(mail, /предложени/);
+  assert.match(joined, /value="leave">Отменить участие/);
+  for (const page of [mail, bot, open, joined, late])
     assert.doesNotMatch(page, /type="checkbox"/);
 });
 

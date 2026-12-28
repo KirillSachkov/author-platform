@@ -146,7 +146,7 @@ ${crmCard(
           route: funnelRoute(f.source),
         })),
       ) + fullNote(bot.full)
-    : `<p class="lead">В бот ещё никто не заходил.</p>`,
+    : fullNote(bot.full) || `<p class="lead">В бот ещё никто не заходил.</p>`,
 )}</div></div>`,
     }),
   );
