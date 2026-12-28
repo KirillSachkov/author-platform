@@ -36,18 +36,14 @@ export async function planMerge(
     );
     await query(
       `WITH moved AS (DELETE FROM funnels.workshop_registration WHERE subject=$1 RETURNING *)
-      INSERT INTO funnels.workshop_registration AS r(slug,subject,choice,email_backup,notices,marketing,registered_at)
-      SELECT slug,$2,choice,email_backup,notices,marketing,registered_at FROM moved
-      ON CONFLICT(slug,subject) DO UPDATE SET notices=r.notices AND excluded.notices,
-        email_backup=r.email_backup AND excluded.email_backup,marketing=r.marketing AND excluded.marketing`,
+      INSERT INTO funnels.workshop_registration(slug,subject,choice,registered_at)
+      SELECT slug,$2,choice,registered_at FROM moved ON CONFLICT DO NOTHING`,
       ids,
     );
     await query(
       `WITH moved AS (DELETE FROM funnels.workshop_waitlist WHERE subject=$1 RETURNING *)
-      INSERT INTO funnels.workshop_waitlist AS r(subject,email_backup,notices,marketing,joined_at)
-      SELECT $2,email_backup,notices,marketing,joined_at FROM moved
-      ON CONFLICT(subject) DO UPDATE SET notices=r.notices AND excluded.notices,
-        email_backup=r.email_backup AND excluded.email_backup,marketing=r.marketing AND excluded.marketing`,
+      INSERT INTO funnels.workshop_waitlist(subject,joined_at)
+      SELECT $2,joined_at FROM moved ON CONFLICT DO NOTHING`,
       ids,
     );
     await query(

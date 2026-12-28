@@ -78,30 +78,62 @@ await test("anonymous visitors cannot create an intake, register someone else or
 });
 import { workshopContent } from "../apps/web/workshop-content.js";
 import { learningDestination } from "../apps/web/entry-route.js";
-await test("public page returns after sign-in, offers waitlist between intakes and keeps consents separate", () => {
+await test("public page returns after sign-in and offers the waitlist without anything to tick", () => {
   assert.equal(learningDestination("/workshop"), "/workshop");
-  const empty = { items: [], waiting: null };
+  const empty = { items: [], waiting: false };
   assert.match(
     workshopContent({ ...empty, identity: "guest" }),
     /returnTo=%2Fworkshop/,
   );
-  const waiting = workshopContent({
+  const mail = workshopContent({
     ...empty,
     identity: "account",
     canEmailBackup: true,
   });
-  assert.doesNotMatch(
-    workshopContent({ ...empty, identity: "account", canEmailBackup: false }),
-    /name="emailBackup"/,
-  );
-  assert.match(waiting, /лист ожидания/);
-  assert.match(waiting, /name="emailBackup"/);
-  assert.match(waiting, /name="marketing"/);
-  assert.doesNotMatch(waiting, /name="(marketing|emailBackup)" checked/);
-  assert.doesNotMatch(
-    workshopContent({ ...empty, identity: "telegram" }),
-    /name="emailBackup"/,
-  );
+  const bot = workshopContent({ ...empty, identity: "telegram" });
+  assert.match(mail, /Встать в лист ожидания/);
+  assert.match(mail, /письмо/);
+  assert.doesNotMatch(bot, /письмо/);
+  const item = {
+    slug: "april",
+    title: "Разбор",
+    version: 1,
+    startsAt: "2027-04-01T10:00:00.000Z",
+    endsAt: "2027-04-01T11:00:00.000Z",
+    closesAt: "2027-04-04T11:00:00.000Z",
+    phase: "upcoming" as const,
+    recorded: false,
+    registration: null,
+  };
+  const open = workshopContent({
+    items: [item],
+    waiting: false,
+    identity: "account",
+    canEmailBackup: true,
+  });
+  const joined = workshopContent({
+    items: [{ ...item, registration: { choice: "live" } }],
+    waiting: false,
+    identity: "account",
+  });
+  const late = workshopContent({
+    items: [{ ...item, phase: "offer" }],
+    waiting: false,
+    identity: "telegram",
+  });
+  assert.match(open, /О переносе, начале и записи.*предложении клуба.*\/stop/);
+  assert.doesNotMatch(late, /перенос|начале|письмо/);
+  assert.doesNotMatch(mail, /предложени/);
+  assert.match(joined, /value="leave">Отменить участие/);
+  const waiting = { waiting: true, identity: "account" as const };
+  const early = workshopContent({ ...waiting, items: [] });
+  const opened = workshopContent({ ...waiting, items: [item] });
+  assert.match(early, /Напишем, когда откроется запись/);
+  assert.doesNotMatch(early, /Оставь заявку/);
+  assert.match(opened, /Дата уже открыта/);
+  assert.doesNotMatch(opened, /Напишем, когда/);
+  for (const page of [mail, bot, open, joined, late])
+    assert.doesNotMatch(page, /type="checkbox"/);
 });
 
 import { json, startWebFixture } from "./web-auth.fixture.js";
@@ -109,7 +141,7 @@ await test("the workshop proxy rejects non-boolean backup availability", async (
   const web = await startWebFixture((_req, res) =>
     json(res, 200, {
       items: [],
-      waiting: null,
+      waiting: false,
       identity: "account",
       canEmailBackup: "false",
     }),

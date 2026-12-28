@@ -853,8 +853,8 @@ def manual_basis_and_preferences(person):
         left=source,
         right=dest,
     )
-    expect(200, "workshop", dict(action="wait", notices=False, marketing=False), mail)
-    expect(200, "workshop", dict(action="wait", notices=True, marketing=True), chat)
+    expect(200, "workshop", dict(action="wait"), mail)
+    expect(200, "workshop", dict(action="wait"), chat)
     result = add_telegram(email, mail, person)
     command = review(result, email, person)
     assert result["preview"]["rights"] == 1
@@ -865,7 +865,7 @@ def manual_basis_and_preferences(person):
         sql(
             """SELECT (SELECT NOT enabled FROM funnels.news_preference WHERE account_id=:'right'),
         (SELECT NOT enabled FROM funnels.live_preference WHERE account_id=:'right' AND category='reminders'),
-        (SELECT NOT notices AND NOT marketing FROM funnels.workshop_waitlist WHERE subject=:'right'),
+        (SELECT count(*)=1 FROM funnels.workshop_waitlist WHERE subject=:'right'),
         (SELECT count(*) FROM funnels.workshop_waitlist WHERE subject=:'left')""",
             left=source,
             right=dest,

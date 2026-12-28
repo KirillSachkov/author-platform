@@ -303,7 +303,7 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
         `<b>${number(f.steps.started)}</b>`,
         withShare(f.steps.received, f.steps.started),
         withShare(f.steps.opened, f.steps.received),
-        withShare(f.reachable, f.steps.started + f.full),
+        withShare(f.reachable, f.steps.started),
         number(f.left),
         number(f.steps.bought),
         `<span class="mut cr-nw">${when(f.lastEntry)}</span>`,

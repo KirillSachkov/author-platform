@@ -134,9 +134,13 @@ assert {k: after[k] - before[k] for k in ("full", "members", "joined", "gone", "
 assert after["cohorts"] == before["cohorts"]
 ending = report(owner, "people", audience="club", filter="ending", query=buyer_email)["rows"]
 assert [p["email"] for p in ending] == [buyer_email] and ending[0]["club"]["since"] and not ending[0]["club"]["paid"]
-# The person leaves the steps of the funnel, but not its list.
+# The person leaves every number of the funnel and its list. The bot still counts them.
 html = page(funnel)
-assert steps(html) == [1, 1, 0, 0, 0] and "с полным доступом" in html and fact(html, "Впервые в боте") == "2 из 2"
+assert steps(html) == [1, 1, 0, 0, 0] and "с полным доступом" in html
+assert [fact(html, name) for name in ("Впервые в боте", "Можно писать", "Отписались")] == ["1 из 1", "1", "0"]
+assert html.count(" data-person ") == 1
+growth = report(owner, "source", source=tag)["growth"]["days"]
+assert sum(n for d in growth for n in d["sources"].values()) == 1
 assert page("/author/members?filter=ending").count(" data-person ") >= 1
 
 # A message Telegram refused leads the author to its person.

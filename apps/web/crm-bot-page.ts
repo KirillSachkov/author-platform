@@ -108,7 +108,7 @@ function materials(report: z.infer<typeof funnelStatistics> | null) {
   if (!report.materials.length)
     return `<p class="lead">Бот ещё не выдавал материалы с сайта.</p>`;
   const titles = new Map(report.publications.map((p) => [p.id, p.title]));
-  return table(
+  const rows = table(
     "Материалы из бота",
     [
       { title: "Материал" },
@@ -120,6 +120,10 @@ function materials(report: z.infer<typeof funnelStatistics> | null) {
       number(m.people),
       `${number(m.engaged)} <span class="mut">${share(m.engaged, m.people)}</span>`,
     ]),
+  );
+  return (
+    rows +
+    '<p class="fine">Здесь считаются все, кто получил материал, вместе с людьми с полным доступом.</p>'
   );
 }
 async function serveFunnel(
@@ -145,7 +149,6 @@ async function serveFunnel(
   const { funnel, message } = view;
   const step = stepOf(url.searchParams);
   const plain = funnel.source === noSource;
-  const visitors = funnel.steps.started + funnel.full;
   const state = plain
     ? ""
     : funnel.stopped
@@ -171,7 +174,10 @@ ${crmCard(
         facts([
           ["Метка", plain ? "–" : `<code>${h(funnel.source)}</code>`],
           ["Что выдаёт", funnelKind(funnel)],
-          ["Впервые в боте", `${number(funnel.first)} из ${number(visitors)}`],
+          [
+            "Впервые в боте",
+            `${number(funnel.first)} из ${number(funnel.steps.started)}`,
+          ],
           ["Всего запусков", number(funnel.entries)],
           ["Можно писать", number(funnel.reachable)],
           ["Отписались", number(funnel.left)],
@@ -206,7 +212,8 @@ export async function serveFunnelList(
       body: `${crmHead("Воронки")}${crmCard(
         "Все воронки",
         funnelTable(view.funnels, palette(view.funnels)) +
-          `<p class="fine">Человек считается один раз в каждой воронке, куда заходил, поэтому сумма может быть больше ${number(view.bot.people)}.</p>` +
+          `<p class="fine">Человек считается один раз в каждой воронке, куда заходил, поэтому сумма может быть больше числа людей в боте.</p>` +
+          fullNote(view.bot.full) +
           appsNote(view.funnels, view.appsSince),
       )}${crmCard("Материалы из бота", materials(report))}`,
     }),

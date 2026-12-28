@@ -42,24 +42,19 @@ function submit(button?: HTMLButtonElement) {
       const action = button.value;
       const slug = form.dataset.slug;
       const version = Number(form.dataset.version);
-      const prefs = {
-        notices: data.has("notices"),
-        marketing: data.has("marketing"),
-        emailBackup: data.has("emailBackup"),
-      };
       const times = () => ({
         startsAt: new Date(text("startsAt")).toISOString(),
         endsAt: new Date(text("endsAt")).toISOString(),
       });
       switch (action) {
         case "wait":
-          await request(action, prefs);
-          break;
-        case "leave":
           await request(action);
           break;
+        case "leave":
+          await request(action, { slug });
+          break;
         case "register":
-          await request(action, { slug, choice: text("choice"), ...prefs });
+          await request(action, { slug, choice: text("choice") });
           break;
         case "schedule":
           await request(action, {

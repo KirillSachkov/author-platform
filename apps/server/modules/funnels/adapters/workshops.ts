@@ -5,7 +5,6 @@ import { Pool, type PoolClient } from "pg";
 import {
   workshopPhase,
   type WorkshopCommand,
-  type WorkshopPreferences,
   type WorkshopView,
 } from "../../../../../packages/contracts/workshop.js";
 
@@ -22,7 +21,7 @@ type Workshop = {
   version: number;
   observed: Date;
 };
-type Registration = WorkshopPreferences & { choice: "live" | "replay" };
+type Registration = { choice: "live" | "replay" };
 const phase = (row: Workshop): ReturnType<typeof workshopPhase> =>
   workshopPhase(
     row.starts_at.getTime(),
@@ -35,14 +34,14 @@ async function list(
   subject: string | undefined,
   author: boolean,
 ): Promise<WorkshopView> {
-  const wait = await c.query<WorkshopPreferences>(
-    'SELECT email_backup AS "emailBackup",marketing,notices FROM funnels.workshop_waitlist WHERE subject=$1',
+  const wait = await c.query(
+    "SELECT FROM funnels.workshop_waitlist WHERE subject=$1",
     [subject],
   );
   const events = await c.query<
     Workshop & { registration: Registration | null; registrations: number }
   >(
-    `SELECT w.*,clock_timestamp() AS observed,CASE WHEN r.subject IS NOT NULL THEN json_build_object('choice',r.choice,'marketing',r.marketing,'notices',r.notices,'emailBackup',r.email_backup) END AS registration,
+    `SELECT w.*,clock_timestamp() AS observed,CASE WHEN r.subject IS NOT NULL THEN json_build_object('choice',r.choice) END AS registration,
  CASE WHEN $2 THEN (SELECT count(*)::int FROM funnels.workshop_registration t WHERE w.slug=t.slug) END AS registrations
  FROM funnels.workshop w LEFT JOIN funnels.workshop_registration r ON w.slug=r.slug AND r.subject=$1
  WHERE $2 OR w.ends_at+w.window_hours*interval '1 hour'>clock_timestamp() ORDER BY w.starts_at,w.slug`,
@@ -64,7 +63,7 @@ async function list(
   }));
   const result: WorkshopView = {
     items,
-    waiting: wait.rows[0] ?? null,
+    waiting: wait.rows.length > 0,
     identity: !subject
       ? "guest"
       : subject.startsWith("bot:")
@@ -150,25 +149,29 @@ async function apply(
     [subject],
   );
   if (cmd.action === "leave") {
-    const left = await c.query(
-      "DELETE FROM funnels.workshop_waitlist WHERE subject=$1",
-      [subject],
-    );
-    if (left.rowCount) await event("left", {}, subject);
+    const left = cmd.slug
+      ? await c.query(
+          "DELETE FROM funnels.workshop_registration WHERE subject=$1 AND slug=$2",
+          [subject, cmd.slug],
+        )
+      : await c.query(
+          "DELETE FROM funnels.workshop_waitlist WHERE subject=$1",
+          [subject],
+        );
+    if (left.rowCount)
+      await event(
+        cmd.slug ? "cancelled" : "left",
+        cmd.slug ? { workshop: cmd.slug } : {},
+        subject,
+      );
     return ok;
   }
   if (cmd.action === "wait") {
-    const values = [subject, cmd.emailBackup, cmd.marketing, cmd.notices];
     const joined = await c.query(
-      "INSERT INTO funnels.workshop_waitlist(subject,email_backup,marketing,notices) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
-      values,
+      "INSERT INTO funnels.workshop_waitlist(subject) VALUES($1) ON CONFLICT DO NOTHING",
+      [subject],
     );
     if (joined.rowCount) await event("waitlisted", {}, subject);
-    else
-      await c.query(
-        "UPDATE funnels.workshop_waitlist SET email_backup=CASE WHEN $5 THEN $2 ELSE email_backup END,marketing=$3,notices=$4 WHERE subject=$1",
-        [...values, cabinet],
-      );
     return ok;
   }
   const w = (
@@ -192,18 +195,9 @@ async function apply(
     )
       return null;
     const saved = await c.query(
-      `INSERT INTO funnels.workshop_registration AS r(subject,slug,choice,email_backup,marketing,notices)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(subject,slug) DO UPDATE SET choice=$3,email_backup=CASE WHEN $7 THEN $4 ELSE r.email_backup END,marketing=$5,notices=$6
- WHERE (r.choice,r.email_backup,r.marketing,r.notices) IS DISTINCT FROM ($3,CASE WHEN $7 THEN $4 ELSE r.email_backup END,$5,$6)`,
-      [
-        subject,
-        w.slug,
-        cmd.choice,
-        cmd.emailBackup,
-        cmd.marketing,
-        cmd.notices,
-        cabinet,
-      ],
+      `INSERT INTO funnels.workshop_registration AS r(subject,slug,choice) VALUES($1,$2,$3)
+ ON CONFLICT(subject,slug) DO UPDATE SET choice=$3 WHERE r.choice<>$3`,
+      [subject, w.slug, cmd.choice],
     );
     if (!current)
       await c.query("DELETE FROM funnels.workshop_waitlist WHERE subject=$1", [

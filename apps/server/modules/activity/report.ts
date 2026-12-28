@@ -161,10 +161,8 @@ function newSession() {
   return {
     participants: {
       byContact: new Map<string, string>(),
-      choices: new Map<string, string>(),
+      choices: new Map<string, { choice: string; site: boolean }>(),
     },
-    botRegistrations: 0,
-    siteRegistrations: 0,
     botLiveClicks: 0,
     siteLiveClicks: 0,
     botReplayClicks: 0,
@@ -231,7 +229,7 @@ function journey(events: Fact[]) {
     const session = sessions.get(o.workshop) ?? newSession();
     const account = o.account ?? (o.contact && accounts.get(o.contact)?.at(-1));
     const previous =
-      type === "workshop.changed" && o.contact
+      type !== "workshop.registered" && o.contact
         ? session.participants.byContact.get(o.contact)
         : undefined;
     const identity =
@@ -246,11 +244,15 @@ function journey(events: Fact[]) {
       identity &&
       o.choice
     ) {
-      if (!session.participants.choices.has(identity))
-        session[o.account ? "siteRegistrations" : "botRegistrations"]++;
+      const first = session.participants.choices.get(identity);
       if (o.contact) session.participants.byContact.set(o.contact, identity);
-      session.participants.choices.set(identity, o.choice);
+      session.participants.choices.set(identity, {
+        choice: o.choice,
+        site: first?.site ?? Boolean(o.account),
+      });
     }
+    if (type === "workshop.cancelled" && identity)
+      session.participants.choices.delete(identity);
     if (type === "workshop.live_clicked")
       session[o.account ? "siteLiveClicks" : "botLiveClicks"]++;
     if (type === "workshop.replay_clicked")
@@ -280,8 +282,11 @@ function journey(events: Fact[]) {
       ]) => ({
         workshop,
         registrations: choices.size,
-        live: [...choices.values()].filter((c) => c === "live").length,
-        replay: [...choices.values()].filter((c) => c === "replay").length,
+        siteRegistrations: [...choices.values()].filter((c) => c.site).length,
+        botRegistrations: [...choices.values()].filter((c) => !c.site).length,
+        live: [...choices.values()].filter((c) => c.choice === "live").length,
+        replay: [...choices.values()].filter((c) => c.choice === "replay")
+          .length,
         liveClicks: clicks.botLiveClicks + clicks.siteLiveClicks,
         replayClicks: clicks.botReplayClicks + clicks.siteReplayClicks,
         ...clicks,
