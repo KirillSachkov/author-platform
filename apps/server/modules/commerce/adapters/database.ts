@@ -33,6 +33,7 @@ import {
   renewalBlock,
   blockingStates,
 } from "./renewal-state.js";
+import { endPlace } from "./enrollment.js";
 import { quotePurchase } from "../purchase-terms.js";
 import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
@@ -1440,9 +1441,7 @@ async function issuePurchase(
     sale.order_id,
   ]);
   if (sale.parts.some((p) => p.kind === "club")) {
-    await c.query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [
-      sale.account_id,
-    ]);
+    await endPlace(c, sale.account_id, "bought");
     await schedulePurchase(c, sale);
   }
 }

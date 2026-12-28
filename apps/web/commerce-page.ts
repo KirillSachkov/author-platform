@@ -35,6 +35,7 @@ import {
   progressOf,
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
+import { clubWindowsPath } from "../../packages/contracts/club-windows.js";
 import { enrollmentNotice, enrollmentLabels } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
@@ -735,6 +736,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       path === "/api/v1/commerce/club-terms" ||
       path === "/api/v1/commerce/course-sales" ||
       path === "/api/v1/commerce/club-enrollment" ||
+      path === clubWindowsPath ||
       path === "/api/v1/commerce/club-sales" ||
       path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization

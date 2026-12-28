@@ -1,6 +1,8 @@
 import {
   crmCommand,
   noSource,
+  peoplePage,
+  waitlistFilter,
   type CrmCommand,
   type CrmReport,
   type CrmContext,
@@ -18,7 +20,11 @@ import {
   siteVisits,
 } from "../activity/index.js";
 import { programmeTitles } from "../catalogue/index.js";
-import { clubEnrollment, salesFacts } from "../commerce/index.js";
+import {
+  clubEnrollment,
+  salesFacts,
+  waitlistPeople,
+} from "../commerce/index.js";
 import { confirmedMembers } from "../community/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { funnelPeople } from "../funnels/index.js";
@@ -361,6 +367,49 @@ async function sales(data: Gathered): Promise<CrmReport<"sales">> {
   };
 }
 
+/** The waitlist of the club with the names of its people. */
+async function waitlist(
+  { people, facts }: Gathered,
+  {
+    filter = "waiting",
+    offset = 0,
+  }: Extract<CrmCommand, { action: "waitlist" }>,
+): Promise<CrmReport<"waitlist">> {
+  const places = await waitlistPeople();
+  const byAccount = new Map(people.map((p) => [p.account, p]));
+  const byTelegram = new Map(people.map((p) => [p.telegram, p]));
+  const received = (row: (typeof places)[number]) =>
+    row.messages.some((m) => m.state === "delivered");
+  const matches = {
+    waiting: (row) => !row.leftAt,
+    agreed: (row) => !row.leftAt && row.consent === "agreed",
+    silent: (row) => !row.leftAt && row.consent !== "agreed",
+    received,
+    unreceived: (row) => !row.leftAt && !received(row),
+    bought: (row) => row.bought,
+    left: (row) => !!row.leftAt && !row.bought,
+  } satisfies Record<string, (row: (typeof places)[number]) => boolean>;
+  const found = places.filter(matches[filter]);
+  return {
+    counts: Object.fromEntries(
+      waitlistFilter.options.map((name) => [
+        name,
+        places.filter(matches[name]).length,
+      ]),
+    ) as CrmReport<"waitlist">["counts"],
+    found: found.length,
+    offset,
+    rows: found
+      .slice(offset, offset + peoplePage)
+      .map(({ subject, ...place }) => {
+        const known = subject.startsWith("bot:")
+          ? byTelegram.get(subject.slice(4))
+          : byAccount.get(facts.owners.get(subject) ?? subject);
+        return { ...place, person: known ? publicPerson(known) : null };
+      }),
+  };
+}
+
 function context({ facts, people }: Gathered): CrmContext {
   return {
     menu: {
@@ -412,6 +461,8 @@ function read(
       return club(data);
     case "sales":
       return sales(data);
+    case "waitlist":
+      return waitlist(data, command);
   }
 }
 /** Reports about people, for the author's CRM pages and agents. It changes nothing. */

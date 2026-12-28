@@ -159,6 +159,7 @@ export async function handleFunnels(
           request.headers.get("x-telegram-messages") === "1",
           request.headers.get("x-telegram-material-cards") === "1",
           request.headers.get("x-telegram-apps") === "1",
+          request.headers.get("x-telegram-waitlist") === "1",
         ),
       );
     case funnelBotPath + "dispatch": {

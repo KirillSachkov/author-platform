@@ -108,6 +108,7 @@ export function validMessage(
     previewOffer?: unknown;
     document?: unknown;
     student?: unknown;
+    waitlist?: unknown;
   },
 ) {
   const rendered = body.format ? formatTelegram(body.text)?.text : body.text;
@@ -121,6 +122,7 @@ export function validMessage(
   if (!assets) return true;
   const controls = Boolean(
     body.student ||
+    body.waitlist ||
     body.choices ||
     body.offerId ||
     body.offer ||
@@ -147,6 +149,8 @@ export const messageTarget = z.discriminatedUnion("kind", [
     publicationId: z.uuid().optional(),
     topic: z.string().trim().min(1).max(200).optional(),
     excludeClub: z.boolean().optional(),
+    /** Those in the waitlist of the club who agreed to messages. */
+    waitlist: z.literal(true).optional(),
     offerId: z.uuid().optional(),
   }),
   z.strictObject({ kind: z.literal("channel") }),

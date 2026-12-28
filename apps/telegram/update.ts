@@ -61,6 +61,20 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
       return { updateId, telegramId, action: "subscribe" };
     if (message.text === "/stop")
       return { updateId, telegramId, action: "unsubscribe" };
+    if (message.text === "/waitlist")
+      return { updateId, telegramId, action: "waitlist", step: "open" };
+    const waitlist = /^\/start (?:waitlist|w_([a-z0-9_-]{1,29}))$/.exec(
+      message.text,
+    );
+    if (waitlist)
+      return {
+        updateId,
+        telegramId,
+        action: "waitlist",
+        step: "open",
+        ...(waitlist[1] ? { source: waitlist[1] } : {}),
+        ...entryTime,
+      };
     const source = /^\/start f_([a-z0-9_-]{1,29})$/.exec(message.text)?.[1];
     if (source)
       return { updateId, telegramId, action: "entry", source, ...entryTime };
@@ -86,6 +100,20 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
           action: "choose",
           deliveryId: choice[1],
           choice: Number(choice[2]),
+        }).data ?? null
+      );
+    const place = /^w:(show|join|leave):(\d{0,4}):([a-z0-9_-]{0,29})$/.exec(
+      callback.data,
+    );
+    if (place)
+      return (
+        funnelEvent.safeParse({
+          updateId,
+          telegramId: String(callback.from.id),
+          action: "waitlist",
+          step: place[1],
+          ...(place[2] ? { edition: Number(place[2]) } : {}),
+          ...(place[3] ? { source: place[3] } : {}),
         }).data ?? null
       );
     const [action, attemptId, ...extra] = callback.data.split(":");

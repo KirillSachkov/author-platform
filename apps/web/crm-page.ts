@@ -3,6 +3,7 @@ import { serveBot, serveFunnelList, serveMail } from "./crm-bot-page.js";
 import { serveLearning, serveMembers } from "./crm-club-page.js";
 import { serveOverview } from "./crm-overview-page.js";
 import { servePeople } from "./crm-people.js";
+import { serveWaitlist } from "./crm-waitlist-page.js";
 
 const pages: Record<
   string,
@@ -20,6 +21,7 @@ const pages: Record<
   "/author/people": (req, res, url) => servePeople(req, res, url, "site"),
   "/author/learning": serveLearning,
   "/author/members": serveMembers,
+  "/author/waitlist": serveWaitlist,
 };
 /** The former page of the bot statistics became these sections. */
 const formerStatistics = "/author/telegram-stats";

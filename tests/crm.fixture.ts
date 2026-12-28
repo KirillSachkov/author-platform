@@ -271,6 +271,39 @@ export function crmReply(
         .slice(0, 1)
         .map((p) => ({ person: publicPerson(p), amount: 490_000 })),
     }),
+    waitlist: (): CrmReport<"waitlist"> => ({
+      counts: {
+        waiting: 2,
+        agreed: 1,
+        silent: 1,
+        received: 1,
+        unreceived: 1,
+        bought: 0,
+        left: 0,
+      },
+      found: 2,
+      offset: 0,
+      rows: people.slice(0, 2).map((p, i) => ({
+        person: publicPerson(p),
+        source: i ? null : "spring",
+        via: i ? "site" : "bot",
+        joinedAt: now.toISOString(),
+        leftAt: null,
+        consent: i ? "none" : "agreed",
+        bought: false,
+        messages: i
+          ? []
+          : [
+              {
+                window: "Весна <1>",
+                message: "opening",
+                state: "delivered",
+                opened: true,
+                at: now.toISOString(),
+              },
+            ],
+      })),
+    }),
     sales: (): CrmReport<"sales"> => ({
       months,
       buyers: 8,

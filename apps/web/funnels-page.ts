@@ -128,7 +128,7 @@ ${field("История сообщения", '<select class="inp" id="message-hi
 <form class="adm-form" id="broadcast">
 ${field("Название для себя", '<input class="inp" name="postTitle" required maxlength="100">')}
 ${field("Назначение", '<select class="inp" name="target"><option value="selected">Выбранные подписчики бота</option><option value="all">Все подписчики бота</option><option value="channel">Публикация в канале</option></select>')}
-<fieldset id="interests"><legend>Кому из подписчиков</legend><label>Метка выпуска<input class="inp" name="releaseTag"></label><label>Идентификатор полученного материала<input class="inp" name="issued" list="issued-options"><datalist id="issued-options"></datalist></label><label>Тема материала<input class="inp" name="topic"></label><label><input type="checkbox" name="excludeClub"> Только с подтверждённым аккаунтом без действующего клуба</label></fieldset>
+<fieldset id="interests"><legend>Кому из подписчиков</legend><label>Метка выпуска<input class="inp" name="releaseTag"></label><label>Идентификатор полученного материала<input class="inp" name="issued" list="issued-options"><datalist id="issued-options"></datalist></label><label>Тема материала<input class="inp" name="topic"></label><label><input type="checkbox" name="excludeClub"> Только с подтверждённым аккаунтом без действующего клуба</label><label><input type="checkbox" name="waitlist"> Только из листа ожидания клуба, с согласием на сообщения</label></fieldset>
 <label class="field" data-recipients><span class="flab">Telegram ID получателей</span><textarea class="inp" name="recipients" required></textarea><small class="fine">До 100 контактов через запятую. Отписавшихся и повторы исключим.</small></label>
 <label class="field" data-exclude><span class="flab">Исключить купивших предложение</span><input class="inp" name="offerId" maxlength="36"><small class="fine">Для напоминания о покупке укажи код предложения.</small></label>
 ${messageField}
@@ -157,11 +157,12 @@ ${field("Код шага", '<input class="inp" data-field="id" required maxlengt
 ${messageField}
 ${field("Задержка, секунд", '<input class="inp" data-field="delaySeconds" type="number" min="0" max="2592000" value="0" required>')}
 ${field("Код предложения", '<input class="inp" data-field="offerId" maxlength="36">', "Укажи UUID, чтобы добавить кнопку к предложению. Купившие его не получат это сообщение.")}
+${field("Кнопка листа ожидания", '<input class="inp" data-field="waitlist" maxlength="60">', "Подпись кнопки, например «Записаться». Бот покажет приглашение и попросит согласие.")}
 ${field("Следующий шаг", '<input class="inp" data-field="next" maxlength="32">')}
 <details data-branch><summary>Автоматический переход по условию</summary>
 <p class="fine">Оставь «Следующий шаг» пустым и не добавляй кнопок. Бот проверит условие после этого сообщения.</p>
-${field("Условие", '<select class="inp" data-field="kind"><option value="">Не проверять</option><option value="entered">Вход по метке</option><option value="lessonOpened">Открыт урок</option><option value="offerOpened">Открыто предложение</option><option value="access">Есть доступ</option><option value="purchased">Куплено предложение</option></select>')}
-${field("Что проверить", '<input class="inp" data-field="target" maxlength="36">', "Метка входа, UUID урока, предложения или курса. Для доступа в клуб введи club.")}
+${field("Условие", '<select class="inp" data-field="kind"><option value="">Не проверять</option><option value="entered">Вход по метке</option><option value="lessonOpened">Открыт урок</option><option value="offerOpened">Открыто предложение</option><option value="access">Есть доступ</option><option value="purchased">Куплено предложение</option><option value="waiting">Ждёт в листе клуба</option></select>')}
+${field("Что проверить", '<input class="inp" data-field="target" maxlength="36">', "Метка входа, UUID урока, предложения или курса. Для доступа в клуб и листа ожидания введи club.")}
 ${field("Шаг при выполнении", '<input class="inp" data-field="yes" maxlength="32">')}
 ${field("Шаг в остальных случаях", '<input class="inp" data-field="no" maxlength="32">')}
 </details>

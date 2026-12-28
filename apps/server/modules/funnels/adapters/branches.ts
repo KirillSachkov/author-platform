@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { FunnelBranch } from "../../../../../packages/contracts/funnels.js";
 import { telegramSnapshot } from "../../identity/index.js";
-import { purchaseSnapshot } from "../../commerce/index.js";
+import { inWaitlist, purchaseSnapshot } from "../../commerce/index.js";
 import { hasOpened } from "../../activity/index.js";
 import { eligible } from "./audience.js";
 
@@ -23,6 +23,8 @@ export async function matchesBranch(
   }
   const query: TransactionQuery = (sql, args) => db.query(sql, args);
   const account = await telegramSnapshot(query, bot, chat);
+  if (branch.kind === "waiting")
+    return inWaitlist(db, account ?? "bot:" + chat);
   if (!account) return false;
   const target = branch.target.toLowerCase();
   switch (branch.kind) {

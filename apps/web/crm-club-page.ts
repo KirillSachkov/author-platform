@@ -114,7 +114,7 @@ export async function serveMembers(
   if (typeof view === "number") return refuse(res, view);
   if (typeof people === "number") return refuse(res, people);
   const { subscriptions: s } = view;
-  const mode = `<span class="badge${view.enrollment === "open" ? " ok" : ""}">${modes[view.enrollment]}</span><a class="link" href="/author/club">Изменить набор</a>`;
+  const mode = `<span class="badge${view.enrollment === "open" ? " ok" : ""}">${modes[view.enrollment]}</span><a class="link" href="${crmRoutes.waitlist}">Окна и лист ожидания</a>`;
   sendAdmin(
     res,
     200,
@@ -159,6 +159,7 @@ export async function serveMembers(
               {
                 label: "В листе ожидания",
                 value: number(view.waiting),
+                route: crmRoutes.waitlist,
               },
             ]
           : []),

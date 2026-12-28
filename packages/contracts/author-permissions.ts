@@ -211,6 +211,37 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
           return unclassified(cmd);
       }
     }
+    case "enrollment": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "state":
+        case "link":
+          return ["read"];
+        case "statistics":
+        case "people":
+          return ["analytics"];
+        // A window whose messages are confirmed also asks for "send": it moves them.
+        case "open":
+        case "close":
+        case "schedule":
+        case "change":
+        case "cancel":
+        case "disableWindows":
+        case "setTimeZone":
+        case "setInvitation":
+          return ["sales"];
+        case "saveMessages":
+          return ["draft"];
+        case "testMessages":
+          return ["trial"];
+        case "reviewMessages":
+        case "confirmMessages":
+        case "cancelMessages":
+          return ["send"];
+        default:
+          return unclassified(cmd);
+      }
+    }
     case "analytics":
       return call.command.action === "recordViews"
         ? ["analytics", "settings"]

@@ -23,12 +23,18 @@ export const enrollmentSettings = clubEnrollmentPlan.extend({
 });
 export const enrollmentView = clubEnrollmentPlan
   .pick({ revision: true, mode: true })
-  .extend({ waiting: z.boolean() });
+  .extend({
+    waiting: z.boolean(),
+    /** Whether the person agreed to messages about the sales. Only for `X-Club-Notices: 1`. */
+    notices: z.boolean().optional(),
+  });
 export type EnrollmentView = z.infer<typeof enrollmentView>;
 export const waitlistChange = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("join"),
     revision: clubEnrollmentPlan.shape.revision,
+    /** The edition of the notice the person agreed to. */
+    notices: z.int().positive().optional(),
   }),
   z.strictObject({ action: z.literal("leave") }),
 ]);

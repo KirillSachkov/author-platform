@@ -9,7 +9,12 @@ import {
   type ClubPresentation,
 } from "../../packages/contracts/club-agreement.js";
 import { tariffEditor } from "./tariff-form.js";
-import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
+import {
+  enrollmentForm,
+  enrollmentNotice,
+  plannedWindows,
+} from "./enrollment-page.js";
+import { readWindowsState } from "./crm-waitlist-page.js";
 import {
   enrollmentView,
   enrollmentSettings,
@@ -220,7 +225,10 @@ function selection(data: Club) {
   return `${head("Курсы клуба")}${entries("course") || '<p class="empty">В подборке пока нет курсов</p>'}${head("Материалы клуба")}${entries("material") || '<p class="empty">В подборке пока нет материалов</p>'}${tools}`;
 }
 
-export async function clubPage(cookie: string) {
+// A message about the sales carries its number, so the statistics know who followed it.
+const noticeQuery = (value: string | null | undefined) =>
+  value ? "&notice=" + encodeURIComponent(value) : "";
+export async function clubPage(cookie: string, followed?: string | null) {
   const get = (path: string) =>
     fetch(new URL("/api/v1/" + path, process.env.API_URL), {
       headers: {
@@ -232,7 +240,7 @@ export async function clubPage(cookie: string) {
     });
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
-    get("commerce/offers?enrollment=1"),
+    get("commerce/offers?enrollment=1" + noticeQuery(followed)),
     get("commerce/subscription"),
     cabinetOrNull(cookie),
     readOrders(cookie).catch(() => []),
@@ -305,6 +313,7 @@ export async function clubPage(cookie: string) {
 
 // The author chooses what the club holds and opens its prices.
 export async function clubAdminPage(cookie: string) {
+  const windows = readWindowsState(cookie);
   const [reply, settings, sales] = await Promise.all(
     ["courses/club", "commerce/club-enrollment", "commerce/club-sales"].map(
       (path) =>
@@ -315,8 +324,11 @@ export async function clubAdminPage(cookie: string) {
         }),
     ),
   );
+  const state = await windows;
+  const planned = typeof state === "number" ? null : plannedWindows(state);
   const form = settings?.ok
-    ? enrollmentForm(enrollmentSettings.parse(await settings.json()))
+    ? (planned ??
+      enrollmentForm(enrollmentSettings.parse(await settings.json())))
     : '<p class="ferr" role="alert">Настройки набора недоступны. Обнови страницу.</p>';
   if (!reply?.ok) throw new Error("Club unavailable");
   const guides = adminRow({

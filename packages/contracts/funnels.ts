@@ -69,6 +69,12 @@ export const funnelBranch = z.discriminatedUnion("kind", [
     target: z.uuid(),
     ...destinations,
   }),
+  /** Has a place in the waitlist of the club. */
+  z.strictObject({
+    kind: z.literal("waiting"),
+    target: z.literal("club"),
+    ...destinations,
+  }),
 ]);
 export type FunnelBranch = z.infer<typeof funnelBranch>;
 const step = z
@@ -85,6 +91,8 @@ const step = z
     next: stepId.optional(),
     offerId: z.uuid().optional(),
     choices: z.array(choice).min(2).max(5).optional(),
+    /** A button that shows the invitation to the waitlist and what a place means. */
+    waitlist: z.strictObject({ label: buttonLabel }).optional(),
   })
   .refine(validMessage);
 export const funnelDraft = z
@@ -129,6 +137,7 @@ export const funnelDraft = z
       !card.choices &&
       !card.next &&
       !card.offerId &&
+      !card.waitlist &&
       (app
         ? !card.media ||
           (card.media.length === 1 && card.media[0]?.kind === "photo")
@@ -215,6 +224,7 @@ export const botCommands = [
     description: "Тир-лист ИИ-моделей и подписок",
     source: "models",
   },
+  { command: "waitlist", description: "Лист ожидания клуба" },
   { command: "stop", description: "Отписаться от рассылки" },
 ] as const;
 export const funnelEvent = z.discriminatedUnion("action", [
@@ -226,6 +236,17 @@ export const funnelEvent = z.discriminatedUnion("action", [
     notice: z.literal(startNotice.edition).optional(),
   }),
   z.strictObject({ ...update, action: z.literal("workshop") }),
+  z.strictObject({
+    ...update,
+    action: z.literal("waitlist"),
+    /** `open` came as a message, the others from a button. */
+    step: z.enum(["open", "show", "join", "leave"]),
+    source: sourceTag.optional(),
+    /** The edition of the notice above the button of joining. */
+    edition: z.int().positive().optional(),
+    messageDate: telegramMessageDate.optional(),
+    notice: z.literal(startNotice.edition).optional(),
+  }),
   z.strictObject({ ...update, action: z.literal("subscribe") }),
   z.strictObject({ ...update, action: z.literal("unsubscribe") }),
   z.strictObject({
@@ -236,6 +257,15 @@ export const funnelEvent = z.discriminatedUnion("action", [
   }),
 ]);
 export type FunnelEvent = z.infer<typeof funnelEvent>;
+
+/** A button of the waitlist. The bot returns the step, the edition and the source. */
+export const waitlistButton = z.strictObject({
+  step: z.enum(["show", "join", "leave"]),
+  label: buttonLabel,
+  edition: z.int().positive().max(9999).optional(),
+  source: sourceTag.optional(),
+});
+export type WaitlistButton = z.infer<typeof waitlistButton>;
 
 export const funnelDelivery = z
   .strictObject({
@@ -251,6 +281,7 @@ export const funnelDelivery = z
     document: z.string().optional(),
     offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
     choices: z.array(z.string()).max(5).optional(),
+    waitlist: waitlistButton.optional(),
   })
   .refine(
     (job) =>
@@ -263,6 +294,7 @@ export const funnelDelivery = z
           !job.choices &&
           !job.channel &&
           !job.student &&
+          !job.waitlist &&
           !job.previewOffer)) &&
       // Telegram accepts this button in private chats only.
       (!job.app ||

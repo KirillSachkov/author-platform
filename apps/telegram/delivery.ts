@@ -38,7 +38,11 @@ export async function internal(
       "X-Telegram-Messages": "1",
       "X-Telegram-Sign-In-Device": "1",
       ...(current
-        ? { "X-Telegram-Material-Cards": "1", "X-Telegram-Apps": "1" }
+        ? {
+            "X-Telegram-Material-Cards": "1",
+            "X-Telegram-Apps": "1",
+            "X-Telegram-Waitlist": "1",
+          }
         : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
@@ -100,21 +104,40 @@ export async function processUpdate(raw: unknown, noticeSince?: number) {
   if (!event) return null;
   if (
     event.action === "workshop" ||
+    event.action === "waitlist" ||
     event.action === "entry" ||
     event.action === "subscribe" ||
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {
     const noticed =
-      event.action === "entry" &&
+      (event.action === "entry" || event.action === "waitlist") &&
       noticeSince !== undefined &&
       (event.messageDate ?? 0) > noticeSince;
-    await internal(
-      funnelBotPath + "event",
-      noticed ? { ...event, notice: startNotice.edition } : event,
-    );
+    try {
+      await internal(
+        funnelBotPath + "event",
+        noticed ? { ...event, notice: startNotice.edition } : event,
+      );
+    } catch (error) {
+      // The previous release of the API has no waitlist in the chat.
+      if (event.action !== "waitlist" || !(error instanceof RefusedRequest))
+        throw error;
+      return {
+        chat: event.telegramId,
+        reply: {
+          kind: "message" as const,
+          text: "Лист ожидания сейчас недоступен. Попробуй позже.",
+        },
+        acknowledge: () => Promise.resolve(),
+      };
+    }
     // A member may return through any link of the bot. Tell them once.
-    if (event.action === "workshop" || event.action === "entry") {
+    if (
+      event.action === "workshop" ||
+      event.action === "entry" ||
+      (event.action === "waitlist" && event.step === "open")
+    ) {
       const reply = await greeting(event.telegramId);
       if (reply.place === "granted")
         return {
@@ -355,6 +378,15 @@ export function funnelMessage(
     job.choices?.map((text, index) => [
       { text, callback_data: "f:" + job.id + ":" + index },
     ]) ?? [];
+  if (job.waitlist) {
+    const { step, label, edition, source } = job.waitlist;
+    keyboard.push([
+      {
+        text: label,
+        callback_data: ["w", step, edition ?? "", source ?? ""].join(":"),
+      },
+    ]);
+  }
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
   if (job.app)

@@ -73,3 +73,14 @@ function pollWorkshops() {
   });
 }
 pollWorkshops();
+
+import { dispatchWindowNotice } from "./modules/commerce/index.js";
+function pollWindows() {
+  const schedule = (busy: boolean) =>
+    setTimeout(pollWindows, busy ? 100 : 5000).unref();
+  dispatchWindowNotice().then(schedule, () => {
+    console.error("Delivery about club sales delayed");
+    schedule(false);
+  });
+}
+pollWindows();

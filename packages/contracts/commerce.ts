@@ -4,6 +4,7 @@ import { enrollmentView } from "./club-enrollment.js";
 export const offerBodyBytes = 96 * 1024;
 export function commerceBodyBytes(route: string) {
   if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
+  if (route.split("/").at(-1) === "club-windows") return 256 * 1024;
   if (route.endsWith("/purchase-terms")) return 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }
@@ -152,6 +153,7 @@ export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 export const extendedClubPlans = {
   "X-Club-Plans": "2",
   "X-Club-Agreements": "1",
+  "X-Club-Notices": "1",
 } as const;
 export const restoration = z.strictObject({
   parent: z.uuid(),

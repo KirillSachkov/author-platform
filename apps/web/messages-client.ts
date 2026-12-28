@@ -74,7 +74,8 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
   const tag = get<HTMLInputElement>("[name=releaseTag]"),
     issued = get<HTMLInputElement>("[name=issued]"),
     topic = get<HTMLInputElement>("[name=topic]"),
-    exclude = get<HTMLInputElement>("[name=excludeClub]");
+    exclude = get<HTMLInputElement>("[name=excludeClub]"),
+    waitlist = get<HTMLInputElement>("[name=waitlist]");
   const offer = get<HTMLInputElement>("[name=offerId]");
   const clock = get<HTMLInputElement>("[name=sendAt]");
   const editor = messageComposer(form, request);
@@ -139,6 +140,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
               : {}),
             ...(topic.value.trim() ? { topic: topic.value.trim() } : {}),
             ...(exclude.checked ? { excludeClub: true } : {}),
+            ...(waitlist.checked ? { waitlist: true } : {}),
             recipients:
               audience.value === "all"
                 ? "all"
@@ -210,6 +212,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
     issued.value = filters?.publicationId ?? "";
     topic.value = filters?.topic ?? "";
     exclude.checked = filters?.excludeClub ?? false;
+    waitlist.checked = filters?.waitlist ?? false;
     if (target?.kind === "broadcast") {
       recipients.value =
         target.recipients === "all" ? "" : target.recipients.join(", ");
