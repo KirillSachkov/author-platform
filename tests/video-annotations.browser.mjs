@@ -40,9 +40,7 @@ async function provider(reader) {
           getCurrentTime(){
             const port=new MessageChannel();frame.contentWindow.postMessage({read:true},"*",[port.port2]);
             return new Promise(resolve=>port.port1.onmessage=e=>{port.port1.close();resolve(e.data)});
-          },async seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
-          enableTextTrack(lang){frame.contentWindow.postMessage({lang},"*")},
-          disableTextTrack(){frame.contentWindow.postMessage({lang:""},"*")}};
+          },async seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")}};
       }}};`,
       }),
   );
@@ -57,11 +55,21 @@ async function provider(reader) {
       document.body.prepend(play);
       onmessage=e=>{
         if(e.source!==parent)return; if(e.data.read)e.ports[0].postMessage(video.currentTime);
-        if(e.data.tracks) for(const t of e.data.tracks){
-          const track=document.createElement("track");track.kind="subtitles";track.srclang=t.srcLang;track.src=t.src;video.append(track);
+        if(e.data.tracks){
+          const menu=document.createElement("select");
+          menu.setAttribute("aria-label","Субтитры");
+          menu.add(new Option("Выкл.",""));
+          for(const t of e.data.tracks){
+            const track=document.createElement("track");
+            track.kind="subtitles";track.srclang=t.srcLang;track.src=t.src;video.append(track);
+            menu.add(new Option(t.label,t.srcLang));
+          }
+          menu.onchange=()=>{
+            for(const track of video.textTracks)track.mode=track.language===menu.value?"showing":"disabled";
+          };
+          play.after(menu);
         }
         if("seconds" in e.data)video.currentTime=e.data.seconds;
-        if("lang" in e.data)for(const track of video.textTracks)track.mode=track.language===e.data.lang?"showing":"disabled";
       }</script>`,
     }),
   );
@@ -225,16 +233,22 @@ try {
     await media.waitForFunction(
       () => document.querySelector("video").currentTime === 2,
     );
-    await reader.getByRole("button", { name: "Субтитры: ru" }).click();
+    assert.equal(
+      await reader.getByRole("button", { name: /субтитры/i }).count(),
+      0,
+    );
+    const subtitles = media.getByRole("combobox", { name: "Субтитры" });
+    await subtitles.selectOption({ label: "ru" });
     await media.waitForFunction(
       () =>
+        document.querySelector("video").textTracks[0]?.mode === "showing" &&
         document.querySelector("video").textTracks[0]?.activeCues?.[0]?.text ===
-        "Наблюдаем движение",
+          "Наблюдаем движение",
     );
     await reader.screenshot({
       path: join(values.out, "learner-" + width + ".png"),
     });
-    await reader.getByRole("button", { name: "Выключить субтитры" }).click();
+    await subtitles.selectOption("");
     await media.waitForFunction(
       () => document.querySelector("video").textTracks[0].mode === "disabled",
     );

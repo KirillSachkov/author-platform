@@ -280,31 +280,6 @@ async function mount(
         once: true,
       });
     }
-    if (tracks.length) {
-      const controls = document.createElement("div");
-      controls.className = "chips";
-      for (const language of [...tracks.map((t) => t.language), ""]) {
-        const button = document.createElement("button");
-        button.className = "btn sm sec";
-        button.type = "button";
-        button.textContent = language
-          ? "Субтитры: " + language
-          : "Выключить субтитры";
-        button.onclick = async () => {
-          try {
-            if (language) await player.enableTextTrack(language);
-            else await player.disableTextTrack();
-          } catch {
-            notify("Не удалось переключить субтитры.");
-          }
-        };
-        controls.append(button);
-      }
-      section.append(controls);
-      listeners.signal.addEventListener("abort", () => controls.remove(), {
-        once: true,
-      });
-    }
     // The current part is marked for everyone, also when the position is not saved.
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (Number.isFinite(currentTime)) follow?.(currentTime);
