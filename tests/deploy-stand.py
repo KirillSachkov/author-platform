@@ -27,6 +27,7 @@ from deploy_fixture import FAKE_GH, FAULTY_DOCKER, REGISTRY, install
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools import docker_retry  # noqa: E402
 from tools.release import configure_tls  # noqa: E402
 from tools.release_bundle import export_bundle  # noqa: E402
 
@@ -64,8 +65,9 @@ class Rehearsal:
 
     # Commands
 
-    def run(self, *command, cwd=None, check=True):
-        result = subprocess.run(command, cwd=cwd or self.server, env=self.env, capture_output=True, text=True)
+    def run(self, *command, cwd=None, check=True, fetch=False):
+        """`fetch` marks a build or a pull: it alone may repeat after a named failure of the infrastructure."""
+        result = (docker_retry.run if fetch else subprocess.run)(command, cwd=cwd or self.server, env=self.env, capture_output=True, text=True)
         assert not check or result.returncode == 0, (command, result.stdout[-1000:], result.stderr[-3000:])
         return result
 
@@ -86,7 +88,7 @@ class Rehearsal:
         shutil.rmtree(context, ignore_errors=True)
         shutil.copytree(self.checkout / "apps/server/modules/stand/migrations", context / "migrations")
         (context / "Dockerfile").write_text(text)
-        self.run("docker", "build", "-q", "-t", tag, str(context))
+        self.run("docker", "build", "-q", "-t", tag, str(context), fetch=True)
         self.images.append(tag)
 
     def psql(self, sql, database="platform"):
@@ -105,13 +107,13 @@ class Rehearsal:
         self.oldest = self.commit("Synthetic older version")
         self.old = self.commit("Synthetic current version")
         self.base = self.project + "-base"
-        self.run("docker", "build", "-q", "--target", "application", "-t", self.base, str(self.checkout))
+        self.run("docker", "build", "-q", "--target", "application", "-t", self.base, str(self.checkout), fetch=True)
         self.images.append(self.base)
         for name in ("site", "bot"):
             self.build(f"{self.project}-{name}:hand", f"FROM {self.base}\nLABEL hand={name}\n")
         # A public port exists only for this test registry and for the bridge.
         self.registry_port = free_port()
-        self.run("docker", "run", "-d", "--name", self.project + "-registry", "-p", f"127.0.0.1:{self.registry_port}:5000", REGISTRY)
+        self.run("docker", "run", "-d", "--name", self.project + "-registry", "-p", f"127.0.0.1:{self.registry_port}:5000", REGISTRY, fetch=True)
         self.image = f"127.0.0.1:{self.registry_port}/author-platform"
         settings = self.home / ".config/author-platform/deploy.json"
         settings.parent.mkdir(parents=True)
@@ -123,7 +125,7 @@ class Rehearsal:
         # The services never pull, so a clean computer has to receive these images first.
         for image in (self.postgres, self.mailpit):
             if self.run("docker", "image", "inspect", image, check=False).returncode:
-                self.run("docker", "pull", "-q", image)
+                self.run("docker", "pull", "-q", image, fetch=True)
         self.run("docker", "compose", "up", "-d", "--wait", "postgres", "mailpit")
         modules = self.checkout / "apps/server/modules"
         self.run("docker", "run", "--rm", "--network", f"container:{self.project}-postgres-1", "-e", "PGHOST=127.0.0.1", "-e", "PGUSER=platform",

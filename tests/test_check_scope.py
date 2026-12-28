@@ -1,15 +1,26 @@
-"""Documents take the short route, risky infrastructure adds the heavy checks."""
+"""tools/checks/scope.py: what a change needs before its merge, and what the last job accepts."""
+import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
-SCOPE = Path(__file__).resolve().parents[1] / "tools/checks/scope.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCOPE = ROOT / "tools/checks/scope.py"
+WORKFLOW = (ROOT / ".github/workflows/harness.yml").read_text(encoding="utf-8")
+
+PRODUCT = {"code", "stand", "commerce", "learning-video", "editorial", "course-release", "club-tariffs", "club-agreements"}
+HEAVY = PRODUCT | {"stand-control", "rehearsal", "backup-restore", "author-acceptance", "release", "receive-release"}
+FULL = HEAVY | {"deploy"}
+IMAGE = {"release", "receive-release"}
 
 
-def route(run):
-    return dict(line.split("=") for line in run.stdout.split())
+def choose(folder, *args):
+    run = subprocess.run([sys.executable, SCOPE, "choose", *args], cwd=folder, check=True, capture_output=True, text=True)
+    outputs = dict(line.split("=", 1) for line in run.stdout.splitlines())
+    return outputs["route"], set(json.loads(outputs["jobs"])), outputs["evidence"]
 
 
 class ScopeTest(unittest.TestCase):
@@ -34,22 +45,26 @@ class ScopeTest(unittest.TestCase):
             change(root, write)
             git("add", "-A")
             git("commit", "-qm", "change", "--allow-empty")
-            return route(subprocess.run([sys.executable, SCOPE, base], cwd=root, check=True,
-                                        capture_output=True, text=True))
+            route, jobs, evidence = choose(root, "--event", "pull_request", "--base", base)
+            self.assertEqual(route, "change")
+            self.assertEqual(evidence, str(HEAVY <= jobs).lower())
+            return jobs
 
     def files(self, *paths):
         return self.scope(lambda _, write: [write(path, "new\n") for path in paths])
 
-    def test_documents(self):
-        for path in ("docs/a.md", "docs/design/Макет.md", "README.md", ".agents/skills/pr/SKILL.md"):
+    def test_documents_and_agent_instructions_leave_the_product_alone(self):
+        for path in ("docs/a.md", "docs/design/Макет.md", "README.md", "AGENTS.md", "CLAUDE.md", "docs/agents/pipeline.json",
+                     ".agents/skills.lock.json", ".agents/skills/pipeline/land.py", ".agents/skills/pr/SKILL.md", ".claude/settings.json"):
             with self.subTest(path):
-                self.assertEqual(self.files(path), {"documents": "true", "heavy": "false", "deploy": "false"})
+                self.assertEqual(self.files(path), set())
 
     def test_application_takes_the_ordinary_route(self):
         for path in ("apps/web/assets/buyer.css", "docs/design/feature-checks/70.json", "packages/contracts/README.md",
-                     "apps/server/modules/commerce/index.ts", "tests/commerce-stand.py", "tools/checks/boundaries.mjs"):
+                     "apps/server/modules/commerce/index.ts", "tests/commerce-stand.py", "tools/checks/boundaries.mjs",
+                     "docs/agents-notes.txt", "apps/web/.agents/page.ts"):
             with self.subTest(path):
-                self.assertEqual(self.files("docs/a.md", path), {"documents": "false", "heavy": "false", "deploy": "false"})
+                self.assertEqual(self.files("docs/a.md", ".agents/skills/pr/SKILL.md", path), PRODUCT)
 
     def test_infrastructure_adds_heavy_checks(self):
         for path in ("stand", "compose.yaml", "compose.release.yaml", "Dockerfile", "package-lock.json", ".node-version",
@@ -61,33 +76,104 @@ class ScopeTest(unittest.TestCase):
                      "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py",
                      "tests/deploy-stand.py", "tests/deploy_fixture.py", "tests/publish-image.py", "tools/deploy_server.py"):
             with self.subTest(path):
-                route = self.files("apps/web/page.ts", path)
-                self.assertEqual((route["documents"], route["heavy"]), ("false", "true"))
+                self.assertLessEqual(HEAVY, self.files("apps/web/page.ts", path))
 
     def test_the_installer_adds_its_rehearsal(self):
-        for paths, deploy in ((("Dockerfile", "compose.yaml", "stand", ".github/workflows/harness.yml", "tools/deploy_server.py", "tools/migrate.sh",
-                                "tools/release_bundle.py", "tests/deploy_fixture.py", "tests/publish-image.py"), "true"),
+        for paths, jobs in ((("Dockerfile", "compose.yaml", "stand", ".github/workflows/harness.yml", "tools/deploy_server.py", "tools/migrate.sh",
+                                "tools/release_bundle.py", "tools/docker_retry.py", "tests/deploy_fixture.py", "tests/publish-image.py"), FULL),
                               (("package-lock.json", "apps/server/worker.ts", "apps/telegram/bot.ts", "tools/backup.py", "tests/stand-lifecycle.py",
-                                "apps/server/modules/access/migrations/200-new.sql"), "false")):
+                                "apps/server/modules/access/migrations/200-new.sql"), HEAVY)):
             for path in paths:
                 with self.subTest(path):
-                    route = self.files(path)
-                    self.assertEqual((route["heavy"], route["deploy"]), ("true", deploy))
+                    self.assertEqual(self.files(path), jobs)
 
     def test_removed_infrastructure_is_still_heavy(self):
         def move(root, _):
             (root / "tools").mkdir()
             (root / "apps/web/page.ts").rename(root / "tools/page.ts")
-        self.assertEqual(self.scope(move)["heavy"], "true")
+        self.assertEqual(self.scope(move), HEAVY)
 
     def test_code_moved_into_documents(self):
-        moved = self.scope(lambda root, _: (root / "apps/web/page.ts").rename(root / "docs/page.md"))
-        self.assertEqual(moved["documents"], "false")
+        self.assertEqual(self.scope(lambda root, _: (root / "apps/web/page.ts").rename(root / "docs/page.md")), PRODUCT)
 
-    def test_main_and_an_empty_change_are_checked_in_full(self):
-        full = {"documents": "false", "heavy": "true", "deploy": "true"}
-        self.assertEqual(self.scope(lambda *_: None), full)
-        self.assertEqual(route(subprocess.run([sys.executable, SCOPE, ""], check=True, capture_output=True, text=True)), full)
+    def test_an_empty_change_and_a_manual_run_are_checked_in_full(self):
+        self.assertEqual(self.scope(lambda *_: None), FULL)
+        self.assertEqual(choose(ROOT, "--event", "workflow_dispatch"), ("full", FULL, "true"))
+        self.assertEqual(choose(ROOT, "--event", "pull_request"), ("full", FULL, "true"))
+
+
+class WorkflowTest(unittest.TestCase):
+    """What the other checks take for granted about harness.yml."""
+
+    def test_the_table_knows_every_job(self):
+        jobs = set(re.findall(r"^  ([\w-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE))
+        self.assertEqual(jobs - {"scope", "result", "publish"}, FULL)
+
+    def test_every_checkout_takes_the_head_of_the_pull_request(self):
+        # Without `ref` GitHub gives the merge it prepared, and the green run would prove a tree that main never gets.
+        # Another revision may only stand beside the checked one, in a folder of its own.
+        steps = re.findall(r"^      - uses: actions/checkout@.*\n((?:        .*\n)*)", WORKFLOW, re.MULTILINE)
+        self.assertEqual(len(steps), WORKFLOW.count("actions/checkout@"))
+        for step in steps:
+            with self.subTest(step):
+                self.assertTrue("ref: ${{ github.event.pull_request.head.sha || github.sha }}\n" in step
+                                or ("ref: " in step and "path: " in step))
+
+
+class ResultTest(unittest.TestCase):
+    """The last job is the only one a merge and a release wait for."""
+
+    def result(self, route, chosen, **changes):
+        needs = {"scope": {"result": "success", "outputs": {"route": route, "jobs": json.dumps(sorted(chosen)), "evidence": "true"}}}
+        needs |= {job: {"result": "success" if job in chosen else "skipped", "outputs": {}} for job in FULL}
+        for job, change in changes.items():
+            needs[job.replace("_", "-")].update(change)
+        return self.verdict(needs)
+
+    def verdict(self, needs):
+        run = subprocess.run([sys.executable, SCOPE, "result"], env={"RESULTS": json.dumps(needs), "PYTHONIOENCODING": "utf-8"},
+                             capture_output=True, text=True)
+        self.assertNotIn("Traceback", run.stderr)
+        return run.returncode == 0, run.stdout + run.stderr
+
+    def test_every_route_accepts_its_own_skips(self):
+        for route, chosen in (("change", set()), ("change", PRODUCT), ("change", HEAVY), ("change", FULL),
+                              ("full", FULL), ("image", IMAGE), ("idle", set())):
+            with self.subTest(route, chosen=chosen):
+                self.assertTrue(self.result(route, chosen)[0])
+
+    def test_a_chosen_job_has_to_succeed(self):
+        for outcome in ("skipped", "failure", "cancelled"):
+            for route, chosen, job in (("change", PRODUCT, "commerce"), ("full", FULL, "deploy"), ("image", IMAGE, "receive_release")):
+                with self.subTest(outcome, route=route):
+                    passed, text = self.result(route, chosen, **{job: {"result": outcome}})
+                    self.assertFalse(passed)
+                    self.assertIn(job.replace("_", "-"), text)
+
+    def test_a_job_outside_the_route_may_only_be_skipped(self):
+        for outcome in ("success", "failure", "cancelled"):
+            with self.subTest(outcome):
+                self.assertFalse(self.result("image", IMAGE, deploy={"result": outcome})[0])
+
+    def test_the_choice_itself_has_to_succeed(self):
+        for outcome in ("failure", "cancelled", "skipped"):
+            with self.subTest(outcome):
+                self.assertFalse(self.result("idle", set(), scope={"result": outcome})[0])
+
+    def test_a_missing_or_foreign_choice_is_refused(self):
+        for outputs in ({}, {"route": "idle"}, {"jobs": "[]"}, {"route": "idle", "jobs": ""}, {"route": "idle", "jobs": "null"},
+                        {"route": "other", "jobs": "[]"}, {"route": "full", "jobs": "[]"}, {"route": "image", "jobs": "[]"},
+                        {"route": "change", "jobs": '["unknown"]'}):
+            with self.subTest(outputs):
+                self.assertFalse(self.result("idle", set(), scope={"outputs": outputs})[0])
+        self.assertFalse(self.verdict({})[0])
+
+    def test_the_last_job_waits_for_exactly_the_known_jobs(self):
+        needs = {"scope": {"result": "success", "outputs": {"route": "idle", "jobs": "[]"}}}
+        needs |= {job: {"result": "skipped"} for job in FULL}
+        self.assertTrue(self.verdict(needs)[0])
+        self.assertFalse(self.verdict({job: value for job, value in needs.items() if job != "deploy"})[0])
+        self.assertFalse(self.verdict(needs | {"forgotten": {"result": "skipped"}})[0])
 
 
 if __name__ == "__main__":

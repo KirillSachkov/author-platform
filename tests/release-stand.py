@@ -8,6 +8,7 @@ import runpy
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -17,7 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(*args, check=True):
-    return subprocess.run(args, cwd=checkout, check=check, text=True, capture_output=True)
+    result = subprocess.run(args, cwd=checkout, text=True, capture_output=True)
+    for line in result.stderr.splitlines():
+        if line.startswith("::warning::"):  # A retry of the infrastructure stays visible.
+            print(line, file=sys.stderr, flush=True)
+    if check:
+        result.check_returncode()
+    return result
 
 
 def deploy(*options):
@@ -71,15 +78,25 @@ def containers(project):
                "label=com.docker.compose.project=" + project).stdout.split()
 
 
-def rehearse(bundle):
+def make_image(bundle):
+    """Build the images, start all services from them and export them. A merge of a proved tree needs only this:
+    receive-release then starts the bundle on a clean Docker. Returns the running release and the report."""
     first, sample = deploy()
     assert sample["sample"] == "Пробный урок"
-    project = first["project"]
     manifest = first["manifest"]
     assert manifest["revision"] == first["revision"]
     assert set(manifest["images"]) == {"api", "web", "worker", "telegram", "migrate", "mailpit", "postgres", "ingress"}
     assert all("@sha256:" in image for image in manifest["images"].values())
+    verify_https_origin(first)
     transfer = json.loads(run("./stand", "export", "--bundle", bundle).stdout)
+    print(f"Образ собран, запущен и сохранён за {time.monotonic() - started:.0f} с", file=sys.stderr, flush=True)
+    return first, dict(revision=first["revision"], bundleId=transfer["bundleId"], images=manifest["images"],
+                       https="verified", provider="controlled")
+
+
+def rehearse(first):
+    """Repeat the release, break it by a migration and repair it. Returns what was seen."""
+    project, manifest = first["project"], first["manifest"]
     container_ids = containers(project)
     for service in manifest["images"]:
         details = json.loads(run("docker", "inspect", project + "-" + service + "-1").stdout)[0]
@@ -136,47 +153,14 @@ def rehearse(bundle):
     restored, sample = deploy()
     assert restored["revision"] == repaired and restored["project"] == project and sample["sample"] == "synthetic-retained"
     check_drafts(restored, probe)
-    return dict(draftsPreserved=True, revision=first["revision"], bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
+    return dict(draftsPreserved=True, repeat="same containers",
                 concurrent="refused", migration=dict(revision=broken, sqlstate="22012", rolledBack=True),
-                repair=dict(revision=repaired, sample=sample["sample"]), https="verified", provider="controlled")
+                repair=dict(revision=repaired, sample=sample["sample"]))
 
 
-def publish_report(directory, revision, result, actual, observed):
-    checked_at = datetime.datetime.now(datetime.timezone.utc)
-    stamp = checked_at.strftime("%Y%m%dT%H%M%S%fZ")
-    report_path = directory / f"release-{revision}-{stamp}.json"
-    reference = report_path.resolve().relative_to((ROOT / ".evidence").resolve()).as_posix()
-    directory.mkdir(parents=True, exist_ok=True)
-    with report_path.open("x") as file:
-        json.dump(dict(observed, revision=revision, result=result, actual=actual), file, indent=2, ensure_ascii=False)
-    registry = ROOT / ".evidence/feature-checks/42.json"
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    local = json.loads(registry.read_text()) if registry.exists() else {}
-    local.setdefault("evidence", []).append(dict(revision=revision, date=checked_at.date().isoformat(),
-                                                result=result, provider="controlled", reference=reference, actual=actual))
-    with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temporary:
-        json.dump(local, temporary, ensure_ascii=False, indent=2)
-    Path(temporary.name).chmod(0o644)
-    Path(temporary.name).replace(registry)
-
-
-parser = argparse.ArgumentParser()
-parser.add_argument("--evidence", type=Path)
-parser.add_argument("--bundle-output", type=Path, help="сохранить переносимый комплект в новый каталог")
-args = parser.parse_args()
-revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-directory = Path(tempfile.mkdtemp())
-checkout = directory / "checkout"
-bundle = args.bundle_output.resolve() if args.bundle_output else directory / "bundle"
-stage = "исходная выкладка и исправление миграции"
-try:
-    subprocess.run(["git", "clone", "--quiet", "--no-local", str(ROOT), str(checkout)], check=True)
-    run("git", "checkout", "--quiet", "--detach", revision)
-    try:
-        report = rehearse(bundle)
-    finally:
-        run("./stand", "clean")
-    stage = "перенос комплекта в чистый проект"
+def restore(bundle, report):
+    """Start the exported bundle in a clean project after two damaged copies of it were refused."""
+    global checkout
     checkout = directory / "restored"
     subprocess.run(["git", "clone", "--quiet", str(bundle / "source.bundle"), str(checkout)], check=True)
     run("git", "checkout", "--quiet", "--detach", revision)
@@ -203,6 +187,50 @@ try:
         report["transfer"] = "same OCI digests, clean project, verified HTTPS"
     finally:
         run("./stand", "clean")
+
+
+def publish_report(directory, revision, result, actual, observed):
+    checked_at = datetime.datetime.now(datetime.timezone.utc)
+    stamp = checked_at.strftime("%Y%m%dT%H%M%S%fZ")
+    report_path = directory / f"release-{revision}-{stamp}.json"
+    reference = report_path.resolve().relative_to((ROOT / ".evidence").resolve()).as_posix()
+    directory.mkdir(parents=True, exist_ok=True)
+    with report_path.open("x") as file:
+        json.dump(dict(observed, revision=revision, result=result, actual=actual), file, indent=2, ensure_ascii=False)
+    registry = ROOT / ".evidence/feature-checks/42.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    local = json.loads(registry.read_text()) if registry.exists() else {}
+    local.setdefault("evidence", []).append(dict(revision=revision, date=checked_at.date().isoformat(),
+                                                result=result, provider="controlled", reference=reference, actual=actual))
+    with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temporary:
+        json.dump(local, temporary, ensure_ascii=False, indent=2)
+    Path(temporary.name).chmod(0o644)
+    Path(temporary.name).replace(registry)
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--evidence", type=Path)
+parser.add_argument("--bundle-output", type=Path, help="сохранить переносимый комплект в новый каталог")
+parser.add_argument("--image-only", action="store_true", help="собрать, запустить и сохранить образ без репетиции сбоев и переноса")
+args = parser.parse_args()
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+directory = Path(tempfile.mkdtemp())
+checkout = directory / "checkout"
+bundle = args.bundle_output.resolve() if args.bundle_output else directory / "bundle"
+stage, started = "сборка и запуск образа", time.monotonic()
+try:
+    subprocess.run(["git", "clone", "--quiet", "--no-local", str(ROOT), str(checkout)], check=True)
+    run("git", "checkout", "--quiet", "--detach", revision)
+    try:
+        first, report = make_image(bundle)
+        if not args.image_only:
+            stage = "повтор выпуска и исправление миграции"
+            report.update(rehearse(first))
+    finally:
+        run("./stand", "clean")
+    if not args.image_only:
+        stage = "перенос комплекта в чистый проект"
+        restore(bundle, report)
     shutil.rmtree(directory)
 except BaseException:
     if args.evidence:
@@ -212,4 +240,5 @@ except BaseException:
 print(json.dumps(report, ensure_ascii=False))
 if args.evidence:
     publish_report(args.evidence, revision, "passed",
+                   "Образ собран, все сервисы запущены из него, HTTPS отвечает." if args.image_only else
                    "HTTPS и digest совпали в двух проектах. Перенос восстановил образы без сборки. Повтор сохранил контейнеры. Конкурент получил отказ. После SQLSTATE 22012 исправляющая ревизия открыла прежнюю запись.", report)
