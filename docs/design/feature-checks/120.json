@@ -3,7 +3,10 @@
   "title": "Репетиция переключения редактора и возврата",
   "status": "in-progress",
   "role": "Оператор, автор и покупатель курса",
-  "target": {"kind": "command", "value": "./stand heavy -- python3 tests/backup-stand.py --browser"},
+  "target": {
+    "kind": "command",
+    "value": "./stand heavy -- python3 tests/backup-stand.py --browser"
+  },
   "steps": [
     "На свободном полном слоте запусти синтетическую репетицию. Сверь SHA в recovery.json с проверяемой сборкой.",
     "В cutover проверь версии блока 1, 2, 3, 3. После переноса автор видит последнюю правку, после возврата сохраняется и правка с новой установки. Ученик читает прежнюю публикацию.",
