@@ -59,8 +59,18 @@ const statuses: Record<ClubWindow["status"], string> = {
   ended: "Завершено",
   cancelled: "Отменено",
 };
+/** The clock of the author, already in their time zone. */
+const spoken = ({ local }: Clock) =>
+  new Date(local.replace(" ", "T") + "Z").toLocaleString("ru-RU", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 const time = (at: Clock) =>
-  `<time datetime="${h(at.utc)}">${h(at.local)}</time>`;
+  `<time datetime="${h(at.utc)}">${h(spoken(at))}</time>`;
 const outcomes = [
   ["delivered", "получили"],
   ["waiting", "ждут"],
@@ -172,7 +182,7 @@ function people(url: URL, view: CrmView<"waitlist">, filter: string) {
         ]),
       )}${pageSteps(url, view)}</section>`
     : '<div class="card cr-empty"><h2 class="h2">Здесь пока никого нет</h2><p class="lead">Люди записываются в боте командой /waitlist, по ссылке с меткой или на странице клуба.</p></div>';
-  return `<h2 class="h2 cr-gap">Люди</h2><nav class="chips cr-chips" aria-label="Кого показать">${chips}</nav>${list}`;
+  return `<h2 class="h2 cr-gap">Люди</h2><nav class="chips cr-chips adm-after" aria-label="Кого показать">${chips}</nav>${list}`;
 }
 
 /** Shows what the agent of the author has set. Every change is a command of that agent. */
@@ -232,7 +242,7 @@ export async function serveWaitlist(
           {
             label: "Следующая перемена",
             value: state.next ? enrollmentLabels[state.next.mode] : "–",
-            note: state.next ? state.next.at.local : "не запланирована",
+            note: state.next ? spoken(state.next.at) : "не запланирована",
           },
           {
             label: "Оплата",
