@@ -23,7 +23,10 @@ import {
 import { restoreOffer } from "./restoration.js";
 import {
   admitsLink,
+  concealed,
+  concealedOrder,
   linkEditions,
+  linkStatus,
   lockPlaces,
   readLink,
 } from "./personal-links.js";
@@ -354,8 +357,12 @@ export async function reserve(
         ],
       );
     } else {
+      const link = await readLink(c, offer);
+      // Any later refusal would tell a stranger something about the product.
+      if (link && concealed(await linkStatus(c, offer, account, id)))
+        return "closed" as const;
       const definition =
-        (await readLink(c, offer)) ??
+        link ??
         (
           await c.query<{ parts: Part[] }>(
             "SELECT parts FROM commerce_offers WHERE id=$1",
@@ -590,6 +597,8 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
+    if (await concealedOrder(c, account, order))
+      return { enrollmentChanged: true } as const;
     if (
       expectedContact !== undefined &&
       expectedContact !== receiptDestination(o)

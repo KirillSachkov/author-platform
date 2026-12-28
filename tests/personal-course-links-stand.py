@@ -6,6 +6,7 @@ Here are the terms, the course sales, the club members and the owners of a cours
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from author_parity import request
 from author_tls import connect, installation_server, setup as client_key
 from cabinet_fixture import account, api, expect, output, publish_sample_course, publish_test_offer, sql, web
 from club_terms_fixture import agree, edition
+from contact_fixture import move
 from controlled_evidence import report_passed
 from stand_lock import hold_lock
 from support_bank_fixture import attempt, container, notify, process_purchases, setup, wait
@@ -102,16 +104,17 @@ def payment_body(buyer, key, connection="test", **fields):
     return dict(order=key, connection=connection, purchaseAcceptance=token, **fields)
 
 
-def settle(buyer, key, url):
+def settle(buyer, key, url, amount=price):
     form, reference = url.split("/")[-2:]
-    assert notify(dict(attempt=form, reference=reference, amount=price, connection="test")) == (200, "OK")
+    assert notify(dict(attempt=form, reference=reference, amount=amount, connection="test")) == (200, "OK")
     process_purchases()
     assert call(200, f"commerce/orders/{key}/status", session=buyer)["state"] == "issued"
 
 
 def buy(buyer, link):
     key = order(buyer, link["id"])
-    settle(buyer, key, call(200, "commerce/attempts", payment_body(buyer, key), buyer)["url"])
+    url = call(200, "commerce/attempts", payment_body(buyer, key), buyer)["url"]
+    settle(buyer, key, url, link["amount"])
     return key
 
 
@@ -239,6 +242,11 @@ async def agent(srv, first, plain):
         assert link == view(link) and link["product"]["parts"] == [course(first, days=None)]
         named = command([course(first)], dict(offer=plain, baseAmount=price, materialsAmount=price, supportAmount=0))
         assert (await request(seller, "sales", "createPersonalLink", link=named))["state"] == "open"
+        address = dict(email="agent@example.test")
+        bound = command([course(first)], recipient=address)
+        link = await request(seller, "sales", "createPersonalLink", link=bound)
+        assert link["recipient"] == address and link["product"]["kind"] == "courses"
+        assert await request(seller, "sales", "createPersonalLink", link=bound) == link
         short = command([course(first)], False)
         await request(seller, "sales", "createPersonalLink", link=short, error="purchase_terms_missing")
         wrong = command([course(first)], terms(supportAmount=1))
@@ -421,6 +429,95 @@ def members(first, second):
     checks.append("Участник клуба купил курс навсегда. Владелец курса попадает в курс, место не занято.")
 
 
+def stranger(link, buyer=None):
+    """What a guest and another person get, whatever they own: nothing about the product."""
+    answer = dict(offers=[], methods=[], link=dict(state="other_account" if buyer else "sign_in"))
+    for query in ("", "?plans=2", "?enrollment=1&plans=2"):
+        assert call(200, f"commerce/offers/{link['id']}{query}", session=buyer) == answer
+    location, html = page("/offers/" + link["id"], buyer)
+    assert location == f"{web}/offers/{link['id']}", "The way to the course would name it"
+    texts = [html]
+    if buyer:
+        assert order(buyer, link["id"], 409) == changed
+        texts.append(json.dumps(call(200, "commerce/orders?enrollment=1&plans=2", session=buyer), ensure_ascii=False))
+        texts.append(page("/orders", buyer)[1])
+    for secret in (link["title"], "313,09", str(link["amount"]), *link["recipient"].values()):
+        assert all(secret not in text for text in texts), secret
+
+
+def chosen(first):
+    """A course for one person. The others learn nothing, even when the course is already theirs."""
+    selling(first, True)
+    _, plain_reader = account()
+    _, owner = account()
+    buy(owner, create([course(first)], title="Для владельца"))
+    _, member = account()
+    plan = dict(id=str(uuid4()), product=dict(kind="club", months=1, recurring=False), amount=36200)
+    key = order(member, call(200, path, plan, author)["id"])
+    settle(member, key, call(200, "commerce/attempts", agree(member, dict(order=key, connection="test")), member)["url"], 36200)
+    others = (None, plain_reader, owner, member)
+
+    # Its own title and price: the others have orders of their own for this course.
+    conditions = terms(baseAmount=31309, materialsAmount=31309, supportAmount=0)
+    fields = dict(title="Тайный курс", amount=31309)
+    address, buyer = account()
+    body = command([course(first)], conditions, recipient=dict(email=address.upper()), **fields)
+    link = call(200, path, body, author)
+    assert link["recipient"] == dict(email=address) and call(200, path, body, author) == link
+    other = body | dict(recipient=dict(email="other@example.test"))
+    refused("request_changed", other, 409)
+    refused("purchase_terms_missing", command([course(first)], False, recipient=dict(email=address)))
+    for person in others:
+        stranger(link, person)
+    assert "313,09" in page("/offers/" + link["id"], buyer)[1]
+    key = buy(buyer, link)
+    assert rights(key) == {first: None}
+    assert page("/offers/" + link["id"], buyer)[0].endswith(f"/courses/{first}?published=1")
+    for person in others:
+        stranger(link, person)
+    disable(link)
+    for person in others:
+        stranger(link, person)
+
+    # The email changes after the attempt is admitted and before the bank hears of it.
+    old, late = account()
+    link = create([course(first)], conditions, recipient=dict(email=old), **fields)
+    key = order(late, link["id"])
+    body = payment_body(late, key)
+    with ThreadPoolExecutor(1) as pool:
+        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
+            paying = pool.submit(call, 409, "commerce/attempts", body, late)
+            wait(lambda: stopped() == 1)
+            move(late, old)
+        assert paying.result() == changed
+    assert sent(key) == 0
+    stranger(link, late)
+    # Even the owner of the course hears only that the link is not theirs.
+    buy(late, create([course(first)], title="Другой курс"))
+    assert call(409, "commerce/attempts", body, late) == changed
+    try:
+        page("/orders/" + key, late)
+        raise AssertionError("The order left by a former recipient is hidden")
+    except HTTPError as error:
+        assert error.code == 404 and "Тайный" not in error.read().decode()
+    untouched(link)
+
+    # The form is already open: it is paid and gives the course to the one who opened it.
+    _, payer = account(own := f"payer-{uuid4().hex}@example.test")
+    link = create([course(first)], conditions, recipient=dict(email=own), **fields)
+    key = order(payer, link["id"])
+    url = call(200, "commerce/attempts", payment_body(payer, key), payer)["url"]
+    move(payer, own)
+    assert offered(link["id"], payer) == dict(offers=[], methods=[], link=dict(state="other_account", order=key))
+    assert "Ждём ответ банка" in page("/orders/" + key, payer)[1]
+    settle(payer, key, url, link["amount"])
+    assert rights(key) == {first: None}
+    checks.append(
+        "Курс для одного получателя. Гость, чужой, владелец курса и участник клуба не узнали о продукте ничего. "
+        "Смена почты остановила оплату до банка."
+    )
+
+
 output(*role, "grant", data=email)
 try:
     first, second = (publish_sample_course(author, title) for title in ("Ритм", "Тон"))
@@ -433,6 +530,7 @@ try:
     stopped_sales(first, second, plain)
     one_place(first)
     members(first, second)
+    chosen(first)
 finally:
     output(*role, "revoke", data=email)
 

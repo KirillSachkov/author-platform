@@ -23,7 +23,11 @@ import { activeClubAccounts } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
 import { handleCrm } from "./modules/crm/index.js";
 import { crmPath } from "../../packages/contracts/crm.js";
-import { handleFunnels, knownSource } from "./modules/funnels/index.js";
+import {
+  handleFunnels,
+  knownSource,
+  peopleNamed,
+} from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -56,6 +60,7 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
       request("/api/v1/commerce/" + path, body),
       knownSource,
       coursesReady,
+      peopleNamed,
     );
   const report = (path: string) =>
     handleReport(request(path), activeClubAccounts);

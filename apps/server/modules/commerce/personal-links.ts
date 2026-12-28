@@ -9,6 +9,7 @@ import {
   type PersonalLink,
   type PersonalLinkCommand,
 } from "../../../../packages/contracts/personal-links.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { contactsOf } from "../identity/index.js";
 import { applicable } from "./adapters/club-agreements.js";
 import {
@@ -75,10 +76,34 @@ async function requireSale(
     throw new Refusal(422, "payment_method_missing");
 }
 
+/** The bot's module depends on this one, so the composition brings its people here. */
+export type PeopleNamed = (
+  query: TransactionQuery,
+  username: string,
+) => Promise<string[]>;
+/** A name is turned into the number once: it can later pass to another person. */
+async function resolveRecipient(
+  query: TransactionQuery,
+  recipient: PersonalLinkCommand["recipient"],
+  named: PeopleNamed,
+) {
+  if (!recipient) return null;
+  if ("email" in recipient)
+    return { kind: "email" as const, value: recipient.email };
+  const { telegram } = recipient;
+  if (!telegram.startsWith("@"))
+    return { kind: "telegram" as const, value: telegram };
+  const [person, ...others] = await named(query, telegram.slice(1));
+  if (!person) throw new Refusal(422, "recipient_unknown");
+  if (others.length) throw new Refusal(422, "recipient_ambiguous");
+  return { kind: "telegram" as const, value: person };
+}
+
 function create(
   author: string,
   command: PersonalLinkCommand,
   checkCourses: CheckCourses,
+  named: PeopleNamed,
 ) {
   const { product, amount } = command;
   const offer = offerInput.safeParse(
@@ -96,7 +121,12 @@ function create(
       product.kind === "courses"
         ? await agreedTerms(c, product, sale)
         : undefined;
-    return insertLink(c, author, command, sale, terms);
+    const recipient = await resolveRecipient(
+      c.query.bind(c),
+      command.recipient,
+      named,
+    );
+    return insertLink(c, author, command, sale, recipient, terms);
   });
 }
 
@@ -120,6 +150,7 @@ export async function handleLinks(
   author: string,
   action: "links" | "disable",
   checkCourses: CheckCourses,
+  named: PeopleNamed,
   body?: unknown,
 ) {
   try {
@@ -133,7 +164,7 @@ export async function handleLinks(
     } else {
       const command = personalLinkCommand.safeParse(body);
       if (!command.success) throw new Refusal(400, "request_rejected");
-      link = await create(author, command.data, checkCourses);
+      link = await create(author, command.data, checkCourses, named);
     }
     return Response.json((await view(link))[0]);
   } catch (error) {

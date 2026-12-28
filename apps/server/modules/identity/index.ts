@@ -385,8 +385,8 @@ import {
 export function supportContacts(account: string) {
   return readContacts(account);
 }
-export function contactsOf(accounts: string[]) {
-  return readManyContacts(accounts);
+export function contactsOf(...args: Parameters<typeof readManyContacts>) {
+  return readManyContacts(...args);
 }
 export function withSupportContacts<T>(
   account: string,

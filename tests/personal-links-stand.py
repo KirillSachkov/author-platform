@@ -7,6 +7,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -15,7 +16,9 @@ from author_tls import connect, installation_server, setup as client_key
 from cabinet_fixture import account, api, expect, output, sql, web
 from club_restoration import prepare, renewals, settled
 from club_terms_fixture import agree, edition
+from contact_fixture import move
 from controlled_evidence import report_passed
+from identity_fixture import begin, decide, start, update, user
 from stand_lock import hold_lock
 from support_bank_fixture import attempt, container, notify, setup, wait
 
@@ -26,6 +29,7 @@ path = "commerce/personal-links"
 note = "Заметка только для автора"
 price = 21713
 checks = []
+bound = []
 
 
 def call(code, route, body=None, session=None):
@@ -240,6 +244,10 @@ async def agents(srv):
         await request(seller, "sales", "createPersonalLink", link=body | dict(amount=1), error="request_changed")
         wrong = command(expiresAt="2020-01-01T00:00:00Z")
         await request(seller, "sales", "createPersonalLink", link=wrong, error="expiry_in_past")
+        bound = await request(seller, "sales", "createPersonalLink", link=command(recipient=dict(email="agent@example.test")))
+        assert bound["recipient"] == dict(email="agent@example.test")
+        nobody = command(recipient=dict(telegram="@nobody_" + uuid4().hex[:8]))
+        await request(seller, "sales", "createPersonalLink", link=nobody, error="recipient_unknown")
         denied = dict(error="permission_required")
         await request(editor, "sales", "createPersonalLink", link=command(), **denied)
         await request(editor, "sales", "personalLinks", **denied)
@@ -516,6 +524,174 @@ def restore(buyer, parent, offer, amount):
     assert renewed["id"] == form and renewed["state"] == "active"
 
 
+def stranger(link, buyer=None):
+    """What a guest and another person get: no recipient, product, title or price.
+
+    The panel of the stand names a month and a lifetime itself, so these links sell a year."""
+    answer = dict(state="other_account" if buyer else "sign_in")
+    texts = []
+    for query in ("", "?plans=2", "?enrollment=1", "?enrollment=1&plans=2"):
+        reply = call(200, f"commerce/offers/{link['id']}{query}", session=buyer)
+        assert reply == dict(offers=[], methods=[], link=answer), reply
+    location, html = page("/offers/" + link["id"], buyer)
+    assert location == f"{web}/offers/{link['id']}"
+    assert ("Ссылка не для этого кабинета" if buyer else "Войди, чтобы открыть предложение") in html
+    texts.append(html)
+    if buyer:
+        assert call(409, "commerce/orders", dict(id=str(uuid4()), offer=link["id"]), buyer) == {"enrollmentChanged": True}
+        call(409, "commerce/club-presentation", dict(offer=link["id"]), buyer)
+        texts.append(json.dumps(call(200, "commerce/orders?enrollment=1&plans=2", session=buyer), ensure_ascii=False))
+        texts.append(page("/orders", buyer)[1])
+    else:
+        assert f"/account?returnTo=%2Foffers%2F{link['id']}" in html
+    for secret in filter(None, (link["title"], "217,13", str(price), *link["recipient"].values())):
+        assert all(secret not in text for text in texts), secret
+
+
+def missing(route, buyer):
+    try:
+        page(route, buyer)
+    except HTTPError as error:
+        return error.code == 404 and "217,13" not in error.read().decode()
+    return False
+
+
+def connect_telegram(buyer, person):
+    proof, token = begin("link", buyer)
+    start(person, token)
+    decide(person, proof)
+    expect(200, "auth/telegram/complete", proof, buyer)
+
+
+def chosen():
+    """A link for one person, by email and by Telegram."""
+    enrollment("closed")
+    # The cabinet does not exist yet, and its email is entered in another case.
+    address = f"chosen-{uuid4().hex}@example.test"
+    body = command(club(12), recipient=dict(email=address.upper()))
+    link = expect(200, path, body, author)[1]
+    assert link["recipient"] == dict(email=address) and view(link) == link
+    assert expect(200, path, body, author)[1] == link
+    for change in (dict(recipient=dict(email="other@example.test")), dict(recipient=None)):
+        sent = {k: v for k, v in (body | change).items() if v is not None}
+        assert expect(409, path, sent, author)[1] == {"error": "request_changed"}
+    _, other = account()
+    lifetime = account()[1]
+    buy(lifetime, create(club(None), amount=36100))
+    stranger(link)
+    stranger(link, other)
+    stranger(link, lifetime)
+    # Not even that the club cannot be sold now.
+    terms(plans=[dict(months=6, recurring=False)])
+    stranger(link, other)
+    terms()
+    # An older client does not know a lifetime plan: its refusal would name the product.
+    forever = create(club(None), recipient=dict(email=address))
+    assert call(200, "commerce/offers/" + forever["id"], session=other)["link"] == dict(state="other_account")
+    _, buyer = account(address)
+    assert state(link, buyer) == dict(state="open") and "217,13" in page("/offers/" + link["id"], buyer)[1]
+    # The return after the sign-in leads to the offer.
+    assert page(f"/account?returnTo=%2Foffers%2F{link['id']}", buyer)[0] == f"{web}/offers/{link['id']}"
+    buy(buyer, link)
+    assert state(link, buyer)["state"] == "used" and view(link)["buyers"][0]["email"] == address
+    stranger(link, other)
+    stranger(link)
+    disable(link)
+    stranger(link, other)
+    bound.append("Почта в другом регистре, кабинет создан после ссылки. Гость, чужой и бессрочный участник не узнали ни товара, ни цены, ни получателя.")
+
+    # Telegram: the number itself, and a name which the bot turns into the number once.
+    name = "sample_" + uuid4().hex[:10]
+    update(user, "/start", name=dict(first_name="Анна", username=name))
+    numbered = create(club(12), recipient=dict(telegram=str(user)))
+    assert numbered["recipient"] == dict(telegram=str(user), username=None)
+    entered = "@" + name.upper()
+    body = command(club(12), recipient=dict(telegram=entered))
+    named = expect(200, path, body, author)[1]
+    assert named["recipient"] == dict(telegram=str(user), username=entered)
+    nobody = command(club(12), recipient=dict(telegram="@" + name[:-1]))
+    assert expect(422, path, nobody, author)[1] == {"error": "recipient_unknown"}
+    update(user + 1, "/start", name=dict(first_name="Вера", username=name))
+    assert expect(422, path, command(club(12), recipient=dict(telegram=entered)), author)[1] == {"error": "recipient_ambiguous"}
+    assert expect(200, path, body, author)[1] == named
+    update(user, "/start", name=dict(first_name="Анна", username=name + "_new"))
+    later = create(club(12), recipient=dict(telegram=entered))
+    assert later["recipient"]["telegram"] == str(user + 1)
+    assert view(named)["recipient"] == named["recipient"], "The name has passed on, the person is the same"
+    _, reader = account()
+    connect_telegram(other, user + 1)
+    stranger(named, reader)
+    connect_telegram(reader, user)
+    stranger(later, reader)
+    for item in (numbered, named):
+        stranger(item, other)
+        assert state(item, reader) == dict(state="open")
+        buy(reader, item)
+    bound.append("Telegram по номеру и имени. Неизвестное и неоднозначное имя отклонены, повтор команды вернул ту же ссылку.")
+
+
+def moved():
+    """The contact changes between opening the page and paying."""
+    old, buyer = account()
+    link = create(club(12), recipient=dict(email=old))
+    key = order(buyer, link["id"])
+    body = agree(buyer, dict(order=key, connection="tbank"))
+    before = submissions()
+    # Already admitted to the last step, before the bank hears of the payment.
+    with ThreadPoolExecutor(1) as pool:
+        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
+            paying = pool.submit(call, 409, "commerce/attempts", body, buyer)
+            wait(lambda: stopped() == 1)
+            now = move(buyer, old)
+        assert paying.result() == {"enrollmentChanged": True}
+    assert call(409, "commerce/attempts", body, buyer) == {"enrollmentChanged": True}
+    assert submissions() == before and attempts(key) == 0
+    stranger(link, buyer)
+    assert missing("/orders/" + key, buyer)
+    call(409, "commerce/club-presentation", dict(order=key), buyer)
+    expect(404, f"commerce/orders/{key}/club-agreement", session=buyer)
+    assert view(link)["state"] == "open"
+
+    # The form is open at the bank: the payer still sees the order and gets the access.
+    link = create(club(12), recipient=dict(email=now), limit=2)
+    payment = attempt(buyer, order(buyer, link["id"]), price, "test")
+    move(buyer, now)
+    own = payment["order"]
+    assert state(link, buyer) == dict(state="other_account", order=own)
+    assert f"/orders/{own}" in page("/offers/" + link["id"], buyer)[1]
+    listed = call(200, "commerce/orders?enrollment=1&plans=2", session=buyer)
+    assert [o["link"] for o in listed if o["id"] == own] == [dict(state="other_account")]
+    assert "217,13" in page("/orders/" + own, buyer)[1]
+    order(buyer, link["id"], 409)
+    assert notify(payment) == (200, "OK")
+    assert call(200, f"commerce/orders/{own}/status", session=buyer)["state"] == "issued"
+    assert "Ты в клубе" in page("/orders/" + own, buyer)[1]
+    assert view(link)["purchases"] == 1
+    bound.append("После смены почты новая попытка не дошла до банка, неоплаченный заказ скрыт. Открытая раньше форма дала доступ.")
+
+    # A subscription keeps its terms whoever the person has become.
+    enrollment("closed")
+    for first, survives in ((41001, True), (41002, False)):
+        made = []
+
+        def personal(months, amount, recurring, discount):
+            address = sql('SELECT email FROM identity."user" ORDER BY "createdAt" DESC LIMIT 1')
+            link = create(club(months, recurring, discount=discount), amount=amount, recipient=dict(email=address))
+            made.append(address)
+            return link["id"]
+
+        subscriber, parent, offer = prepare(personal, order, price=first)
+        move(subscriber, made[0])
+        due_renewal(parent)
+        subscription = call(200, "commerce/subscription", session=subscriber)
+        if survives:
+            assert subscription["state"] == "active" and subscription["amount"] == 59800
+        else:
+            assert subscription["state"] == "declined"
+            restore(subscriber, parent, offer, first)
+    bound.append("Продление и восстановление прошли после смены почты.")
+
+
 output(*role, "grant", data=email)
 try:
     if not expect(200, "commerce/club-terms", session=author)[1]:
@@ -530,8 +706,11 @@ try:
     closing()
     members()
     later_payments()
+    chosen()
+    moved()
     enrollment("open")
 finally:
     output(*role, "revoke", data=email)
 
 report_passed(294, "personal-links.json", checks)
+report_passed(295, "personal-links-recipient.json", bound)

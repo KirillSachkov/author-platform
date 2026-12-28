@@ -286,6 +286,7 @@ await test("a personal link needs the right to sell, and its reply must be about
     amount: link.amount,
     currency: "RUB",
     note: link.note,
+    recipient: null,
     limit: 1,
     expiresAt: null,
     createdAt: "2030-01-02T10:00:00.000Z",
@@ -309,9 +310,8 @@ await test("a personal link needs the right to sell, and its reply must be about
   };
   assert.deepEqual(reply(disable, disabled), disabled);
   assert.throws(() => reply(disable, { ...disabled, id: randomUUID() }));
-  // No recipient yet, and no silent loss of a field the author has set.
+  // No silent loss of a field the author has set.
   for (const wrong of [
-    { ...link, recipient: { email: "friend@example.test" } },
     { ...link, limit: 0 },
     { ...link, product: { ...link.product, months: 3 } },
     { ...link, expiresAt: "2030-01-02T10:00" },
@@ -383,4 +383,37 @@ await test("a link to courses keeps the parts and the terms the author gave", ()
     { ...product, months: 6 },
   ])
     assert.ok(!parse(wrong).success, JSON.stringify(wrong));
+});
+
+await test("a personal link names its recipient by email or by Telegram, one of them", () => {
+  const link = {
+    id: randomUUID(),
+    product: { kind: "club", months: 1, recurring: false },
+    amount: 28300,
+  };
+  const parse = (recipient: unknown) => {
+    const { data } = authorCall.safeParse({
+      tool: "sales",
+      command: { action: "createPersonalLink", link: { ...link, recipient } },
+    });
+    return data?.tool === "sales" &&
+      data.command.action === "createPersonalLink"
+      ? data.command.link.recipient
+      : "refused";
+  };
+  assert.deepEqual(parse({ email: " Friend@Example.TEST " }), {
+    email: "friend@example.test",
+  });
+  for (const telegram of ["1000000295", "@Sample_Name"])
+    assert.deepEqual(parse({ telegram }), { telegram });
+  assert.equal(parse(undefined), undefined);
+  for (const wrong of [
+    {},
+    { email: "friend" },
+    { telegram: "Sample_Name" },
+    { telegram: "@a b" },
+    { telegram: "0" },
+    { email: "friend@example.test", telegram: "1000000295" },
+  ])
+    assert.equal(parse(wrong), "refused");
 });

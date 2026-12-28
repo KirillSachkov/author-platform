@@ -10,6 +10,7 @@ import type {
   PersonalLinkCommand,
 } from "../../../../../packages/contracts/personal-links.js";
 import type { z } from "zod";
+import { contactsOf } from "../../identity/index.js";
 import { Refusal } from "../enrollment.js";
 import { quotePurchase } from "../purchase-terms.js";
 
@@ -34,10 +35,11 @@ export const linkEditions = `SELECT offer_id,1 AS edition,purchase_terms AS term
 // The orders that hold a place of the link `l`: bought, refunded or not, or with an attempt whose
 // outcome the bank has not settled. A form opened earlier can still be paid, so it keeps its place.
 // Renewals and restorations carry the same offer under the agreed terms and take none.
+const boughtByLink = `o.restore_parent IS NULL
+    AND NOT EXISTS(SELECT FROM commerce_attempts r WHERE r.order_id=o.id AND r.method='card-renewal')`;
 const places = `SELECT o.id,o.account_id,o.created_at,p.paid_at,p.revoked_at
   FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id
-  WHERE o.offer_id=l.offer_id AND o.restore_parent IS NULL
-    AND NOT EXISTS(SELECT FROM commerce_attempts r WHERE r.order_id=o.id AND r.method='card-renewal')
+  WHERE o.offer_id=l.offer_id AND ${boughtByLink}
     AND (p.order_id IS NOT NULL OR EXISTS(SELECT FROM commerce_attempts a
       WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)))`;
 const state = `CASE WHEN l.disabled_at IS NOT NULL THEN 'disabled'
@@ -62,8 +64,24 @@ export async function readLink(
   return { ...sale, ...(purchaseQuote ? { purchaseQuote } : {}) };
 }
 
+type Recipient = { kind: "email" | "telegram"; value: string };
+/** The contacts are the ones the cabinet has now, not at the creation of the link. */
+async function isRecipient(
+  c: Connection,
+  account: string,
+  recipients: (Recipient | null)[],
+) {
+  const contacts = recipients.some(Boolean)
+    ? (await contactsOf([account], c.query.bind(c))).get(account)
+    : undefined;
+  return recipients.map(
+    (r) => !r || contacts?.[r.kind]?.toLowerCase() === r.value,
+  );
+}
+
 /** The answer of each link to this person. An order does not compete with itself.
- *  An offer that is not a link has no answer. */
+ *  An offer that is not a link has no answer. Whom the link is for goes before everything else:
+ *  the others must not learn even its state. Only a payment of their own keeps them informed. */
 export async function linkStatuses(
   c: Connection,
   account: string | undefined,
@@ -75,8 +93,13 @@ export async function linkStatuses(
     at: number;
     state: LinkStatus["state"];
     mine: string | null;
+    holds: boolean;
+    recipient: Recipient | null;
   }>(
-    `SELECT target.at::int AS at,${state} AS state,t.mine
+    `SELECT target.at::int AS at,${state} AS state,t.mine,
+       EXISTS(SELECT FROM (${places}) held WHERE id=target.own AND account_id=$3) AS holds,
+       CASE WHEN l.recipient IS NOT NULL
+         THEN jsonb_build_object('kind',l.recipient_kind,'value',l.recipient) END AS recipient
      FROM unnest($1::uuid[],$2::uuid[]) WITH ORDINALITY target(offer,own,at)
      JOIN commerce_personal_links l ON l.offer_id=target.offer
      CROSS JOIN LATERAL (SELECT count(*) AS taken,count(paid_at) AS paid,
@@ -88,12 +111,55 @@ export async function linkStatuses(
       account ?? null,
     ],
   );
-  for (const row of rows)
-    answers[row.at - 1] = {
-      state: row.state,
-      ...(row.mine && row.state !== "open" ? { order: row.mine } : {}),
-    };
+  const admitted =
+    account === undefined
+      ? rows.map((row) => !row.recipient)
+      : await isRecipient(
+          c,
+          account,
+          rows.map((row) => row.recipient),
+        );
+  for (const [i, row] of rows.entries()) {
+    const at = row.at - 1;
+    if (admitted[i])
+      answers[at] = {
+        state: row.state,
+        ...(row.mine && row.state !== "open" ? { order: row.mine } : {}),
+      };
+    else if (account === undefined) answers[at] = { state: "sign_in" };
+    else {
+      const own = row.mine ?? (row.holds ? targets[at]?.order : undefined);
+      answers[at] = own
+        ? {
+            state: row.state === "open" ? "other_account" : row.state,
+            order: own,
+          }
+        : { state: "other_account" };
+    }
+  }
   return answers;
+}
+
+/** The link is for someone else, and this person has paid nothing by it. */
+export function concealed(link: LinkStatus | undefined) {
+  return (
+    link?.state === "sign_in" ||
+    (link?.state === "other_account" && !link.order)
+  );
+}
+/** The same for an order left by a person who was the recipient before a change of contacts. */
+export async function concealedOrder(
+  c: Connection,
+  account: string,
+  order: string,
+) {
+  const { rows } = await c.query<{ offer: string }>(
+    `SELECT o.offer_id AS offer FROM commerce_orders o WHERE o.id=$1 AND o.account_id=$2 AND ${boughtByLink}`,
+    [order, account],
+  );
+  return (
+    !!rows[0] && concealed(await linkStatus(c, rows[0].offer, account, order))
+  );
 }
 
 export async function linkStatus(
@@ -157,11 +223,12 @@ export async function insertLink(
   author: string,
   command: PersonalLinkCommand,
   offer: Pick<LinkOffer, "title" | "amount" | "parts">,
+  recipient: Recipient | null,
   terms?: z.infer<typeof purchaseTerms>,
 ) {
   const { rows } = await c.query<{ id: string }>(
-    `INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,purchase_limit,expires_at,note,author_id,purchase_terms)
-     SELECT $1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10
+    `INSERT INTO commerce_personal_links(request_id,command,title,amount,parts,purchase_limit,expires_at,note,author_id,recipient_kind,recipient,purchase_terms)
+     SELECT $1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10,$11,$12
      WHERE $7::timestamptz IS NULL OR $7::timestamptz>clock_timestamp()
      RETURNING offer_id AS id`,
     [
@@ -174,6 +241,8 @@ export async function insertLink(
       command.expiresAt ?? null,
       command.note ?? null,
       author,
+      recipient?.kind ?? null,
+      recipient?.value ?? null,
       terms ? JSON.stringify(terms) : null,
     ],
   );
@@ -205,7 +274,10 @@ export async function authorLinks(c: Connection, link?: string) {
   >(
     `SELECT l.offer_id AS id,l.request_id AS request,l.title,CASE WHEN l.purchase_terms IS NULL THEN l.command->'product'
          ELSE jsonb_build_object('kind','courses','parts',l.parts,'terms',l.purchase_terms-'text') END AS product,l.amount,l.currency,
-       l.note,l.purchase_limit AS "limit",l.expires_at AS "expiresAt",l.created_at AS "createdAt",
+       l.note,CASE l.recipient_kind WHEN 'email' THEN jsonb_build_object('email',l.recipient)
+         WHEN 'telegram' THEN jsonb_build_object('telegram',l.recipient,
+           'username',substring(l.command#>>'{recipient,telegram}' FROM '^@.*')) END AS recipient,
+       l.purchase_limit AS "limit",l.expires_at AS "expiresAt",l.created_at AS "createdAt",
        l.disabled_at AS "disabledAt",${state} AS state,t.paid::int AS purchases,t.buyers
      FROM commerce_personal_links l
      CROSS JOIN LATERAL (SELECT count(*) AS taken,count(paid_at) AS paid,

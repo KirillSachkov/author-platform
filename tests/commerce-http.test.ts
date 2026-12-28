@@ -902,3 +902,27 @@ await test("a personal link to a course asks for the terms, and its closed order
   assert.equal(reply.status, 303);
   assert.equal(reply.headers.get("location"), `/courses/${course}?published=1`);
 });
+
+await test("a link for one person tells the others neither what it sells nor to whom", async (t) => {
+  const id = randomUUID();
+  const own = randomUUID();
+  const page = async (link: object) => {
+    const web = await startWebFixture((_req, res) =>
+      json(res, 200, { offers: [], methods: [], link }),
+    );
+    t.after(web.close);
+    const reply = await fetch(web.url + "/offers/" + id);
+    assert.equal(reply.status, 200);
+    const html = await reply.text();
+    assert.doesNotMatch(html, /₽|клуб\S* на |data-offer=/i);
+    return html;
+  };
+  const guest = await page({ state: "sign_in" });
+  assert.match(guest, /<h1[^>]*>Войди, чтобы открыть предложение/);
+  assert.ok(guest.includes("/account?returnTo=%2Foffers%2F" + id));
+  const other = await page({ state: "other_account" });
+  assert.match(other, /<h1[^>]*>Ссылка не для этого кабинета/);
+  assert.ok(!other.includes("/orders/"));
+  const payer = await page({ state: "other_account", order: own });
+  assert.ok(payer.includes("/orders/" + own));
+});

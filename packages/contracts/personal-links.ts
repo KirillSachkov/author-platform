@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
-  linkStatus,
+  linkState,
   offerInput,
   purchaseTerms,
   regularPart,
   tariffCommand,
 } from "./commerce.js";
+import { contactId } from "./funnels.js";
+import { normalizedEmail } from "./identity.js";
 
 const { id, months, recurring, discount, amount } = tariffCommand.shape;
 const instant = z.iso.datetime({ offset: true });
@@ -54,6 +56,14 @@ const soldProduct = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** The confirmed email of a cabinet, or Telegram by its number or @name. */
+const recipient = z.union([
+  z.strictObject({ email: normalizedEmail }),
+  z.strictObject({
+    telegram: contactId.or(z.string().regex(/^@[A-Za-z]\w{3,31}$/)),
+  }),
+]);
+
 export const personalLinkCommand = z.strictObject({
   /** The number of the command. A repeat with it returns the same link. */
   id,
@@ -62,6 +72,8 @@ export const personalLinkCommand = z.strictObject({
   /** How many people may buy. null sells without a limit. */
   limit: z.int().positive().max(2147483647).nullable().default(1),
   expiresAt: instant.optional(),
+  /** Who alone may buy. Without it, whoever has the address. */
+  recipient: recipient.optional(),
   /** For the author alone. */
   note: z.string().trim().min(1).max(1000).optional(),
 });
@@ -77,12 +89,22 @@ export const personalLink = z.strictObject({
   amount,
   currency: z.literal("RUB"),
   note: z.string().nullable(),
+  recipient: z
+    .union([
+      z.strictObject({ email: z.email() }),
+      /** The name is the one the author has entered. */
+      z.strictObject({
+        telegram: contactId,
+        username: z.string().nullable(),
+      }),
+    ])
+    .nullable(),
   limit: z.int().positive().nullable(),
   expiresAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   disabledAt: z.iso.datetime().nullable(),
   /** busy: every free place waits for the outcome of a payment. */
-  state: linkStatus.shape.state,
+  state: linkState,
   purchases: z.int().nonnegative(),
   buyers: z.array(
     z.strictObject({
