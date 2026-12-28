@@ -15,6 +15,7 @@ import {
 } from "../../identity/index.js";
 import { audiences, eligible, visibleAudience } from "./audience.js";
 import { newsBody } from "./announcements.js";
+import { reachable } from "./reach.js";
 
 const db = guarded(new Pool(poolSettings(4)));
 type Actor = { accountId: string; role: "buyer" | "author" };
@@ -152,7 +153,7 @@ async function enqueue(
   );
   await c.query(
     `INSERT INTO funnels.delivery(id,bot,contact_id,event_id,event_notice,recipient_account,kind,body,due_at)
-    SELECT gen_random_uuid(),$1,$2,$3,$4,$5,'broadcast',$6,clock_timestamp() FROM funnels.contact WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL
+    SELECT gen_random_uuid(),$1,$2,$3,$4,$5,'broadcast',$6,clock_timestamp() FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${reachable}
     AND NOT EXISTS (SELECT FROM funnels.live_preference WHERE account_id=$5 AND category=CASE WHEN $4='reminder' THEN 'reminders' ELSE 'announcements' END AND NOT enabled)
     ON CONFLICT DO NOTHING`,
     [bot, chat, event, notice, account, body],

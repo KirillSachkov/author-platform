@@ -1,6 +1,7 @@
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { randomUUID } from "node:crypto";
 import { messageDigest } from "./messages.js";
+import { reachable } from "./reach.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 export type PublicationCourses = (materialId: string) => Promise<string[]>;
 import { publishedLessonSummaries } from "../../materials/index.js";
@@ -140,7 +141,7 @@ async function activeReaders(
   const possible = await query<Member>(
     `
  SELECT r.account_id,r.telegram_id FROM unnest($2::text[], $3::text[]) r(account_id,telegram_id)
- WHERE NOT EXISTS (SELECT FROM funnels.contact c WHERE c.bot=$1 AND c.id=r.telegram_id AND c.unsubscribed_at IS NOT NULL)
+ WHERE NOT EXISTS (SELECT FROM funnels.contact c WHERE c.bot=$1 AND c.id=r.telegram_id AND NOT (${reachable}))
  ORDER BY r.account_id`,
     [bot, linked.map((r) => r.account_id), linked.map((r) => r.telegram_id)],
   );
@@ -384,7 +385,7 @@ async function enqueueNews(
   await query(
     `INSERT INTO funnels.delivery(id,bot,contact_id,announcement_id,recipient_account,kind,body,due_at)
     SELECT gen_random_uuid(),$1,$2,$3,$4,'broadcast',$5,clock_timestamp() FROM funnels.contact
-    WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL`,
+    WHERE bot=$1 AND id=$2 AND ${reachable}`,
     [bot, chat, id, account, body],
   );
 }

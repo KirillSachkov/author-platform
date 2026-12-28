@@ -41,6 +41,12 @@ export function readSender(raw: unknown) {
 
 export const profilePath = funnelBotPath + "profile";
 export const unnamedPath = funnelBotPath + "unnamed";
+export const blockPath = funnelBotPath + "block";
+/** A person blocked the bot or opened it again. */
+export const blockReport = z.strictObject({
+  id: contactId,
+  blocked: z.boolean(),
+});
 /** `name` is null when Telegram does not know this chat of the bot. */
 export const profileReport = z.strictObject({
   id: contactId,

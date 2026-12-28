@@ -8,6 +8,7 @@ import {
   crmCard,
   crmHead,
   crmRoutes,
+  fullNote,
   funnelRoute,
   growthChart,
   meters,
@@ -68,16 +69,6 @@ const notices: Record<
     sub: "Автопродления у этих людей нет.",
     route: crmRoutes.members + "?filter=ending",
   },
-  undecided: {
-    text: (n) =>
-      plural(n, [
-        "человек без согласия на сообщения",
-        "человека без согласия на сообщения",
-        "человек без согласия на сообщения",
-      ]),
-    sub: "Они запустили бот, но рассылка им не придёт.",
-    route: crmRoutes.subscribers + "?filter=undecided",
-  },
 };
 const attention = (items: Attention[]) =>
   items.length
@@ -123,14 +114,15 @@ export async function serveOverview(
           route: crmRoutes.people,
         },
         {
-          label: "В клубе",
+          label: "Платят за клуб",
           value: number(view.members),
-          note:
+          note: `${
             view.enrollment === "open"
               ? "набор открыт"
               : view.enrollment === "waitlist"
                 ? "открыт лист ожидания"
-                : "набор закрыт",
+                : "набор закрыт"
+          }${view.full ? `, полный доступ ещё у ${number(view.full)}` : ""}`,
           route: crmRoutes.members,
         },
         {
@@ -140,7 +132,7 @@ export async function serveOverview(
           route: crmRoutes.sales,
         },
       ])}<div class="cr-split"><div>${crmCard("Новые люди в боте", growthChart(view.growth, step, colour, view), stepSwitch(url, step))}
-${crmCard("Путь от бота до клуба", stepsChart(view.steps) + appsNote(view.funnels, view.appsSince), more(crmRoutes.funnels, "По воронкам"))}</div>
+${crmCard("Путь от бота до покупки", stepsChart(view.steps) + fullNote(bot.full) + appsNote(view.funnels, view.appsSince), more(crmRoutes.funnels, "По воронкам"))}</div>
 <div>${crmCard("Обрати внимание", attention(view.attention))}
 ${crmCard(
   "Откуда пришли",

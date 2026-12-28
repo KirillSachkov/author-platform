@@ -2,6 +2,7 @@ import type { TelegramName } from "../../../../../packages/contracts/telegram-pr
 import type { FunnelDraft } from "../../../../../packages/contracts/funnels.js";
 import { contactPeople, knownContact } from "../../activity/index.js";
 import { pool as db } from "./database.js";
+import { reachable } from "./reach.js";
 
 /** Keeps the name of a person this bot has met. Everyone in Telegram has a first name,
  *  except deleted accounts: then the last known name stays. */
@@ -24,6 +25,21 @@ export async function saveProfile(
   );
   return true;
 }
+/** Telegram tells when a person blocks the bot and when they return. */
+export async function recordBlock(bot: string, id: string, blocked: boolean) {
+  if (!blocked)
+    await db.query(
+      "UPDATE funnels.contact SET blocked_at=NULL WHERE bot=$1 AND id=$2 AND blocked_at IS NOT NULL",
+      [bot, id],
+    );
+  else if (await knownContact(db.query.bind(db), bot, id))
+    await db.query(
+      `INSERT INTO funnels.contact(bot,id,blocked_at) VALUES($1,$2,clock_timestamp())
+       ON CONFLICT(bot,id) DO UPDATE SET blocked_at=coalesce(contact.blocked_at,excluded.blocked_at)`,
+      [bot, id],
+    );
+}
+
 /** People whose name is unknown or older than a month, the unknown first. The rest of the order
  *  is random: a chat that keeps failing does not hold back the others. */
 export async function unnamed(bot: string) {
@@ -72,8 +88,8 @@ export async function recordAppOpen(bot: string, person: string, path: string) {
 export async function funnelPeople(bot: string) {
   const [contacts, profiles, received, opens, sources, waiting, undelivered] =
     await Promise.all([
-      db.query<{ id: string; subscribed: Date | null; left: Date | null }>(
-        `SELECT id,subscribed_at AS subscribed,CASE WHEN subscribed_at IS NULL THEN unsubscribed_at END AS "left"
+      db.query<{ id: string; reach: "yes" | "left" | "blocked" }>(
+        `SELECT id,CASE WHEN blocked_at IS NOT NULL THEN 'blocked' WHEN ${reachable} THEN 'yes' ELSE 'left' END AS reach
          FROM funnels.contact WHERE bot=$1`,
         [bot],
       ),

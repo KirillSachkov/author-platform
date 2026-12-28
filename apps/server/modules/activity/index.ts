@@ -24,6 +24,12 @@ export function knownContact(
   return hasContact(query, bot, person);
 }
 
+import { startedPeople as readStartedPeople } from "./adapters/database.js";
+/** Telegram numbers of those who started the bot, by a link or plainly. */
+export function startedPeople(query: TransactionQuery, bot: string) {
+  return readStartedPeople(query, bot);
+}
+
 import { contactPeople as readContactPeople } from "./adapters/database.js";
 /** Telegram numbers of everyone in the journal of this bot. */
 export function contactPeople(bot: string) {

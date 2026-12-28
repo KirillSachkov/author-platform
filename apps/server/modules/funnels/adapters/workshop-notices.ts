@@ -95,11 +95,13 @@ async function send(
       "\nПрактикум и настройки уведомлений: " +
       link;
     if (telegram) {
-      const stopped = await client.query<{ unsubscribed_at: Date | null }>(
-        "SELECT unsubscribed_at FROM funnels.contact WHERE bot=$1 AND id=$2 FOR SHARE",
+      // A blocked chat refuses the message, and the letter goes instead.
+      const stopped = await client.query<{ left: boolean }>(
+        `SELECT unsubscribed_at IS NOT NULL AND subscribed_at IS NULL AS "left" FROM funnels.contact
+         WHERE bot=$1 AND id=$2 FOR SHARE`,
         [bot, telegram],
       );
-      if (stopped.rows[0]?.unsubscribed_at || !(await stillDue())) return skip;
+      if (stopped.rows[0]?.left || !(await stillDue())) return skip;
       const state = await sendSupportTelegram(job.id, telegram, text);
       if (state !== "rejected" || !backup || !email)
         return { state, channel: "telegram" };
