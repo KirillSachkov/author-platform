@@ -180,6 +180,12 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
           });
       }
     }
+    case "enrollment": {
+      const cmd = call.command;
+      if (cmd.action === "people")
+        return handleCrm(request(crmPath, { ...cmd, action: "waitlist" }));
+      return commerce("club-windows", cmd);
+    }
     case "analytics": {
       const cmd = call.command;
       switch (cmd.action) {

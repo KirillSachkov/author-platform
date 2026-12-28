@@ -30,6 +30,7 @@ import { publishedLessonSummaries } from "../../materials/index.js";
 import { knownContact } from "../../activity/index.js";
 import { reachable } from "./reach.js";
 import { matchesBranch } from "./branches.js";
+import { answerWaitlist, stopWaitlist } from "./waitlist.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
@@ -43,6 +44,7 @@ type Participation = {
   contact_id: string;
   version_id: string | null;
   operation_id: string | null;
+  source_tag?: string | null;
   content: FunnelDraft;
 };
 type Version = DraftRow & { id: string; stopped_at: Date | null };
@@ -188,6 +190,11 @@ async function enqueueStep(
       buttons: step.buttons,
       previewOffer: participation.operation_id ? step.offerId : undefined,
       choices: step.choices?.map(({ label }) => label),
+      waitlist: step.waitlist && {
+        step: "show",
+        label: step.waitlist.label,
+        source: participation.source_tag ?? undefined,
+      },
     },
   });
 }
@@ -203,6 +210,13 @@ async function registerContact(db: Db, bot: string, id: string) {
 async function subscribe(db: Db, bot: string, id: string) {
   await db.query(
     "UPDATE funnels.contact SET subscribed_at=clock_timestamp() WHERE bot=$1 AND id=$2",
+    [bot, id],
+  );
+}
+
+async function seen(db: Db, bot: string, id: string) {
+  await db.query(
+    "UPDATE funnels.contact SET seen_entry_at=coalesce(seen_entry_at,clock_timestamp()) WHERE bot=$1 AND id=$2",
     [bot, id],
   );
 }
@@ -395,10 +409,7 @@ async function receiveEntry(
   event: Extract<FunnelEvent, { action: "entry" }>,
   version: Version,
 ) {
-  await db.query(
-    "UPDATE funnels.contact SET seen_entry_at=coalesce(seen_entry_at,clock_timestamp()) WHERE bot=$1 AND id=$2",
-    [bot, event.telegramId],
-  );
+  await seen(db, bot, event.telegramId);
   await enqueueMaterials(
     db,
     {
@@ -519,8 +530,22 @@ async function choose(
   await enqueueStep(db, participant, next, delivery.entry_update_id);
 }
 
+// The journal knows an entry and a tap. A tap on the waitlist belongs to no step.
+function journalAction(event: FunnelEvent) {
+  if (event.action === "workshop") return "entry";
+  if (event.action === "waitlist")
+    return event.step === "open" ? "entry" : "choose";
+  return event.action;
+}
+
 export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
   return transaction(async (db) => {
+    const query: TransactionQuery = (q, p) => db.query(q, p);
+    // The link of the chat is held before the journal, in the order of linking a cabinet.
+    const account =
+      event.action === "waitlist" || event.action === "unsubscribe"
+        ? await confirmedTelegramAccount(query, bot, event.telegramId)
+        : undefined;
     const version =
       event.action === "entry"
         ? (
@@ -532,14 +557,13 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         : undefined;
     // Telegram shows the notice only in an empty chat, so it is recorded as an explicit
     // consent only for a person this bot has never met.
-    const known = await knownContact(
-      (q, p) => db.query(q, p),
-      bot,
-      event.telegramId,
-    );
+    const known = await knownContact(query, bot, event.telegramId);
     const fresh = await registerContact(db, bot, event.telegramId);
     const consents =
-      event.action === "entry" && !!event.notice && fresh && !known;
+      (event.action === "entry" || event.action === "waitlist") &&
+      !!event.notice &&
+      fresh &&
+      !known;
     const preference =
       event.action === "subscribe" || event.action === "unsubscribe";
     const last = preference
@@ -558,11 +582,11 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         bot,
         event.updateId,
         event.telegramId,
-        event.action === "workshop" ? "entry" : event.action,
+        journalAction(event),
         version && event.action === "entry"
           ? event.source
           : (last?.source_tag ?? null),
-        event.action === "entry" ? (event.messageDate ?? null) : null,
+        "messageDate" in event ? (event.messageDate ?? null) : null,
         consents ? event.notice : preference ? 1 : null,
       ],
     );
@@ -578,6 +602,14 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
               "Выбери эфир или запись. Это личная ссылка на сутки, не пересылай её.\n" +
               (await workshopLink(db, bot, event.telegramId)),
           },
+        });
+      case "waitlist":
+        if (consents) await subscribe(db, bot, event.telegramId);
+        return enqueue(db, {
+          bot,
+          contact: event.telegramId,
+          kind: "service",
+          body: await answerWaitlist(db, account, event),
         });
       case "entry":
         if (consents) await subscribe(db, bot, event.telegramId);
@@ -608,7 +640,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           bot,
           contact: event.telegramId,
           kind: "service",
-          body: { text: "Рассылка отключена." },
+          body: { text: await stopWaitlist(db, event.telegramId, account) },
         });
         return;
       case "choose":
@@ -916,6 +948,7 @@ export async function claimFunnelDelivery(
   messages: boolean,
   materialCards: boolean,
   apps: boolean,
+  waitlist: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -947,10 +980,11 @@ export async function claimFunnelDelivery(
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
              AND ($5::boolean OR NOT (body ? 'materialUrl'))
              AND ($6::boolean OR NOT (body ? 'app'))
+             AND ($7::boolean OR NOT (body ? 'waitlist'))
              AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting, messages, materialCards, apps],
+        [bot, guarded, formatting, messages, materialCards, apps, waitlist],
       )
     ).rows[0];
     return job ? deliveryPayload(job, messages) : null;

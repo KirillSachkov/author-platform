@@ -167,6 +167,7 @@ export async function handleFunnels(
           request.headers.get("x-telegram-messages") === "1",
           request.headers.get("x-telegram-material-cards") === "1",
           request.headers.get("x-telegram-apps") === "1",
+          request.headers.get("x-telegram-waitlist") === "1",
         ),
       );
     case funnelBotPath + "dispatch": {
@@ -289,6 +290,17 @@ export async function handleWorkshop(request: Request) {
 import { dispatchNotice } from "./adapters/workshop-notices.js";
 export function dispatchWorkshopNotice() {
   return dispatchNotice();
+}
+
+import { stoppedSince } from "./adapters/reach.js";
+/** Whether a chat of this bot sent /stop after the moment and has not returned. */
+export function stoppedBot(
+  query: TransactionQuery,
+  telegram: string,
+  since: Date,
+) {
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  return stoppedSince(query, bot, telegram, since);
 }
 
 import { planMerge as combinePreferencesPlan } from "./adapters/merge.js";

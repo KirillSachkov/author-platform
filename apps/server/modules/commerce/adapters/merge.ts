@@ -1,6 +1,7 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { renewalBlock } from "./renewal-state.js";
+import { endPlace } from "./enrollment.js";
 import { lockRefusals } from "./card-refusals.js";
 
 export async function planMerge(
@@ -68,7 +69,7 @@ export async function planMerge(
     ids,
   );
   const { rows: waiting } = await query(
-    "SELECT account_id,joined_at FROM commerce_club_waitlist WHERE account_id IN ($1,$2) ORDER BY account_id FOR UPDATE",
+    "SELECT account_id,joined_at,consented_at,stopped_at FROM commerce_club_waitlist WHERE account_id IN ($1,$2) ORDER BY account_id FOR UPDATE",
     ids,
   );
   return {
@@ -85,22 +86,9 @@ export async function planMerge(
       waiting,
     ]),
     async apply(member: boolean) {
-      if (waiting.length) {
-        if (member) {
-          await query(
-            "DELETE FROM commerce_club_waitlist WHERE account_id IN ($1,$2)",
-            ids,
-          );
-        } else {
-          await query(
-            `WITH moved AS (DELETE FROM commerce_club_waitlist WHERE account_id=$1 RETURNING joined_at)
-             INSERT INTO commerce_club_waitlist AS w(account_id,joined_at)
-             SELECT $2,joined_at FROM moved
-             ON CONFLICT(account_id) DO UPDATE SET joined_at=least(w.joined_at,excluded.joined_at)`,
-            ids,
-          );
-        }
-      }
+      // With the place go the messages it has received, so none is sent again.
+      await query("SELECT commerce_move_waitlist($1,$2)", ids);
+      if (member) await endPlace({ query }, destination, "member");
       await query(
         "UPDATE commerce_orders SET account_id=$2 WHERE account_id=$1",
         ids,

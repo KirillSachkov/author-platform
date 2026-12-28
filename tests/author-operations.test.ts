@@ -221,3 +221,48 @@ await test("club conditions have a read mode and publication requires both sales
   assert.throws(() => result(command, { edition: 2 }));
   assert.throws(() => result(read, { edition: 1 }));
 });
+
+await test("planning sales, reading the people and sending to them are separate rights", () => {
+  const window = randomUUID();
+  const plan = { window, expectedRevision: 1 };
+  const needs = {
+    read: [{ action: "state" }, { action: "link", source: "video" }],
+    analytics: [{ action: "people" }, { action: "statistics" }],
+    sales: [
+      { action: "open", revision: 1 },
+      { action: "close", revision: 1 },
+      { action: "cancel", revision: 1, window },
+      { action: "disableWindows", revision: 1, mode: "open" },
+    ],
+    draft: [
+      { action: "saveMessages", window, expectedRevision: 0, messages: [] },
+    ],
+    trial: [{ action: "testMessages", ...plan, operationId: randomUUID() }],
+    send: [
+      { action: "reviewMessages", ...plan },
+      { action: "cancelMessages", ...plan },
+      {
+        action: "confirmMessages",
+        ...plan,
+        token: randomUUID(),
+        confirmed: true,
+      },
+    ],
+  };
+  const rights = Object.keys(needs);
+  for (const [right, commands] of Object.entries(needs))
+    for (const command of commands) {
+      assert.ok(allowed("enrollment", command, right), command.action);
+      const others = rights.filter((name) => name !== right);
+      assert.equal(allowed("enrollment", command, ...others), false);
+    }
+  // A change without the revision it was decided on, or a confirmation in passing.
+  for (const command of [
+    { action: "close" },
+    { action: "confirmMessages", ...plan, token: randomUUID() },
+  ])
+    assert.equal(
+      authorCall.safeParse({ tool: "enrollment", command }).success,
+      false,
+    );
+});

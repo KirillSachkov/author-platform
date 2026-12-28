@@ -12,7 +12,11 @@ export function bindWaitlist() {
       const action = form.dataset.clubWaitlist;
       const body =
         action === "join"
-          ? { action, revision: Number(form.dataset.revision) }
+          ? {
+              action,
+              revision: Number(form.dataset.revision),
+              notices: Number(form.dataset.notices),
+            }
           : { action };
       fetch("/api/v1/commerce/club-waitlist", {
         method: "POST",

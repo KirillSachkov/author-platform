@@ -94,7 +94,12 @@ const conflict = edited.extend({ error: z.literal("block_conflict") });
 
 export function delegatedRequestTimeout(action?: string, operation?: string) {
   if (operation === "support") return supportTimeout(action);
-  if (action === "publishLessons" || action === "syncVideoPrivacy")
+  if (
+    action === "publishLessons" ||
+    action === "syncVideoPrivacy" ||
+    // Telegram answers every message of the trial before the reply.
+    action === "testMessages"
+  )
     return 35000;
   return action?.startsWith("video_") ? 20000 : 5000;
 }

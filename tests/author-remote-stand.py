@@ -395,7 +395,7 @@ try:
     with installation_server() as srv:
         asyncio.run(run(srv))
     checks.append(
-        "Клиенты сверили кабинет с MCP по всем 12 семействам команд, включая конфликт версий, отказы и потерю ответа."
+        "Клиенты сверили кабинет с MCP по всем 13 семействам команд, включая конфликт версий, отказы и потерю ответа."
     )
     report_passed(158, "author-remote.json", checks)
 finally:

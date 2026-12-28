@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { crmReply, uuid } from "./crm.fixture.js";
+import { crmReply, uuid, windowsReply } from "./crm.fixture.js";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
 const statistics = {
@@ -33,6 +33,8 @@ async function cabinet(funnels: object = statistics) {
     if (req.headers.cookie !== "session=author")
       return json(res, req.headers.cookie ? 403 : 401, { error: "closed" });
     if (req.url === "/api/v1/funnels") return json(res, 200, funnels);
+    if (req.url === "/api/v1/commerce/club-windows")
+      return json(res, 200, windowsReply((body as { action: string }).action));
     if (req.url !== "/api/v1/crm") return json(res, 503, {});
     const reply = crmReply(body);
     return reply ? json(res, 200, reply) : json(res, 404, {});
@@ -56,6 +58,7 @@ const pages = [
   "/author/people",
   "/author/learning",
   "/author/members",
+  "/author/waitlist",
 ];
 
 await test("the CRM opens to the author only", async (t) => {
@@ -218,4 +221,22 @@ await test("an opening of an app passes from the same site without a session", a
       cookie: undefined,
     },
   ]);
+});
+
+await test("the waitlist page shows what the agent sees and changes nothing", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const { page } = await web.read("/author/waitlist?filter=agreed");
+  assert.match(page, /Нет разрешения владельца/);
+  assert.match(page, /Весна &lt;1&gt;/);
+  assert.match(page, /Открыли &lt;b&gt;/);
+  assert.match(page, /ждали 5, получили сообщение 2, открыли предложение 1/);
+  assert.match(page, /получили 2/);
+  assert.match(page, /filter=agreed"[^>]*aria-current="true"/);
+  assert.doesNotMatch(page, /method="post"|data-enrollment/);
+  assert.ok(
+    web.seen.some(
+      ({ body }) => (body as { filter?: string } | null)?.filter === "agreed",
+    ),
+  );
 });

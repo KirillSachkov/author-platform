@@ -22,10 +22,14 @@ import {
 } from "../../../../packages/contracts/club-enrollment.js";
 import {
   enrollmentFor,
+  hasWindowsAhead,
   enrollmentSettings,
   salesAuthorized,
   updateWaitlist,
 } from "./adapters/enrollment.js";
+import * as windows from "./club-windows.js";
+import { recordOpened } from "./adapters/window-notices.js";
+import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
 import {
   clubOffer,
   saleSettings,
@@ -271,7 +275,23 @@ export async function handleCommerce(
     const saved = await db.transaction((c) =>
       enrollmentSettings(c, { author: actor.accountId, plan: parsed.data }),
     );
-    return saved ? Response.json(saved) : fail(409);
+    if (saved) return Response.json(saved);
+    return (await hasWindowsAhead(db.db))
+      ? Response.json({ error: "windows_planned" }, { status: 409 })
+      : fail(409);
+  }
+  if (route === "club-windows") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    if (req.method !== "POST") return fail(405);
+    const parsed = clubWindowsCommand.safeParse(
+      await readJson(req, commerceBodyBytes(route)),
+    );
+    if (!parsed.success) return fail(400);
+    return windows.handleWindows(parsed.data, {
+      accountId: actor.accountId,
+      send: actor.grants?.includes("send") ?? true,
+    });
   }
   if (route === "tariffs" && req.method === "POST") {
     const actor = await authorizeAuthor(req.headers);
@@ -302,6 +322,7 @@ export async function handleCommerce(
   // Entry restrictions apply regardless of the requested representation.
   const query = new URL(req.url).searchParams;
   const includeEnrollment = query.get("enrollment") === "1";
+  const notices = req.headers.get("X-Club-Notices") === "1";
   const agreements =
     query.get("agreements") === "1" ||
     req.headers.get("X-Club-Agreements") === "1";
@@ -321,11 +342,13 @@ export async function handleCommerce(
       : [null, undefined, undefined];
     const rights = access?.membership;
     const edition = await documents.readEdition(db.db);
-    const enrollment = await enrollmentFor(
+    const { notices: agreed, ...view } = await enrollmentFor(
       db.db,
       account?.accountId,
       !!rights?.active,
     );
+    // Clients of the first release read this object strictly.
+    const enrollment = notices ? { ...view, notices: agreed } : view;
     const memberOffers = access?.clubCourses.size
       ? await db.memberOffers()
       : new Set<string>();
@@ -427,6 +450,9 @@ export async function handleCommerce(
       methods: enabledMethods(),
     };
   };
+  const followed = z.uuid().safeParse(query.get("notice"));
+  if (req.method === "GET" && followed.success)
+    await recordOpened(db.db, followed.data);
   if (req.method === "GET" && route === "offers")
     return Response.json(await catalog());
   if (req.method === "GET" && route.startsWith("offers/")) {
@@ -865,4 +891,40 @@ export function salesFacts() {
 }
 export function clubEnrollment() {
   return enrollmentSettings(db.db);
+}
+
+import * as notices from "./adapters/window-notices.js";
+/** Sends one confirmed message about a sales window. */
+export function dispatchWindowNotice(
+  ...args: Parameters<typeof notices.dispatchNotice>
+) {
+  return notices.dispatchNotice(...args);
+}
+/** Members leave the waitlist, however they got their place. */
+export function releaseWaitingMembers() {
+  return notices.releaseMembers();
+}
+import * as chat from "./adapters/waitlist-bot.js";
+export type { WaitlistPlace } from "./enrollment.js";
+export function waitlistInChat(
+  ...args: Parameters<typeof chat.waitlistInChat>
+) {
+  return chat.waitlistInChat(...args);
+}
+import * as statistics from "./adapters/window-statistics.js";
+export function waitlistPeople() {
+  return statistics.waitlistPeople(db.db);
+}
+export function agreedSubjects(
+  ...args: Parameters<typeof statistics.agreedSubjects>
+) {
+  return statistics.agreedSubjects(...args);
+}
+export function inWaitlist(...args: Parameters<typeof statistics.inWaitlist>) {
+  return statistics.inWaitlist(...args);
+}
+import { linkedMessage, siteLink } from "./enrollment.js";
+/** A message with a button that opens the page of the club. */
+export function clubMessage(text: string, label: string) {
+  return linkedMessage(text, { label, url: siteLink("/club") });
 }

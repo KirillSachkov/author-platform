@@ -108,7 +108,7 @@ async function servePage(
     return;
   }
   if (!target) {
-    res.end(await clubPage(cookie));
+    res.end(await clubPage(cookie, url.searchParams.get("notice")));
     return;
   }
   const cabinet = await cabinetOrNull(cookie);

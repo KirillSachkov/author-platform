@@ -2,7 +2,8 @@ import { z } from "zod";
 import { eventCursor, eventLimit } from "./event-feed.js";
 import { mediaBytes } from "./communications.js";
 import { manualViews } from "./analytics.js";
-import { crmCommands } from "./crm.js";
+import { crmCommands, waitlistQuery } from "./crm.js";
+import { clubWindowsCommand } from "./club-windows.js";
 import { resourceCommand } from "./resources.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
@@ -64,6 +65,11 @@ export const salesCommand = z.discriminatedUnion("action", [
   action("setCourseSales").extend(courseSale.shape),
   action("setMemberSales").extend(memberSale.shape),
 ]);
+/** The sales windows, the waitlist and the messages about them. */
+export const enrollmentCommand = z.discriminatedUnion("action", [
+  ...clubWindowsCommand.options,
+  action("people").extend(waitlistQuery),
+]);
 export const analyticsCommand = z.discriminatedUnion("action", [
   action("events").extend({
     after: eventCursor.optional(),
@@ -123,6 +129,7 @@ export const authorCall = z.discriminatedUnion("tool", [
   z.strictObject({ tool: z.literal("funnel"), command: authorFunnelCommand }),
   z.strictObject({ tool: z.literal("support"), command: supportCommand }),
   z.strictObject({ tool: z.literal("sales"), command: salesCommand }),
+  z.strictObject({ tool: z.literal("enrollment"), command: enrollmentCommand }),
   z.strictObject({ tool: z.literal("workshop"), command: authorWorkshop }),
   z.strictObject({ tool: z.literal("analytics"), command: analyticsCommand }),
   z.strictObject({ tool: z.literal("settings"), command: settingsCommand }),

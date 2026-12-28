@@ -283,6 +283,7 @@ async def exercise(writer, editor, publisher, owner, srv):
     # Only the latest 100 calls are visible. Capture the earlier permission
     # refusals through MCP before the sales and reporting checks can displace them.
     earlier = (await request(editor, "settings", "history"))["history"]
+    await enrollment(writer, editor, owner, cabinet)
     await club_contracts(writer, editor, publisher, cabinet, same)
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
@@ -380,6 +381,87 @@ async def club_contracts(writer, editor, publisher, cabinet, same):
     result = await request(editor, "support", "refuseCharges", **fields)
     assert result == cabinet("support", dict(action="refuseCharges", **fields))
     assert result["prohibited"] and (await binding())["prohibited"]
+
+
+async def enrollment(writer, editor, owner, cabinet):
+    """Every action about sales windows once. The scenario itself is in sales-window-stand."""
+
+    def shown():
+        view = cabinet("commerce/club-windows", dict(action="state"))
+        return {key: value for key, value in view.items() if key != "now"}
+
+    async def call(action, **fields):
+        return await request(editor, "enrollment", action, **fields)
+
+    async def change(action, **fields):
+        fields["revision"] = shown()["revision"]
+        await denied(writer, "enrollment", action, **fields)
+        view = await call(action, **fields)
+        view.pop("now")
+        assert view == shown(), action
+        return view
+
+    def local(days):
+        return (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M")
+
+    def window(view, title):
+        # An earlier run on the same stand leaves a cancelled window with this title.
+        rows = [row for row in view["windows"] if row["title"] == title]
+        return next(row for row in rows if row["status"] != "cancelled")
+
+    first = await call("state")
+    zone, mode, invitation = (first[key] for key in ("timeZone", "mode", "invitation"))
+    await change("setTimeZone", timeZone="UTC")
+    await change("setInvitation", text="Скоро откроем студию.")
+    await change("close", mode="waitlist")
+    await change("open", title="Короткое", endsAt=local(1))
+    planned = await change("schedule", title="Свет", startsAt=local(3), endsAt=local(5))
+    key = window(planned, "Свет")["id"]
+    moved = await change("change", window=key, endsAt=local(6))
+    assert window(moved, "Свет")["endsAt"] != window(planned, "Свет")["endsAt"]
+
+    opening = {"from": "start", "minutes": 0}
+    letter = dict(key="open", enabled=True, when=opening, text="Открыто до {end}.", button=None)
+    await request(
+        writer, "enrollment", "saveMessages", window=key, expectedRevision=0, messages=[letter]
+    )
+    chosen = dict(window=key, expectedRevision=1)
+    account_id = (await request(editor, "author_context"))["accountId"]
+    link = dict(id=account_id, chat=str(uuid4().int % 10**9 + 10**9))
+    sql(
+        "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES(:'id',:'chat','controlled')",
+        **link,
+    )
+    try:
+        trial = dict(chosen, operationId=uid())
+        await denied(writer, "enrollment", "testMessages", **trial)
+        assert len((await call("testMessages", **trial))["messages"]) == 1
+    finally:
+        sql(
+            "DELETE FROM identity.telegram_link WHERE account_id=:'id' AND telegram_id=:'chat'",
+            **link,
+        )
+    await denied(writer, "enrollment", "reviewMessages", **chosen)
+    proof = dict(chosen, token=(await call("reviewMessages", **chosen))["token"], confirmed=True)
+    await denied(writer, "enrollment", "confirmMessages", **proof)
+    await call("confirmMessages", **proof)
+    assert window(shown(), "Свет")["messages"]["state"] == "approved"
+    await denied(writer, "enrollment", "cancelMessages", **chosen)
+    await call("cancelMessages", **chosen)
+    assert window(shown(), "Свет")["messages"]["state"] == "draft"
+    await change("cancel", window=key)
+
+    assert await call("statistics") == cabinet(
+        "commerce/club-windows", dict(action="statistics")
+    )
+    assert "start=w_parity" in (await call("link", source="parity"))["url"]
+    people = report(owner, "waitlist")
+    await denied(writer, "enrollment", "people")
+    assert await call("people") == people == await request(editor, "analytics", "waitlist")
+    # The checks after this one sell the club as they found it.
+    await change("disableWindows", mode=mode)
+    await change("setInvitation", text=invitation)
+    await change("setTimeZone", timeZone=zone)
 
 
 async def sales(writer, editor, cabinet, srv, course):

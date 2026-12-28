@@ -1,7 +1,11 @@
 import type { PoolClient } from "pg";
 import { issuedPublications, openedLinks } from "../../access/index.js";
 export type Topics = (ids: string[]) => Promise<Map<string, string>>;
-import { confirmedTelegramAccount } from "../../identity/index.js";
+import { agreedSubjects } from "../../commerce/index.js";
+import {
+  confirmedTelegramAccount,
+  linkedRecipients,
+} from "../../identity/index.js";
 import { eligible } from "./audience.js";
 import type { MessageDraft } from "../../../../../packages/contracts/communications.js";
 
@@ -13,7 +17,7 @@ export async function matching(
   contacts: string[],
 ) {
   if (target.kind === "channel") return contacts;
-  const { source, publicationId, topic, excludeClub } = target;
+  const { source, publicationId, topic, excludeClub, waitlist } = target;
   if (publicationId || topic) {
     const rows = await issuedPublications(bot, source, publicationId);
     const topics = topic
@@ -32,6 +36,18 @@ export async function matching(
     );
     const ids = new Set(rows.rows.map((r) => r.contact_id));
     contacts = contacts.filter((id) => ids.has(id));
+  }
+  if (waitlist && contacts.length) {
+    const accounts = new Map(
+      (await linkedRecipients((q, p) => db.query(q, p), bot)).map((r) => [
+        r.telegram_id,
+        r.account_id,
+      ]),
+    );
+    const agreed = await agreedSubjects(db);
+    contacts = contacts.filter((id) =>
+      agreed.has(accounts.get(id) ?? "bot:" + id),
+    );
   }
   if (!excludeClub) return contacts;
   const result: string[] = [];

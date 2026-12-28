@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sourceTag, contactId } from "./funnels.js";
 import { studentAccountId } from "./support.js";
 import { enrollmentMode } from "./club-enrollment.js";
+import { waitlistPerson } from "./club-windows.js";
 
 export const crmPath = "/api/v1/crm";
 /** People who came to the bot without a tag of a funnel. No tag can be spelled like this. */
@@ -22,6 +23,15 @@ export const peopleFilter = z.enum([
   "imported",
   "active",
 ]);
+export const waitlistFilter = z.enum([
+  "waiting",
+  "agreed",
+  "silent",
+  "received",
+  "unreceived",
+  "bought",
+  "left",
+]);
 /** An account, or a Telegram number for a person who has no account yet. */
 export const personId = z.union([
   studentAccountId,
@@ -31,6 +41,11 @@ export const personKey = (telegram: string) => "tg-" + telegram;
 
 const action = <T extends string>(name: T) =>
   z.strictObject({ action: z.literal(name) });
+export const waitlistQuery = {
+  /** Without a filter: everyone who waits now. */
+  filter: waitlistFilter.optional(),
+  offset: z.int().nonnegative().max(1_000_000).optional(),
+};
 export const crmCommands = [
   action("overview"),
   action("bot"),
@@ -46,6 +61,7 @@ export const crmCommands = [
   action("learning"),
   action("club"),
   action("sales"),
+  action("waitlist").extend(waitlistQuery),
 ] as const;
 export const crmCommand = z.discriminatedUnion("action", crmCommands);
 export type CrmCommand = z.infer<typeof crmCommand>;
@@ -288,7 +304,22 @@ export const salesView = z.strictObject({
     }),
   ),
 });
+export const waitlistView = z.strictObject({
+  ...context,
+  counts: z.record(waitlistFilter, count),
+  found: count,
+  offset: count,
+  rows: z
+    .array(
+      waitlistPerson.omit({ subject: true }).extend({
+        /** null: the author, or a person who has never written to the bot. */
+        person: person.nullable(),
+      }),
+    )
+    .max(peoplePage),
+});
 export const crmViews = {
+  waitlist: waitlistView,
   overview: overviewView,
   bot: botView,
   source: sourceView,

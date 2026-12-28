@@ -69,6 +69,7 @@ WIPED = {
 
 # Rows a worker would still send, and rows that belong to an emptied table.
 REMOVED_ROWS = {
+    "commerce_club_notices": "state IN ('sending','waiting') OR retry_at IS NOT NULL OR subject LIKE 'trial:%'",
     "commerce_support_messages": "state='pending'",
     "funnels.delivery": "state IN ('pending','sending') OR operation_id IS NOT NULL",
     "funnels.participation": "operation_id IS NOT NULL",
@@ -111,12 +112,19 @@ KEPT = {
                                "parent_payment": PAYMENT, "rebill_id": PAYMENT, "mode": KEEP,
                                "card_key": Sql("NULL"), "last_four": Sql("NULL"), "declined_notified": Sql("true")},
     "commerce_club_editions": {"document": CONTENT, "author_id": KEEP},
-    "commerce_club_enrollment": {"mode": KEEP, "schedule": KEEP, "author_id": KEEP},
+    "commerce_club_enrollment": {"mode": KEEP, "schedule": KEEP, "author_id": KEEP, "time_zone": KEEP,
+                                 "invitation": CONTENT},
+    # A copy keeps the text of a plan and never its confirmation: nothing may go out from a stand.
+    "commerce_club_messages": {"messages": CONTENT, "review_token": Sql("NULL"), "review_digest": Sql("NULL"),
+                               "approved_at": Sql("NULL"), "approved_token": Sql("NULL"), "approved_by": Sql("NULL")},
+    "commerce_club_notices": {"message": KEEP, "subject": SUBJECT, "state": KEEP},
     "commerce_club_presentations": {"account_id": KEEP, "snapshot": CONTENT},
     "commerce_club_reminders": {"sent": Sql("true")},
     "commerce_club_renewals": {"stage": KEEP},
     "commerce_club_sales": {"author_id": KEEP},
-    "commerce_club_waitlist": {"account_id": KEEP},
+    "commerce_club_waitlist": {"account_id": SUBJECT, "source": KEEP, "via": KEEP},
+    "commerce_club_waitlist_past": {"subject": SUBJECT, "source": KEEP, "via": KEEP, "reason": KEEP},
+    "commerce_club_windows": {"title": CONTENT, "mode": KEEP, "after_mode": KEEP, "author_id": KEEP},
     "commerce_course_sales": {},
     "commerce_grant_batches": {"digest": Sql("'copy'"), "actor": KEEP, "reason": Sql("'Причина скрыта в копии'"),
                                "issued": KEEP},

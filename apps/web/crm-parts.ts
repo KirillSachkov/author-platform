@@ -19,6 +19,7 @@ export const crmRoutes = {
   people: "/author/people",
   learning: "/author/learning",
   members: "/author/members",
+  waitlist: "/author/waitlist",
   sales: "/author/payments",
 } as const;
 

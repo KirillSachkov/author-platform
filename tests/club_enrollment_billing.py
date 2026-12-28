@@ -59,7 +59,7 @@ def verify_subscription(author, save, page, bot_offer):
             closing = pool.submit(save, "closed")
             wait(
                 lambda: sql("""SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'
-                       AND query LIKE 'UPDATE commerce_club_enrollment SET %'""")
+                       AND query LIKE '%FROM commerce_club_enrollment WHERE singleton FOR UPDATE'""")
                 == "1"
             )
         assert closing.result()["effective"] == "closed"

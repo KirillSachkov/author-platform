@@ -236,6 +236,8 @@ function addStep(step?: FunnelDraft["steps"][number]) {
         fieldset,
       ).value = values[name] ?? "";
     }
+    required<HTMLInputElement>('[data-field="waitlist"]', fieldset).value =
+      step.waitlist?.label ?? "";
     if (step.branch) {
       required<HTMLDetailsElement>("[data-branch]", fieldset).open = true;
       for (const field of ["kind", "target", "yes", "no"] as const) {
@@ -356,6 +358,7 @@ function editDraft(): FunnelDraft {
         );
       const next = value("next");
       const offerId = value("offerId");
+      const waitlist = value("waitlist");
       const choices = Array.from(
         required("[data-choices]", fieldset).children,
         (row) => ({
@@ -367,9 +370,12 @@ function editDraft(): FunnelDraft {
         }),
       );
       const body = messages.get(fieldset)!.read();
-      if ((body.media?.length ?? 0) > 1 && (choices.length || offerId))
+      if (
+        (body.media?.length ?? 0) > 1 &&
+        (choices.length || offerId || waitlist)
+      )
         throw new Error(
-          "Убери ветви с кнопками и предложение у шага с альбомом.",
+          "Убери ветви с кнопками, предложение и лист ожидания у шага с альбомом.",
         );
       return {
         id: value("id"),
@@ -378,6 +384,7 @@ function editDraft(): FunnelDraft {
         ...(next ? { next } : {}),
         ...(branch ? { branch: branch.data } : {}),
         ...(offerId ? { offerId } : {}),
+        ...(waitlist ? { waitlist: { label: waitlist } } : {}),
         ...(choices.length ? { choices } : {}),
       };
     }),

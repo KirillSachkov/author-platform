@@ -114,7 +114,7 @@ export async function admitClubCheckout(
       await pendingClubForm(c, account),
       order,
     ) ||
-    !(await admitsPayment(c, term))
+    !(await admitsPayment(c, term, account))
   )
     return false;
   // Publishing takes the exclusive form of the same term lock.

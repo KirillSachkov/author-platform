@@ -79,6 +79,12 @@ const groups: { title: string; tab: [string, string]; items: Entry[] }[] = [
         count: "members",
       },
       {
+        icon: "list",
+        label: "Набор",
+        route: "/author/waitlist",
+        key: "waitlist",
+      },
+      {
         icon: "money",
         label: "Продажи",
         route: "/author/payments",

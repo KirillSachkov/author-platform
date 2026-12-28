@@ -259,6 +259,14 @@ def combine_empty(person, from_email):
     mail_id = buyer(mail_session)["accountId"]
     tg_id = buyer(tg_session)["accountId"]
     assert mail_id != tg_id
+    # Both cabinets wait for the club. The earlier place stays, a refusal of messages wins.
+    sql(
+        """INSERT INTO commerce_club_waitlist(account_id,source,via,joined_at,consented_at,stopped_at)
+           VALUES (:'mail','video','site',now()-interval '2 days',now(),NULL),
+                  (:'chat','post','bot',now()-interval '1 day',now(),now())""",
+        mail=mail_id,
+        chat=tg_id,
+    )
     if from_email:
         sql("INSERT INTO identity.imported_buyer(account_id,used) VALUES (:'id',true)", id=mail_id)
         initial, opposite = mail_session, tg_session
@@ -290,6 +298,13 @@ def combine_empty(person, from_email):
     assert (
         sql("SELECT count(*) FROM identity.account_merge WHERE source_id=:'id'", id=mail_id) == "1"
     )
+    assert sql(
+        """SELECT count(*)=1 AND bool_and(account_id=:'chat' AND source='video'
+             AND joined_at<now()-interval '36 hours' AND stopped_at IS NOT NULL)
+           FROM commerce_club_waitlist WHERE account_id IN (:'mail',:'chat')""",
+        mail=mail_id,
+        chat=tg_id,
+    ) == "t"
     if from_email:
         assert expect(200, "courses/news-preference", session=restored)[1] == dict(enabled=False)
         removal = expect(200, contact + "begin", dict(kind="unlink", current="email"), restored)[1]

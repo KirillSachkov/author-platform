@@ -141,12 +141,6 @@ export function peopleTable(
     ...columns.map((c) => c.cell(p)),
     `<span class="mut cr-nw">${when(p.active)}</span>`,
   ]);
-  const page = view.offset / peoplePage + 1;
-  const pages = Math.ceil(view.found / peoplePage);
-  const step = (to: number, label: string) =>
-    to >= 1 && to <= pages
-      ? `<a class="btn sm sec" href="${link(url, { page: to === 1 ? null : String(to) })}">${label}</a>`
-      : "";
   return `<section class="card cr-card cr-people">${table(
     "Люди",
     [
@@ -156,7 +150,20 @@ export function peopleTable(
       { title: "Активность" },
     ],
     rows,
-  )}<nav class="cr-pages" aria-label="Страницы списка"><span class="rts">${number(view.offset + 1)}–${number(view.offset + view.rows.length)} из ${number(view.found)}</span>${step(page - 1, "Назад")}${step(page + 1, "Дальше")}</nav></section>`;
+  )}${pageSteps(url, view)}</section>`;
+}
+/** Which part of a list this is, with links to its neighbours. */
+export function pageSteps(
+  url: URL,
+  view: { offset: number; found: number; rows: unknown[] },
+) {
+  const page = view.offset / peoplePage + 1;
+  const pages = Math.ceil(view.found / peoplePage);
+  const step = (to: number, label: string) =>
+    to >= 1 && to <= pages
+      ? `<a class="btn sm sec" href="${link(url, { page: to === 1 ? null : String(to) })}">${label}</a>`
+      : "";
+  return `<nav class="cr-pages" aria-label="Страницы списка"><span class="rts">${number(view.offset + 1)}–${number(view.offset + view.rows.length)} из ${number(view.found)}</span>${step(page - 1, "Назад")}${step(page + 1, "Дальше")}</nav>`;
 }
 
 const longDate = { day: "numeric", month: "long", year: "numeric" } as const;

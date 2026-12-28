@@ -4,10 +4,24 @@ import {
   type FunnelDelivery,
   type FunnelOutcome,
 } from "../contracts/funnels.js";
+// The connection was never made, so nobody has read the message.
+const unreachable = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+const neverConnected = (error: unknown) =>
+  error instanceof Error &&
+  unreachable.has(
+    String((error.cause as { code?: unknown } | undefined)?.code),
+  );
+/** `unsent`: the message certainly did not reach Telegram and may be sent again. */
 export async function relayDelivery(
   delivery: FunnelDelivery,
   secret: string,
-): Promise<{ outcome: Promise<FunnelOutcome> }> {
+): Promise<{ outcome: Promise<FunnelOutcome>; unsent?: true }> {
   const admission = new AbortController();
   const timeout = setTimeout(() => admission.abort(), 3000).unref();
   try {
@@ -32,7 +46,11 @@ export async function relayDelivery(
           .catch(() => "unknown"),
       };
     await response.body?.cancel();
-  } catch {
+    // The bot answers before it calls Telegram, so without that mark it has not called.
+    if (!dispatch) return { outcome: Promise.resolve("unknown"), unsent: true };
+  } catch (error) {
+    if (neverConnected(error))
+      return { outcome: Promise.resolve("unknown"), unsent: true };
     // Telegram may already have received the message.
   } finally {
     clearTimeout(timeout);

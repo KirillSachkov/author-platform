@@ -27,6 +27,7 @@ await test("a fresh compatible client discovers the tool but has no author conne
         "funnel",
         "club",
         "sales",
+        "enrollment",
         "workshop",
         "analytics",
         "settings",
