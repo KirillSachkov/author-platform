@@ -249,15 +249,8 @@ export async function supportContacts(
   account: string,
   client: Pick<PoolClient, "query"> = database,
 ) {
-  const { rows } = await client.query<{
-    email: string | null;
-    telegram: string | null;
-  }>(
-    `SELECT CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
-      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=$1`,
-    [account, process.env.TELEGRAM_BOT_ID ?? "controlled"],
-  );
-  return rows[0] ?? { email: null, telegram: null };
+  const contacts = await contactsOf([account], client.query.bind(client));
+  return contacts.get(account) ?? { email: null, telegram: null };
 }
 
 /** The confirmed contacts of several accounts at once. */

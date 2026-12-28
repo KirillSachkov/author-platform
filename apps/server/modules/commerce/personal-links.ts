@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   offerInput,
   purchaseTerms,
@@ -27,7 +28,7 @@ import { salesAuthorized } from "./adapters/enrollment.js";
 import { enabledMethods } from "./adapters/methods.js";
 import {
   authorLinks,
-  disableLink,
+  disableLink as closeLink,
   insertLink,
   repeatedLink,
 } from "./adapters/personal-links.js";
@@ -161,30 +162,38 @@ export async function readSources(): Promise<LinkSources> {
   };
 }
 
-/** The author's side of personal links. `body` is undefined for a reading. */
-export async function handleLinks(
-  author: string,
-  action: "links" | "disable",
-  checkCourses: CheckCourses,
-  named: PeopleNamed,
-  body?: unknown,
-) {
+/** The answer to a command: the link as the author sees it, or the reason of the refusal. */
+async function answered(command: () => Promise<string>) {
   try {
-    if (body === undefined) return Response.json({ links: await view() });
-    let link: string;
-    if (action === "disable") {
-      const command = disableCommand.safeParse(body);
-      if (!command.success) throw new Refusal(400, "request_rejected");
-      link = command.data.link;
-      await disableLink(db, link);
-    } else {
-      const command = personalLinkCommand.safeParse(body);
-      if (!command.success) throw new Refusal(400, "request_rejected");
-      link = await create(author, command.data, checkCourses, named);
-    }
-    return Response.json((await view(link))[0]);
+    return Response.json((await view(await command()))[0]);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     return Response.json({ error: error.code }, { status: error.status });
   }
+}
+function parsed<T>(schema: z.ZodType<T>, body: unknown) {
+  const command = schema.safeParse(body);
+  if (!command.success) throw new Refusal(400, "request_rejected");
+  return command.data;
+}
+
+export async function listLinks() {
+  return Response.json({ links: await view() });
+}
+export function createLink(
+  author: string,
+  body: unknown,
+  checkCourses: CheckCourses,
+  named: PeopleNamed,
+) {
+  return answered(() =>
+    create(author, parsed(personalLinkCommand, body), checkCourses, named),
+  );
+}
+export function disableLink(body: unknown) {
+  return answered(async () => {
+    const { link } = parsed(disableCommand, body);
+    await closeLink(db, link);
+    return link;
+  });
 }

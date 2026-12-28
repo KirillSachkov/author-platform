@@ -28,11 +28,7 @@ import {
 } from "./adapters/enrollment.js";
 import * as windows from "./club-windows.js";
 import { clubOfferInput } from "./club-offer.js";
-import {
-  handleLinks,
-  readSources,
-  type PeopleNamed,
-} from "./personal-links.js";
+import * as personalLinks from "./personal-links.js";
 import * as links from "./adapters/personal-links.js";
 import { recordOpened } from "./adapters/window-notices.js";
 import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
@@ -179,7 +175,7 @@ export async function handleCommerce(
   req: Request,
   resolveSource: (tag: string) => Promise<string | null>,
   checkCourses: db.CheckCourses,
-  peopleNamed: PeopleNamed,
+  peopleNamed: personalLinks.PeopleNamed,
 ) {
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
@@ -290,24 +286,24 @@ export async function handleCommerce(
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
     return req.method === "GET"
-      ? Response.json(await readSources())
+      ? Response.json(await personalLinks.readSources())
       : fail(405);
   }
   if (route === "personal-links" || route === "personal-links/disable") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
     const disabling = route !== "personal-links";
-    if (req.method !== "POST" && (disabling || req.method !== "GET"))
-      return fail(405);
-    return handleLinks(
-      actor.accountId,
-      disabling ? "disable" : "links",
-      checkCourses,
-      peopleNamed,
-      req.method === "POST"
-        ? await readJson(req, commerceBodyBytes(route))
-        : undefined,
-    );
+    if (req.method === "GET" && !disabling) return personalLinks.listLinks();
+    if (req.method !== "POST") return fail(405);
+    const body: unknown = await readJson(req, commerceBodyBytes(route));
+    return disabling
+      ? personalLinks.disableLink(body)
+      : personalLinks.createLink(
+          actor.accountId,
+          body,
+          checkCourses,
+          peopleNamed,
+        );
   }
   if (route === "course-sales") {
     const auth = await authorizeAuthor(req.headers);

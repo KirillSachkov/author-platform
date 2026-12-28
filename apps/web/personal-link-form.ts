@@ -1,9 +1,17 @@
 import type { z } from "zod";
+import {
+  isDiscount,
+  termsMismatch,
+} from "../../packages/contracts/commerce.js";
 import type { personalLinkCommand } from "../../packages/contracts/personal-links.js";
 
 type Command = z.input<typeof personalLinkCommand>;
 type Part = Extract<Command["product"], { kind: "courses" }>["parts"][number];
 class Mistake extends Error {}
+const mismatches = {
+  shares: "Сопровождение не может стоить больше всей покупки.",
+  base: "Цена до скидки не может быть ниже цены по ссылке.",
+};
 
 /** The chosen values of a field: a file cannot be among them. */
 export const chosen = (fields: FormData, name: string) =>
@@ -33,11 +41,13 @@ export function linkCommand(
       recurring: text("payment") === "auto",
     };
     if (!product.recurring || text("span") !== "first") return product;
-    const regularAmount = money("regular");
-    if (regularAmount <= amount)
+    const discount = {
+      regularAmount: money("regular"),
+      periods: Number(text("periods")),
+    };
+    if (!isDiscount(amount, discount))
       throw new Mistake("Обычная цена должна быть выше цены по ссылке.");
-    const periods = Number(text("periods"));
-    return { ...product, discount: { regularAmount, periods } };
+    return { ...product, discount };
   }
   function courses(): Command["product"] {
     const parts = chosen(fields, "part").map((value): Part => {
@@ -55,16 +65,14 @@ export function linkCommand(
     if (!parts.some((p) => p.kind === "course"))
       throw new Mistake("Выбери хотя бы один курс.");
     const supportAmount = money("support");
-    if (supportAmount > amount)
-      throw new Mistake("Сопровождение не может стоить больше всей покупки.");
-    const baseAmount = money("base") || amount;
-    if (baseAmount < amount)
-      throw new Mistake("Цена до скидки не может быть ниже цены по ссылке.");
     const amounts = {
-      baseAmount,
+      baseAmount: money("base") || amount,
+      // The rest of the price.
       materialsAmount: amount - supportAmount,
       supportAmount,
     };
+    const mismatch = termsMismatch(amount, amounts);
+    if (mismatch) throw new Mistake(mismatches[mismatch]);
     const title = text("title");
     return {
       kind: "courses",

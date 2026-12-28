@@ -22,6 +22,11 @@ const discount = z.strictObject({
   regularAmount: z.int().positive().max(2147483647),
   periods: z.int().positive().max(2147483647).nullable(),
 });
+/** A discounted price is below the one that follows it. */
+export const isDiscount = (
+  amount: number,
+  { regularAmount }: Pick<z.infer<typeof discount>, "regularAmount">,
+) => regularAmount > amount;
 const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
@@ -96,7 +101,7 @@ export const offerInput = offerSnapshot
       (p) =>
         p.kind !== "club" ||
         !p.discount ||
-        (p.discount.regularAmount > amount &&
+        (isDiscount(amount, p.discount) &&
           (recurringClub(parts) || p.discount.periods === 1) &&
           discountFits(p, new Date())),
     ),
@@ -146,6 +151,20 @@ export const purchaseTerms = z.strictObject({
   materialsAmount: z.int().nonnegative(),
   supportAmount: z.int().nonnegative(),
 });
+/** What in the terms contradicts the price: the shares do not make it up, or it was lower before
+ *  the discount. */
+export function termsMismatch(
+  amount: number,
+  terms: Pick<
+    z.infer<typeof purchaseTerms>,
+    "baseAmount" | "materialsAmount" | "supportAmount"
+  >,
+) {
+  const { baseAmount, materialsAmount, supportAmount } = terms;
+  if (materialsAmount < 0 || materialsAmount + supportAmount !== amount)
+    return "shares";
+  return baseAmount < amount ? "base" : undefined;
+}
 export const purchaseQuote = purchaseTerms.extend({
   edition: z.int().positive().max(2147483647),
   digest: z.hash("sha256"),
