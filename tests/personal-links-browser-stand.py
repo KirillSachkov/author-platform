@@ -95,7 +95,8 @@ def subscription(browser):
     browser("fill", '[name="note"]', "<b>Для друзей</b>")
     known = {link["id"] for link in links()}
     browser("click", submit)
-    browser("wait", ".pl-created")
+    # The answer about the previous link is still on the page: wait for a new card.
+    browser("wait", "--fn", f"document.querySelectorAll('[data-link]').length === {len(known) + 1}")
     link = next(link for link in links() if link["id"] not in known)
     discount = dict(regularAmount=65000, periods=2)
     assert link["product"] == dict(kind="club", months=6, recurring=True, discount=discount)
