@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 
 from deploy_fixture import FAKE_GH, install
@@ -228,7 +229,7 @@ class DeployContract(unittest.TestCase):
         (self.home / "compose.yaml").write_text("")
         host._config = dict(name="example", services={**{name: dict(environment={}) for name in SERVICES},
                                                       "postgres": dict(environment=dict(POSTGRES_USER="platform", POSTGRES_DB="platform"))})
-        containers = [dict(Id=name, Image="image", Config=dict(Env=["REVISION=" + self.new], Labels={"com.docker.compose.service": name}),
+        containers = [dict(Id=name, Image="image", RestartCount=0, Config=dict(Env=["REVISION=" + self.new], Labels={"com.docker.compose.service": name}),
                            State=dict(dict(Running=True, Restarting=False, StartedAt="2026-01-01T00:00:00Z"), **changes.get(name, {})),
                            NetworkSettings=dict(Networks=dict(isolated=dict(IPAddress="172.20.0.5", GlobalIPv6Address=""),
                                                               providers=dict(IPAddress="172.21.0.5", GlobalIPv6Address="")))) for name in SERVICES]
@@ -267,6 +268,25 @@ class DeployContract(unittest.TestCase):
         self.assertEqual((services["worker"]["health"], services["worker"]["working"]), ("unhealthy", False))
         self.assertEqual((services["telegram"]["restarting"], services["telegram"]["answer"]), (True, 503))
         self.assertEqual(services["bridge"]["answer"], "ECONNREFUSED")
+
+    def test_the_server_keeps_its_own_waits(self):
+        """The rehearsal shortens these waits in its copy of the script. The file for the server has to keep them."""
+        host, now, orders = self.host_with(telegram=dict(Running=False)), [0.0], []
+        clock = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+        host.check.__func__.__globals__["time"] = clock
+        with self.assertRaisesRegex(Exception, "telegram не работает"):
+            host.check(dict(digest=None, services={}))
+        self.assertTrue(60 <= now[0] <= 62, now)
+
+        def run(*command, **_):
+            orders.append(" ".join(map(str, command)))
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        host.run, host.containers = run, lambda: dict(postgres=dict(Id="postgres", Image="image"))
+        host.migrate(self.home, "platform")
+        host.dump(self.home / "copy.dump")
+        for expected in ("lock_timeout=15s", "--lock-wait-timeout=15s"):
+            self.assertTrue([text for text in orders if expected in text], (expected, orders))
 
     def test_facts_survive_a_stopped_api_and_ask_nothing_during_a_release(self):
         self.assertIsNone(self.host_with(answers=None).facts()["services"]["worker"]["answer"])

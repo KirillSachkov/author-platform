@@ -40,6 +40,11 @@ os.execvp("sh", ["sh", "-c", sys.argv[-1]])
 MARKER = "synthetic-retained"
 MATERIAL = "/var/lib/material-objects/synthetic-material"
 UPDATE = "UPDATE stand.samples SET title = title || ' updated';\n"
+# Slow only in the working database after Rehearsal.slow(): neither its rehearsal copy nor the returned copy has the setting.
+PAUSE = "SELECT pg_sleep(coalesce(current_setting('rehearsal.pause', true), '0')::int);\n"
+# The waits of tools/deploy_server.py for the copy that this test releases. The server has no way to set them:
+# tests/deploy-contract.py holds its values.
+SHORTER = {"WAIT_SECONDS = 60": "WAIT_SECONDS = 20", "LOCK_SECONDS = 15": "LOCK_SECONDS = 3"}
 
 
 def free_port():
@@ -95,6 +100,9 @@ class Rehearsal:
         return self.run("docker", "compose", "exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform",
                         "-d", database, "-c", sql).stdout.strip()
 
+    def slow(self, seconds):
+        self.psql(f"ALTER DATABASE platform SET rehearsal.pause = {seconds}")
+
     # The installation
 
     def prepare(self):
@@ -104,6 +112,12 @@ class Rehearsal:
         # A shallow CI checkout has no parents to push.
         self.run("git", "config", "receive.shallowUpdate", "true", cwd=self.home / "origin.git")
         self.git("remote", "set-url", "origin", str(self.home / "origin.git"))
+        script = self.checkout / "tools/deploy_server.py"
+        text = script.read_text()
+        for line, shorter in SHORTER.items():
+            assert text.count(f"\n{line}\n") == 1, line
+            text = text.replace(f"\n{line}\n", f"\n{shorter}\n")
+        script.write_text(text)
         self.oldest = self.commit("Synthetic older version")
         self.old = self.commit("Synthetic current version")
         self.base = self.project + "-base"
@@ -160,14 +174,14 @@ class Rehearsal:
         services = {
             "postgres": dict(common, image=self.postgres, volumes=["db:/var/lib/postgresql"],
                              environment=dict(POSTGRES_USER="platform", POSTGRES_DB="platform", POSTGRES_PASSWORD=password),
-                             healthcheck=dict(test=["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "platform"], interval="2s", retries=20)),
+                             healthcheck=dict(test=["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "platform"], interval="2s", retries=20, start_period="30s", start_interval="500ms")),
             "mailpit": dict(common, image=self.mailpit),
             "api": dict(process, image=site, command=["node", "dist/apps/server/api.js"], networks=["isolated", "providers"],
                         volumes=[bind("objects", "/var/lib/material-objects", False), bind("scenarios", "/var/lib/scenarios", False)],
                         environment=dict(internal, **database, REVISION=self.old, BETTER_AUTH_SECRET=secret, STAND_PROJECT=self.project,
                                          STAND_ROLE_KEY="", STAND_SERVER_PREVIEW="1", PLATFORM_VERIFICATION="local", PLATFORM_SCENARIOS="disabled"),
                         healthcheck=dict(test=["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"],
-                                         interval="3s", timeout="5s", retries=10)),
+                                         interval="3s", timeout="5s", retries=10, start_period="30s", start_interval="500ms")),
             "web": dict(process, image=site, command=["node", "dist/apps/web/web.js"], user=f"{os.getuid()}:{os.getgid()}",
                         volumes=[bind("tls", "/stand-tls"), bind("evidence", "/feature-check-evidence"), bind("recordings", "/recordings")],
                         environment=dict(API_URL="http://api:8080", REVISION=self.old, STAND_TLS="1", STAND_ROLE_KEY="", STAND_SERVER_PREVIEW="1",
@@ -283,7 +297,7 @@ class Rehearsal:
                 except BlockingIOError:
                     os.kill(int(file.read()), signal.SIGKILL)
                     fcntl.flock(file, fcntl.LOCK_EX)
-        self.run("docker", "compose", "-f", "compose.yaml", "down", "--volumes", "--timeout", "2", check=False)
+        self.run("docker", "compose", "-f", "compose.yaml", "down", "--volumes", "--timeout", "0", check=False)
         for name in ("registry", "release-files", "release-migrate"):
             self.run("docker", "rm", "-fv", f"{self.project}-{name}", check=False)
         owned = self.server / "releases/images.json"
@@ -379,7 +393,8 @@ def scenario_late(case):
 
 def scenario_interruption(case):
     """Lose ssh, then kill the host script itself."""
-    first = case.publish("Synthetic slow release", UPDATE + "SELECT pg_sleep(5);\n")
+    first = case.publish("Synthetic slow release", UPDATE + PAUSE)
+    case.slow(5)
     with watching(case, "Вход закрыт") as process:
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
@@ -387,8 +402,9 @@ def scenario_interruption(case):
         assert "уже идёт выпуск" in case.deploy("rollback", ok=False)
     wait_idle(case)
     case.verify(first, MARKER + " updated", 1)
-    # Slow only in the real database: the way back has to begin while this migration still works.
-    second = case.publish("Synthetic killed release", UPDATE + "SELECT pg_sleep(CASE current_database() WHEN 'platform' THEN 15 ELSE 0 END);\n")
+    # The way back has to begin while this migration still works.
+    second = case.publish("Synthetic killed release", UPDATE + PAUSE)
+    case.slow(15)
     volume = kill_while_migrating(case)
     assert set(case.containers()) & set(SERVICES) == set(), "Вход должен быть закрыт"
     wait_idle(case)
@@ -402,7 +418,8 @@ def scenario_interruption(case):
 
 def interrupted(case, message):
     """The host script dies while the database is being changed. The entrance stays closed."""
-    sha = case.publish(message, UPDATE + "SELECT pg_sleep(4);\n")
+    sha = case.publish(message, UPDATE + PAUSE)
+    case.slow(4)
     kill_while_migrating(case)
     wait_idle(case)
     return sha

@@ -679,8 +679,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The parts take about the same time and stay well under the limit.
-        scenarios: [release private failure late, interruption reopened retagged stuck]
+        # Each part builds the image again, so there are three of about the same time. The goal is five minutes for the longest.
+        scenarios: [release stuck, failure late reopened, private interruption retagged]
     steps:
       - uses: actions/checkout@v4
         with:
