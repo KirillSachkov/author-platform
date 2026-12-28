@@ -14,8 +14,9 @@ import sys
 from scope import DOCUMENT
 
 # Instructions steer every later change, so they are reviewed like code.
-INSTRUCTIONS = re.compile(r"(?:.+/)?AGENTS\.md|CODING_STANDARDS\.md|docs/agents/.+|\.agents/.+")
-PRODUCT = re.compile(r"(?:apps|packages)/.+(?<!\.md)")
+INSTRUCTIONS = re.compile(r"(?:.+/)?(?:AGENTS|CLAUDE)[^/]*\.md|CODING_STANDARDS\.md|docs/agents/.+|\.agents/.+")
+# What reaches the running application: its code, its dependencies and its image.
+PRODUCT = re.compile(r"(?:apps|packages)/.+(?<!\.md)|package(?:-lock)?\.json|Dockerfile|author-mcp|tools/migrate\.sh")
 STEPS = {"review": "ревью", "verify": "проверка в приложении"}
 ACTIONS_APP = 15368
 
@@ -27,8 +28,11 @@ def needs(paths):
     return [] if prose else ["review", "verify"] if product else ["review"]
 
 
-def refusals(pull, paths, runs, statuses):
+def refusals(pull, paths, runs, statuses, retargeted=""):
+    """Why the change may not merge. What ran before `retargeted` judged the difference from another base."""
     found = []
+    runs = [run for run in runs if run["started_at"] >= retargeted]
+    statuses = [status for status in statuses if status["created_at"] >= retargeted]
     if pull["state"] != "OPEN":
         found.append("PR уже закрыт или влит")
     if pull["isDraft"]:
@@ -40,7 +44,7 @@ def refusals(pull, paths, runs, statuses):
     harness = max((run for run in runs if run["name"] == "Harness" and run["app"]["id"] == ACTIONS_APP),
                   key=lambda run: run["id"], default=None)
     if not harness or harness["conclusion"] != "success":
-        found.append("Harness не зелёный: " + (harness and (harness["conclusion"] or harness["status"]) or "не запускался"))
+        found.append("Harness не зелёный: " + (harness and (harness["conclusion"] or harness["status"]) or "не запускался" + (" после смены базы: закрой и открой PR" if retargeted else "")))
     # GitHub returns the newest status of each context.
     recorded = {status["context"]: status for status in statuses}
     for step in needs(paths):
@@ -74,7 +78,9 @@ def inspect(number):
     paths = api(f"pulls/{pull['number']}/files", "--paginate", "--jq", ".[] | .filename, (.previous_filename // empty)").splitlines()
     runs = json.loads(api(commit + "/check-runs?check_name=Harness"))["check_runs"]
     statuses = json.loads(api(commit + "/status?per_page=100"))["statuses"]
-    found = refusals(pull, paths, runs, statuses)
+    changes = api(f"issues/{pull['number']}/events", "--paginate", "--jq",
+                  '.[] | select(.event | IN("base_ref_changed", "automatic_base_change_succeeded")) | .created_at')
+    found = refusals(pull, paths, runs, statuses, max(changes.splitlines(), default=""))
     print(f"PR #{pull['number']}, коммит {pull['headRefOid'][:8]}. Кроме Harness нужны: "
           + (", ".join(STEPS[step] for step in needs(paths)) or "ничего"))
     for status in statuses:
@@ -85,13 +91,10 @@ def inspect(number):
     return pull, found
 
 
-def record(step, text, state):
-    head = output("git", "rev-parse", "HEAD")
-    pull = read_pull(None)
-    if output("git", "status", "--porcelain"):
-        raise SystemExit("Сначала закоммить или убери изменения: запись относится к коммиту")
-    if pull["headRefOid"] != head:
-        raise SystemExit(f"Последний коммит PR – {pull['headRefOid'][:8]}, а здесь {head[:8]}. Сначала отправь ветку")
+def record(step, judged, text, state):
+    head = read_pull(None)["headRefOid"]
+    if len(judged) < 8 or not head.startswith(judged):
+        raise SystemExit(f"Проверен коммит {judged[:8]}, а последний коммит PR – {head[:8]}. Проверь новый коммит")
     if len(text) > 140:
         raise SystemExit("GitHub хранит до 140 знаков, подробности оставь в PR")
     api("statuses/" + head, "-f", "context=" + step, "-f", "state=" + state, "-f", "description=" + text)
@@ -116,11 +119,12 @@ if __name__ == "__main__":
         actions.add_parser(name, help=about).add_argument("number", nargs="?", help="номер PR, по умолчанию PR этой ветки")
     note = actions.add_parser("record", help="записать пройденный шаг для последнего коммита PR")
     note.add_argument("step", choices=STEPS)
+    note.add_argument("commit", help="коммит, который проверяли: его называет отчёт проверяющего")
     note.add_argument("text", help="кто и что проверил, до 140 знаков")
     note.add_argument("--failed", dest="state", action="store_const", const="failure", default="success", help="шаг не пройден")
     args = parser.parse_args()
     if args.action == "record":
-        record(args.step, args.text, args.state)
+        record(args.step, args.commit, args.text, args.state)
     elif args.action == "merge":
         merge(args.number)
     elif inspect(args.number)[1]:
