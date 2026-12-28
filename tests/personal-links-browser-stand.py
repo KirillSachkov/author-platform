@@ -172,7 +172,7 @@ def the_list(browser, capture, sold, open_link):
         if answer == "false":
             browser("wait", "--fn", "window.asked.startsWith('Отключить ссылку?')")
     browser("wait", "--text", "Отключена")
-    assert state() == "disabled" and not shown(browser, card + " [data-copy]")
+    assert state() == "disabled" and browser("get", "count", card + " [data-copy]") == "0"
     browser("eval", f"document.querySelector('{card}').scrollIntoView({{block:'center'}})")
     capture("links-list-phone")
     browser("set", "viewport", "1280", "900")
