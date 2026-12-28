@@ -29,10 +29,10 @@ import {
   tiles,
   when,
 } from "./crm-parts.js";
+import { price } from "./orders.js";
 import { eventLabels } from "./event-page.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { price } from "./admin-sales-page.js";
 
 type Audience = Extract<CrmCommand, { action: "people" }>["audience"];
 type Filter = NonNullable<Extract<CrmCommand, { action: "people" }>["filter"]>;

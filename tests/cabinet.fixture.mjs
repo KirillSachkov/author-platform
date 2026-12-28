@@ -45,7 +45,7 @@ export async function open(t, options = {}) {
   const web = await startWebFixture(async (req, res) => {
     const path = new URL(req.url, "http://api").pathname;
     if (path === "/api/v1/crm") {
-      const { crmReply } = await import(new URL("../dist/tests/crm.fixture.js", import.meta.url).href);
+      const { crmReply } = await import("../dist/tests/crm.fixture.js");
       return json(res, 200, crmReply(await readJson(req), new Date("2026-01-15T12:00:00Z")));
     }
     if (path === "/api/v1/author")

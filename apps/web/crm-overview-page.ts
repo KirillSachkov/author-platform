@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CrmView } from "../../packages/contracts/crm.js";
 import { adminShell, sendAdmin } from "./admin-shell.js";
-import { price } from "./admin-sales-page.js";
 import { plural } from "./cabinet-shell.js";
 import { readCrm, refuse } from "./crm-api.js";
 import {
@@ -21,6 +20,7 @@ import {
   stepSwitch,
   tiles,
 } from "./crm-parts.js";
+import { price } from "./orders.js";
 import { escapeHtml as h } from "./html.js";
 
 type Attention = CrmView<"overview">["attention"][number];

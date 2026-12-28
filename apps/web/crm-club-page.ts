@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { adminDate, adminShell, sendAdmin } from "./admin-shell.js";
-import { price } from "./admin-sales-page.js";
 import { readCrm, refuse } from "./crm-api.js";
 import {
   crmCard,
@@ -15,6 +14,7 @@ import {
   table,
   tiles,
 } from "./crm-parts.js";
+import { price } from "./orders.js";
 import {
   openPerson,
   peopleCommand,

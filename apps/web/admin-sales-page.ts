@@ -1,5 +1,5 @@
 import { tariffEditor } from "./tariff-form.js";
-import { cadence, discountTerms } from "./orders.js";
+import { cadence, discountTerms, price } from "./orders.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -56,13 +56,6 @@ const compact = (amount: number) =>
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(amount / 100);
-export const price = (amount: number) =>
-  new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: "RUB",
-    minimumFractionDigits: amount % 100 ? 2 : 0,
-  }).format(amount / 100);
-
 async function read(path: string, cookie: string): Promise<unknown> {
   const reply = await fetch(
     new URL("/api/v1/commerce/" + path, process.env.API_URL),
