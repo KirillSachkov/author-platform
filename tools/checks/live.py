@@ -81,15 +81,15 @@ def price(text):
 
 def lesson_hint(lesson):
     if "closed" in lesson:
-        return f"Этот урок закрыт для гостя. Если его открыли намеренно, впиши {OPEN_LESSON}. Если его удалили, укажи другой закрытый урок"
-    return ('Этот урок открыт гостю. Если изменился его текст, исправь "text". '
+        return f"В личном файле этот урок закрыт для гостя. Если его открыли намеренно, впиши {OPEN_LESSON}. Если его удалили, укажи другой закрытый урок"
+    return ('В личном файле этот урок открыт гостю. Если изменился его текст, исправь "text". '
             f"Если открытых уроков больше нет, впиши {CLOSED_LESSON}")
 
 
 def offer_hint(offer, answers):
     """Name the form that fits what the pages show now. Empty when they do not tell it."""
-    if isinstance(offer, dict) and "Оплатить · " in plain(answers[offer["path"]][1]):
-        return 'Если цена новая, исправь "price"'
+    if isinstance(offer, dict) and (button := re.search("Оплатить · (" + OFFER["price"] + ")", plain(answers[offer["path"]][1]))):
+        return f'На кнопке {button[1]}. Если цена новая, исправь "price"'
     if any(answers[path][0] != 200 for path in ("/offers", "/club")):
         return ""
     form = next((form for form, label in NOT_SELLING.items() if label in plain(answers["/club"][1])), None)

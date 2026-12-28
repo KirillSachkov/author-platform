@@ -70,7 +70,7 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.check(WAITING, pages=WAITING_SITE), [])
 
     def test_site_that_differs_from_the_private_file_is_an_error_with_a_hint(self):
-        cases = {"another price": (SELLING, {**OPEN_SITE, OFFER: (200, "Оплатить · 19\u00a0900\u00a0₽")}, [OFFER, "Оплатить · 9 900 ₽", '"price"']),
+        cases = {"another price": (SELLING, {**OPEN_SITE, OFFER: (200, "Оплатить · 19\u00a0900\u00a0₽")}, [OFFER, "Оплатить · 9 900 ₽", "На кнопке 19 900 ₽", '"price"']),
                  "sales closed": (SELLING, {**OPEN_SITE, **CLOSED_SITE, OFFER: (404, "")}, [OFFER, "404", '"offer": "closed"']),
                  "waitlist instead of sales": (SELLING, {**OPEN_SITE, **WAITING_SITE, OFFER: (200, "Участие в клубе Лист ожидания")},
                                                [OFFER, "Оплатить · 9 900 ₽", '"offer": "waitlist"']),
