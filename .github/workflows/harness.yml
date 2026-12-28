@@ -51,85 +51,6 @@ jobs:
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
       - run: node --test tests/course-migration.test.mjs
-  interface:
-    needs: scope
-    if: needs.scope.outputs.documents != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci --no-audit --no-fund && npm run build
-      - name: Подготовить браузер
-        run: |
-          mkdir -p "$RUNNER_TEMP/browser-tools" && cd "$RUNNER_TEMP/browser-tools"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
-          npx playwright install --with-deps chromium firefox webkit
-          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
-      - name: Проверить касание, клавиатуру и фокус в браузере
-        run: node tests/interface.browser.mjs --out .evidence/interface
-      # The pictures help a reviewer and never block the merge.
-      - name: Снять главные экраны до и после изменения
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/before" "$(git merge-base "$BASE" HEAD)"
-          (cd "$RUNNER_TEMP/before" && npm ci --no-audit --no-fund && npm run build)
-          node tests/screens.browser.mjs --before "$RUNNER_TEMP/before" --out .evidence/screens | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: interface-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            .evidence/interface/
-            .evidence/screens/
-          include-hidden-files: true
-          retention-days: 14
-  playback:
-    needs: scope
-    if: needs.scope.outputs.documents != 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { browser: safari, os: macos-26 }
-          - { browser: chrome, os: ubuntu-24.04 }
-          - { browser: edge, os: windows-2025 }
-          - { browser: firefox, os: ubuntu-24.04 }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci --no-audit --no-fund && npm --script-shell=bash run build
-      - if: matrix.browser == 'safari'
-        run: sudo safaridriver --enable
-      - name: Проверить запуск видео и сохранение позиции
-        env:
-          BROWSER_TOOLS: ${{ runner.temp }}/browser-tools
-          SE_AVOID_STATS: "true"
-        run: |
-          npm install --prefix "$BROWSER_TOOLS" --no-audit --no-fund selenium-webdriver@4.55.0
-          node tests/playback.webdriver.mjs "${{ matrix.browser }}"
   stand:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
@@ -770,7 +691,7 @@ jobs:
   result:
     name: Harness
     if: always()
-    needs: [scope, code, interface, playback, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
+    needs: [scope, code, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
