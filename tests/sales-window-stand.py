@@ -253,7 +253,7 @@ async def funnels(session):
     )
     saved = await ask("compose", id=key, expectedRevision=0, draft=draft)
     review = await ask("review", id=key, expectedRevision=saved["revision"])
-    assert review["approval"]["audience"] == 3, "Everyone but the one who sent /stop"
+    assert review["approval"]["audience"] == 2, "A broadcast goes to those who started the bot and have not sent /stop"
 
     steps = [
         dict(
