@@ -1,0 +1,5 @@
+{
+  "checks": ["Harness"],
+  "product": ["apps/*", "packages/*", "!*.md", "package.json", "package-lock.json", "Dockerfile", "author-mcp", "tsconfig.json", "tools/migrate.sh"],
+  "prose": ["*.md", "!*/*", "docs/*.md"]
+}
