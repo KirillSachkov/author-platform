@@ -1,34 +1,58 @@
 ---
 name: verify-author-platform
-description: Verify the running Author Platform web, API, PostgreSQL, bot and worker on an exact revision and collect evidence before delivery.
+description: "Prove on the running Author Platform that a finished change works for its user, and report a verdict with evidence. Use for the verify step, or when asked whether a behaviour works at a revision."
 ---
 
 # Verify Author Platform
 
-## Launch
+You did not write this change. Find out from the running application whether each promised result holds. You report; the caller fixes.
 
-Use a clean, disposable task worktree, Git, Python 3.11+, Docker Engine with Compose v2+ on Linux or macOS. From the repository root run `./stand status`. If another worktree owns the stand, wait for its release. If it was already running for the owner, preserve it during cleanup. Run `./stand up` (through the machine's heavy-check wrapper where configured). It builds the committed snapshot, migrates PostgreSQL, opens one random loopback port and returns a single JSON object after all five services pass health checks. No provider accounts are needed.
+Your brief names the Issue, the full SHA and the worktree. Work from that worktree's root. On a recheck it also names the failed items: prove those and what the fix touches.
 
-## Doctor
+## 1. List what to prove
 
-Run `./stand status`. Require `owned: true`, `health: ready`, the expected worktree and owner, and a full revision matching `git rev-parse HEAD`. Compare the revision in the page as well. Record the URL and project. Repeating `./stand up` must return the same URL and project. A busy slot is a reason to wait. A failed migration means the run failed.
+Write the list before opening the application:
 
-## Drive and evidence
+- every line of «Что должно работать» in the Issue;
+- the cards in `docs/design/feature-checks/` whose `target` or steps the change reaches. A card gives the role, the steps and the expected result;
+- one neighbour: another screen or operation that uses the changed component or rule;
+- one refusal: a role or state that must not get the new result.
 
-From the repo root run:
+Done when each user-visible difference in `git diff origin/main...<SHA>` has an item.
 
-```sh
-proof=".evidence/stand-$(git rev-parse HEAD)"
-mkdir -p "$proof"
-python3 tests/stand-smoke.py --evidence "$proof"
-```
+## 2. Get the stand
 
-The smoke opens the visitor's home page, fetches its public API through the web process, compares the seeded lesson and revision, and checks runtime health. It saves the HTML, API JSON and a sanitized status. Open the status URL in a task-owned browser session, confirm the heading «Пробный урок» and the revision, then capture the screen in the same evidence directory. Use the project's configured browser on managed machines. Never capture the lease file or container environment: these contain ephemeral database credentials. Bot and worker readiness use the API, with no external Telegram traffic.
+`./stand status --light` must show `owned: true`, `health: ready` and the SHA as `revision`. Otherwise run `./stand up --light` from the clean worktree; it prints the `url`. Another worktree's stand is not yours: wait for the slot.
 
-## Report
+| The item needs | Before `up` |
+| --- | --- |
+| Bot, worker or broadcast | The full stand: the same commands without `--light` |
+| Buying, renewing, refunds, receipts | `export STAND_BANK_CONFIG_FILE="$(mktemp -d)/bank.env"`, then `python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"`. For a private Telegram group or channel also `python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"` |
+| Recorded video | [Video on the stand](../../../docs/design/local-stand.md#загрузка-видео-в-выделенный-проект) |
+| Real amounts of content | After `up`: `./stand data load --light`, a copy without personal data |
 
-Write `report.md` beside the evidence in Russian. Include verdict (PASS, PASS+NOTES, FAIL or BLOCKED), exact commit, date, expected and observed results of each scenario, links to relative evidence files, provider mode and owner acceptance status. A checked-out source or closed ticket cannot establish a verdict. For a PR, attach the sanitized artifacts or link an Actions artifact from the tested job. Preserve them when cleaning up.
+To reach a state such as a paid order or an expired club, use the stand test of that area, `tests/*-stand.py`: it shows how the state is made through the product's own operations.
 
-## Cleanup
+## 3. Drive
 
-Close your own browser session. If you created an isolated verification stand in this worktree, run `./stand clean` to delete its containers, network, synthetic volume, application image tags and snapshots. `./stand status` should report stopped. If testing an already running owner stand, leave it up. Use `./stand stop` to preserve data for a later restart. Check that the evidence directory and report still exist after cleanup.
+Act as the user acts: open pages in your own browser session with `agent-browser`, call author operations through the API or MCP. The panel on the page switches «Гость», «Ученик», «Автор»; «Статус» shows the page to buyers in other situations. Mail arrives in the stand's mailbox.
+
+- Go through the whole list, past failures: the caller fixes everything in one pass.
+- For each item note what you did, what you expected and what you saw. After an action reload the page or read it as the other role: a success message alone proves nothing.
+- A changed screen is seen at 390 and 1280 px wide. Look at the picture you took. Read the browser's console and failed requests.
+- What the stand cannot show, such as a real payment or real Telegram, is «не проверено», with the reason.
+
+## 4. Report
+
+Write `.evidence/verify-<SHA>/report.md` in Russian, with the pictures beside it: the verdict, the SHA, a table «Что проверено – Ожидалось – Увидел – Файл», then «Не проверено».
+
+| Verdict | When |
+| --- | --- |
+| PASS | Every item holds |
+| PASS+NOTES | Every item holds, and you saw something else worth an Issue |
+| FAIL | An item does not hold. Give the steps that repeat it |
+| BLOCKED | The stand or a tool kept you from deciding. Name the cause |
+
+Return the verdict, the table and the path of the report. Use synthetic data only: the pictures go to a public PR. Tokens, cookies and profile files stay out of the evidence.
+
+Close your own browser session. Leave the stand and the evidence for the caller.
