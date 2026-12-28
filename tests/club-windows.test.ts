@@ -201,5 +201,5 @@ await test("the site asks for a consent under the text of the messages", () => {
   assert.match(silent, /data-club-waitlist="leave"/);
   const agreed = enrollmentNotice({ ...view, waiting: true, notices: true });
   assert.doesNotMatch(agreed, /data-club-waitlist="join"/);
-  assert.match(agreed, /напишет бот/);
+  assert.match(agreed, /бот напишет в Telegram, привязанный/);
 });

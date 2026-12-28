@@ -28,7 +28,9 @@ export function enrollmentNotice(
   const info =
     state.waiting && state.mode !== "open"
       ? "Ты в листе ожидания следующего набора." +
-        (state.notices ? " Об открытии продаж напишет бот." : "")
+        (state.notices
+          ? " Об открытии продаж бот напишет в Telegram, привязанный к кабинету."
+          : "")
       : signup
         ? "Оставь заявку на следующий набор. Запись бесплатна и не даёт доступа к клубу."
         : "";

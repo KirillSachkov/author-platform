@@ -90,7 +90,7 @@ function messages({ messages: plan }: ClubWindow) {
           ? time(m.at)
           : "Не уйдёт: нет такого момента"
         : "Выключено",
-      `${h(m.text)}${m.button ? `<span class="rts">Кнопка: ${h(m.button.label)}</span>` : ""}`,
+      `<span style="overflow-wrap:anywhere">${h(m.text)}</span>${m.button ? `<span class="rts">Кнопка: ${h(m.button.label)}</span>` : ""}`,
       outcomes
         .flatMap(([key, label]) =>
           m.outcomes[key] ? [`${label} ${number(m.outcomes[key])}`] : [],
