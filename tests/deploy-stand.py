@@ -302,7 +302,8 @@ def scenario_release(case):
     assert {name: value for name, value in case.processes().items() if name in ("postgres", "mailpit")} == {
         name: value for name, value in before.items() if name in ("postgres", "mailpit")}
     installed = case.processes()
-    assert case.signs(first) == [{}, True], case.signs(first)
+    signs = case.signs(first)
+    assert signs == [{}, True], signs
     assert "Выпускать нечего" in case.deploy("apply") and case.processes() == installed
     case.psql("UPDATE stand.samples SET title = 'written-later'")
     case.deploy("rollback")

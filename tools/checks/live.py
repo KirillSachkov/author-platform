@@ -113,7 +113,7 @@ def check(origin, revision, expected=None):
         files = dict(zip(assets, pool.map(lambda path: read(origin, path), assets)))
     for path, (status, text, seconds) in answers.items():
         wanted, words, hint = pages[path]
-        hint = f". {hint}. Файл: {PRIVATE}" if hint and 200 <= status < 500 else ""
+        hint = f". {hint}. Файл: {PRIVATE}" if hint and status in (200, 401, 403, 404) else ""
         if status != wanted:
             wrong.append(f"{path}: ответ {status or text} вместо {wanted}{hint}")
         elif missing := [word for word in words if plain(word) not in plain(text)]:
