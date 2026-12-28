@@ -2,11 +2,12 @@
 """Open the released site as a guest and check what a visitor needs. It only reads.
 
 tools/deploy.py proves that the services run. This proves that the pages open and closed pages refuse at
-the public address. It signs in nobody and buys nothing. Extra pages, such as an open lesson or an offer
-with its price, come from the owner's private file ~/.config/author-platform/live-check.json: {"/path": "text the page must contain"}.
+the public address. It signs in nobody and buys nothing. What is on sale and which lesson is open is known
+only to the owner's private file ~/.config/author-platform/live-check.json: see docs/design/deploy.md.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from html import unescape
 from http.client import HTTPException
 import json
 from pathlib import Path
@@ -23,6 +24,58 @@ PAGES = {"/": (200, ["Получить код", "Войти через Telegram"
 ASSET = re.compile(r'(?:src|href)="(/[^"]+\.(?:js|css|woff2)[^"]*)"')
 SLOW_SECONDS = 5
 ATTEMPTS, PAUSE_SECONDS = 3, 5
+PRIVATE = "~/.config/author-platform/live-check.json"
+UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+OFFER = {"path": f"/offers/{UUID}", "price": r"\d{1,3}(?: \d{3})*(?:,\d\d)? ₽"}
+LESSON = f"(?:/courses/{UUID})?/lessons/{UUID}"
+# The two forms of each entry of the private file: what a guest may use and what is closed.
+FORMS = {"offer": ('"offer": {"path": "/offers/<id>", "price": "990 ₽"}', '"offer": "closed"'),
+         "lesson": ('"lesson": {"path": "/lessons/<id>", "text": "Первый урок"}', '"lesson": {"closed": "/lessons/<id>"}')}
+
+
+def plain(text):
+    """Text as a visitor reads it: prices and titles carry non-breaking spaces and HTML entities."""
+    return " ".join(unescape(text).split())
+
+
+def fits(value, shape):
+    return (isinstance(value, dict) and set(value) == set(shape)
+            and all(isinstance(value[key], str) and re.fullmatch(shape[key], plain(value[key])) for key in shape))
+
+
+def read_expected(private_json):
+    """What the owner says a guest can see now. Both entries are required: a skipped check would look like a passed one."""
+    known = {"offer": lambda value: value == "closed" or fits(value, OFFER),
+             "lesson": lambda value: fits(value, {"path": LESSON, "text": ".+"}) or fits(value, {"closed": LESSON})}
+    advice = {name: f"{name}: впиши {used} или, если это закрыто, {closed}" for name, (used, closed) in FORMS.items()}
+    value = private_json(Path(PRIVATE).expanduser(), "Личный файл проверки " + PRIVATE,
+                         ". Создай его с правами 0600:\n" + "\n".join(advice.values()))
+    if not isinstance(value, dict) or not set(value) <= set(known):
+        raise SystemExit(f"В {PRIVATE} нужны только две записи:\n" + "\n".join(advice.values()))
+    wrong = [advice[name] for name, right in known.items() if name not in value or not right(value[name])]
+    if wrong:
+        raise SystemExit(f"В {PRIVATE} не хватает записи или она неверна:\n" + "\n".join(wrong))
+    return value
+
+
+def private_pages(expected):
+    """Address → (status, texts, what to update when the site was changed on purpose)."""
+    pages, offer, lesson = {}, expected["offer"], expected["lesson"]
+    if offer == "closed":
+        hint = "В личном файле продажи закрыты. Если их открыли, впиши " + FORMS["offer"][0]
+        pages["/offers"] = (200, [*PAGES["/offers"][1], "Доступных предложений пока нет."], hint)
+        pages["/club"] = (200, [*PAGES["/club"][1], "Набор закрыт"], hint)
+    else:
+        # The words of the payment button: a price beside a button that does not work is not a sale.
+        pages[offer["path"]] = (200, ["Оплатить · " + offer["price"]],
+                                'Если цена новая, исправь "price". Если продажи закрыли, впиши ' + FORMS["offer"][1])
+    if "closed" in lesson:
+        pages[lesson["closed"]] = (401, [], "Этот урок закрыт для гостя. Если его открыли намеренно, впиши " + FORMS["lesson"][0]
+                                   + ". Если его удалили, укажи другой закрытый урок")
+    else:
+        pages[lesson["path"]] = (200, [lesson["text"]], 'Этот урок открыт гостю. Если изменился его текст, исправь "text". '
+                                 "Если открытых уроков больше нет, впиши " + FORMS["lesson"][1])
+    return pages
 
 
 def read(origin, path):
@@ -41,7 +94,7 @@ def read(origin, path):
     return status, raw.decode("utf-8", "replace"), time.monotonic() - started
 
 
-def check(origin, revision, extra):
+def check(origin, revision, expected=None):
     """Everything that is wrong for a visitor. An empty list means the release holds."""
     wrong = []
     status, text, _ = read(origin, "/api/v1/stand")
@@ -51,17 +104,18 @@ def check(origin, revision, extra):
         live = None
     if live != revision:
         wrong.append(f"Версия на сайте: {live[:8] if live else 'неизвестна'}, нужна {revision[:8]}")
-    pages = {**PAGES, **{path: (200, [words]) for path, words in extra.items()}}
+    pages = {**{path: (*page, None) for path, page in PAGES.items()}, **(private_pages(expected) if expected else {})}
     with ThreadPoolExecutor(4) as pool:
         answers = dict(zip(pages, pool.map(lambda path: read(origin, path), pages)))
         assets = sorted(set(ASSET.findall(answers["/"][1])))
         files = dict(zip(assets, pool.map(lambda path: read(origin, path), assets)))
     for path, (status, text, seconds) in answers.items():
-        expected, words = pages[path]
-        if status != expected:
-            wrong.append(f"{path}: ответ {status or text} вместо {expected}")
-        elif missing := [word for word in words if word not in text]:
-            wrong.append(f"{path}: нет текста «{'», «'.join(missing)}»")
+        wanted, words, hint = pages[path]
+        hint = f". {hint}. Файл: {PRIVATE}" if hint and 200 <= status < 500 else ""
+        if status != wanted:
+            wrong.append(f"{path}: ответ {status or text} вместо {wanted}{hint}")
+        elif missing := [word for word in words if plain(word) not in plain(text)]:
+            wrong.append(f"{path}: нет текста «{'», «'.join(missing)}»{hint}")
         elif seconds > SLOW_SECONDS:
             print(f"Медленно: {path} открывается {seconds:.0f} с")
     if not assets:
@@ -71,10 +125,10 @@ def check(origin, revision, extra):
     return wrong
 
 
-def settle(origin, revision, extra, pause=PAUSE_SECONDS):
+def settle(origin, revision, expected=None, pause=PAUSE_SECONDS):
     """Only what stays wrong counts: one lost answer is no reason to roll a release back."""
     for attempt in range(ATTEMPTS):
-        wrong = check(origin, revision, extra)
+        wrong = check(origin, revision, expected)
         if not wrong:
             break
         if attempt + 1 < ATTEMPTS:
@@ -82,24 +136,22 @@ def settle(origin, revision, extra, pause=PAUSE_SECONDS):
     return wrong
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser(description="Проверка сайта после выпуска глазами гостя")
     parser.add_argument("revision", help="полный SHA выпуска")
-    parser.add_argument("--url", help="другой адрес, например локального стенда")
-    args = parser.parse_args()
+    parser.add_argument("--url", help="адрес локального стенда: проверяются только страницы, без личного файла и сервера")
+    args = parser.parse_args(arguments)
     if not re.fullmatch(r"[a-f0-9]{40}", args.revision):
         parser.error("нужен полный SHA из 40 знаков")
-    extra = {}
-    if not args.url:
+    expected = None
+    if args.url:
+        print("Цена и урок не проверены: это не рабочий сайт")
+    else:
         sys.path.insert(0, str(ROOT))
-        from tools.deploy import read_settings
-        args.url = read_settings()["origin"]
-        private = Path.home() / ".config/author-platform/live-check.json"
-        if private.exists():
-            extra = json.loads(private.read_text())
-        else:
-            print(f"Нет {private}: открытый урок и цена на витрине не проверены")
-    wrong = settle(args.url, args.revision, extra)
+        from tools import deploy
+        args.url = deploy.read_settings()["origin"]
+        expected = read_expected(deploy.private_json)
+    wrong = settle(args.url, args.revision, expected)
     for reason in wrong:
         print("Ошибка: " + reason, file=sys.stderr)
     if wrong:
