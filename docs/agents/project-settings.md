@@ -15,7 +15,7 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 ## Routes
 
 - "Small" here is the layout: spacing, size, colour, order, wording and responsive behaviour in `apps/web`. Its one subagent looks at the changed screens on the stand at 390 and 1280 px. Every other change except documents is full.
-- Always full here, besides the common list: offers, bot delivery, the stand.
+- Always full here, besides the common list: offers, sessions, bot delivery, the stand.
 - Several implementers of one spec: one of them at a time holds the stand, and one at a time writes migrations.
 
 ## Release
@@ -26,12 +26,12 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 2. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. Settle what fails before the release.
 3. Release: `python3 tools/deploy.py apply <SHA>`. It ends with an error → `python3 tools/deploy.py status`, follow what `apply` printed and report. «Работает прежняя версия» or «работает прежняя» in its output means the return is done: `rollback` would go one release too far. Run `rollback` only when `apply` itself names it.
 4. Check: `python3 tools/checks/live.py <SHA>`, then open the changed place on the live site as a guest. A text changed on purpose → correct `PAGES` in `live.py` or the private `live-check.json`.
-5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not.
+5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the plan named a removal or a rename.
 
 ## Clean up
 
 After the merge, from the primary checkout. Remove only what this task made and what is idle.
 
-1. In every worktree of the task, those of the implementers included: close its browser session and run `./stand finish`. It removes the stands of that worktree with their data. Keep a stand the owner asked to keep.
+1. In every worktree of the task, those of the implementers included: close its browser session and run `./stand finish`. It removes the stands of that worktree with their data. An implementer's worktree gets this before `implement-spec` removes it. Keep a stand the owner asked to keep.
 2. Confirm that main contains the branch head, then remove the worktree with the tool that made it, delete the local branch and prune. GitHub deletes the remote branch.
 3. Look at the worktree list, the branches and `./stand budget`. Report what stays and why.
