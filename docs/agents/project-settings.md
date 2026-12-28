@@ -9,7 +9,7 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 | Delivery | PR into `main` |
 | Workplace | A task worktree from fresh `origin/main` |
 | Checks | `npm run check`, `npm run build`, unit tests, the stand test of the changed operation. A migration must suit the previous release: [the rule](../design/deploy.md#правило-для-миграций) |
-| CI | Harness, on the PR and again on `main`. `tools/checks/scope.py` chooses its jobs by changed paths: a new path that touches storage or delivery is added there |
+| CI | Harness, on the PR. After the merge of the same tree `main` only builds and publishes the image; a different tree, a night with new commits and a manual run check everything. A red night files an Issue. `tools/checks/scope.py` names the route in its log and holds the table of jobs and paths: add a new job, or a new path that touches storage or delivery, there |
 | Verification | The skill `verify-author-platform` |
 | Tests | [testing.md](testing.md) |
 | Shared between sessions | The stand slots of the Mac, one light and one full: [stand.md](stand.md). The look of step 3 needs the light one. After the review bring the stand to the commit Harness is checking. A stand waiting for the owner frees its slot with `./stand stop --light`; `up --light` brings it back with its data |
