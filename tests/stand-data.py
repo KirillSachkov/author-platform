@@ -50,6 +50,14 @@ INSERT INTO funnels.delivery(id,bot,contact_id,kind,body,due_at,state) VALUES
 INSERT INTO funnels.workshop(slug,title,starts_at,ends_at,live_url,offer_id)
  VALUES ('w','Практикум',now(),now()+interval '1 hour','https://example.test/live',gen_random_uuid());
 INSERT INTO funnels.workshop_registration(slug,subject,choice) VALUES ('w','bot:7312345678','live'),('w','anna','live');
+INSERT INTO commerce_club_waitlist(account_id,source,via,consented_at) VALUES ('bot:7387654321','video','bot',now()),
+ ('anna',NULL,'site',now());
+INSERT INTO commerce_club_windows(id,title,mode,starts_at,ends_at,after_mode)
+ VALUES ('00000000-0000-4000-8000-0000000000d1','Весна','open',now(),now()+interval '1 day','waitlist');
+INSERT INTO commerce_club_messages(window_id,revision,messages,approved_at) VALUES ('00000000-0000-4000-8000-0000000000d1',1,'[]',now());
+INSERT INTO commerce_club_notices(window_id,message,subject,state) VALUES
+ ('00000000-0000-4000-8000-0000000000d1','open','bot:7387654321','delivered'),
+ ('00000000-0000-4000-8000-0000000000d1','open','anna','waiting');
 INSERT INTO commerce_offers(id,title,amount,parts)
  VALUES ('00000000-0000-4000-8000-0000000000a1','Курс',1000,'[]');
 INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact) VALUES
@@ -193,6 +201,11 @@ esac
             (SELECT count(*) FROM identity.telegram_link),(SELECT count(*) FROM identity.contact_notification),
             (SELECT count(*) FROM commerce_support_messages WHERE state='pending'),
             (SELECT string_agg(state,',') FROM funnels.delivery)""", "copied"), "0|0|0|0|0|delivered")
+        # A plan of the sales window arrives unconfirmed, and the waitlist keeps one stand-in per person.
+        self.assertEqual(sql("""SELECT (SELECT count(*) FROM commerce_club_messages WHERE approved_at IS NOT NULL),
+            (SELECT string_agg(state,',') FROM commerce_club_notices),(SELECT count(*) FROM commerce_club_waitlist w
+             JOIN commerce_club_notices n ON n.subject=w.account_id JOIN funnels.contact c ON w.account_id='bot:'||c.id)""",
+            "copied"), "0|delivered|1")
         # The local bot reads the same audience under its controlled name.
         self.assertEqual(sql("SELECT bot,count(*) FROM funnels.contact GROUP BY 1", "copied"), "controlled|2")
         self.assertEqual(sql("SELECT first_name,last_name,username FROM funnels.profile", "copied"), "Контакт||")
