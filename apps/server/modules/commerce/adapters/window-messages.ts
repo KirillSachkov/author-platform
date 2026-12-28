@@ -231,6 +231,7 @@ export async function changeMessages(
         return receivers.filter(
           (r) =>
             (since > now || r.since <= since) &&
+            (time.at > now || r.resumed <= time.at) &&
             !received.has(message.key + " " + r.subject),
         ).length;
       };
@@ -273,12 +274,12 @@ async function receivedBy(c: Connection, window: string) {
 async function audienceNow(c: Connection) {
   const { rows } = await c.query<{
     subject: string;
-    consented: boolean;
     stopped: boolean;
-    since: Date | null;
+    since: Date;
+    resumed: Date | null;
   }>(
-    `SELECT account_id AS subject,consented_at IS NOT NULL AS consented,stopped_at IS NOT NULL AS stopped,
-      greatest(joined_at,consented_at) AS since
+    `SELECT account_id AS subject,stopped_at IS NOT NULL AS stopped,
+      greatest(joined_at,consented_at) AS since,resumed_at AS resumed
      FROM commerce_club_waitlist`,
   );
   const query = c.query.bind(c);
@@ -288,24 +289,22 @@ async function audienceNow(c: Connection) {
       await linkedRecipients(query, process.env.TELEGRAM_BOT_ID ?? "controlled")
     ).map((r) => r.account_id),
   );
-  const receivers: { subject: string; since: number }[] = [];
+  const receivers: { subject: string; since: number; resumed: number }[] = [];
   const audience = {
     waiting: rows.length,
     receive: 0,
-    withoutConsent: 0,
     stopped: 0,
     withoutTelegram: 0,
     members: 0,
   };
-  for (const { subject, consented, stopped, since } of rows)
+  for (const { subject, stopped, since, resumed } of rows)
     if (members.has(subject)) audience.members++;
     else if (stopped) audience.stopped++;
-    else if (!consented) audience.withoutConsent++;
     else if (!subject.startsWith("bot:") && !linked.has(subject))
       audience.withoutTelegram++;
     else {
       audience.receive++;
-      receivers.push({ subject, since: +since! });
+      receivers.push({ subject, since: +since, resumed: +(resumed ?? 0) });
     }
   return { counts: audience, receivers };
 }

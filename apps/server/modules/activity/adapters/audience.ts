@@ -45,7 +45,7 @@ export async function siteVisits(author: string | null) {
        WHERE objects ? '${target}' GROUP BY 1`,
       subjects,
     );
-  const [days, last, courses, lessons, views] = await Promise.all([
+  const [days, last, courses, lessons] = await Promise.all([
     db.query<{ day: string; people: number }>(
       `${visits} SELECT ${moscowDay} AS day,count(DISTINCT account)::int AS people FROM others
        WHERE occurred_at>now()-interval '31 days' GROUP BY 1`,
@@ -57,10 +57,6 @@ export async function siteVisits(author: string | null) {
     ),
     readers("course"),
     readers("lesson"),
-    db.query<{ source: string; views: number }>(
-      `SELECT DISTINCT ON (objects->>'source') objects->>'source' AS source,(objects->>'views')::int AS views
-       FROM activity.event WHERE kind='video.views_recorded' ORDER BY objects->>'source',cursor DESC`,
-    ),
   ]);
   return {
     days: days.rows,
@@ -68,7 +64,6 @@ export async function siteVisits(author: string | null) {
     learned: new Set(last.rows.flatMap((r) => (r.learned ? [r.account] : []))),
     courses: courses.rows,
     lessons: lessons.rows,
-    views: new Map(views.rows.map((r) => [r.source, r.views])),
   };
 }
 

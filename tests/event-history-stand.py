@@ -753,22 +753,15 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     assert charged == 2 * AMOUNT and refunded == AMOUNT
 
     # The owner's projection can be rebuilt after a refund. The feed key cannot
-    # access author operations and repeated manual totals never add together.
+    # access author operations.
     contact_path = "events/contact?contact=" + contact
     for path in ("events/report", contact_path):
         http("/api/v1/" + path, code=401)
         http("/api/v1/" + path, cookie=buyer, code=403)
         http("/api/v1/" + path, bearer=token, code=403)
-    views = {"source": first_source, "views": 123}
-    expect(403, "events/views", views, buyer)
-    expect(400, "events/views", dict(views, views=-1), owner)
-    expect(400, "events/views", dict(views, source=unknown), owner)
-    for _ in range(2):
-        expect(200, "events/views", views, owner)
     report = expect(200, "events/report", session=owner)[1]
     assert report == expect(200, "events/report", session=owner)[1]
     sources = {r["source"]: r for r in report["bySource"]}
-    assert sources[first_source]["views"] == 123 and sources[last_source]["views"] is None
     assert sources[first_source]["uniqueStarts"] == 2
     orders = [r for r in report["orders"] if r["order"] in (order, other_order)]
     assert len(orders) == 2
@@ -781,7 +774,6 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     assert first_source in http("/author/events/report", cookie=owner)
     assert order in http("/author/" + contact_path, cookie=owner)
     observed, tail = history(after=tail, bearer=token)
-    assert select(observed, "video.views_recorded", **views)
     serialized = json.dumps([events, report, timeline], ensure_ascii=False)
     for secret in (token, buyer_email, other_email, str(user), str(user + 1), link_token,
                    sale["reference"], unattributed_sale["reference"], *private_fiscal, *private_refund,

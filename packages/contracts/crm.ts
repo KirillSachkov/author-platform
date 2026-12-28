@@ -25,8 +25,8 @@ export const peopleFilter = z.enum([
 ]);
 export const waitlistFilter = z.enum([
   "waiting",
-  "agreed",
-  "silent",
+  "reachable",
+  "unreachable",
   "received",
   "unreceived",
   "bought",
@@ -136,7 +136,6 @@ export const funnelRow = z.strictObject({
   title: z.string(),
   kind: z.enum(["app", "publication", "text", "none"]),
   stopped: z.boolean(),
-  views: count.nullable(),
   first: count,
   entries: count,
   /** People of the funnel with full access who never bought the club. Only `steps` leave them out. */
@@ -311,7 +310,9 @@ export const waitlistView = z.strictObject({
   offset: count,
   rows: z
     .array(
-      waitlistPerson.omit({ subject: true }).extend({
+      waitlistPerson.omit({ subject: true, stopped: true }).extend({
+        /** Whether the bot may write about sales. null: has left the list. */
+        reach: z.enum(["yes", "left", "blocked", "no_telegram"]).nullable(),
         /** null: the author, or a person who has never written to the bot. */
         person: person.nullable(),
       }),

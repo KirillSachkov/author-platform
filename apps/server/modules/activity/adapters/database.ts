@@ -101,13 +101,6 @@ export async function accountHistory(account: string) {
   ).rows;
 }
 
-export async function recordViews(source: string, views: number) {
-  await db.query("SELECT activity.append('video.views_recorded',$1,$2)", [
-    randomUUID(),
-    { source, views },
-  ]);
-}
-
 // Keep club access and the journal on the same side of a concurrent refund.
 export async function reportSnapshot(
   activeMembers: (query: TransactionQuery) => Promise<Set<string>>,

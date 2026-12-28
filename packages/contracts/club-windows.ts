@@ -207,8 +207,7 @@ export const clubWindowsState = z.strictObject({
   invitation: z.string().nullable(),
   list: z.strictObject({
     waiting: count,
-    agreed: count,
-    withoutConsent: count,
+    /** Sent /stop. Who gets a message is counted in the review of the messages. */
     stopped: count,
   }),
   windows: z.array(clubWindow),
@@ -247,7 +246,6 @@ export const messageReview = z.strictObject({
   audience: z.strictObject({
     waiting: count,
     receive: count,
-    withoutConsent: count,
     stopped: count,
     withoutTelegram: count,
     members: count,
@@ -261,8 +259,8 @@ export const waitlistPerson = z.strictObject({
   via: z.enum(["bot", "site"]).nullable(),
   joinedAt: at,
   leftAt: at.nullable(),
-  /** `none`: joined before the consent existed, or only on the site. No message goes. */
-  consent: z.enum(["agreed", "none", "stopped"]),
+  /** Sent /stop, so no message goes. */
+  stopped: z.boolean(),
   bought: z.boolean(),
   messages: z.array(
     z.strictObject({

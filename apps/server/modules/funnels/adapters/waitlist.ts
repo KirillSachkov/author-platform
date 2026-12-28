@@ -32,14 +32,14 @@ function screen(place: WaitlistPlace, source: string | undefined): Reply {
       ...(place.waiting ? { waitlist: leave } : {}),
     };
   if (place.waiting)
-    return place.agreed
+    return place.notices
       ? {
           text: "Ты в листе ожидания клуба. Напишу сюда, когда откроются продажи.",
           waitlist: leave,
         }
       : {
           text:
-            "Ты в листе ожидания клуба, но сообщения о продажах не включены.\n\n" +
+            "Ты в листе ожидания клуба, но сообщения отключены командой /stop.\n\n" +
             waitlistNotice.bot,
           waitlist: button("join", "Получать сообщения"),
         };
@@ -77,9 +77,18 @@ export async function answerWaitlist(
         : {}),
     };
   const reply = screen(place, source);
-  return step === "join" && place.agreed && place.mode !== "open"
+  return step === "join" && place.notices && place.mode !== "open"
     ? { ...reply, text: "Готово. " + reply.text }
     : reply;
+}
+
+/** /subscribe returns every message of the bot, those about sales too. */
+export async function resumeWaitlist(
+  db: PoolClient,
+  telegram: string,
+  account: string | undefined,
+) {
+  await waitlistInChat(db, telegram, account, { action: "resume" });
 }
 
 /** Stopping the bot ends the messages about sales too. The place in the list stays. */

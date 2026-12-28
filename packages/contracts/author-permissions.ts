@@ -243,9 +243,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
       }
     }
     case "analytics":
-      return call.command.action === "recordViews"
-        ? ["analytics", "settings"]
-        : ["analytics"];
+      return ["analytics"];
     case "workshop":
       return call.command.action === "list" ? ["read"] : ["publish", "send"];
     case "settings": {

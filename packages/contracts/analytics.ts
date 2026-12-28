@@ -1,10 +1,5 @@
 import { z } from "zod";
 import { eventCursor } from "./event-feed.js";
-import { sourceTag } from "./funnels.js";
-export const manualViews = z.strictObject({
-  source: sourceTag,
-  views: z.int().nonnegative(),
-});
 
 const count = z.int().nonnegative();
 export const salesReport = z.object({
@@ -27,7 +22,6 @@ export const salesReport = z.object({
   bySource: z.array(
     z.object({
       source: z.string(),
-      views: count.nullable(),
       uniqueStarts: count,
       offerOpens: count,
     }),

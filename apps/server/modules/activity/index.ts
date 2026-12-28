@@ -41,7 +41,7 @@ import * as audience from "./adapters/audience.js";
 export function botEntries(bot: string) {
   return audience.botEntries(bot);
 }
-/** When people used the site, what they opened and the views the author wrote down. */
+/** When people used the site and what they opened. */
 export function siteVisits(author: string | null) {
   return audience.siteVisits(author);
 }
@@ -94,16 +94,12 @@ import { z } from "zod";
 import {
   reportPath,
   contactPath,
-  viewsPath,
 } from "../../../../packages/contracts/event-feed.js";
-import { manualViews } from "../../../../packages/contracts/analytics.js";
-import { readJson } from "../../../../packages/runtime/read-json.js";
-import { recordViews, reportSnapshot } from "./adapters/database.js";
+import { reportSnapshot } from "./adapters/database.js";
 import { salesReport, contactHistory } from "./report.js";
 
 export async function handleReport(
   request: Request,
-  knownSource: (tag: string) => Promise<string | null>,
   activeMembers: Parameters<typeof reportSnapshot>[0],
 ) {
   const error = (status: number) =>
@@ -120,18 +116,6 @@ export async function handleReport(
   const author = await authorizeAuthor(request.headers);
   if (author instanceof Response) return error(author.status);
   const { pathname, searchParams: query } = new URL(request.url);
-  if (pathname === viewsPath) {
-    if (request.method !== "POST") return error(405);
-    if (
-      request.headers.get("content-type")?.split(";")[0] !== "application/json"
-    )
-      return error(415);
-    const input = manualViews.safeParse(await readJson(request));
-    if (!input.success || query.size || !(await knownSource(input.data.source)))
-      return error(400);
-    await recordViews(input.data.source, input.data.views);
-    return Response.json(input.data);
-  }
   if (request.method !== "GET") return error(405);
   if (pathname === reportPath && !query.size) {
     const { events, members, owners } = await reportSnapshot(activeMembers);

@@ -124,8 +124,6 @@ await test("re-registration updates a choice, clicks and file deliveries never i
       event("workshop.changed", 6, { account, workshop, choice: "replay" }),
       event("workshop.replay_clicked", 7, { account, workshop }),
       event("delivery.delivered", 6, { contact, kind: "material" }),
-      event("video.views_recorded", 7, { source: "a", views: 50 }),
-      event("video.views_recorded", 8, { source: "a", views: 70 }),
     ],
     new Set(),
   );
@@ -151,8 +149,8 @@ await test("re-registration updates a choice, clicks and file deliveries never i
   assert.equal(materialsDelivered, 1);
   assert.equal(lessonOpens, 0);
   assert.deepEqual(bySource, [
-    { source: "a", uniqueStarts: 1, views: 70, offerOpens: 0 },
-    { source: "b", uniqueStarts: 1, views: null, offerOpens: 0 },
+    { source: "a", uniqueStarts: 1, offerOpens: 0 },
+    { source: "b", uniqueStarts: 1, offerOpens: 0 },
   ]);
 });
 

@@ -234,7 +234,7 @@ export interface Actor {
   send: boolean;
 }
 
-/** Who gets a message: those who were in the list, with a consent, by this moment. Early access
+/** Who gets a message: those who were in the list by this moment. Early access
  *  is for those who were there when it began. */
 export function sinceOf(
   { when }: Pick<WindowMessage, "when">,
@@ -248,12 +248,13 @@ export interface WaitlistPlace {
   mode: EnrollmentMode;
   member: boolean;
   waiting: boolean;
-  /** Agreed to messages and did not stop them. */
-  agreed: boolean;
+  /** Waits and has not sent /stop. */
+  notices: boolean;
   invitation: string | null;
 }
 export type WaitlistStep =
   | { action: "show" }
   | { action: "leave" }
   | { action: "stop" }
+  | { action: "resume" }
   | { action: "join"; edition: number; source: string | null };

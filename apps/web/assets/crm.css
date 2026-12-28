@@ -509,23 +509,6 @@ a.cr-tile:hover {
 .cr-pages > .rts {
   margin-right: auto;
 }
-.cr-views {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-.cr-views > .field {
-  flex: 1;
-  min-width: 140px;
-}
-.work .cr-views .btn {
-  min-height: 48px;
-}
-.cr-views > output:empty {
-  display: none;
-}
 .cr-bubble {
   max-width: 340px;
   overflow: hidden;

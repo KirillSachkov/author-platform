@@ -17,7 +17,7 @@ import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
 import { clubEdition } from "./club-agreement.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
-import { manualViews, activityPage, salesReport } from "./analytics.js";
+import { activityPage, salesReport } from "./analytics.js";
 import { crmViews } from "./crm.js";
 import { parseClubWindowsReply } from "./club-windows.js";
 import { workshopView } from "./workshop.js";
@@ -200,15 +200,6 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(activityPage.parse(view));
         case "report":
           return ok(salesReport.parse(view));
-        case "recordViews": {
-          const saved = manualViews.parse(view);
-          if (
-            saved.source !== call.command.source ||
-            saved.views !== call.command.views
-          )
-            throw new Error("Unconfirmed view count");
-          return ok(saved);
-        }
         default:
           return ok(crmViews[call.command.action].parse(view));
       }

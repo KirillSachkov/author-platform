@@ -3,7 +3,7 @@
     "/author/resources": ["club.resources", "club.saveResource", "club.publishResource", "club.hideResource"],
     "/author": ["analytics.overview"],
     "/author/bot": ["analytics.bot"],
-    "/author/bot/funnels": ["analytics.bot", "analytics.source", "analytics.people", "analytics.person", "analytics.recordViews", "funnel.list"],
+    "/author/bot/funnels": ["analytics.bot", "analytics.source", "analytics.people", "analytics.person", "funnel.list"],
     "/author/bot/people": ["analytics.people", "analytics.person"],
     "/author/bot/mail": ["analytics.bot", "funnel.list"],
     "/author/people": ["analytics.people", "analytics.person"],
@@ -87,8 +87,7 @@
       "analytics.events"
     ],
     "/author/events/report": [
-      "analytics.report",
-      "analytics.recordViews"
+      "analytics.report"
     ],
     "/author/events/contact": [
       "analytics.contact"

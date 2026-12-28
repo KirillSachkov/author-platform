@@ -613,9 +613,6 @@ async def crm(editor, owner, source):
 
 
 async def reports(editor, cabinet, source):
-    assert await request(editor, "analytics", "recordViews", source=source, views=7) == dict(
-        source=source, views=7
-    )
     assert await request(editor, "analytics", "events", limit=4) == cabinet("events?limit=4")
     assert await request(editor, "analytics", "report") == cabinet("events/report")
     contact = uid()

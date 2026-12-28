@@ -63,10 +63,10 @@ export async function waitlistPeople(c: Connection): Promise<WaitlistPerson[]> {
           'opened',n.opened_at IS NOT NULL,'at',n.settled_at) ORDER BY n.claimed_at),'[]')
         FROM commerce_club_notices n JOIN commerce_club_windows w ON w.id=n.window_id WHERE n.subject=p.subject) AS messages
      FROM (SELECT account_id AS subject,source,via,joined_at AS "joinedAt",
-          CASE WHEN stopped_at IS NOT NULL THEN 'stopped' WHEN consented_at IS NULL THEN 'none' ELSE 'agreed' END AS consent,
+          stopped_at IS NOT NULL AS stopped,
           NULL::timestamptz AS "leftAt"
         FROM commerce_club_waitlist
-       UNION ALL SELECT * FROM (SELECT DISTINCT ON(subject) subject,source,via,joined_at,'none',left_at FROM commerce_club_waitlist_past o
+       UNION ALL SELECT * FROM (SELECT DISTINCT ON(subject) subject,source,via,joined_at,false,left_at FROM commerce_club_waitlist_past o
           WHERE NOT EXISTS(SELECT FROM commerce_club_waitlist q WHERE q.account_id=o.subject) ORDER BY subject,left_at DESC) past) p
      ORDER BY "leftAt" DESC NULLS FIRST,"joinedAt" DESC`,
   );
@@ -81,10 +81,10 @@ export async function waitlistPeople(c: Connection): Promise<WaitlistPerson[]> {
   }));
 }
 
-/** Those who wait and agreed to messages: the segment of broadcasts and funnels. */
-export async function agreedSubjects(c: Connection) {
+/** Those who wait and have not sent /stop: the segment of broadcasts and funnels. */
+export async function reachableSubjects(c: Connection) {
   const { rows } = await c.query<{ subject: string }>(
-    `SELECT account_id AS subject FROM commerce_club_waitlist WHERE consented_at IS NOT NULL AND stopped_at IS NULL`,
+    `SELECT account_id AS subject FROM commerce_club_waitlist WHERE stopped_at IS NULL`,
   );
   return new Set(rows.map((row) => row.subject));
 }

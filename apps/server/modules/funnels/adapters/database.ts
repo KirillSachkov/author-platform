@@ -30,7 +30,7 @@ import { publishedLessonSummaries } from "../../materials/index.js";
 import { knownContact } from "../../activity/index.js";
 import { reachable } from "./reach.js";
 import { matchesBranch } from "./branches.js";
-import { answerWaitlist, stopWaitlist } from "./waitlist.js";
+import { answerWaitlist, resumeWaitlist, stopWaitlist } from "./waitlist.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
@@ -543,7 +543,9 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
     const query: TransactionQuery = (q, p) => db.query(q, p);
     // The link of the chat is held before the journal, in the order of linking a cabinet.
     const account =
-      event.action === "waitlist" || event.action === "unsubscribe"
+      event.action === "waitlist" ||
+      event.action === "subscribe" ||
+      event.action === "unsubscribe"
         ? await confirmedTelegramAccount(query, bot, event.telegramId)
         : undefined;
     const version =
@@ -624,6 +626,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         return;
       case "subscribe":
         await subscribe(db, bot, event.telegramId);
+        await resumeWaitlist(db, event.telegramId, account);
         return introduce(db, bot, event.telegramId);
       case "unsubscribe":
         await db.query(

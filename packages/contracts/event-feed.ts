@@ -26,5 +26,4 @@ export function eventPage(query: URLSearchParams) {
 
 export const reportPath = feedPath + "/report";
 export const contactPath = feedPath + "/contact";
-export const viewsPath = feedPath + "/views";
-export const eventRoutes = [feedPath, reportPath, contactPath, viewsPath];
+export const eventRoutes = [feedPath, reportPath, contactPath];

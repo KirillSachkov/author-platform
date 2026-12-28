@@ -13,6 +13,7 @@ import {
   growthOf,
   joinPeople,
   peopleList,
+  sourceTitles,
   type Facts,
 } from "../apps/server/modules/crm/people.js";
 import { readLaunch } from "../apps/server/modules/funnels/app-launch.js";
@@ -172,6 +173,25 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
     opens: facts().opens.map((o) => ({ ...o, app: "/other/" })),
   };
   assert.equal(opened(funnelRows(joinPeople(before), before)).tier, null);
+});
+
+await test("links of one chain are told apart, the first used keeps the title", () => {
+  const titles = sourceTitles(
+    ["models", "models_share", "video"].map((source) => ({
+      source,
+      title: "Тир-лист",
+    })),
+    [
+      { source: "models_share", first: at("2026-03-02T10:00:00Z") },
+      { source: "models_share", first: at("2026-03-03T10:00:00Z") },
+      { source: "video", first: at("2026-03-01T10:00:00Z") },
+    ],
+  );
+  assert.deepEqual(Object.fromEntries(titles), {
+    video: "Тир-лист",
+    models_share: "Тир-лист · models_share",
+    models: "Команда /models",
+  });
 });
 
 await test("an opening belongs to the funnel it came from", () => {

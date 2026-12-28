@@ -342,13 +342,13 @@ export async function handleCommerce(
       : [null, undefined, undefined];
     const rights = access?.membership;
     const edition = await documents.readEdition(db.db);
-    const { notices: agreed, ...view } = await enrollmentFor(
+    const { notices: reachable, ...view } = await enrollmentFor(
       db.db,
       account?.accountId,
       !!rights?.active,
     );
     // Clients of the first release read this object strictly.
-    const enrollment = notices ? { ...view, notices: agreed } : view;
+    const enrollment = notices ? { ...view, notices: reachable } : view;
     const memberOffers = access?.clubCourses.size
       ? await db.memberOffers()
       : new Set<string>();
@@ -915,10 +915,10 @@ import * as statistics from "./adapters/window-statistics.js";
 export function waitlistPeople() {
   return statistics.waitlistPeople(db.db);
 }
-export function agreedSubjects(
-  ...args: Parameters<typeof statistics.agreedSubjects>
+export function reachableSubjects(
+  ...args: Parameters<typeof statistics.reachableSubjects>
 ) {
-  return statistics.agreedSubjects(...args);
+  return statistics.reachableSubjects(...args);
 }
 export function inWaitlist(...args: Parameters<typeof statistics.inWaitlist>) {
   return statistics.inWaitlist(...args);

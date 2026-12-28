@@ -8,6 +8,7 @@ import {
   type Person,
   type CrmCommand,
 } from "../../../../packages/contracts/crm.js";
+import { botCommands } from "../../../../packages/contracts/funnels.js";
 
 /** What the owners of the data report about their part. This module only joins it. */
 export interface Facts {
@@ -47,7 +48,6 @@ export interface Facts {
     app: string | null;
     stopped: boolean;
   }[];
-  views: ReadonlyMap<string, number>;
   visited: ReadonlyMap<string, Date>;
   learned: ReadonlySet<string>;
   /** Accounts whose place is renewed by itself. */
@@ -277,6 +277,37 @@ export function botTotals(people: Known[], now: Date) {
   };
 }
 export const hasFullAccess = (p: Person) => !!p.club && !p.club.paid;
+const commands = new Map<string, string>(
+  botCommands.flatMap((c) => ("source" in c ? [[c.source, c.command]] : [])),
+);
+/** One chain may serve several links, and its title alone does not tell them apart. The first
+ *  link used keeps the title, a command of the bot is named by itself, the others show their tag. */
+export function sourceTitles(
+  sources: { source: string; title: string }[],
+  entries: { source: string | null; first: Date }[],
+) {
+  const used = (source: string) =>
+    Math.min(
+      ...entries.filter((e) => e.source === source).map((e) => +e.first),
+      Number.MAX_SAFE_INTEGER,
+    );
+  const taken = new Set<string>();
+  return new Map(
+    [...sources]
+      .sort(
+        (a, b) =>
+          used(a.source) - used(b.source) || a.source.localeCompare(b.source),
+      )
+      .map(({ source, title }) => {
+        const command = commands.get(source);
+        if (command) return [source, "Команда /" + command] as const;
+        const name = taken.has(title) ? title + " · " + source : title;
+        taken.add(title);
+        return [source, name] as const;
+      }),
+  );
+}
+
 /** The club is open to them without a subscription, so no funnel can sell it to them. A sale made
  *  before the author gave the place stays a sale. */
 export const outsideFunnels = (p: Known) => hasFullAccess(p) && !p.bought;
@@ -322,7 +353,6 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
         title,
         kind,
         stopped,
-        views: facts.views.get(source) ?? null,
         first: visitors.filter((p) => p.source === source).length,
         entries: visits.reduce((n, v) => n + v.entries, 0),
         steps: {

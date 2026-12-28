@@ -23,7 +23,7 @@ export function enrollmentNotice(
     state.waiting && state.mode === "open"
       ? "Ты в листе ожидания"
       : enrollmentLabels[state.mode];
-  // Without a consent a place in the list stays silent until the person asks for messages.
+  // After /stop a place in the list stays silent until the person turns the messages on.
   const ask = state.waiting && state.notices === false && state.mode !== "open";
   const info =
     state.waiting && state.mode !== "open"

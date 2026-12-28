@@ -5,7 +5,7 @@ import { feedPath, eventRoutes } from "../../packages/contracts/event-feed.js";
 const events = toNodeHandler((request: Request) =>
   new URL(request.url).pathname === feedPath
     ? handleEvents(request)
-    : handleReport(request, knownSource, activeClubAccounts),
+    : handleReport(request, activeClubAccounts),
 );
 import { supportPath } from "../../packages/contracts/support.js";
 import { crmPath } from "../../packages/contracts/crm.js";

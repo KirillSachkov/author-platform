@@ -149,7 +149,7 @@ export const messageTarget = z.discriminatedUnion("kind", [
     publicationId: z.uuid().optional(),
     topic: z.string().trim().min(1).max(200).optional(),
     excludeClub: z.boolean().optional(),
-    /** Those in the waitlist of the club who agreed to messages. */
+    /** Those in the waitlist of the club who have not sent /stop. */
     waitlist: z.literal(true).optional(),
     offerId: z.uuid().optional(),
   }),

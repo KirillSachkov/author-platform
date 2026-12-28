@@ -151,7 +151,6 @@ async function serveFunnel(
     : funnel.stopped
       ? '<span class="badge">Остановлена</span>'
       : '<span class="badge ok">Работает</span>';
-  const views = `<form id="manual-views" class="cr-views" method="post"><input type="hidden" name="source" value="${h(funnel.source)}"><label class="field"><span class="flab">Просмотры ролика</span><input class="inp" type="number" min="0" name="views" value="${funnel.views ?? ""}" required></label><button class="btn sm sec" type="submit">Сохранить</button><output class="fine" role="status"></output></form>`;
   sendAdmin(
     res,
     200,
@@ -159,7 +158,7 @@ async function serveFunnel(
       title: funnel.title,
       active: "funnels",
       context: view,
-      scripts: ["/crm.js", ...(plain ? [] : ["/views.js"])],
+      scripts: ["/crm.js"],
       body: `<a class="link adm-back" href="${crmRoutes.funnels}">${workIcon("back", 18)}Воронки</a>${crmHead(funnel.title, state)}
 <div class="cr-split"><div>${crmCard("Где останавливаются", stepsChart(funnel.steps) + fullNote(funnel.full) + appsNote([funnel], view.appsSince))}
 ${crmCard(
@@ -172,20 +171,12 @@ ${crmCard(
         facts([
           ["Метка", plain ? "–" : `<code>${h(funnel.source)}</code>`],
           ["Что выдаёт", funnelKind(funnel)],
-          [
-            "Просмотры ролика",
-            funnel.views === null ? "не внесены" : number(funnel.views),
-          ],
-          [
-            "Из просмотра в бот",
-            funnel.views ? share(visitors, funnel.views) : "–",
-          ],
           ["Впервые в боте", `${number(funnel.first)} из ${number(visitors)}`],
           ["Всего запусков", number(funnel.entries)],
           ["Можно писать", number(funnel.reachable)],
           ["Отписались", number(funnel.left)],
           ["Последний вход", when(funnel.lastEntry)],
-        ]) + (plain ? "" : views),
+        ]),
       )}${message ? crmCard("Что получает человек", `<div class="cr-bubble"><p>${h(message.text)}</p>${message.button ? `<span>${h(message.button)}</span>` : ""}</div>`) : ""}</div></div>
 <h2 class="h2 cr-gap">Люди</h2>${peopleTools(url, people, "bot")}${peopleTable(url, people, "bot")}${drawer}`,
     }),
