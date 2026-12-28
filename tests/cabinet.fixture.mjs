@@ -9,6 +9,7 @@ import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 export const need = createRequire(
   join(process.env.BROWSER_TOOLS ?? ".", "package.json"),
 );
+const built = createRequire(join(process.cwd(), "dist", "package.json"));
 export const { chromium, firefox, webkit } = need("playwright");
 export const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const course = id(1);
@@ -45,7 +46,7 @@ export async function open(t, options = {}) {
   const web = await startWebFixture(async (req, res) => {
     const path = new URL(req.url, "http://api").pathname;
     if (path === "/api/v1/crm") {
-      const { crmReply } = await import("../dist/tests/crm.fixture.js");
+      const { crmReply } = built("./tests/crm.fixture.js");
       return json(res, 200, crmReply(await readJson(req), new Date("2026-01-15T12:00:00Z")));
     }
     if (path === "/api/v1/author")

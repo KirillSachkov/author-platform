@@ -485,6 +485,16 @@ a.cr-tile:hover {
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  /* A long address must not push the amount beside it off the screen. */
+  .cr-card:not(.cr-people) .cr-table .cr-who > span:has([data-person]) {
+    max-width: 130px;
+  }
+  .cr-card:not(.cr-people) .cr-who > span > :is([data-person], .rts) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .work .cr-after {
   margin-top: 14px;

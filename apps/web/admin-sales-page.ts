@@ -183,7 +183,7 @@ function trends(view: Report) {
         })),
       )
     : '<p class="lead">Здесь появится, из каких воронок пришли покупатели.</p>';
-  return `<div class="cr-split">${crmCard("Выручка по месяцам", plainChart("Выручка по месяцам", months) + goalNote(view.months.at(-1)?.amount ?? 0))}${crmCard("Откуда покупатели", sources)}</div>`;
+  return `<div class="cr-split">${crmCard("Выручка по месяцам", plainChart("Выручка по месяцам", months) + goalNote(view.months.at(-1)?.amount ?? 0))}${crmCard("Откуда покупатели за всё время", sources)}</div>`;
 }
 export function periodSwitch(
   route: string,

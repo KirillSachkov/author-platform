@@ -110,7 +110,11 @@ function columns(
   const top = Math.max(...totals, 1);
   const peak = totals.indexOf(top);
   const shown = (i: number) =>
-    totals[i]! > 0 && (i === peak || i === items.length - 1);
+    totals[i]! > 0 &&
+    // Two neighbouring labels would run into each other on a phone.
+    (i === items.length - 1 ||
+      (i === peak &&
+        (!totals.at(-1) || items.length - 1 - i > items.length / 8)));
   return `<div class="cr-bars" role="img" aria-label="${h(name + ": " + items.map((i) => i.title).join("; "))}">${items
     .map(
       (item, i) =>
