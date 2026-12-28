@@ -1,6 +1,7 @@
 // Run in a fresh API-container process for each step. Only provider I/O is controlled.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 const input = JSON.parse(readFileSync(0, "utf8"));
 process.env.KINESCOPE_DELETE_TOKEN = "synthetic-delete";
 process.env.KINESCOPE_PROJECT_ID = input.project;
@@ -37,6 +38,8 @@ const privacyWrites = [];
 let starts = 0,
   reads = 0;
 globalThis.fetch = async (url, options) => {
+  if (input.latency)
+    await delay(input.latency, undefined, { signal: options.signal });
   if (options.method === "HEAD") {
     assert.equal(new URL(url).hostname, "eu-uploader-1.kinescope.io");
     assert.equal(new Headers(options.headers).get("authorization"), null);

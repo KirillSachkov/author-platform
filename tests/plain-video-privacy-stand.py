@@ -56,6 +56,14 @@ def verify():
         SELECT :'mid',:'block',:'oldProject',filename,bytes,fingerprint,state,external,false FROM materials_video_uploads WHERE id=:'original'
         RETURNING id) INSERT INTO materials_published_videos(material,block,recording) SELECT :'mid',:'block',id FROM historic""",
         mid=alias,block=alias_block,oldProject=str(uuid4()),original=recording["id"])
+    def retire_alias(**options):
+        """Publish the imported material without the video it still carries."""
+        expect(200,"courses",alias_release(True),author)
+        sql("""INSERT INTO materials_published_videos(material,block,recording)
+            SELECT :'mid',:'block',id FROM materials_video_uploads WHERE material=:'mid'""",mid=alias,block=alias_block)
+        return sync(hidden,alias_release(True),**options)
+    def state(material):
+        return sql("SELECT embed_privacy_state,deleted FROM materials_video_uploads WHERE material=:'m'",m=material)
     shared=sync(custom,visibility(False))
     assert shared["code"]==200 and not shared["privacyWrites"]
     last=sync(custom,alias_release(False))
@@ -94,9 +102,29 @@ def verify():
     assert recording["id"] in [row["id"] for row in info["detached"]]
     delete=dict(action="video_delete",materialId=mid,recordingId=recording["id"])
     assert provider(delete,title=recording["label"])["code"]==409
-    released=sync(custom,visibility(True))
-    assert released["code"]==200 and released["privacyWrites"]==[hidden]
+    # Every answer takes four seconds: the author is not kept waiting for the whole exchange, and a repeat finishes it.
+    slow=sync(custom,visibility(True),latency=4000)
+    assert slow["code"]==503 and slow["privacyWrites"]==[hidden] and state(mid)=="closing|f"
+    released=sync(hidden)
+    assert released["code"]==200 and not released["privacyWrites"] and state(mid)=="closed|f"
     assert expect(200,"lessons/"+mid)[1]["material"]["blocks"][0]["body"]==text
+    # The imported placement still has to be closed, so its provider video stays.
+    pending=retire_alias(title="Другая запись")
+    assert pending["code"]==503 and state(alias)=="closing|f"
+    assert provider(delete,title=recording["label"])["code"]==409
+    close_alias=dict(action="syncVideoPrivacy",materialId=alias)
+    with ThreadPoolExecutor() as pool:
+        closing=pool.submit(sync,hidden,close_alias)
+        deleting=pool.submit(provider,delete,title=recording["label"],mode="delete_unavailable")
+        assert closing.result()["code"]==200 and deleting.result()["code"] in (409,503)
+    # The provider deleted the video, and its answer was lost. The next check finds the video gone.
+    assert provider(delete,title=recording["label"],mode="delete_unavailable")["code"]==503
+    assert state(mid)=="closed|f"
+    assert retire_alias(mode="missing")["code"]==200
+    assert state(mid)=="closed|t" and state(alias)=="original|f"
+    # A deleted video asks the provider nothing.
+    gone=retire_alias()
+    assert gone["code"]==200 and gone["reads"]==0 and state(alias)=="original|f"
     assert provider(delete,title=recording["label"])["code"]==200
     proof=Path(".evidence","stand-"+revision,"plain-embed-privacy.json")
     proof.parent.mkdir(parents=True,exist_ok=True)
