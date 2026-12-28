@@ -508,7 +508,7 @@ def chosen(first):
     key = order(payer, link["id"])
     url = call(200, "commerce/attempts", payment_body(payer, key), payer)["url"]
     move(payer, own)
-    assert offered(link["id"], payer) == dict(offers=[], methods=[], link=dict(state="other_account", order=key))
+    assert offered(link["id"], payer) == dict(offers=[], methods=[], link=dict(state="busy", order=key))
     assert "Ждём ответ банка" in page("/orders/" + key, payer)[1]
     settle(payer, key, url, link["amount"])
     assert rights(key) == {first: None}

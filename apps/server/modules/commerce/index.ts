@@ -810,7 +810,13 @@ export async function handleCommerce(
         ? await soldByLink(link)
         : (await catalog()).offers.find((o) => o.id === b.data.offer);
       if (!selected) return fail(404);
-      if (selected.openCourse && !selected.lifetimePurchase)
+      // Someone else's link does not even say that its course is already open.
+      const hidden =
+        link &&
+        links.concealed(
+          await links.linkStatus(db.db, link.id, account.accountId, b.data.id),
+        );
+      if (!hidden && selected.openCourse && !selected.lifetimePurchase)
         return Response.json({ existingAccess: true }, { status: 409 });
     }
     const contact = b.data.receiptContact ?? account.email;
