@@ -3,6 +3,8 @@
 documents=true: only Markdown that no build or test reads, the short check is enough.
 heavy=true: the change reaches storage, delivery or the stand itself, so backup, release,
 stand and transfer rehearsals run before the merge. Otherwise they run on main.
+deploy=true: the change reaches the installer, so its long rehearsal runs before the merge too.
+On main it always runs before the image is published.
 Without a base, as on main, or without a change everything runs.
 """
 import re
@@ -18,10 +20,15 @@ HEAVY = re.compile(
     r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|reliability|scenario-|stand-"
     r"|test-callback|roster|transfer|video-privacy).*")
 
+DEPLOY = re.compile(
+    r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+|tools/(?:deploy|release|publish_image|migrate)[^/]*"
+    r"|tests/(?:deploy|publish-|release).*")
+
 
 def route(paths):
     return {"documents": bool(paths) and all(DOCUMENT.fullmatch(path) for path in paths),
-            "heavy": not paths or any(HEAVY.fullmatch(path) for path in paths)}
+            "heavy": not paths or any(HEAVY.fullmatch(path) for path in paths),
+            "deploy": not paths or any(DEPLOY.fullmatch(path) for path in paths)}
 
 
 def changed(base, head="HEAD"):

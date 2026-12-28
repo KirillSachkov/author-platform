@@ -1,15 +1,13 @@
 # Testing strategy
 
-Write a failing behaviour test first for a new feature or bug fix. Confirm the expected failure, then implement and rerun.
-- Business operations: exercise public operations with synthetic data. For money and rights, check persisted outcomes using a test database.
-- External services: use controlled bank, Telegram and mail responses for retries, delays and failures.
-- Buyer, author and delegated access: cover permitted and denied actions, including direct links.
-- Key journeys: an independent verifier exercises the built application. At launch the owner accepts the authoring journey and the video-to-purchase journey with cross-device continuation.
-- Interface changes: check the affected interaction locally in Chromium. For a focused regression run only the relevant Chromium test by name.
-- Only on the owner's explicit request run the [full interface suite, screenshot comparison or cross-browser playback checks](../design/interface.md#как-проверить). Run the requested checks locally. Keep them out of GitHub Actions.
-- Production deployment: tests/deploy-contract.py covers the refusals, tests/deploy-stand.py rehearses the release, its failures and the rollback on a disposable installation.
-- Choice of checks for a pull request: tests/test_check_scope.py.
-- Links in Markdown: tools/checks/links.py.
+Write a failing behaviour test first for a new feature or a fix, see it fail for the expected reason, then implement.
 
-Test an operation on the stand when PostgreSQL, a queue or a second process decides the
-result. Otherwise use a unit test. Keep one test for one risk.
+These seams are agreed; ask the owner only about a new kind of seam:
+
+- **A module's public operation**, as API, worker and bot call it. Unit test, or the stand test when PostgreSQL, a queue or a second process decides the result. For money and rights read the stored outcome.
+- **Bank, Telegram, mail, video**: controlled answers for a retry, a delay and a failure.
+- **Who may**: the buyer, the author and a delegated agent, permitted and denied, direct links included.
+- **A changed interaction**: the one Chromium test that covers it, by name. [How to run](../design/interface.md#как-проверить). The full browser and screenshot sets run only when the owner asks, on the Mac.
+- **The installer**: `tests/deploy-contract.py` for refusals, `tests/deploy-stand.py` for the rehearsal.
+
+One test covers one risk. Locally run what the change touches; Harness runs the rest. A stand test runs as `./stand heavy -- …`, [one at a time](stand.md).
