@@ -292,7 +292,7 @@ try:
     for reader in [early,late]:
         if reader==late:
             update(reader,"/start f_"+ref)
-            assert tick()["chat"]==str(reader)
+            assert tick()["chat"]==str(reader) and tick()["text"]=="Продолжение"
 
         ident=int(uuid4().hex[:12],16)
         for _ in range(2):
