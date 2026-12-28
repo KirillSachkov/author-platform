@@ -49,7 +49,7 @@ class DeployContract(unittest.TestCase):
         self.root.mkdir()
         self.git("init", "-q", "-b", "main")
         (self.root / "tools").mkdir()
-        for name in ("deploy.py", "deploy_server.py", "release.py", "release_bundle.py"):
+        for name in ("deploy.py", "deploy_migrations.py", "deploy_server.py", "release.py", "release_bundle.py"):
             if (ROOT / "tools" / name).exists():
                 shutil.copy(ROOT / "tools" / name, self.root / "tools")
         self.old = self.commit("Прежняя версия", "001-first.sql")
@@ -221,21 +221,26 @@ class DeployContract(unittest.TestCase):
         host.run = run
         self.assertEqual(host.containers()["api"]["Id"], "new")
 
-    def test_plan_names_what_the_previous_version_will_miss(self):
-        path = self.root / "apps/server/modules/stand/migrations/003-retire.sql"
-        path.write_text("-- DROP TABLE stand.commented;\nDROP TABLE stand.old_runs;\nALTER TABLE stand.samples\n  RENAME COLUMN title TO name;\n"
-                        "ALTER TABLE stand.samples ALTER COLUMN name DROP NOT NULL;\n")
-        sha = self.commit("Убрать старое", "004-plain.sql")
+    def release(self, message="Изменить базу", **migrations):
+        """Put migrations into main as one checked commit. A keyword names the file: _003_x is 003-x.sql."""
+        for name, sql in migrations.items():
+            path = self.root / "apps/server/modules/stand/migrations" / (name.strip("_").replace("_", "-") + ".sql")
+            path.write_text(sql)
+        self.git("add", ".")
+        self.git("commit", "-qm", message, "--allow-empty")
         self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        sha = self.git("rev-parse", "HEAD")
         self.published[sha] = self.manifest
         self.put("runs", [self.finished(sha)])
         self.put("attested", {self.digest[7:]: sha})
-        run, _ = self.deploy("plan")
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        for expected in ("DROP TABLE stand.old_runs", "stand.samples RENAME COLUMN title TO name", "rollback"):
-            self.assertIn(expected, run.stdout)
-        for unexpected in ("commented", "NOT NULL"):
-            self.assertNotIn(unexpected, run.stdout)
+        return sha
+
+    def test_dangerous_migration_stops_the_release(self):
+        self.release(_003_retire="-- DROP TABLE stand.commented;\nDROP TABLE stand.old_runs;\nALTER TABLE stand.samples\n"
+                                 "  RENAME COLUMN title TO name;\n")
+        self.refused(r"(?s)003-retire\.sql.*строка 2: .*DROP TABLE stand\.old_runs.*"
+                     r"строка 4: .*stand\.samples RENAME COLUMN title TO name.*rollback.*Отказ: .*003-retire\.sql.*--allow-migration")
+        self.assertNotIn("commented", self.deploy("plan")[0].stdout)
 
     def test_the_owner_chooses_what_happens_to_new_writes(self):
         choice = "Выбери rollback --keep-data или rollback --restore-data"
