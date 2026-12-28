@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [purchase, club, history, club-community, club-acceptance]
+        scenario: [purchase, club, club-renewals, history, club-community, club-acceptance]
     runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -203,7 +203,9 @@ jobs:
             mkdir -p "$cards"
             cp .evidence/feature-checks/70.json "$cards/70.json"
           elif [ "$SCENARIO" = club ]; then
-            ./stand heavy -- sh -ec './stand up && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-stand.py && python3 tests/member-course-stand.py'
+          elif [ "$SCENARIO" = club-renewals ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-renewals-stand.py'
           else
             ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
           fi
