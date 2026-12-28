@@ -231,6 +231,13 @@ class Rehearsal:
         print(f"  {' '.join(args)[:24]}: {time.monotonic() - started:.0f} с", flush=True)
         return text
 
+    def signs(self, revision):
+        """What the check after a release (tools/checks/live.py) learns about the services: the faults and the work of the worker."""
+        code = ("import json, sys; from tools import deploy; from tools.checks.live import service_problems; "
+                "services = deploy.host_facts(deploy.read_settings())['services']; "
+                "print(json.dumps([service_problems(services, sys.argv[1]), services['worker']['working']]))")
+        return json.loads(self.run(sys.executable, "-c", code, revision, cwd=self.checkout).stdout)
+
     def containers(self):
         ids = self.run("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + self.project).stdout.split()
         items = json.loads(self.run("docker", "inspect", *ids).stdout)
@@ -297,6 +304,8 @@ def scenario_release(case):
     assert {name: value for name, value in case.processes().items() if name in ("postgres", "mailpit")} == {
         name: value for name, value in before.items() if name in ("postgres", "mailpit")}
     installed = case.processes()
+    signs = case.signs(first)
+    assert signs == [{}, True], signs
     assert "Выпускать нечего" in case.deploy("apply") and case.processes() == installed
     case.psql("UPDATE stand.samples SET title = 'written-later'")
     case.deploy("rollback")
