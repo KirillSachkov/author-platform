@@ -347,9 +347,11 @@ try:
     assert order_url == web + "/orders/" + order
     desktop("open", order_url)
     desktop("find", "role", "link", "click", "--name", "Войти в кабинет")
-    desktop("wait", "#email-login")
+    # The Telegram button opens once the page's script has bound every button. A click before
+    # that is lost, and the link «Получить код по почте» then answers to «Получить код».
+    desktop("wait", "#telegram-login:not([disabled])")
     desktop("click", "#email-login")
-    desktop("wait", "--text", "Получить код")
+    desktop("wait", "#email")
     previous, _ = buyer_message("Код входа в кабинет")
     desktop("fill", "#email", buyer_email)
     desktop("find", "role", "button", "click", "--name", "Получить код")
