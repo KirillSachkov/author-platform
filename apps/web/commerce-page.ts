@@ -293,7 +293,7 @@ const closedLinks: Record<
   used: {
     title: "Ссылка уже использована",
     text: "Купить по ней больше нельзя. Новую может дать автор.",
-    own: { title: "Ты уже купил по этой ссылке", text: "" },
+    own: { title: "Ссылка уже оплачена", text: "Покупка в твоём кабинете." },
   },
   expired: {
     title: "Срок ссылки закончился",
@@ -313,7 +313,7 @@ function linkNotice(link: LinkStatus, heading: "h1" | "h2", signIn?: string) {
     : signIn
       ? `<a class="btn btn-acc" href="${h(signIn)}">Войти в кабинет</a>`
       : "";
-  return `<${heading} class="${heading}">${title}</${heading}>${text ? `<p class="lead">${text}</p>` : ""}${action}`;
+  return `<${heading} class="h2">${title}</${heading}>${text ? `<p class="lead">${text}</p>` : ""}${action}`;
 }
 function closedLinkPage(
   link: LinkStatus,
@@ -325,7 +325,7 @@ function closedLinkPage(
     cabinet,
     screen: "solo",
     bars: backBar("Главная", "/"),
-    body: `<div class="page cpage narrow clubp">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</div>`,
+    body: `<div class="page cpage narrow clubp"><section class="card enrollment-card">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</section></div>`,
   });
 }
 function receiptField(email: string | null) {

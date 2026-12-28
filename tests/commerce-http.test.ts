@@ -769,7 +769,7 @@ await test("a closed personal link explains itself without a price", async (t) =
     [{ state: "expired" }, "Срок ссылки закончился"],
     [{ state: "disabled" }, "Ссылка отключена"],
     [{ state: "busy", order: own }, "Твоя оплата уже идёт"],
-    [{ state: "used", order: own }, "Ты уже купил по этой ссылке"],
+    [{ state: "used", order: own }, "Ссылка уже оплачена"],
   ] as const;
   for (const [link, title] of closed) {
     const web = await startWebFixture((_req, res) =>

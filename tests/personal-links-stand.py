@@ -356,7 +356,7 @@ def one_place():
     assert state(link, other) == dict(state="used", order=orders[second])
     assert state(link, payer) == state(link) == dict(state="used")
     assert "Ссылка уже использована" in page("/offers/" + link["id"], payer)[1]
-    assert "Ты уже купил по этой ссылке" in page("/offers/" + link["id"], other)[1]
+    assert "Ссылка уже оплачена" in page("/offers/" + link["id"], other)[1]
     assert pay(first)[0] == 409
     sold = view(link)
     assert sold["state"] == "used" and sold["purchases"] == 1
