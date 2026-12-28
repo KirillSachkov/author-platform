@@ -342,10 +342,10 @@ await test("a paid order contains the actual version, binding and support contac
     "Редакция 1",
     "Абонемент · 6 месяцев",
     "Цена при согласии · 570",
-    "Доступ по расчёту на день показа · до 15 июля 2028 (мск)",
+    "Доступ по расчёту на день показа · до 15 июля 2028",
     doc.composition,
     doc.support,
-    "14 января 2029 (UTC)",
+    "С 15 января 2029",
     "Платёж подтверждён",
   ])
     assert.ok(html.includes(part), part);

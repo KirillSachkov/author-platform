@@ -26,7 +26,7 @@ await test("only the author sees the buyer's path while sales are closed, and it
         req.headers.cookie === "session=author" ? 200 : 403,
         req.headers.cookie === "session=author"
           ? {
-              id: crypto.randomUUID(),
+              accountId: crypto.randomUUID(),
               email: "author@example.test",
               role: "author",
             }
