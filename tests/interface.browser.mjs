@@ -1460,6 +1460,46 @@ test("wide workspace centers the author page beside its menu", async (t) => {
   }
 });
 
+async function checkDockHighlight(nav, label) {
+  const active = nav.getByRole("link", { name: label, exact: true });
+  assert.equal(await active.getAttribute("aria-current"), "page", label);
+  const { left, width, tabLeft, tabWidth } = await active.evaluate(async (tab) => {
+    const bar = tab.parentElement;
+    await Promise.all(bar.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    const pill = getComputedStyle(bar, "::before");
+    // A tap briefly scales the label. Compare the unscaled hit area.
+    return {
+      left: parseFloat(pill.left) + new DOMMatrix(pill.transform).m41,
+      width: parseFloat(pill.width),
+      tabLeft: tab.offsetLeft,
+      tabWidth: tab.offsetWidth,
+    };
+  });
+  assert.ok(Math.abs(left - tabLeft) < 1, `${label}: highlight at ${left}, tab at ${tabLeft}`);
+  assert.ok(Math.abs(width - tabWidth) < 1, `${label}: highlight width ${width}, tab width ${tabWidth}`);
+}
+
+test("the phone highlights each destination when resources are available", async (t) => {
+  const { page, go } = await openCourse(t, {
+    membership: true,
+    hasTouch: true,
+    isMobile: true,
+  });
+  await go("/");
+  const nav = page.locator("body > .nav");
+  for (const [label, path] of [
+    ["Ресурсы", "/courses/resources"],
+    ["Кабинет", "/account"],
+    ["Главная", "/"],
+    ["Курсы", "/courses"],
+    ["Знания", "/courses/library"],
+  ]) {
+    await nav.getByRole("link", { name: label, exact: true }).tap();
+    await page.waitForURL((url) => url.pathname === path);
+    await checkDockHighlight(nav, label);
+  }
+});
+
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,
@@ -1477,7 +1517,7 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
     const entry = nav.getByRole("link", { name: label });
     await entry.tap();
     await page.waitForURL((url) => url.pathname === section && !url.search);
-    assert.equal(await entry.getAttribute("aria-current"), "page", label);
+    await checkDockHighlight(nav, label);
     assert.equal(await page.locator('a[href="/author"]:visible').count(), 0);
     const rail = page.locator(".section-tabs, .catalog-segments");
     // Home is one page.
