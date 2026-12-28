@@ -585,6 +585,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+      - run: python3 tests/backup-contract.py
       - name: Подготовить браузер для восстановления
         uses: ./.github/actions/agent-browser
       - name: Восстановить PostgreSQL и медиа, проверить кабинет до и после отката
