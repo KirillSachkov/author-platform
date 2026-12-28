@@ -34,7 +34,7 @@ Done when each user-visible difference in `git diff <base>...<SHA>` has an item.
 
 An item needs a row of this table → prepare it and run `up` even when the revision already matches: the data stays. The bank profile and the copied data exclude each other: check them one after the other, with `./stand clean` between.
 
-To reach a state such as a paid order or an expired club, use the stand test of that area, `tests/*-stand.py`: it shows how the state is made through the product's own operations. Such a test wants a fresh stand and runs on import, so read it and write a throwaway script outside the repository on top of `tests/identity_fixture.py` and `tests/cabinet_fixture.py`; run it from the worktree root with `python3 -B`. A session for a script: `POST /api/v1/auth/local-role` with `{"role":"author"}`, other roles in `packages/contracts/local-roles.ts`.
+To reach a state such as a paid order or an expired club, use the stand test of that area, `tests/*-stand.py`: it shows how the state is made through the product's own operations. Such a test wants a fresh stand and runs on import, so read it and write a throwaway script outside the repository on top of `tests/identity_fixture.py` and `tests/cabinet_fixture.py`; run it from the worktree root with `PYTHONPATH=tests python3 -B <script>`. A session for a script: `POST /api/v1/auth/local-role` with `{"role":"author"}`, other roles in `packages/contracts/local-roles.ts`.
 
 ## 3. Drive
 

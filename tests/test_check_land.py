@@ -13,7 +13,7 @@ from land import needs, refusals  # noqa: E402
 
 PULL = {"number": 7, "state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefOid": "a" * 40, "mergeable": "MERGEABLE"}
 GREEN = {"id": 2, "name": "Harness", "status": "completed", "conclusion": "success", "app": {"id": 15368},
-         "started_at": "2026-01-02T10:00:00Z"}
+         "check_suite": {"id": 1}, "created_at": "2026-01-02T10:00:00Z"}
 REVIEW = {"context": "review", "state": "success", "description": "два ревьюера", "created_at": "2026-01-02T11:00:00Z"}
 VERIFY = {"context": "verify", "state": "success", "description": "PASS", "created_at": "2026-01-02T12:00:00Z"}
 PAGE = ["apps/web/home.ts"]
@@ -92,6 +92,7 @@ else: sys.exit("unexpected: " + line)
                    ("pr view", {**PULL, "headRefOid": HEAD}), ("pr merge", ""),
                    ("pulls/7/files --paginate --jq .[] | .filename, (.previous_filename // empty)", "\n".join(files)),
                    (f"commits/{HEAD}/check-runs?check_name=Harness", {"check_runs": [GREEN]}),
+                   ("actions/runs?head_sha=" + HEAD, {"workflow_runs": [{"check_suite_id": 1, "created_at": GREEN["created_at"]}]}),
                    ("issues/7/events --paginate", retargeted), (f"commits/{HEAD}/status?", {"statuses": list(statuses)}),
                    (f"statuses/{HEAD}", {})]
         (self.root / "replies").write_text(json.dumps(replies))

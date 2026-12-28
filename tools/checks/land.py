@@ -16,7 +16,7 @@ from scope import DOCUMENT
 # Instructions steer every later change, so they are reviewed like code.
 INSTRUCTIONS = re.compile(r"(?:.+/)?(?:AGENTS|CLAUDE)[^/]*\.md|CODING_STANDARDS\.md|docs/agents/.+|\.agents/.+")
 # What reaches the running application: its code, its dependencies and its image.
-PRODUCT = re.compile(r"(?:apps|packages)/.+(?<!\.md)|package(?:-lock)?\.json|Dockerfile|author-mcp|tools/migrate\.sh")
+PRODUCT = re.compile(r"(?:apps|packages)/.+(?<!\.md)|package(?:-lock)?\.json|Dockerfile|author-mcp|tsconfig\.json|tools/migrate\.sh")
 STEPS = {"review": "ревью", "verify": "проверка в приложении"}
 ACTIONS_APP = 15368
 
@@ -31,7 +31,7 @@ def needs(paths):
 def refusals(pull, paths, runs, statuses, retargeted=""):
     """Why the change may not merge. What ran before `retargeted` judged the difference from another base."""
     found = []
-    runs = [run for run in runs if run["started_at"] >= retargeted]
+    runs = [run for run in runs if run["created_at"] >= retargeted]
     statuses = [status for status in statuses if status["created_at"] >= retargeted]
     if pull["state"] != "OPEN":
         found.append("PR уже закрыт или влит")
@@ -44,7 +44,8 @@ def refusals(pull, paths, runs, statuses, retargeted=""):
     harness = max((run for run in runs if run["name"] == "Harness" and run["app"]["id"] == ACTIONS_APP),
                   key=lambda run: run["id"], default=None)
     if not harness or harness["conclusion"] != "success":
-        found.append("Harness не зелёный: " + (harness and (harness["conclusion"] or harness["status"]) or "не запускался" + (" после смены базы: закрой и открой PR" if retargeted else "")))
+        found.append("Harness не зелёный: " + (harness and (harness["conclusion"] or harness["status"]) or "ещё идёт или не запускался"
+                     + (" после смены базы: если прогона нет, закрой и открой PR" if retargeted else "")))
     # GitHub returns the newest status of each context.
     recorded = {status["context"]: status for status in statuses}
     for step in needs(paths):
@@ -77,6 +78,10 @@ def inspect(number):
     commit = "commits/" + pull["headRefOid"]
     paths = api(f"pulls/{pull['number']}/files", "--paginate", "--jq", ".[] | .filename, (.previous_filename // empty)").splitlines()
     runs = json.loads(api(commit + "/check-runs?check_name=Harness"))["check_runs"]
+    # A run judges the base it was created with, and a repeated run keeps it. Its last job starts much later.
+    created = {run["check_suite_id"]: run["created_at"] for run in
+               json.loads(api(f"actions/runs?head_sha={pull['headRefOid']}&per_page=100"))["workflow_runs"]}
+    runs = [{**run, "created_at": created.get(run["check_suite"]["id"], "")} for run in runs]
     statuses = json.loads(api(commit + "/status?per_page=100"))["statuses"]
     changes = api(f"issues/{pull['number']}/events", "--paginate", "--jq",
                   '.[] | select(.event | IN("base_ref_changed", "automatic_base_change_succeeded")) | .created_at')
