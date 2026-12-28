@@ -125,6 +125,7 @@ def course_set(browser, capture, parts, offer):
     browser("select", '[name="expiry"]', "until")
     zone = browser("eval", "Intl.DateTimeFormat().resolvedOptions().timeZone").strip('"')
     assert zone in browser("get", "text", "[data-zone]")
+    assert shown(browser, '[name="until"]')
     # Typing into a date field depends on the system: set its value as the picker does.
     browser("eval", """(field=>{field.value='2099-01-05T20:00';
         for(const type of ['input','change'])field.dispatchEvent(new Event(type,{bubbles:true}))
@@ -171,7 +172,8 @@ def the_list(browser, capture, sold, open_link):
         browser("click", card + " [data-disable]")
         if answer == "false":
             browser("wait", "--fn", "window.asked.startsWith('Отключить ссылку?')")
-    browser("wait", "--text", "Отключена")
+    # Other links on the page may have been disabled before: wait for the card of this one.
+    browser("wait", "--fn", f"document.querySelector('{card}')?.textContent.includes('Отключена')")
     assert state() == "disabled" and browser("get", "count", card + " [data-copy]") == "0"
     browser("eval", f"document.querySelector('{card}').scrollIntoView({{block:'center'}})")
     capture("links-list-phone")
