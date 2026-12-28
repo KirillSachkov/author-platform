@@ -34,8 +34,6 @@ assert sql("""SELECT count(*) FROM identity."user" u JOIN identity.telegram_link
               AND l.bot='controlled' AND l.telegram_id=:'tg'""", id=buyer["accountId"], tg=user) == "1"
 expect(403, "author", session=sessions[0])
 assert not expect(200, "workshop", {"action": "list"}, sessions[0])[1]["canEmailBackup"]
-_, backup = expect(403, "workshop", {"action": "wait", "emailBackup": True}, sessions[0])
-assert backup["error"] == "verified_email_required"
 expect(409, prefix + "complete", attempts[0])
 returning, token = begin("login")
 start(user, token)

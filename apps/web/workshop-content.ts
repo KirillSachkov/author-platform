@@ -1,7 +1,6 @@
 import type {
   WorkshopView,
   WorkshopItem,
-  WorkshopPreferences,
 } from "../../packages/contracts/workshop.js";
 import { escapeHtml as h } from "./html.js";
 
@@ -19,25 +18,9 @@ const field = (label: string, name: string, type = "text", attributes = "") =>
 const dates =
   field("Начало по местному времени", "startsAt", "datetime-local") +
   field("Окончание по местному времени", "endsAt", "datetime-local");
-const check = (name: string, text: string, checked = false) =>
-  `<label class="adm-check"><input type="checkbox" name="${name}"${checked ? " checked" : ""}>${text}</label>`;
-function preferences(view: WorkshopView, p: WorkshopPreferences | null) {
-  return (
-    check("notices", "Получать уведомления о практикуме", p?.notices ?? true) +
-    (view.canEmailBackup
-      ? check(
-          "emailBackup",
-          "Получить письмо на подтверждённую почту, если Telegram недоступен",
-          p?.emailBackup,
-        )
-      : "") +
-    check(
-      "marketing",
-      "Согласен получать рекламные сообщения о клубе",
-      p?.marketing,
-    )
-  );
-}
+/** Said above the button. The person chooses nothing: signing up is the request. */
+const promise = (view: WorkshopView, what: string) =>
+  `<p class="fine">${what} сообщит бот${view.canEmailBackup ? ", а если Telegram не подключён – письмо" : ""}. После эфира бот пришлёт предложение клуба. Отказаться от сообщений бота – /stop.</p>`;
 function session(e: WorkshopItem, view: WorkshopView) {
   const r = e.registration;
   const after = e.phase === "offer";
@@ -60,7 +43,7 @@ function session(e: WorkshopItem, view: WorkshopView) {
          e,
          `${r ? `<strong>Ты записан · ${r.choice === "live" ? "Эфир" : "Запись"}</strong>` : ""}${links}
  ${after ? `<input type="hidden" name="choice" value="${choice}">` : `<fieldset class="adm-set"><legend>Как участвуешь?</legend><label class="adm-check"><input type="radio" name="choice" value="live" ${choice === "live" ? "checked" : ""}>Приду на эфир</label><label class="adm-check"><input type="radio" name="choice" value="replay" ${choice === "replay" ? "checked" : ""}>Посмотрю запись</label></fieldset>`}
- ${preferences(view, r ?? view.waiting)}${button(r ? "Сохранить настройки" : after ? "Записаться на просмотр" : "Записаться", "register", !r)}`,
+ ${r ? "" : promise(view, "О переносе, начале и записи эфира")}${r && after ? "" : button(r ? "Сохранить выбор" : after ? "Записаться на просмотр" : "Записаться", "register", !r)}${r ? button("Отменить запись", "leave") : ""}`,
        )
  }
  </section>`;
@@ -75,15 +58,9 @@ export function workshopContent(view: WorkshopView) {
   const wait = guest
     ? '<a class="btn pri" href="/account?returnTo=%2Fworkshop">Войти и записаться</a>'
     : w || !items.length
-      ? `<form class="card adm-form"><h2 class="h2">${w ? "Ты в листе ожидания" : "Следующий практикум"}</h2>${preferences(view, w)}${button(w ? "Сохранить настройки" : "Встать в лист ожидания", "wait", true)}${w ? button("Выйти из листа ожидания", "leave") : ""}</form>`
+      ? `<form class="card adm-form"><h2 class="h2">${w ? "Ты в листе ожидания" : "Следующий практикум"}</h2>${w ? "<p>Напишем, когда откроется запись.</p>" + button("Выйти из листа ожидания", "leave") : promise(view, "О новой дате") + button("Встать в лист ожидания", "wait", true)}</form>`
       : "";
-  return (
-    list +
-    wait +
-    (view.identity === "telegram"
-      ? '<p class="fine">Для резервных писем подтверди почту и привяжи Telegram в <a class="link" href="/account?connect=telegram">кабинете</a>. Затем открой практикум на сайте и включи резервную почту.</p>'
-      : "")
-  );
+  return list + wait;
 }
 
 export function workshopEditor(view: WorkshopView) {

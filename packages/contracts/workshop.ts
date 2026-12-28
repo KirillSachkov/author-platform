@@ -13,11 +13,6 @@ const timing = {
   startsAt: z.iso.datetime({ offset: true }),
   endsAt: z.iso.datetime({ offset: true }),
 };
-const preferences = {
-  notices: z.boolean().default(true),
-  emailBackup: z.boolean().default(false),
-  marketing: z.boolean().default(false),
-};
 const choice = z.enum(["live", "replay"]);
 const revision = { slug, version: z.int().positive() };
 const authorWorkshopOptions = [
@@ -53,14 +48,18 @@ export const authorWorkshop = z
 export const workshopCommand = z
   .discriminatedUnion("action", [
     z.strictObject({ action: z.literal("list"), token }),
-    z.strictObject({ action: z.literal("wait"), token, ...preferences }),
-    z.strictObject({ action: z.literal("leave"), token }),
+    z.strictObject({ action: z.literal("wait"), token }),
+    /** Without a workshop the person leaves the waitlist, with one its registration. */
+    z.strictObject({
+      action: z.literal("leave"),
+      token,
+      slug: slug.optional(),
+    }),
     z.strictObject({
       action: z.literal("register"),
       token,
       slug,
       choice,
-      ...preferences,
     }),
     z.strictObject({
       action: z.literal("open"),
@@ -83,12 +82,6 @@ export function workshopPhase(
   return now < end + hours * 3600000 ? "offer" : "closed";
 }
 
-const recordedPreferences = z.strictObject({
-  emailBackup: z.boolean(),
-  notices: z.boolean(),
-  marketing: z.boolean(),
-});
-export type WorkshopPreferences = z.infer<typeof recordedPreferences>;
 const workshopItem = z.strictObject({
   ...revision,
   title: z.string(),
@@ -96,7 +89,7 @@ const workshopItem = z.strictObject({
   closesAt: z.iso.datetime(),
   phase: z.enum(["upcoming", "live", "offer", "closed"]),
   recorded: z.boolean(),
-  registration: recordedPreferences.extend({ choice }).nullable(),
+  registration: z.strictObject({ choice }).nullable(),
   registrations: z.int().nonnegative().optional(),
 });
 export type WorkshopItem = z.infer<typeof workshopItem>;
@@ -104,7 +97,7 @@ export const workshopView = z.strictObject({
   identity: z.enum(["guest", "telegram", "account"]),
   canEmailBackup: z.boolean().optional(),
   items: z.array(workshopItem),
-  waiting: recordedPreferences.nullable(),
+  waiting: z.boolean(),
   waitlistSize: z.int().nonnegative().optional(),
 });
 export type WorkshopView = z.infer<typeof workshopView>;

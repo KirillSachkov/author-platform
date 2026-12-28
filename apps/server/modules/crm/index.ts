@@ -41,6 +41,7 @@ import {
   joinPeople,
   moscowDate,
   moscowDay,
+  outsideFunnels,
   peopleList,
   publicPerson,
   sourceTitles,
@@ -211,7 +212,11 @@ function source(data: Gathered, name: string): CrmReport<"source"> | null {
   const step = content?.steps.find((s) => s.id === content.first);
   return {
     funnel,
-    growth: growthOf(people, facts.now, name),
+    growth: growthOf(
+      people.filter((p) => !outsideFunnels(p)),
+      facts.now,
+      name,
+    ),
     message:
       content && step
         ? {

@@ -65,14 +65,13 @@ try:
     configure_club(owner)
     offer=expect(200,"commerce/offers",dict(title="Клуб",amount=46000,parts=[
         dict(kind="club",id="00000000-0000-4000-8000-000000000040",title="Клуб",days=None,months=6)]),owner)[1]["id"]
-    command("wait",emailBackup=True)
+    command("wait")
     command("schedule",owner,slug=slug,title="Практика",liveUrl="https://meeting.example.test",offerId=offer,**times(180))
     assert drain()==[] and mail_count()==1
     token=bot_request()
     assert command("list",None,token=token)["identity"]=="telegram"
-    expect(403,"workshop",dict(action="register",slug=slug,choice="live",emailBackup=True,token=token))
     command("register",None,slug=slug,choice="live",token=token)
-    command("register",slug=slug,choice="replay",emailBackup=True)
+    command("register",slug=slug,choice="replay")
     command("reschedule",owner,slug=slug,version=1,**times(120))
     moved,=drain()
     assert moved["chat"]==chat and "изменилось" in moved["text"] and mail_count()==2
@@ -81,11 +80,9 @@ try:
     assert any("Скоро начало" in m["text"] for m in drain())
     sql("UPDATE funnels.workshop SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE slug=:'s'",s=slug)
     command("record",owner,slug=slug,version=3,replayUrl="https://video.example.test")
-    replay,=drain()
-    assert "Запись доступна" in replay["text"] and mail_count()==4
-    command("register",None,slug=slug,choice="replay",marketing=True,token=token)
-    sale,=drain()
-    assert "предложение" in sale["text"] and drain()==[]
+    # Everyone registered is told of the offer, but advertising never goes by email.
+    texts=sorted(m["text"].split(" · ")[0] for m in drain())
+    assert texts==["Запись доступна","Открыто предложение клуба"] and drain()==[]
     assert mail_count()==4
     linked_email, linked=account()
     sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
@@ -93,11 +90,11 @@ try:
     def registration():
         return next(i for i in command("list",linked)["items"] if i["slug"]==slug)["registration"]
     assert registration() and registration()["choice"]=="replay"
-    command("register",linked,slug=slug,choice="replay",marketing=True,emailBackup=True)
-    assert registration()["emailBackup"] and drain()==[]
+    command("register",linked,slug=slug,choice="replay")
+    assert drain()==[]
     sql("UPDATE funnels.workshop_ticket SET expires_at=now() WHERE contact_id=:'id'",id=chat)
     expect(401,"workshop",dict(action="register",slug=slug,choice="replay",token=token))
     print(json.dumps(dict(revision=revision,waitlist=True,telegram=True,backup=True,rescheduled=True,
-                          replay=True,consent=True,duplicates=0)))
+                          replay=True,offer="bot only",duplicates=0)))
 finally:
     output(*role,"revoke",data=owner_email)

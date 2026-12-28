@@ -339,10 +339,11 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
     app: null,
     stopped: false,
   };
+  const buyers = people.filter((p) => !outsideFunnels(p));
   const used = people.some((p) => p.visits.has(noSource));
   return [...facts.sources, ...(used && !known.has(noSource) ? [plain] : [])]
     .map(({ source, title, kind, app, stopped }) => {
-      const visitors = people.filter((p) => p.visits.has(source));
+      const visitors = buyers.filter((p) => p.visits.has(source));
       const visits = visitors.map((p) => p.visits.get(source)!);
       const steps = stepsOf(people, source);
       // A text is read in the chat. An app counts since it first told about an opening.
@@ -360,7 +361,8 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
           received: kind === "none" ? null : steps.received,
           opened: measured ? steps.opened : null,
         },
-        full: visitors.filter(outsideFunnels).length,
+        full: people.filter((p) => p.visits.has(source) && outsideFunnels(p))
+          .length,
         reachable: visitors.filter((p) => p.reach === "yes").length,
         left: visitors.filter((p) => p.reach === "left").length,
         lastEntry: iso(latest(...visits.map((v) => v.last))),
@@ -408,7 +410,7 @@ export function peopleList(
   const { audience, filter, source, offset = 0 } = command;
   const base = people.filter((p) =>
     audience === "bot"
-      ? p.entered && (!source || p.visits.has(source))
+      ? p.entered && (!source || (p.visits.has(source) && !outsideFunnels(p)))
       : audience === "site"
         ? p.account
         : p.club,

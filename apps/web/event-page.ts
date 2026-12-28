@@ -19,6 +19,7 @@ import { escapeHtml as h } from "./html.js";
 export const eventLabels: Record<string, string> = {
   "workshop.waitlisted": "Вступление в лист ожидания",
   "workshop.left": "Выход из листа ожидания",
+  "workshop.cancelled": "Отмена записи на практикум",
   "workshop.registered": "Регистрация на практикум",
   "workshop.changed": "Смена формата участия",
   "workshop.live_clicked": "Переход к эфиру",

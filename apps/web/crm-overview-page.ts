@@ -141,11 +141,11 @@ ${crmCard(
         sources.map((f) => ({
           title: f.title,
           value: f.first,
-          label: `${number(f.first)} · ${share(f.first, bot.people)}`,
+          label: `${number(f.first)} · ${share(f.first, view.steps.started)}`,
           colour: colour(f.source),
           route: funnelRoute(f.source),
         })),
-      )
+      ) + fullNote(bot.full)
     : `<p class="lead">В бот ещё никто не заходил.</p>`,
 )}</div></div>`,
     }),

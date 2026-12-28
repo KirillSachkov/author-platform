@@ -27,8 +27,12 @@ try:
     offer = expect(200, "commerce/offers", dict(title="Клуб", amount=490000, parts=[
         dict(kind="club", id="00000000-0000-4000-8000-000000000040", title="Клуб", days=None, months=6)
     ]), author)[1]["id"]
-    call("wait", emailBackup=True)
-    assert call("list")["waiting"]["emailBackup"]
+    call("wait", code=400, emailBackup=True)
+    call("wait")
+    assert call("list")["waiting"] is True
+    call("leave")
+    assert call("list")["waiting"] is False
+    call("wait")
     meeting = "https://meet.example/" + uuid4().hex
     details = dict(slug=slug,title="Открытый разбор",liveUrl=meeting,offerId=offer,**times(2))
     call("schedule", code=403, **details)
@@ -37,9 +41,12 @@ try:
     assert meeting not in json.dumps(call("list", None))
     for _ in range(2):
         call("register", slug=slug, choice="live")
-    assert call("list")["waiting"] is None
-    call("register", slug=slug, choice="replay", notices=False)
-    assert not item()["registration"]["notices"]
+    assert call("list")["waiting"] is False
+    call("leave", slug=slug)
+    assert item()["registration"] is None
+    call("register", slug=slug, choice="live")
+    call("register", slug=slug, choice="replay")
+    assert item()["registration"] == {"choice": "replay"}
     call("reschedule", author, slug=slug, version=1, **times(3))
     call("reschedule", author, 409, slug=slug, version=1, **times(4))
     assert item()["version"] == 2 and item()["registration"]["choice"] == "replay"
@@ -71,7 +78,7 @@ try:
             break
         events.extend(e["type"] for e in page["events"] if e["objects"].get("workshop")==slug)
         cursor = page["nextCursor"]
-    assert events.count("workshop.registered") == 1
+    assert events.count("workshop.registered") == 2 and events.count("workshop.cancelled") == 1
     assert all("workshop."+k+"_clicked" in events for k in ["live","replay","offer"])
     print(json.dumps({"revision": revision, "events": events, "closed": True}))
 finally:

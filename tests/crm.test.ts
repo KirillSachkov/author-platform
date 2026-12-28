@@ -269,14 +269,22 @@ await test("full access is told apart from a purchase and stays out of the funne
   assert.equal(anna.stage, "full");
   assert.equal(anna.club!.paid, false);
   const tier = funnelRows(people, known).find((f) => f.source === "tier");
-  assert.deepEqual([tier!.full, tier!.steps.started], [1, 1]);
+  assert.deepEqual(
+    [tier!.full, tier!.steps.started, tier!.first, tier!.entries],
+    [1, 1, 1, 1],
+  );
   assert.deepEqual([tier!.steps.account, tier!.steps.bought], [0, 0]);
   const listed = peopleList(
     people,
     { action: "people", audience: "bot", source: "tier" },
     now,
   );
-  assert.equal(tier!.reachable, listed.counts.reachable, "still written to");
+  assert.deepEqual(
+    [tier!.reachable, tier!.left],
+    [listed.counts.reachable, listed.counts.left],
+  );
+  assert.equal(tier!.reachable + tier!.left, tier!.steps.started);
+  assert.deepEqual([listed.total, listed.counts.full], [1, 0]);
   assert.equal(botTotals(people, now).people, 3, "the bot still has them");
   const { counts, total } = peopleList(
     people,
