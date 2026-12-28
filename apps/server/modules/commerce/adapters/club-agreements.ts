@@ -170,7 +170,12 @@ async function project(
     calendar,
     reminder,
     statement: acceptanceFor(doc, !!change).statement,
-    permission: renewalPermission(club, calendar, !!change),
+    permission: renewalPermission(
+      club,
+      calendar,
+      change?.due ?? expires,
+      !!change,
+    ),
     document: doc,
   };
 }

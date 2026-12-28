@@ -75,7 +75,7 @@ function shown(document: ClubEdition) {
     change: null,
     calendar,
     statement: acceptanceFor(document).statement,
-    permission: renewalPermission(club, calendar),
+    permission: renewalPermission(club, calendar, expiry),
     reminder: { channel: "telegram", text: reminderDisclosure("telegram") },
     document,
   };
@@ -120,22 +120,27 @@ await test("only a matching presentation can enable club checkout and the exact 
     'name="consent"',
     "/club-terms/1#offer",
     "/club-terms/1#renewal",
-    "/club-terms/1#refund",
-    "/club-terms/1#seller",
-    doc.composition,
-    doc.telegram,
-    doc.limitations,
     "Разрешаю сохранить карту",
-    "При оплате сегодня клуб будет доступен до 15 июля 2028 (мск).",
-    "14 июля 2028 (UTC)",
-    "14 января 2029 (UTC)",
-    "в личном чате с ботом в Telegram",
+    // The same moment is 14 July in the recorded mandate and 15 July in Moscow.
+    'data-date="2028-07-14"',
+    "следующее списание – 15 июля 2028",
+    "С 15 января 2029",
+    "Напомним за три дня до списания в Telegram",
     "data-club-proof",
   ])
     assert.ok(before.includes(part), part);
   assert.ok(
     before.indexOf("/club-terms/1#offer") < before.indexOf("Оплатить ·"),
   );
+  // The full terms stay one tap away, in the offer.
+  for (const part of [
+    doc.composition,
+    doc.telegram,
+    doc.limitations,
+    "Редакция",
+    "UTC",
+  ])
+    assert.ok(!before.includes(part), part);
   assert.ok(!before.includes("https://example.test/other"));
   assert.ok(!before.includes(" checked"));
   view = shown({ ...doc, edition: 2, acceptance: "payment" });
@@ -200,7 +205,8 @@ await test("a discounted one-time purchase shows both the total and the regular 
   assert.ok(
     html.includes('name="clubAcceptance"') && !html.includes('name="consent"'),
   );
-  assert.ok(html.includes("К оплате · 570"));
+  assert.ok(html.includes("Доступ до 15 июля 2028"));
+  assert.ok(html.includes("Оплатить · 570"));
   assert.ok(html.includes("Обычная цена – 730"));
 });
 
@@ -223,7 +229,12 @@ await test("a proposed future charge needs a fresh presentation and a separate d
     statement: "Принимаю новый график и оферту клуба",
   };
   assert.ok(amendment.calendar);
-  amendment.permission = renewalPermission(club, amendment.calendar, true);
+  amendment.permission = renewalPermission(
+    club,
+    amendment.calendar,
+    expiry,
+    true,
+  );
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
     if (
@@ -262,15 +273,15 @@ await test("a proposed future charge needs a fresh presentation and a separate d
   for (const part of [
     "Скоро продление клуба",
     "Доставку",
-    "Запретить списания",
+    "Отвязать карту",
     "0123",
     "data-stop-renewal",
     "data-accept-tariff",
     "Принимаю новый график",
     'name="clubAcceptance"',
     'name="consent"',
-    "14 июля 2028 (UTC)",
-    "14 июля 2029 (UTC)",
+    "15 июля 2028",
+    "15 июля 2029",
   ])
     assert.ok(enabled.includes(part), part);
   assert.ok(!enabled.includes(" checked"));
@@ -325,7 +336,7 @@ await test("a paid order contains the actual version, binding and support contac
   for (const part of [
     "/club-terms/1#offer",
     "0123",
-    "Списания запрещены",
+    "Карта •••• 0123 отвязана",
     "Для возврата напиши в поддержку",
     "Укажи номер заказа",
     "Редакция 1",

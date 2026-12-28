@@ -262,6 +262,10 @@ function prepare(form: HTMLFormElement) {
       location.assign(signIn.href);
       return;
     }
+    if (form.dataset.preview) {
+      location.assign(form.dataset.preview);
+      return;
+    }
     wait(true);
     pay(contact.data).catch((e: unknown) => {
       wait(false);

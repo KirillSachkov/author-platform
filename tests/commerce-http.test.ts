@@ -588,7 +588,7 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
   });
   t.after(web.close);
   const html = await (await fetch(web.url + "/club")).text();
-  assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
+  assert.match(html, /Следующее списание 650\s₽ · 15 июля 2028/);
 });
 
 async function clubWithLastDiscount(reconciling: boolean) {

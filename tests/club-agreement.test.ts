@@ -241,12 +241,12 @@ await test("order controls expose a mandate reference and a masked suffix, not b
 
 await test("automatic renewal announces the service channel and the cabinet fallback, not the receipt contact", () => {
   const chat = reminderDisclosure("telegram");
-  assert.match(chat, /три дня.*личном чате.*Telegram/);
+  assert.match(chat, /три дня.*Telegram/);
   assert.match(chat, /кабинете/);
   assert.doesNotMatch(chat, /почт|чек/);
-  assert.match(reminderDisclosure("email"), /подтверждённую почту/);
+  assert.match(reminderDisclosure("email"), /на почту/);
   assert.match(
-    chargeReminder(74000, "2026-03-19"),
-    /19 марта 2026 \(UTC\).*740\s₽/,
+    chargeReminder(74000, "2026-03-19T21:00:00Z"),
+    /20 марта 2026\..*740\s₽/,
   );
 });

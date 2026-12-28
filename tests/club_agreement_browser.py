@@ -189,6 +189,7 @@ def checkout(author, checks):
         assert record["presentation"]["document"] == edition(5) and record["action"] == "pay"
         assert record["shownAt"] <= record["actedAt"] <= record["paidAt"]
         browser("open", web + "/orders/" + oid)
+        press(browser, ".order-details > summary")
         press(browser, "[data-order-agreement] summary")
         browser("wait", "--text", "Платёж подтверждён")
         on_screen(browser, "[data-order-agreement]")
@@ -212,7 +213,7 @@ def checkout(author, checks):
             on_screen(browser, "[data-refuse-charges]")
             capture("terms-refuse-mobile")
             press(browser, "[data-refuse-charges]")
-            browser("wait", "--text", "Списания запрещены")
+            browser("wait", "--text", "отвязана")
             assert commerce("subscription", who)["prohibited"]
             capture("terms-prohibited-mobile")
         finally:
