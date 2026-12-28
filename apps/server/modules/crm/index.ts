@@ -24,12 +24,14 @@ import { authorizeAuthor } from "../delegation/index.js";
 import { funnelPeople } from "../funnels/index.js";
 import { audience } from "../identity/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
-import { cohorts, membership, revenue } from "./club.js";
+import { cohorts, membership, revenue, splitTerms } from "./club.js";
 import {
   activeThisWeek,
   botTotals,
   funnelRows,
   growthOf,
+  hasFullAccess,
+  isSubscriber,
   joinPeople,
   moscowDate,
   moscowDay,
@@ -65,6 +67,9 @@ async function gather() {
   const payments = others(money.payments);
   // The newest agreement of an account decides. The rows arrive newest first. One that was
   // never paid changed nothing: the card was refused or the person gave up.
+  const sold = new Map(
+    payments.filter((p) => p.club).map((p) => [p.order, p.at]),
+  );
   const agreements = new Map<string, (typeof money.subscriptions)[number]>();
   for (const s of others(money.subscriptions))
     if ((s.paid || s.state === "active") && !agreements.has(s.account))
@@ -96,13 +101,13 @@ async function gather() {
         .map((s) => s.account),
     ),
     // A place bought for life has no period. It began with its payment.
-    club: others(club).map((c) => ({
-      ...c,
-      since:
-        c.since ??
-        payments.findLast((p) => p.club && p.account === c.account)?.at ??
-        null,
-    })),
+    ...splitTerms(
+      others(club).map((c) => ({
+        ...c,
+        since: c.since ?? sold.get(c.purchase) ?? null,
+      })),
+      new Set(sold.keys()),
+    ),
     payments,
   };
   return {
@@ -116,6 +121,10 @@ async function gather() {
 }
 type Gathered = Awaited<ReturnType<typeof gather>>;
 
+const clubSize = (people: Known[]) => ({
+  members: people.filter(isSubscriber).length,
+  full: people.filter(hasFullAccess).length,
+});
 const appsSince = ({ facts }: Gathered, app?: string | null) =>
   facts.opens
     .filter((o) => !app || o.app === app)
@@ -160,7 +169,7 @@ async function overview(data: Gathered): Promise<CrmReport<"overview">> {
         .length,
       active: accounts.filter((p) => activeThisWeek(p, now)).length,
     },
-    members: people.filter((p) => p.club).length,
+    ...clubSize(people),
     revenue: { month: month!.amount, previous: previous!.amount },
     enrollment: (await clubEnrollment())!.effective,
     growth: growthOf(people, now),
@@ -172,7 +181,6 @@ async function overview(data: Gathered): Promise<CrmReport<"overview">> {
         ["charge_declined", declinedCharges(data).length],
         ["club_ending", people.filter((p) => p.ending).length],
         ["undelivered", undelivered(data).length],
-        ["undecided", bot.undecided],
       ] as const
     ).flatMap(([kind, count]) => (count ? [{ kind, count }] : [])),
     appsSince: appsSince(data),
@@ -281,7 +289,7 @@ async function learning(data: Gathered): Promise<CrmReport<"learning">> {
 }
 async function club(data: Gathered): Promise<CrmReport<"club">> {
   const { facts, people } = data;
-  const members = people.filter((p) => p.club);
+  const places = people.filter((p) => p.club);
   const [enrollment, chats] = await Promise.all([
     clubEnrollment(),
     confirmedMembers(),
@@ -295,11 +303,10 @@ async function club(data: Gathered): Promise<CrmReport<"club">> {
     agreements.filter((s) => names.includes(s.state)).length;
   const byAccount = new Map(people.map((p) => [p.account, p]));
   return {
-    members: members.length,
-    lifetime: members.filter((p) => !p.club!.until).length,
-    ending: members.filter((p) => p.ending).length,
+    ...clubSize(people),
+    ending: places.filter((p) => p.ending).length,
     ...membership(facts.club, facts.now),
-    chats: members.filter((p) => confirmed.has(p.account!)).length,
+    chats: places.filter((p) => confirmed.has(p.account!)).length,
     waiting: enrollment!.waiting,
     enrollment: enrollment!.effective,
     subscriptions: {
@@ -367,7 +374,7 @@ function context({ facts, people }: Gathered): CrmContext {
       bot: people.filter((p) => p.entered).length,
       funnels: facts.sources.length,
       accounts: people.filter((p) => p.account).length,
-      members: people.filter((p) => p.club).length,
+      members: clubSize(people).members,
     },
     titles: Object.fromEntries([
       ...facts.sources.map((s) => [s.source, s.title] as const),

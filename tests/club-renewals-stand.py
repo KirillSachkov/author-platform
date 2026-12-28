@@ -270,7 +270,7 @@ try:
             # The author sees the refused renewal and when the paid place began.
             assert refused(buyer)
             place=report(author,"people",audience="club",query=addresses[buyer])["rows"][0]["club"]
-            assert place["since"] and place["until"]
+            assert place["since"] and place["until"] and place["paid"]
             assert any(p["person"] and p["person"]["email"]==addresses[buyer] and not p["renewal"] for p in report(author,"sales")["payments"])
             # Move the expired period back on this isolated account and pay after the lapse.
             sql("UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o'; UPDATE access_purchase_rights SET expires_at=now()-interval '1 month' WHERE purchase_id=:'o'",o=order)

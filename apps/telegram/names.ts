@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
+  blockPath,
   profilePath,
   readSender,
   unnamedContacts,
@@ -18,18 +19,41 @@ const privateUpdate = z.object({
     .optional(),
   callback_query: z.object({ from: z.unknown() }).optional(),
 });
+const chatChange = z.object({
+  my_chat_member: z.object({
+    chat: z.object({ type: z.literal("private"), id: z.number() }),
+    new_chat_member: z.object({ status: z.string() }),
+  }),
+});
 /** Who wrote to the bot, with the name Telegram shows. */
 export function senderOf(update: unknown) {
   const parsed = privateUpdate.safeParse(update).data;
   return readSender(parsed?.message?.from ?? parsed?.callback_query?.from);
 }
+/** Whether a person closed this chat for the bot or opened it again. */
+export function blockOf(update: unknown) {
+  const change = chatChange.safeParse(update).data?.my_chat_member;
+  return change
+    ? {
+        id: String(change.chat.id),
+        blocked: change.new_chat_member.status === "kicked",
+      }
+    : null;
+}
+export const reportBlock = (id: string, blocked: boolean) =>
+  internal(blockPath, { id, blocked });
+
 const report = (id: string, name: TelegramName | null) =>
   internal(profilePath, { id, name });
 
-/** A name is not worth a delayed answer: a failed one is left for the next review. */
+/** Keeps the name of the person who wrote. Whoever writes has not blocked the bot, even when
+ *  Telegram did not tell about the return. A name is not worth a delayed answer: a failed one
+ *  is left for the next review. */
 export async function rememberSender(update: unknown) {
   const sender = senderOf(update);
-  if (sender) await report(sender.id, sender.name);
+  if (!sender) return;
+  await reportBlock(sender.id, false);
+  await report(sender.id, sender.name);
 }
 
 const patience = 3;

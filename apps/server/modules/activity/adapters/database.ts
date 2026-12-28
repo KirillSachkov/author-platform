@@ -175,6 +175,15 @@ export async function hasContact(
   return rows.length > 0;
 }
 
+export async function startedPeople(query: TransactionQuery, bot: string) {
+  const { rows } = await query<{ person: string }>(
+    `SELECT DISTINCT c.person FROM activity.event e JOIN activity.contact c ON c.id::text=e.objects->>'contact'
+     WHERE e.kind='bot.entered' AND c.bot=$1`,
+    [bot],
+  );
+  return rows.map((r) => r.person);
+}
+
 export async function contactPeople(bot: string) {
   const { rows } = await db.query<{ person: string }>(
     "SELECT person FROM activity.contact WHERE bot=$1",

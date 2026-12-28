@@ -100,8 +100,6 @@ assert enter(31001, "demo_old", outcome="unknown")["document"] == "Первая 
 assert tick()["kind"] == "idle"
 receipt = 3500001
 assert enter(31001, "demo_old", update_id=receipt)["document"] == "Первая версия"
-assert tick()["kind"]=="idle"
-update(31001,"/subscribe")
 old_step = tick("unknown")
 assert old_step["text"] == "Первая версия" and old_step["outcome"] == "unknown"
 update(31001, "/start f_demo_old", update_id=receipt)
@@ -133,8 +131,6 @@ def branch_state(contact):
         version=new, contact=str(contact))
 
 assert enter(31002, "demo_new")["document"] == "Вторая версия"
-assert tick()["kind"]=="idle"
-update(31002,"/subscribe")
 choose(31002, tick(), 1)
 assert branch_state(31002) == "pending"
 update(31002, "/stop")
@@ -142,8 +138,6 @@ assert branch_state(31002) == "suppressed"
 assert tick()["text"] == "Рассылка отключена."
 assert tick()["kind"] == "idle"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
-assert tick()["kind"]=="idle"
-update(31003,"/subscribe")
 choose(31003, tick(), 1)
 assert branch_state(31003) == "pending"
 command("stop", versionId=new)
@@ -153,16 +147,16 @@ assert enter(31002, "demo_new")["document"] == "Вторая версия"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
 assert tick()["kind"] == "idle"
 
-# A first start under the notice is consent. A known contact still needs /subscribe.
+# Everyone who started gets the messages. The journal keeps who saw the notice above the button.
 def consent(contact):
     return sql("""SELECT (c.subscribed_at IS NOT NULL)::text||':'||coalesce(max(e.preference_revision)::text,'-')
         FROM funnels.contact c JOIN funnels.event e ON e.bot=c.bot AND e.contact_id=c.id AND e.action='entry'
         WHERE c.id=:'contact' GROUP BY c.subscribed_at""", contact=str(contact))
-for contact, noticed, expected in ((31003, True, "true:-"), (31008, True, "true:2"), (31009, False, "false:-")):
+for contact, noticed, expected in ((31003, True, "false:-"), (31008, True, "true:2"), (31009, False, "false:-")):
     assert update(contact, "/start f_demo_old", notice=noticed)["kind"] == "queued"
     assert tick()["document"] == "Первая версия"
     assert consent(contact) == expected, (contact, consent(contact))
-    if contact == 31008: assert tick()["text"] == "Первая версия"
+    if contact != 31003: assert tick()["text"] == "Первая версия"
     assert tick()["kind"] == "idle"
 assert update(31009, "/start f_demo_old", notice=True)["kind"] == "queued"
 assert tick()["document"] == "Первая версия" and tick()["kind"] == "idle"
@@ -217,7 +211,6 @@ def dispatch(job):
 
 # Returning consent cannot revive a claimed message from before /stop.
 enter(31007,"demo_old")
-update(31007,"/subscribe")
 claimed=reserve_job()
 assert claimed["chat"]=="31007"
 update(31007,"/stop")
@@ -227,8 +220,6 @@ assert tick()["text"]=="Рассылка отключена."
 assert tick()["kind"]=="idle"
 
 assert enter(31005,"demo_old")["document"] == "Первая версия"
-assert tick()["kind"]=="idle"
-update(31005,"/subscribe")
 reserved_step = reserve_job()
 assert reserved_step["chat"] == "31005" and reserved_step["text"] == "Первая версия"
 command("stop",versionId=old)
@@ -248,7 +239,21 @@ assert tick()["text"] == "Рассылка отключена."
 update(31001,"/stop")
 assert tick()["text"]=="Рассылка отключена."
 
-# Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
+# A plain start is enough. A block excludes the person until they return.
+def block(contact, status):
+    output("docker","exec","-i",bot,"node","dist/apps/telegram/controlled.js","delivered",data=json.dumps({"update_id":0,
+        "my_chat_member":{"chat":{"id":contact,"type":"private"},"new_chat_member":{"status":status}}}))
+for contact in (31010, 31011): update(contact,"/start")
+update(31010,"/stop")
+assert tick()["text"]=="Рассылка отключена."
+update(31010,"/subscribe")
+for contact in (31009, 31010, 31011): block(contact, "kicked")
+block(31010, "member")
+# Whoever writes has returned, even when Telegram did not tell about it.
+update(31011,"/start")
+assert tick()["kind"]=="idle"
+
+# Snapshot everyone who started once. New contacts and unsubscribes cannot expand the audience.
 operation = str(uuid4())
 mass = dict(operationId=operation, recipients="all", text="Все подписчики")
 confirm_all = broadcast(owner, **mass)
@@ -261,7 +266,7 @@ while True:
     assert message["text"] == mass["text"]
     recipients.append(message["chat"])
 assert len(set(recipients)) == len(recipients)
-assert set(recipients) & {"31001","31002","31003","31004","31005","31007"} == {"31003","31005","31007"}
+assert set(recipients) & {"31001","31002","31003","31004","31005","31007","31008","31009","31010","31011"} == {"31003","31005","31007","31010","31011"}
 assert enter(31006, "demo_old")["document"] == "Первая версия"
 command("confirm", **confirm_all)
 assert tick()["kind"] == "idle"

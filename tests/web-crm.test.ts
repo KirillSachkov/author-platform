@@ -99,7 +99,9 @@ await test("the overview joins the bot, the site, the club and the money", async
     )?.[1];
   assert.equal(value("Люди в боте"), "180");
   assert.equal(value("Аккаунты на сайте"), "60");
-  assert.equal(value("В клубе"), "12");
+  assert.equal(value("Платят за клуб"), "12");
+  assert.match(page, /полный доступ ещё у 3/);
+  assert.match(page, /с полным доступом: клуб открыт им без подписки/);
   assert.match(value("Выручка за месяц") ?? "", /₽$/);
   assert.match(page, /1 списание за клуб не прошло/);
   assert.match(page, /href="\/author\/bot\/funnels\?source=tier"/);
@@ -111,7 +113,7 @@ await test("a funnel shows its steps and people, an unknown one is not found", a
   const web = await cabinet();
   t.after(web.close);
   const { page } = await web.read(
-    "/author/bot/funnels?source=tier&filter=consented&q=%40sample_1",
+    "/author/bot/funnels?source=tier&filter=reachable&q=%40sample_1",
   );
   assert.match(page, /<li><b>100<\/b>[^]*?Запустили бот/);
   assert.match(page, /Открытия приложений записываются с /);
@@ -125,7 +127,7 @@ await test("a funnel shows its steps and people, an unknown one is not found", a
       audience: "bot",
       query: "@sample_1",
       offset: 0,
-      filter: "consented",
+      filter: "reachable",
       source: "tier",
     },
   );

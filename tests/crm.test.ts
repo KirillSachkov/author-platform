@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   cohorts,
   membership,
+  splitTerms,
   revenue,
 } from "../apps/server/modules/crm/club.js";
 import {
@@ -15,7 +16,7 @@ import {
   type Facts,
 } from "../apps/server/modules/crm/people.js";
 import { readLaunch } from "../apps/server/modules/funnels/app-launch.js";
-import { senderOf } from "../apps/telegram/names.js";
+import { blockOf, senderOf } from "../apps/telegram/names.js";
 import { crmCommand, crmViews, noSource } from "../packages/contracts/crm.js";
 import { author, crmReply, noFacts, uuid } from "./crm.fixture.js";
 
@@ -54,8 +55,8 @@ function facts(): Facts {
       entry("99", "tier", "2026-03-09T12:00:00Z"),
     ],
     contacts: [
-      { id: "11", subscribed: at("2026-03-08T10:00:00Z"), left: null },
-      { id: "13", subscribed: null, left: at("2026-03-02T10:00:00Z") },
+      { id: "11", reach: "yes" },
+      { id: "13", reach: "left" },
     ],
     profiles: [
       {
@@ -97,8 +98,8 @@ function facts(): Facts {
     // The purchases of an account joined to another one belong to its owner.
     owners: new Map([[uuid(101), uuid(100)]]),
     payments: [
-      { account: uuid(101), amount: 1000, refunded: false },
-      { account: uuid(100), amount: 500, refunded: true },
+      { account: uuid(101), amount: 1000, refunded: false, club: true },
+      { account: uuid(100), amount: 500, refunded: true, club: true },
     ],
     club: [
       {
@@ -125,12 +126,12 @@ await test("a person of the bot and an account of the site are one row", () => {
   assert.deepEqual(anna.sources, ["guide", "tier"]);
   assert.equal(anna.stage, "club");
   assert.equal(anna.paid, 1000);
-  assert.equal(anna.consent, "yes");
+  assert.equal(anna.reach, "yes");
   const plain = people.find((p) => p.id === "tg-12")!;
   assert.equal(plain.name, null);
   assert.equal(plain.source, noSource);
-  assert.equal(plain.consent, "undecided");
-  assert.equal(people.find((p) => p.id === "tg-13")!.consent, "left");
+  assert.equal(plain.reach, "yes");
+  assert.equal(people.find((p) => p.id === "tg-13")!.reach, "left");
 });
 
 await test("the bot's numbers follow the Moscow day and count a person once", () => {
@@ -139,9 +140,10 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
     people: 3,
     today: 0,
     yesterday: 1,
-    consented: 1,
-    undecided: 1,
+    reachable: 2,
     left: 1,
+    blocked: 0,
+    full: 0,
   });
   // The second funnel of a person is new for that funnel on its own day.
   const tier = growthOf(people, now, "tier").days;
@@ -154,7 +156,7 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
     received: 2,
     opened: 1,
     account: 1,
-    club: 1,
+    bought: 1,
   });
   assert.deepEqual([first!.first, first!.entries], [1, 4]);
   // What cannot be measured is not reported as nobody.
@@ -232,6 +234,67 @@ await test("the list finds a person by name, username and email within its audie
   );
   assert.deepEqual([tier.total, tier.found], [2, 1]);
   assert.equal(tier.counts.opened, 1);
+});
+
+await test("full access is told apart from a purchase and stays out of the funnel", () => {
+  const known = facts();
+  const [place] = known.club;
+  const people = joinPeople({
+    ...known,
+    club: [],
+    full: [place!],
+    payments: [],
+  });
+  const anna = people.find((p) => p.id === uuid(100))!;
+  assert.equal(anna.stage, "full");
+  assert.equal(anna.club!.paid, false);
+  const tier = funnelRows(people, known).find((f) => f.source === "tier");
+  assert.deepEqual([tier!.full, tier!.steps.started], [1, 1]);
+  assert.deepEqual([tier!.steps.account, tier!.steps.bought], [0, 0]);
+  assert.equal(botTotals(people, now).people, 3, "the bot still has them");
+  const { counts, total } = peopleList(
+    people,
+    { action: "people", audience: "club" },
+    now,
+  );
+  assert.deepEqual([total, counts.subscriber, counts.full], [1, 0, 1]);
+});
+
+await test("only a paid order makes a subscriber", () => {
+  const right = (
+    account: string,
+    purchase: string,
+    until: string | null,
+    active = true,
+  ) => ({
+    account,
+    purchase,
+    since: at("2026-03-01T10:00:00Z"),
+    until: until ? at(until) : null,
+    active,
+  });
+  const { club, full } = splitTerms(
+    [
+      right("moved", "transfer", null),
+      right("payer", "order-1", "2026-04-01T10:00:00Z"),
+      right("payer", "gift", "2026-04-08T10:00:00Z"),
+      // The subscription has ended, the place the author gave has not.
+      right("former", "order-2", "2026-03-05T10:00:00Z", false),
+      right("former", "given", null),
+    ],
+    new Set(["order-1", "order-2"]),
+  );
+  assert.deepEqual(
+    club.map((t) => [t.account, t.active, t.until?.toISOString()]),
+    [
+      ["payer", true, "2026-04-08T10:00:00.000Z"],
+      ["former", false, "2026-03-05T10:00:00.000Z"],
+    ],
+  );
+  assert.deepEqual(
+    full.map((t) => t.account),
+    ["moved", "former"],
+  );
 });
 
 await test("the month counts those who came, left and stayed", () => {
@@ -377,4 +440,15 @@ await test("the bot takes a name from a private message or a button only", () =>
   assert.deepEqual(senderOf({ callback_query: { from } }), named);
   assert.equal(senderOf({ message: { chat: { type: "group" }, from } }), null);
   assert.equal(senderOf({ my_chat_member: { from } }), null);
+});
+
+await test("a block of the private chat is told apart from a group and a return", () => {
+  const change = (type: string, status: string) =>
+    blockOf({
+      my_chat_member: { chat: { id: 11, type }, new_chat_member: { status } },
+    });
+  assert.deepEqual(change("private", "kicked"), { id: "11", blocked: true });
+  assert.deepEqual(change("private", "member"), { id: "11", blocked: false });
+  assert.equal(change("supergroup", "kicked"), null);
+  assert.equal(blockOf({ message: { chat: { type: "private" } } }), null);
 });

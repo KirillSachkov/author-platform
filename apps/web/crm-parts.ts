@@ -5,6 +5,7 @@ import {
   type Growth,
   type Person,
 } from "../../packages/contracts/crm.js";
+import { plural } from "./cabinet-shell.js";
 import { adminDate } from "./admin-shell.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -223,7 +224,7 @@ const stepNames = [
   ["received", "Получили материал"],
   ["opened", "Открыли"],
   ["account", "Есть на сайте"],
-  ["club", "В клубе"],
+  ["bought", "Купили клуб"],
 ] as const;
 export function stepsChart(steps: FunnelRow["steps"]) {
   return `<ol class="cr-steps">${stepNames
@@ -292,7 +293,7 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
       { title: "Открыли", right: true },
       { title: "Можно писать", right: true },
       { title: "Отписались", right: true },
-      { title: "В клубе", right: true },
+      { title: "Купили клуб", right: true },
       { title: "Последний вход" },
     ],
     funnels.map((f) => {
@@ -307,14 +308,19 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
         `<b>${number(f.steps.started)}</b>`,
         withShare(f.steps.received, f.steps.started),
         withShare(f.steps.opened, f.steps.received),
-        withShare(f.consented, f.steps.started),
+        withShare(f.reachable, f.steps.started),
         number(f.left),
-        number(f.steps.club),
+        number(f.steps.bought),
         `<span class="mut cr-nw">${when(f.lastEntry)}</span>`,
       ];
     }),
   );
 }
+/** The funnels show how new people come to buy. Say who is left out of them. */
+export const fullNote = (count: number) =>
+  count
+    ? `<p class="fine">Без ${plural(count, ["человека", "человек", "человек"])} с полным доступом: клуб открыт им без подписки.</p>`
+    : "";
 /** Openings of the apps began to be kept on a known day. Say so beside the numbers. */
 export function appsNote(funnels: FunnelRow[], since: string | null) {
   if (!funnels.some((f) => f.kind === "app")) return "";
@@ -325,20 +331,21 @@ export function appsNote(funnels: FunnelRow[], since: string | null) {
   }</p>`;
 }
 
-const consents = {
+const reach = {
   yes: '<span class="badge ok">Можно писать</span>',
-  undecided: '<span class="badge">Нет согласия</span>',
   left: '<span class="badge err">Отписка</span>',
+  blocked: '<span class="badge err">Блокировка</span>',
 };
-export const consentBadge = (p: Person) =>
-  p.consent ? consents[p.consent] : '<span class="mut">Не в боте</span>';
+export const reachBadge = (p: Person) =>
+  p.reach ? reach[p.reach] : '<span class="mut">Не в боте</span>';
 const stages = {
   started: "Запуск бота",
   received: "Материал получен",
   opened: "Материал открыт",
   account: "Есть на сайте",
   learning: "Открыл урок",
-  club: "В клубе",
+  full: "Полный доступ",
+  club: "Платит за клуб",
 };
 export const stageBadge = (p: Person) =>
   p.stage

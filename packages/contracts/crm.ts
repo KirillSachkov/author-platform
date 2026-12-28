@@ -9,12 +9,13 @@ export const noSource = "(none)";
 const sourceKey = z.union([sourceTag, z.literal(noSource)]);
 export const audienceName = z.enum(["bot", "site", "club"]);
 export const peopleFilter = z.enum([
-  "consented",
-  "undecided",
+  "reachable",
   "left",
+  "blocked",
   "opened",
   "account",
-  "club",
+  "subscriber",
+  "full",
   "ending",
   "telegram",
   "email",
@@ -57,6 +58,7 @@ const stage = z.enum([
   "opened",
   "account",
   "learning",
+  "full",
   "club",
 ]);
 export type Stage = z.infer<typeof stage>;
@@ -69,15 +71,20 @@ export const person = z.strictObject({
   email: z.string().nullable(),
   source: z.string().nullable(),
   sources: z.array(z.string()),
-  /** Whether the author may write to them. null: they have never entered the bot. */
-  consent: z.enum(["yes", "undecided", "left"]).nullable(),
+  /** Whether the bot may write to the person. Null: they never started it. */
+  reach: z.enum(["yes", "left", "blocked"]).nullable(),
   stage: stage.nullable(),
   entered: at.nullable(),
   registered: at.nullable(),
   active: at.nullable(),
   imported: z.boolean(),
   club: z
-    .strictObject({ since: at.nullable(), until: at.nullable() })
+    .strictObject({
+      since: at.nullable(),
+      until: at.nullable(),
+      /** false: full access without a purchase, moved from Inside or given by the author. */
+      paid: z.boolean(),
+    })
     .nullable(),
   paid: count,
 });
@@ -87,9 +94,11 @@ const totals = z.strictObject({
   people: count,
   today: count,
   yesterday: count,
-  consented: count,
-  undecided: count,
+  reachable: count,
   left: count,
+  blocked: count,
+  /** Those with full access. The steps of the funnels do not count them. */
+  full: count,
 });
 /** New people of the bot by the source of their first entry. */
 const growth = z.strictObject({
@@ -103,7 +112,8 @@ const steps = z.strictObject({
   received: count.nullable(),
   opened: count.nullable(),
   account: count,
-  club: count,
+  /** Bought the club at least once. */
+  bought: count,
 });
 export const funnelRow = z.strictObject({
   source: sourceKey,
@@ -113,8 +123,10 @@ export const funnelRow = z.strictObject({
   views: count.nullable(),
   first: count,
   entries: count,
+  /** People of the funnel with full access. The numbers below leave them out. */
+  full: count,
   steps,
-  consented: count,
+  reachable: count,
   left: count,
   lastEntry: at.nullable(),
 });
@@ -125,7 +137,6 @@ const attention = z.strictObject({
     "undelivered",
     "charge_declined",
     "club_ending",
-    "undecided",
   ]),
   count,
 });
@@ -155,7 +166,9 @@ export const overviewView = z.strictObject({
   ...context,
   bot: totals,
   accounts: z.strictObject({ total: count, week: count, active: count }),
+  /** Who pays for the club now, and who has it without a purchase. */
   members: count,
+  full: count,
   revenue: z.strictObject({ month: count, previous: count }),
   enrollment: enrollmentMode,
   growth,
@@ -226,15 +239,16 @@ export const learningView = z.strictObject({
 });
 export const membersView = z.strictObject({
   ...context,
+  /** Who pays for the club now, and who has it without a purchase. */
   members: count,
-  lifetime: count,
+  full: count,
   ending: count,
   /** People who joined and left since the start of this month. */
   joined: count,
   gone: count,
   /** Of the members at the start of the last full month, those who had a place at its end. */
   retained: z.strictObject({ month: z.string(), before: count, kept: count }),
-  /** Members Telegram has confirmed in a closed group. */
+  /** People with any access whom Telegram has confirmed in a closed group. */
   chats: count,
   waiting: count,
   enrollment: enrollmentMode,

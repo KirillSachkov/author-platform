@@ -16,6 +16,7 @@ import {
   emptyCard,
   facts,
   funnelKind,
+  fullNote,
   funnelTable,
   growthChart,
   more,
@@ -49,23 +50,21 @@ export function botTiles(bot: CrmView<"bot">["bot"]) {
     },
     {
       label: "Можно писать",
-      value: number(bot.consented),
-      note: bot.people
-        ? share(bot.consented, bot.people) + " дали согласие"
-        : "",
-      route: crmRoutes.subscribers + "?filter=consented",
-    },
-    {
-      label: "Нет согласия",
-      value: number(bot.undecided),
-      note: "рассылка им не придёт",
-      route: crmRoutes.subscribers + "?filter=undecided",
+      value: number(bot.reachable),
+      note: bot.people ? share(bot.reachable, bot.people) + " от всех" : "",
+      route: crmRoutes.subscribers + "?filter=reachable",
     },
     {
       label: "Отписались",
       value: number(bot.left),
       note: bot.left ? share(bot.left, bot.people) + " от всех" : "никто",
       route: crmRoutes.subscribers + "?filter=left",
+    },
+    {
+      label: "Заблокировали",
+      value: number(bot.blocked),
+      note: bot.blocked ? share(bot.blocked, bot.people) + " от всех" : "никто",
+      route: crmRoutes.subscribers + "?filter=blocked",
     },
   ]);
 }
@@ -87,7 +86,7 @@ export async function serveBot(
       context: view,
       body: `${crmHead("Telegram-бот")}${botTiles(view.bot)}
 ${crmCard("Новые люди", growthChart(view.growth, step, colour, view), stepSwitch(url, step))}
-${crmCard("Воронки", funnelTable(view.funnels, colour) + appsNote(view.funnels, view.appsSince), more(crmRoutes.funnels, "Все воронки"))}`,
+${crmCard("Воронки", funnelTable(view.funnels, colour) + fullNote(view.bot.full) + appsNote(view.funnels, view.appsSince), more(crmRoutes.funnels, "Все воронки"))}`,
     }),
   );
 }
@@ -146,6 +145,7 @@ async function serveFunnel(
   const { funnel, message } = view;
   const step = stepOf(url.searchParams);
   const plain = funnel.source === noSource;
+  const visitors = funnel.steps.started + funnel.full;
   const state = plain
     ? ""
     : funnel.stopped
@@ -161,7 +161,7 @@ async function serveFunnel(
       context: view,
       scripts: ["/crm.js", ...(plain ? [] : ["/views.js"])],
       body: `<a class="link adm-back" href="${crmRoutes.funnels}">${workIcon("back", 18)}Воронки</a>${crmHead(funnel.title, state)}
-<div class="cr-split"><div>${crmCard("Где останавливаются", stepsChart(funnel.steps) + appsNote([funnel], view.appsSince))}
+<div class="cr-split"><div>${crmCard("Где останавливаются", stepsChart(funnel.steps) + fullNote(funnel.full) + appsNote([funnel], view.appsSince))}
 ${crmCard(
   "Новые в этой воронке",
   growthChart(view.growth, step, () => "cr-c1", view),
@@ -178,14 +178,11 @@ ${crmCard(
           ],
           [
             "Из просмотра в бот",
-            funnel.views ? share(funnel.steps.started, funnel.views) : "–",
+            funnel.views ? share(visitors, funnel.views) : "–",
           ],
-          [
-            "Впервые в боте",
-            `${number(funnel.first)} из ${number(funnel.steps.started)}`,
-          ],
+          ["Впервые в боте", `${number(funnel.first)} из ${number(visitors)}`],
           ["Всего запусков", number(funnel.entries)],
-          ["Можно писать", number(funnel.consented)],
+          ["Можно писать", number(funnel.reachable)],
           ["Отписались", number(funnel.left)],
           ["Последний вход", when(funnel.lastEntry)],
         ]) + (plain ? "" : views),
@@ -295,11 +292,11 @@ export async function serveMail(
                   : ""),
             ]),
           ) +
-            '<p class="fine">Доставлено – Telegram принял сообщение. Прочитал ли его человек, Telegram не сообщает. Переходы по кнопкам рассылки бот пока не записывает. «Не отправляли» – человек отписался до отправки.</p>',
+            '<p class="fine">Доставлено – Telegram принял сообщение. Прочитал ли его человек, Telegram не сообщает. Переходы по кнопкам рассылки бот пока не записывает. «Не отправляли» – человек отписался или заблокировал бот до отправки.</p>',
         )
       : emptyCard(
           "Рассылок ещё не было",
-          `Написать сейчас можно ${number(view.bot.consented)} из ${number(view.bot.people)} человек. После первой отправки здесь появится доставка.`,
+          `Написать сейчас можно ${number(view.bot.reachable)} из ${number(view.bot.people)} человек. После первой отправки здесь появится доставка.`,
         );
   sendAdmin(
     res,

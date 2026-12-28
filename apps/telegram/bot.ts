@@ -19,7 +19,7 @@ import {
 } from "./delivery.js";
 
 import { publishAbout, publishCommands, publishNotice } from "./notice.js";
-import { rememberSender, reviewNames } from "./names.js";
+import { blockOf, rememberSender, reportBlock, reviewNames } from "./names.js";
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
@@ -49,6 +49,7 @@ const incoming = z
   })
   .passthrough();
 const rejected = Symbol("rejected");
+const blocked = Symbol("blocked");
 async function run(file: string) {
   const redirect = process.env.TELEGRAM_REDIRECT_FILE;
   if (redirect && process.env.TELEGRAM_CONFIG_FILE)
@@ -89,6 +90,13 @@ async function run(file: string) {
       )
         return { status: "left" };
       if (method === "getChat" && reply.error_code === 400) return null;
+      // Another refusal, such as a chat the person has never started, is not a block.
+      if (
+        method.startsWith("send") &&
+        reply.error_code === 403 &&
+        /blocked by the user|user is deactivated/.test(reply.description ?? "")
+      )
+        return blocked;
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") &&
@@ -163,7 +171,11 @@ async function run(file: string) {
     try {
       const message = funnelMessage(job, ready?.assets);
       const result = await call(message.method, message.body);
-      if (result === rejected) return "rejected";
+      if (result === blocked && !job.channel)
+        reportBlock(job.chat, true).catch(() =>
+          console.error("Telegram block not saved"),
+        );
+      if (result === rejected || result === blocked) return "rejected";
       if (
         message.method === "sendMediaGroup" &&
         (!Array.isArray(result) || result.length !== job.media?.length)
@@ -253,6 +265,12 @@ async function run(file: string) {
         ),
       );
       for (const update of updates) {
+        const change = blockOf(update);
+        // A lost report delays nobody: the next message or refusal corrects it.
+        if (change)
+          reportBlock(change.id, change.blocked).catch(() =>
+            console.error("Telegram block not saved"),
+          );
         const join = joinRequest.safeParse(update.chat_join_request);
         const membership = membershipUpdate.safeParse(
           update.chat_member ?? update.my_chat_member,
@@ -289,7 +307,7 @@ async function run(file: string) {
           const message = delivery(outcome.chat, outcome.reply);
           const sent = await call(message.method, message.body);
           await outcome.acknowledge(
-            sent === rejected ? "rejected" : "delivered",
+            sent === rejected || sent === blocked ? "rejected" : "delivered",
           );
         }
         if (outcome && update.callback_query)

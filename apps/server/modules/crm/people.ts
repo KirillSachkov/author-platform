@@ -30,7 +30,7 @@ export interface Facts {
     entries: number;
   }[];
   active: ReadonlyMap<string, Date>;
-  contacts: { id: string; subscribed: Date | null; left: Date | null }[];
+  contacts: { id: string; reach: "yes" | "left" | "blocked" }[];
   profiles: {
     id: string;
     firstName: string | null;
@@ -52,13 +52,21 @@ export interface Facts {
   learned: ReadonlySet<string>;
   /** Accounts whose place is renewed by itself. */
   renewing: ReadonlySet<string>;
+  /** Places bought here, also the past ones. */
   club: {
     account: string;
     since: Date | null;
     until: Date | null;
     active: boolean;
   }[];
-  payments: { account: string; amount: number; refunded: boolean }[];
+  /** Those who have the club without a purchase: moved from Inside or given by the author. */
+  full: Facts["club"];
+  payments: {
+    account: string;
+    amount: number;
+    refunded: boolean;
+    club: boolean;
+  }[];
 }
 interface Visit {
   first: Date;
@@ -70,6 +78,8 @@ interface Visit {
 export type Known = Person & {
   contact: string | null;
   visits: ReadonlyMap<string, Visit>;
+  /** Has bought the club at least once, even if the place has ended. */
+  bought: boolean;
   /** The place in the club ends within a week and will not be renewed by itself. */
   ending: boolean;
 };
@@ -96,8 +106,18 @@ export function joinPeople(facts: Facts): Known[] {
   const profiles = new Map(facts.profiles.map((p) => [p.id, p]));
   const received = pairs(facts.received);
   const opened = pairs([...facts.read, ...facts.opens]);
-  const club = new Map(
-    facts.club.filter((c) => c.active).map((c) => [owner(c.account), c]),
+  const places = new Map(
+    [
+      ...facts.full.map((c) => ({ ...c, paid: false })),
+      ...facts.club.map((c) => ({ ...c, paid: true })),
+    ]
+      .filter((c) => c.active)
+      .map((c) => [owner(c.account), c]),
+  );
+  const buyers = new Set(
+    facts.payments
+      .filter((p) => p.club && !p.refunded)
+      .map((p) => owner(p.account)),
   );
   const paid = new Map<string, number>();
   for (const p of facts.payments)
@@ -133,7 +153,7 @@ export function joinPeople(facts: Facts): Known[] {
     const visits = entry?.visits ?? new Map<string, Visit>();
     const profile = telegram ? profiles.get(telegram) : undefined;
     const contact = telegram ? contacts.get(telegram) : undefined;
-    const term = account && club.get(account.id);
+    const term = account && places.get(account.id);
     const all = [...visits.values()];
     return {
       id: account?.id ?? personKey(telegram!),
@@ -146,15 +166,12 @@ export function joinPeople(facts: Facts): Known[] {
       email: account?.email ?? null,
       source: entry ? [...visits.keys()][0]! : null,
       sources: [...visits.keys()],
-      consent: !entry
-        ? null
-        : contact?.subscribed
-          ? "yes"
-          : contact?.left
-            ? "left"
-            : "undecided",
+      // Whoever started the bot may be written to until they leave.
+      reach: entry ? (contact?.reach ?? "yes") : null,
       stage: term
-        ? "club"
+        ? term.paid
+          ? "club"
+          : "full"
         : account
           ? facts.learned.has(account.id)
             ? "learning"
@@ -175,7 +192,10 @@ export function joinPeople(facts: Facts): Known[] {
         ),
       ),
       imported: account?.imported ?? false,
-      club: term ? { since: iso(term.since), until: iso(term.until) } : null,
+      club: term
+        ? { since: iso(term.since), until: iso(term.until), paid: term.paid }
+        : null,
+      bought: !!account && buyers.has(account.id),
       paid: (account && paid.get(account.id)) ?? 0,
       contact: entry?.contact ?? null,
       visits,
@@ -193,8 +213,8 @@ export function joinPeople(facts: Facts): Known[] {
   return people.filter((p) => !facts.author || p.account !== facts.author);
 }
 export function publicPerson(known: Known): Person {
-  const { contact, visits, ending, ...person } = known;
-  void [contact, visits, ending];
+  const { contact, visits, ending, bought, ...person } = known;
+  void [contact, visits, ending, bought];
   return person;
 }
 
@@ -244,23 +264,28 @@ export function botTotals(people: Known[], now: Date) {
         p.entered! >= from.toISOString() &&
         (!to || p.entered! < to.toISOString()),
     ).length;
-  const consent = (value: Person["consent"]) =>
-    bot.filter((p) => p.consent === value).length;
+  const reach = (value: Person["reach"]) =>
+    bot.filter((p) => p.reach === value).length;
   return {
     people: bot.length,
     today: since(moscowDay(now)),
     yesterday: since(moscowDay(now, 1), moscowDay(now)),
-    consented: consent("yes"),
-    undecided: consent("undecided"),
-    left: consent("left"),
+    reachable: reach("yes"),
+    left: reach("left"),
+    blocked: reach("blocked"),
+    full: bot.filter(hasFullAccess).length,
   };
 }
-/** Everyone counts once per step, whichever funnel brought them to it. */
+/** The club is open to them without a subscription, so no funnel can sell it to them. */
+export const hasFullAccess = (p: Person) => !!p.club && !p.club.paid;
+export const isSubscriber = (p: Person) => !!p.club?.paid;
+/** Everyone counts once per step, whichever funnel brought them to it. Those with full access
+ *  are left out. */
 export function stepsOf(people: Known[], source?: string) {
   const visits = (p: Known) =>
     source ? [p.visits.get(source)] : [...p.visits.values()];
-  const bot = people.filter((p) =>
-    source ? p.visits.has(source) : p.visits.size,
+  const bot = people.filter(
+    (p) => !hasFullAccess(p) && (source ? p.visits.has(source) : p.visits.size),
   );
   const reached = (step: (p: Known) => unknown) => bot.filter(step).length;
   return {
@@ -268,7 +293,7 @@ export function stepsOf(people: Known[], source?: string) {
     received: reached((p) => visits(p).some((v) => v?.received)),
     opened: reached((p) => visits(p).some((v) => v?.opened)),
     account: reached((p) => p.account),
-    club: reached((p) => p.club),
+    bought: reached((p) => p.bought),
   };
 }
 export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
@@ -285,6 +310,7 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
     .map(({ source, title, kind, app, stopped }) => {
       const visitors = people.filter((p) => p.visits.has(source));
       const visits = visitors.map((p) => p.visits.get(source)!);
+      const buyers = visitors.filter((p) => !hasFullAccess(p));
       const steps = stepsOf(people, source);
       // A text is read in the chat. An app counts since it first told about an opening.
       const measured =
@@ -302,8 +328,9 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
           received: kind === "none" ? null : steps.received,
           opened: measured ? steps.opened : null,
         },
-        consented: visitors.filter((p) => p.consent === "yes").length,
-        left: visitors.filter((p) => p.consent === "left").length,
+        full: visitors.length - buyers.length,
+        reachable: buyers.filter((p) => p.reach === "yes").length,
+        left: buyers.filter((p) => p.reach === "left").length,
         lastEntry: iso(latest(...visits.map((v) => v.last))),
       };
     })
@@ -320,15 +347,16 @@ const filters: Record<
   NonNullable<PeopleCommand["filter"]>,
   (p: Known, now: Date, source?: string) => boolean
 > = {
-  consented: (p) => p.consent === "yes",
-  undecided: (p) => p.consent === "undecided",
-  left: (p) => p.consent === "left",
+  reachable: (p) => p.reach === "yes",
+  left: (p) => p.reach === "left",
+  blocked: (p) => p.reach === "blocked",
   opened: (p, _now, source) =>
     source
       ? !!p.visits.get(source)?.opened
       : [...p.visits.values()].some((v) => v.opened),
   account: (p) => !!p.account,
-  club: (p) => !!p.club,
+  subscriber: isSubscriber,
+  full: hasFullAccess,
   ending: (p) => p.ending,
   telegram: (p) => !!p.telegram,
   email: (p) => !!p.email,
