@@ -405,7 +405,9 @@ async def enrollment(writer, editor, owner, cabinet):
         return (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M")
 
     def window(view, title):
-        return next(row for row in view["windows"] if row["title"] == title)
+        # An earlier run on the same stand leaves a cancelled window with this title.
+        rows = [row for row in view["windows"] if row["title"] == title]
+        return next(row for row in rows if row["status"] != "cancelled")
 
     first = await call("state")
     zone, mode, invitation = (first[key] for key in ("timeZone", "mode", "invitation"))
