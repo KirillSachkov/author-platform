@@ -44,7 +44,11 @@ import {
 } from "./renewal-state.js";
 import { endPlace } from "./enrollment.js";
 import { quotePurchase } from "../purchase-terms.js";
-import { courseDestination, lifetimeCourse } from "../overlap.js";
+import {
+  courseDestination,
+  lifetimeCourse,
+  type LifetimeSale,
+} from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
@@ -530,10 +534,10 @@ async function checkoutAccess(
   );
   if (personal === false) return "linkClosed";
   const sale = personal
-    ? { members: true }
+    ? { lifetime: "link" as const }
     : (
-        await client.query<{ members: boolean }>(
-          `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+        await client.query<{ lifetime: LifetimeSale }>(
+          `SELECT CASE WHEN m.offer_id IS NOT NULL THEN 'members' END AS lifetime FROM commerce_orders o
     LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
     WHERE o.id=$1 AND ${sellingOrder}`,
           [order.id],
@@ -551,12 +555,8 @@ async function checkoutAccess(
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  const destination = courseDestination(
-    order.parts,
-    rights,
-    sale.members && lifetimePurchase,
-  );
-  if (destination?.lifetimePurchase)
+  const destination = courseDestination(order.parts, rights, sale.lifetime);
+  if (destination?.lifetimePurchase && lifetimePurchase)
     return pending.rows.length ? "pending" : "pay";
   if (destination?.openCourse) return "owned";
   const covered = new Set([
@@ -654,7 +654,8 @@ export async function startAttempt(
     const term = club
       ? await clubTerm(c, account, club.months ?? undefined)
       : null;
-    if (!o.restore_parent) await lockPlaces(c, o.offer_id);
+    // A purchase with a course has taken this lock in checkoutAccess. It never holds the club.
+    if (club && !o.restore_parent) await lockPlaces(c, o.offer_id);
     if (club && term && !(await admitOrder(c, o, term, club)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {

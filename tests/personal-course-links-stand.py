@@ -4,39 +4,24 @@ What a link of any kind does with its places, notes and permissions is in person
 Here are the terms, the course sales, the club members and the owners of a course."""
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import json
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from author_parity import request
-from author_tls import connect, installation_server, setup as client_key
-from cabinet_fixture import account, api, expect, output, publish_sample_course, publish_test_offer, sql, web
+from author_tls import connect, installation_server
+from cabinet_fixture import account, api, publish_sample_course, publish_test_offer, sql, web
 from club_terms_fixture import agree, edition
 from contact_fixture import move
 from controlled_evidence import report_passed
-from stand_lock import hold_lock
-from support_bank_fixture import attempt, container, notify, process_purchases, setup, wait
+from personal_links_fixture import (
+    at_once, author, authorship, before_bank, call, changed, disable, expire, group, in_server,
+    offered, order, page, path, register, sent, view,
+)
+from support_bank_fixture import attempt, notify, process_purchases
 
-setup()
-email, author = account()
-role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
-path = "commerce/personal-links"
-group = "00000000-0000-4000-8000-000000000039"
 price = 23817
-changed = {"enrollmentChanged": True}
 checks = []
-
-
-def call(code, route, body=None, session=None):
-    return expect(code, route, body, session)[1]
-
-
-def page(route, buyer=None):
-    headers = {"Cookie": buyer} if buyer else {}
-    with urlopen(Request(web + route, headers=headers), timeout=10) as reply:
-        return reply.url, reply.read().decode()
 
 
 def course(id, title="Ритм", **fields):
@@ -72,27 +57,9 @@ def refused(reason, body, code=422):
     assert call(code, path, body, author) == {"error": reason}, reason
 
 
-def view(link):
-    return next(item for item in call(200, path, session=author)["links"] if item["id"] == link["id"])
-
-
 def untouched(link):
     shown = view(link)
     assert (shown["state"], shown["purchases"], shown["buyers"]) == ("open", 0, [])
-
-
-def disable(link):
-    return call(200, path + "/disable", dict(link=link["id"]), author)
-
-
-def offered(offer, buyer=None):
-    return call(200, f"commerce/offers/{offer}?enrollment=1&plans=2", session=buyer)
-
-
-def order(buyer, offer, code=200):
-    key = str(uuid4())
-    answer = call(code, "commerce/orders", dict(id=key, offer=offer), buyer)
-    return key if code == 200 else answer
 
 
 def row(buyer, key):
@@ -118,19 +85,6 @@ def buy(buyer, link):
     return key
 
 
-def sent(*orders):
-    return int(
-        sql(
-            "SELECT count(external_id) FROM commerce_attempts WHERE order_id=ANY(string_to_array(:'ids',',')::uuid[])",
-            ids=",".join(orders),
-        )
-    )
-
-
-def stopped():
-    return int(sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"))
-
-
 def rights(key):
     """What the purchase opened: the target and how many days it lasts."""
     return json.loads(
@@ -145,22 +99,6 @@ def rights(key):
 
 def selling(target, value):
     call(200, "commerce/course-sales", dict(course=target, selling=value), author)
-
-
-def without_bank(body):
-    script = """
-        import {readFileSync} from "node:fs";
-        import {coursesReady} from "./dist/apps/server/modules/catalogue/index.js";
-        import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
-        const {cookie,body} = JSON.parse(readFileSync(0,"utf8"));
-        const reply = await handleCommerce(new Request("http://localhost/api/v1/commerce/personal-links", {
-          headers: {cookie, "content-type": "application/json"}, method: "POST", body: JSON.stringify(body)}),
-          async () => null, coursesReady);
-        console.log(JSON.stringify([reply.status, await reply.json()]));
-        process.exit();
-    """
-    node = ["-e", "BANK_DISABLED_METHODS=tbank,test,prodamus", container, "node", "--input-type=module", "-e", script]
-    return json.loads(output("docker", "exec", "-i", *node, data=json.dumps(dict(cookie=author, body=body))))
 
 
 def creation(first, second, plain):
@@ -208,7 +146,8 @@ def creation(first, second, plain):
     for absent in (draft, str(uuid4())):
         refused("course_unavailable", command([course(first, days=None), course(absent, "Тон", days=None)]))
     refused("group_unavailable", command([course(first), dict(kind="community", id=str(uuid4()), title="Нет")]))
-    assert without_bank(command([course(first)])) == [422, {"error": "payment_method_missing"}]
+    unpaid = in_server(author, "personal-links", command([course(first)]), BANK_DISABLED_METHODS="tbank,test,prodamus")
+    assert unpaid == [422, {"error": "payment_method_missing"}]
     for wrong in (
         [],
         [whole[1]],
@@ -248,15 +187,7 @@ def sources(first, plain):
 
 
 async def agent(srv, first, plain):
-    registry = call(200, "delegation/profiles", session=author)
-    profile = dict(
-        registry["endpoint"],
-        accountId=registry["accountId"],
-        action="register",
-        fingerprint=client_key(srv, registry["endpoint"], "seller"),
-        grants=["read", "sales"],
-    )
-    call(200, "delegation/profiles", profile, author)
+    register(srv, seller=["read", "sales"])
     async with connect(srv, "seller") as seller:
         # The longest text the contract allows, in the longest JSON form.
         body = command([course(first)], terms(text="Я" * 100000))
@@ -339,11 +270,8 @@ def one_place(first):
     people = [account()[1] for _ in range(2)]
     orders = [order(buyer, link["id"]) for buyer in people]
     bodies = [payment_body(buyer, key) for buyer, key in zip(people, orders)]
-    with ThreadPoolExecutor(2) as pool:
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            answers = [pool.submit(api, "commerce/attempts", bodies[at], people[at]) for at in range(2)]
-            wait(lambda: stopped() == 2)
-        answers = [answer.result()[::2] for answer in answers]
+    pay = lambda at: api("commerce/attempts", bodies[at], people[at])[::2]
+    answers = at_once(lambda: pay(0), lambda: pay(1))
     assert sorted(code for code, _ in answers) == [200, 409], answers
     winner = 0 if answers[0][0] == 200 else 1
     loser = 1 - winner
@@ -352,7 +280,7 @@ def one_place(first):
     assert offered(link["id"], people[loser]) == dict(offers=[], methods=[], link=dict(state="busy"))
     assert "По ссылке уже идёт оплата" in page("/orders/" + orders[loser], people[loser])[1]
     assert order(people[loser], link["id"], 409) == changed
-    assert api("commerce/attempts", bodies[winner], people[winner])[2] == answers[winner][1], "The same form"
+    assert pay(winner) == answers[winner], "The same form"
 
     form, reference = answers[winner][1]["url"].split("/")[-2:]
     refusal = dict(attempt=form, reference=reference, amount=price, connection="test")
@@ -370,7 +298,7 @@ def one_place(first):
     link = create([course(first)], expiresAt="2099-01-02T10:00:00Z")
     key = order(buyer, link["id"])
     body = payment_body(buyer, key)
-    sql("UPDATE commerce_personal_links SET expires_at=now()-interval '1 second' WHERE offer_id=:'id'", id=link["id"])
+    expire(link)
     assert call(409, "commerce/attempts", body, buyer) == changed == order(buyer, link["id"], 409)
     assert sent(key) == 0
     for route in ("/offers/" + link["id"], "/orders/" + key):
@@ -387,21 +315,31 @@ def one_place(first):
     settle(buyer, key, url)
     assert rights(key) == {first: None} and view(link)["state"] == "disabled"
 
-    # Disabled after the attempt is admitted and before the bank hears of it.
-    _, late = account()
-    link = create([course(first)])
-    key = order(late, link["id"])
-    body = payment_body(late, key)
-    with ThreadPoolExecutor(2) as pool:
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            paying = pool.submit(call, 409, "commerce/attempts", body, late)
-            wait(lambda: stopped() == 1)
-            stopping = pool.submit(disable, link)
-            wait(lambda: stopped() == 2)
-        assert stopping.result()["disabledAt"] and paying.result() == changed
-    assert sent(key) == 0
-    assert sql("SELECT status FROM commerce_attempts WHERE order_id=:'id'", id=key) == "failed"
+    # The link closes after the attempt is admitted and before the bank hears of it.
+    for close in (disable, expire):
+        _, late = account()
+        link = create([course(first)])
+        key = order(late, link["id"])
+        body = payment_body(late, key)
+        assert before_bank(lambda: call(409, "commerce/attempts", body, late), lambda: close(link))[0] == changed
+        assert sent(key) == 0
+        assert sql("SELECT status FROM commerce_attempts WHERE order_id=:'id'", id=key) == "failed"
     checks.append("Срок и отключение закрыли оплату до банка. Открытая раньше форма дала курс.")
+
+
+def join(amount=price):
+    """A person with a month in the club, and the order of it."""
+    _, member = account()
+    plan = dict(id=str(uuid4()), product=dict(kind="club", months=1, recurring=False), amount=amount)
+    key = order(member, call(200, path, plan, author)["id"])
+    paying = agree(member, dict(order=key, connection="test"))
+    settle(member, key, call(200, "commerce/attempts", paying, member)["url"], amount)
+    return member, key
+
+
+def finish(key):
+    """The term of an earlier purchase is over."""
+    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=key)
 
 
 def members(first, second):
@@ -410,11 +348,7 @@ def members(first, second):
         call(200, "commerce/club-terms", edition(), author)
     call(200, "courses/club", dict(kind="course", id=first, action="include"), author)
     selling(first, False)
-    _, member = account()
-    plan = dict(id=str(uuid4()), product=dict(kind="club", months=1, recurring=False), amount=price)
-    club = call(200, path, plan, author)
-    key = order(member, club["id"])
-    settle(member, key, call(200, "commerce/attempts", agree(member, dict(order=key, connection="test")), member)["url"])
+    member, _ = join()
 
     # Access for a while adds nothing to the club, so the member goes to the course.
     limited = create([course(first, days=30)])
@@ -451,6 +385,82 @@ def members(first, second):
     checks.append("Участник клуба купил курс навсегда. Владелец курса попадает в курс, место не занято.")
 
 
+def for_good(first, second):
+    """Whoever does not own every course of a link for good can buy it for good, however they have them now."""
+    both = [course(first, days=None), course(second, "Тон", days=None)]
+    chat = dict(kind="community", id=group, title="Практикум", days=30)
+
+    def upgrade(buyer, parts, opened, *words):
+        """The page says what the person has now, and the purchase needs their word."""
+        link = create(parts)
+        location, html = page("/offers/" + link["id"], buyer)
+        assert location.endswith(link["id"]) and "Купить навсегда · 238,17" in html
+        assert all(word in html for word in words), words
+        key = order(buyer, link["id"])
+        assert "Купить навсегда · 238,17" in page("/orders/" + key, buyer)[1]
+        body = payment_body(buyer, key)
+        assert call(409, "commerce/attempts", body, buyer) == {"existingAccess": True}
+        settle(buyer, key, call(200, "commerce/attempts", body | dict(lifetimePurchase=True), buyer)["url"])
+        assert rights(key) == opened and view(link)["purchases"] == 1
+
+    # The club opens one course of the set. Its group is no reason to stop the sale.
+    selling(second, False)
+    member, _ = join()
+    link = create([*both, chat])
+    assert "«Ритм» уже доступен по клубу." in page("/offers/" + link["id"], member)[1]
+    assert rights(buy(member, link)) == {first: None, second: None, group: 30}
+
+    # The club opens both.
+    call(200, "courses/club", dict(kind="course", id=second, action="include"), author)
+    member, membership = join()
+    upgrade(member, both, {first: None, second: None}, "Ритм", "Тон", "открыт по клубу")
+    finish(membership)
+    spare = create(both)
+    html = page("/offers/" + spare["id"], member)[1]
+    assert "Курсы уже твои" in html and "Купить навсегда" not in html
+    assert order(member, spare["id"], 409) == {"existingAccess": True}
+    untouched(spare)
+
+    # A purchase for a while. The words are about the term, there is no club.
+    _, reader = account()
+    month = buy(reader, create([course(first, days=30)]))
+    longer = create([course(first, days=60)])
+    assert page("/offers/" + longer["id"], reader)[0].endswith(f"/courses/{first}?published=1")
+    assert order(reader, longer["id"], 409) == {"existingAccess": True}
+    # A closed link does not send them away: what it offered is not theirs yet.
+    closed = create([course(first)])
+    left = order(reader, closed["id"])
+    disable(closed)
+    assert offered(closed["id"], reader) == dict(offers=[], methods=[], link=dict(state="disabled"))
+    html = page("/orders/" + left, reader)[1]
+    assert "Ссылка отключена" in html and "Курс уже твой" not in html
+    upgrade(reader, [course(first), chat], {first: None, group: 30}, "Курс уже открыт тебе на срок")
+    finish(month)
+    link = create([course(first)])
+    assert page("/offers/" + link["id"], reader)[0].endswith(f"/courses/{first}?published=1")
+    untouched(link)
+
+    # An owner of the course gets no group by a link: that goes through the support.
+    _, owner = account()
+    buy(owner, create([course(first)]))
+    link = create([course(first), chat])
+    assert "обратись в личную поддержку" in page("/offers/" + link["id"], owner)[1]
+    assert order(owner, link["id"], 409) == {"existingAccess": True}
+    untouched(link)
+    disable(link)
+    assert "Ссылка отключена" in page("/offers/" + link["id"], owner)[1]
+
+    # Not for good, so the ordinary rule: one course is open by the club, the set leads to it, open or closed.
+    call(200, "courses/club", dict(kind="course", id=second, action="archive"), author)
+    member, _ = join()
+    link = create([course(first, days=30), course(second, "Тон", days=None), chat])
+    for closing in (lambda: None, lambda: disable(link)):
+        closing()
+        assert page("/offers/" + link["id"], member)[0].endswith(f"/courses/{first}?published=1")
+    selling(second, True)
+    checks.append("Навсегда покупает каждый, у кого не все курсы навсегда: по клубу, на срок и часть набора.")
+
+
 def stranger(link, buyer=None):
     """What a guest and another person get, whatever they own: nothing about the product."""
     answer = dict(offers=[], methods=[], link=dict(state="other_account" if buyer else "sign_in"))
@@ -473,10 +483,7 @@ def chosen(first):
     _, plain_reader = account()
     _, owner = account()
     buy(owner, create([course(first)], title="Для владельца"))
-    _, member = account()
-    plan = dict(id=str(uuid4()), product=dict(kind="club", months=1, recurring=False), amount=36200)
-    key = order(member, call(200, path, plan, author)["id"])
-    settle(member, key, call(200, "commerce/attempts", agree(member, dict(order=key, connection="test")), member)["url"], 36200)
+    member, _ = join(36200)
     others = (None, plain_reader, owner, member)
 
     # Its own title and price: the others have orders of their own for this course.
@@ -506,12 +513,7 @@ def chosen(first):
     link = create([course(first)], conditions, recipient=dict(email=old), **fields)
     key = order(late, link["id"])
     body = payment_body(late, key)
-    with ThreadPoolExecutor(1) as pool:
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            paying = pool.submit(call, 409, "commerce/attempts", body, late)
-            wait(lambda: stopped() == 1)
-            move(late, old)
-        assert paying.result() == changed
+    assert before_bank(lambda: call(409, "commerce/attempts", body, late), lambda: move(late, old))[0] == changed
     assert sent(key) == 0
     stranger(link, late)
     # Even the owner of the course hears only that the link is not theirs.
@@ -540,8 +542,7 @@ def chosen(first):
     )
 
 
-output(*role, "grant", data=email)
-try:
+with authorship():
     first, second = (publish_sample_course(author, title) for title in ("Ритм", "Тон"))
     plain = publish_test_offer(dict(title="Обычный курс", amount=15000, parts=[course(first)]), author)["id"]
     # Only the courses of ordinary offers have a sale to stop.
@@ -553,8 +554,7 @@ try:
     stopped_sales(first, second, plain)
     one_place(first)
     members(first, second)
+    for_good(first, second)
     chosen(first)
-finally:
-    output(*role, "revoke", data=email)
 
 report_passed(296, "personal-course-links.json", checks)

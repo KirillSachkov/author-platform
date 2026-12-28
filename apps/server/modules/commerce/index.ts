@@ -47,7 +47,7 @@ import {
   tariffCommand,
 } from "../../../../packages/contracts/commerce.js";
 import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
-import { courseDestination } from "./overlap.js";
+import { courseDestination, ownedCourse } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { processSupportMessage } from "./student.js";
@@ -441,9 +441,13 @@ export async function handleCommerce(
         ...courseDestination(
           parts,
           access,
-          configured &&
-            (personal || memberOffers.has(offer)) &&
-            enabledMethods(parts, amount).length > 0,
+          !enabledMethods(parts, amount).length
+            ? null
+            : personal
+              ? "link"
+              : configured && memberOffers.has(offer)
+                ? "members"
+                : null,
         ),
         ...(club && expiry
           ? {
@@ -548,20 +552,11 @@ export async function handleCommerce(
     )
       return Response.json({ offers: [], methods: [], openClub: true });
     if (!offer) return fail(404);
+    // Who has the course already goes to it by any link, as a lifetime member goes to the club.
+    const openCourse = ownedCourse(offer.parts, offer);
     // No price and no product: it is not for this person any more.
-    if (link && link.state !== "open") {
-      // Who has the course already goes to it by any link, as a lifetime member goes to the club.
-      const owned =
-        !offer.lifetimePurchase &&
-        !offer.groupSupport &&
-        offer.parts.filter((p) => p.kind === "course").length === 1;
-      return Response.json({
-        offers: [],
-        methods: [],
-        link,
-        ...(owned ? { openCourse: offer.openCourse } : {}),
-      });
-    }
+    if (link && link.state !== "open")
+      return Response.json({ offers: [], methods: [], link, openCourse });
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
     if (
@@ -575,6 +570,7 @@ export async function handleCommerce(
     return Response.json({
       offers: [offer],
       methods: enabledMethods(),
+      openCourse,
       ...(link ? { link } : {}),
     });
   }

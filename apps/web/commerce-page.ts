@@ -211,8 +211,9 @@ function terms(o: Payable, view?: ClubPresentation) {
   const member = o.lifetimePurchase
     ? '<input type="hidden" name="lifetimePurchase" value="true">'
     : "";
+  // A purchase for good has already said it above the form.
   const existing =
-    o.existingCourses
+    (o.lifetimePurchase ? undefined : o.existingCourses)
       ?.map(({ id, basis }) => {
         const course = o.parts.find(
           (p) => p.kind === "course" && p.id.toLowerCase() === id,
@@ -322,7 +323,7 @@ function linkNotice(link: LinkStatus, heading: "h1" | "h2", signIn?: string) {
     : signIn
       ? `<a class="btn btn-acc" href="${h(signIn)}">Войти в кабинет</a>`
       : "";
-  return `<${heading} class="h2">${title}</${heading}>${text ? `<p class="lead">${text}</p>` : ""}${action}`;
+  return `<${heading} class="h2">${title}</${heading}><p class="lead">${text}</p>${action}`;
 }
 function closedLinkPage(
   link: LinkStatus,
@@ -412,12 +413,15 @@ export function offerPage(
   });
 }
 // Everything an order opens, each with its own place.
-function contents(parts: Part[]) {
+function contents(
+  parts: Part[],
+  term = (part: Part) => partTerm(part).toLowerCase(),
+) {
   return `<div class="rows" style="margin-top: 16px">${parts
     .filter((p) => p.kind !== "club")
     .map(
       (p) =>
-        `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`,
+        `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${term(p)}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`,
     )
     .join("")}</div>`;
 }
@@ -707,6 +711,30 @@ async function issuedOrder(
     main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}<div class="navc"><div class="pnh">Дальше</div>${tiles(next)}</div><a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}${actions}`,
   });
 }
+// What the person has now and what the purchase changes. The basis comes only with a personal
+// link: ordinary offers sell for good to members of the club alone.
+function openForNow(o: Offer | OrderView) {
+  const basis = (part: Part) =>
+    o.existingCourses?.find((c) => c.id === part.id.toLowerCase())?.basis ??
+    "club";
+  const courses = coursesIn(o);
+  if (courses.length > 1)
+    return `<p>Курсы уже открыты. После покупки все они и твой прогресс останутся у тебя навсегда.</p>${contents(
+      courses,
+      (part) =>
+        ({
+          lifetime: "открыт навсегда",
+          direct: "открыт на срок",
+          club: "открыт по клубу",
+        })[basis(part)],
+    )}`;
+  return `<p>${
+    courses[0] && basis(courses[0]) === "direct"
+      ? "Курс уже открыт тебе на срок. После покупки курс и твой прогресс останутся доступны и после его окончания."
+      : "Курс уже доступен по клубу. После отдельной покупки курс и твой прогресс останутся доступны и после окончания членства."
+  }</p>
+    <a class="btn btn-pri" href="/courses/${o.openCourse}?published=1">Открыть курс</a>`;
+}
 function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
   const order = "state" in o;
   return checkoutPage({
@@ -719,8 +747,7 @@ function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
     main: `<div class="pform"><h1 class="h1">${h(o.title)}</h1>
-    <p>Курс уже доступен по клубу. После отдельной покупки курс и твой прогресс останутся доступны и после окончания членства.</p>
-    <a class="btn btn-pri" href="/courses/${o.openCourse}?published=1">Открыть курс</a>
+    ${openForNow(o)}
     <details><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
     ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${receiptField(cabinet?.email ?? null)}${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
     aside: saleCard(o, cabinet),
@@ -980,16 +1007,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (item.openCourse) {
-    if (
-      !item.groupSupport &&
-      (item.singleCourse || coursesIn(item).length === 1)
-    )
-      res
-        .writeHead(303, {
-          location: "/courses/" + item.openCourse + "?published=1",
-        })
-        .end();
-    else res.end(ownedPage(item, cabinet));
+    res.end(ownedPage(item, cabinet));
     return;
   }
   // A personal price stands alone, without the plans everyone sees.
@@ -1070,13 +1088,11 @@ async function serveOrders(
     if (returning && order.paid && courses.length === 1 && courses[0])
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
     else res.end(await issuedOrder(order, cabinet, cookie, returning, actions));
-  } else if (
-    order.lifetimePurchase &&
-    order.openCourse &&
-    order.state !== "unknown"
-  )
+  } else if (order.openCourse && !order.lifetimePurchase)
+    res.end(ownedPage(order, cabinet, true));
+  // A payment being checked and a closed link show the order itself: there is nothing to buy now.
+  else if (order.openCourse && order.state !== "unknown" && !order.link)
     res.end(memberCheckout(order, cabinet));
-  else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
   else
     res.end(
       unfinishedOrder(
