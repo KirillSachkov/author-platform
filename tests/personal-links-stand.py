@@ -1,49 +1,31 @@
 """Sell by personal links against the owned PostgreSQL stand and the synthetic bank.
 
-The author works through the API and MCP, buyers through the public checkout. Whatever a buyer
-or a guest reads goes through `call` or `page`, which refuse the author's note."""
+The author works through the API and MCP, buyers through the public checkout."""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from author_parity import request
-from author_tls import connect, installation_server, setup as client_key
+from author_tls import connect, installation_server
 from cabinet_fixture import account, api, expect, output, sql, web
 from club_restoration import prepare, renewals, settled
 from club_terms_fixture import agree, edition
 from contact_fixture import move
 from controlled_evidence import report_passed
 from identity_fixture import begin, decide, start, update, user
-from stand_lock import hold_lock
-from support_bank_fixture import attempt, container, notify, setup, wait
+from personal_links_fixture import (
+    at_once, author, authorship, before_bank, call, changed, disable, expire, in_server, note,
+    offered, order, page, path, register, sent, view,
+)
+from support_bank_fixture import attempt, container, notify, wait
 
-setup()
-email, author = account()
-role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
-path = "commerce/personal-links"
-note = "Заметка только для автора"
 price = 21713
 checks = []
 bound = []
-
-
-def call(code, route, body=None, session=None):
-    result = expect(code, route, body, session)[1]
-    assert note not in json.dumps(result, ensure_ascii=False), route
-    return result
-
-
-def page(route, buyer=None):
-    headers = {"Cookie": buyer} if buyer else {}
-    with urlopen(Request(web + route, headers=headers), timeout=10) as reply:
-        html = reply.read().decode()
-        assert note not in html, route
-        return reply.url, html
 
 
 def club(months=1, recurring=False, **discount):
@@ -58,35 +40,8 @@ def create(product=None, **fields):
     return expect(200, path, command(product, **fields), author)[1]
 
 
-def view(link):
-    links = expect(200, path, session=author)[1]["links"]
-    return next(item for item in links if item["id"] == link["id"])
-
-
-def disable(link):
-    return expect(200, path + "/disable", dict(link=link["id"]), author)[1]
-
-
-def expire(link):
-    sql(
-        "UPDATE commerce_personal_links SET expires_at=now()-interval '1 second' WHERE offer_id=:'id'",
-        id=link["id"],
-    )
-
-
-def offered(offer, buyer=None):
-    """What the page of an offer reads."""
-    return call(200, f"commerce/offers/{offer}?enrollment=1&plans=2", session=buyer)
-
-
 def state(link, buyer=None):
     return offered(link["id"], buyer)["link"]
-
-
-def order(buyer, offer, code=200):
-    key = str(uuid4())
-    call(code, "commerce/orders", dict(id=key, offer=offer), buyer)
-    return key
 
 
 def buy(buyer, link, connection="test"):
@@ -96,25 +51,10 @@ def buy(buyer, link, connection="test"):
     return payment
 
 
-def attempts(*orders):
-    """How many of these orders have gone to the bank."""
-    return int(
-        sql(
-            "SELECT count(external_id) FROM commerce_attempts WHERE order_id=ANY(string_to_array(:'ids',',')::uuid[])",
-            ids=",".join(orders),
-        )
-    )
-
-
 def submissions():
     """The forms T-Bank was asked for."""
     log = output("docker", "exec", container, "sh", "-ec", "touch /tmp/bank-submissions.jsonl; cat /tmp/bank-submissions.jsonl")
     return len(log.splitlines())
-
-
-def stopped():
-    """How many requests wait for a lock."""
-    return int(sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"))
 
 
 def terms(**change):
@@ -141,25 +81,6 @@ def tariff(months=1):
 
 def catalogue():
     return {o["id"] for o in call(200, "commerce/offers?plans=2")["offers"]}
-
-
-def in_server(session, route, body=None, **env):
-    """The same application with other settings of the installation."""
-    script = """
-        import {readFileSync} from "node:fs";
-        import {coursesReady} from "./dist/apps/server/modules/catalogue/index.js";
-        import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
-        const {cookie,route,body} = JSON.parse(readFileSync(0,"utf8"));
-        const reply = await handleCommerce(new Request("http://localhost/api/v1/commerce/" + route, {
-          headers: {cookie, "content-type": "application/json"},
-          method: body ? "POST" : "GET", body: body && JSON.stringify(body)}), async () => null, coursesReady);
-        console.log(JSON.stringify([reply.status, await reply.json()]));
-        process.exit();
-    """
-    flags = [item for key, value in env.items() for item in ("-e", f"{key}={value}")]
-    data = json.dumps(dict(cookie=session, route=route, body=body))
-    node = [container, "node", "--input-type=module", "-e", script]
-    return json.loads(output("docker", "exec", "-i", *flags, *node, data=data))
 
 
 def creation():
@@ -226,16 +147,7 @@ def creation():
 
 async def agents(srv):
     """An agent sells by links only with the right to sell."""
-    registry = expect(200, "delegation/profiles", session=author)[1]
-    for name, grants in (("seller", ["read", "sales"]), ("editor", ["read", "draft", "publish", "payments"])):
-        profile = dict(
-            registry["endpoint"],
-            accountId=registry["accountId"],
-            action="register",
-            fingerprint=client_key(srv, registry["endpoint"], name),
-            grants=grants,
-        )
-        expect(200, "delegation/profiles", profile, author)
+    register(srv, seller=["read", "sales"], editor=["read", "draft", "publish", "payments"])
     async with connect(srv, "seller") as seller, connect(srv, "editor") as editor:
         body = command(club(12), limit=None)
         link = await request(seller, "sales", "createPersonalLink", link=body)
@@ -330,17 +242,12 @@ def one_place():
     def pay(at):
         return api("commerce/attempts", bodies[at], people[at][1])[::2]
 
-    with ThreadPoolExecutor(2) as pool:
-        # Both have been let through to the last step before either attempt is written.
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            answers = [pool.submit(pay, at) for at in range(2)]
-            wait(lambda: stopped() == 2)
-        answers = [answer.result() for answer in answers]
+    answers = at_once(lambda: pay(0), lambda: pay(1))
     assert sorted(code for code, _ in answers) == [200, 409], answers
     first = 0 if answers[0][0] == 200 else 1
     second = 1 - first
-    assert answers[second][1] == {"enrollmentChanged": True}
-    assert attempts(*orders) == 1
+    assert answers[second][1] == changed
+    assert sent(*orders) == 1
     (_, payer), (_, other) = people[first], people[second]
     assert state(link, payer) == dict(state="busy", order=orders[first])
     assert state(link, other) == state(link) == dict(state="busy")
@@ -369,6 +276,16 @@ def one_place():
     sold = view(link)
     assert sold["state"] == "used" and sold["purchases"] == 1
     assert sold["buyers"][0]["email"] == people[second][0]
+    # The bank confirms the refused payment after all. The money is taken, so both have the access.
+    assert notify(refusal) == (200, "OK")
+    for buyer, key in zip((payer, other), (orders[first], orders[second])):
+        assert call(200, f"commerce/orders/{key}/status", session=buyer)["state"] == "issued"
+        assert state(link, buyer) == dict(state="used", order=key)
+    twice = view(link)
+    assert (twice["state"], twice["purchases"], twice["limit"]) == ("used", 2, 1)
+    assert {b["order"] for b in twice["buyers"]} == set(orders)
+    card = page("/author/payments?links=1", author)[1].split(f'data-link="{link["id"]}"')[1].split("</article>")[0]
+    assert "Оплачено больше покупок, чем ты разрешил" in card
 
     # The bank has not answered: the money may have been taken.
     lost = create(amount=36002)
@@ -376,7 +293,7 @@ def one_place():
     body = agree(unlucky, dict(order=order(unlucky, lost["id"]), connection="test"))
     assert api("commerce/attempts", body, unlucky)[0] != 200
     assert state(lost) == dict(state="busy")
-    checks.append("Из двух одновременных покупателей до банка дошёл один. Отказ освободил место, неизвестный исход – нет.")
+    checks.append("Из двух одновременных покупателей до банка дошёл один. Отказ освободил место, неизвестный исход – нет. Подтверждение после отказа дало доступ, автор видит лишнюю оплату.")
 
     several = create(limit=2)
     crowd = [account()[1] for _ in range(3)]
@@ -403,7 +320,7 @@ def closing():
     body = agree(buyer, dict(order=key, connection="tbank"))
     before = submissions()
     expire(link)
-    assert call(409, "commerce/attempts", body, buyer) == {"enrollmentChanged": True}
+    assert call(409, "commerce/attempts", body, buyer) == changed
     order(buyer, link["id"], 409)
     assert submissions() == before and offered(link["id"], buyer) == dict(
         offers=[], methods=[], link=dict(state="expired")
@@ -425,22 +342,17 @@ def closing():
     assert call(200, f"commerce/orders/{key}/status", session=buyer)["state"] == "issued"
     assert view(link)["state"] == "disabled" and view(link)["purchases"] == 1
 
-    # The author disables the link after the attempt is admitted and before the bank hears of it.
-    link = create()
-    _, late = account()
-    key = order(late, link["id"])
-    body = agree(late, dict(order=key, connection="tbank"))
-    before = submissions()
-    with ThreadPoolExecutor(2) as pool:
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            paying = pool.submit(call, 409, "commerce/attempts", body, late)
-            wait(lambda: stopped() == 1)
-            stopping = pool.submit(disable, link)
-            wait(lambda: stopped() == 2)
-        assert stopping.result()["disabledAt"]
-        paying.result()
-    assert submissions() == before and attempts(key) == 0
-    assert sql("SELECT status FROM commerce_attempts WHERE order_id=:'id'", id=key) == "failed"
+    # The link closes after the attempt is admitted and before the bank hears of it.
+    for close in (disable, expire):
+        link = create()
+        _, late = account()
+        key = order(late, link["id"])
+        body = agree(late, dict(order=key, connection="tbank"))
+        before = submissions()
+        paid, _ = before_bank(lambda: call(409, "commerce/attempts", body, late), lambda: close(link))
+        assert paid == changed and submissions() == before and sent(key) == 0
+        assert sql("SELECT status FROM commerce_attempts WHERE order_id=:'id'", id=key) == "failed"
+        assert view(link)["state"] == dict(disable="disabled", expire="expired")[close.__name__]
     checks.append("Истечение и отключение закрыли новые попытки до банка. Открытая раньше форма завершилась доступом.")
 
 
@@ -538,7 +450,7 @@ def stranger(link, buyer=None):
     assert ("Ссылка не для этого кабинета" if buyer else "Войди, чтобы открыть предложение") in html
     texts.append(html)
     if buyer:
-        assert call(409, "commerce/orders", dict(id=str(uuid4()), offer=link["id"]), buyer) == {"enrollmentChanged": True}
+        assert call(409, "commerce/orders", dict(id=str(uuid4()), offer=link["id"]), buyer) == changed
         call(409, "commerce/club-presentation", dict(offer=link["id"]), buyer)
         texts.append(json.dumps(call(200, "commerce/orders?enrollment=1&plans=2", session=buyer), ensure_ascii=False))
         texts.append(page("/orders", buyer)[1])
@@ -638,14 +550,10 @@ def moved():
     body = agree(buyer, dict(order=key, connection="tbank"))
     before = submissions()
     # Already admitted to the last step, before the bank hears of the payment.
-    with ThreadPoolExecutor(1) as pool:
-        with hold_lock("LOCK TABLE commerce_attempts IN SHARE MODE"):
-            paying = pool.submit(call, 409, "commerce/attempts", body, buyer)
-            wait(lambda: stopped() == 1)
-            now = move(buyer, old)
-        assert paying.result() == {"enrollmentChanged": True}
-    assert call(409, "commerce/attempts", body, buyer) == {"enrollmentChanged": True}
-    assert submissions() == before and attempts(key) == 0
+    pay = lambda: call(409, "commerce/attempts", body, buyer)
+    paid, now = before_bank(pay, lambda: move(buyer, old))
+    assert paid == pay() == changed
+    assert submissions() == before and sent(key) == 0
     stranger(link, buyer)
     assert missing("/orders/" + key, buyer)
     call(409, "commerce/club-presentation", dict(order=key), buyer)
@@ -692,8 +600,7 @@ def moved():
     bound.append("Продление и восстановление прошли после смены почты.")
 
 
-output(*role, "grant", data=email)
-try:
+with authorship():
     if not expect(200, "commerce/club-terms", session=author)[1]:
         assert expect(422, path, command(), author)[1] == {"error": "club_terms_missing"}
     terms()
@@ -709,8 +616,6 @@ try:
     chosen()
     moved()
     enrollment("open")
-finally:
-    output(*role, "revoke", data=email)
 
 report_passed(294, "personal-links.json", checks)
 report_passed(295, "personal-links-recipient.json", bound)

@@ -5,17 +5,13 @@ Here are the form, its safe repeat and the list."""
 
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, publish_sample_course, publish_test_offer, sql, web
+from cabinet_fixture import account, expect, publish_sample_course, publish_test_offer, sql, web
 from club_tariff_browser import tariff_browser
 from club_terms_fixture import edition
 from controlled_evidence import report_passed
-from support_bank_fixture import attempt, container, notify, setup
+from personal_links_fixture import author, authorship, group, path
+from support_bank_fixture import attempt, notify
 
-setup()
-email, author = account()
-role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
-path = "commerce/personal-links"
-group = "00000000-0000-4000-8000-000000000039"
 page = "/author/payments?links=1"
 submit = "[data-new-link] button.pri"
 status = "document.querySelector('[data-new-link] [data-status]').textContent"
@@ -57,7 +53,7 @@ def one_lifetime(browser, capture, known):
     browser("eval", """window.fetch=(real=>async()=>{window.fetch=real;
         return Response.json({error:'club_sales_not_authorized'},{status:422})})(window.fetch)""")
     browser("click", submit)
-    browser("wait", "--text", "Она включается на сервере")
+    browser("wait", "--text", "Оплата клуба не разрешена на сервере")
     capture("links-refusal")
     # The server has made the link, and its answer is lost.
     browser("eval", """window.fetch=(real=>async(...sent)=>{await real(...sent);
@@ -180,8 +176,7 @@ def the_list(browser, capture, sold, open_link):
     checks.append("Покупатель, заказ и возврат видны в списке. Адрес копируется. Отключение спрашивает и без согласия ничего не меняет.")
 
 
-output(*role, "grant", data=email)
-try:
+with authorship():
     parts, offer = prepare()
     with tariff_browser("links-297") as (browser, login, capture, _):
         login(author, "/author/payments")
@@ -190,7 +185,5 @@ try:
         several = subscription(browser)
         course_set(browser, capture, parts, offer)
         the_list(browser, capture, lifetime, several)
-finally:
-    output(*role, "revoke", data=email)
 
 report_passed(297, "personal-links-browser.json", checks, channel="browser")
