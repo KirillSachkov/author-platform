@@ -81,11 +81,12 @@ export async function readPlan(
 
 export interface Waiting {
   joined_at: Date;
-  agreed: boolean;
+  /** Whoever waits gets the messages about sales until /stop. */
+  notices: boolean;
 }
 export async function waitingFor(c: Connection, subject: string) {
   const { rows } = await c.query<Waiting>(
-    `SELECT joined_at,consented_at IS NOT NULL AND stopped_at IS NULL AS agreed
+    `SELECT joined_at,stopped_at IS NULL AS notices
      FROM commerce_club_waitlist WHERE account_id=$1`,
     [subject],
   );
@@ -149,7 +150,7 @@ export async function enrollmentFor(
     revision: plan.revision,
     mode: modeFor(plan, member, waiting),
     waiting: !!waiting,
-    notices: !!waiting?.agreed,
+    notices: !!waiting?.notices,
   };
 }
 
@@ -164,7 +165,8 @@ export async function admitsPayment(
   return modeFor(plan, term.active, await waitingFor(c, account)) === "open";
 }
 
-/** Takes a place, or records the consent of a person who already has one. */
+/** Takes a place, or turns the messages on again after /stop. `consented_at` tells when the person
+ *  last asked for them, and the edition which text they saw. */
 export async function takePlace(
   c: Connection,
   subject: string,
@@ -211,7 +213,7 @@ export async function updateWaitlist(
   if (edition !== undefined && edition !== waitlistNotice.edition) return null;
   const plan = await readPlan(c, "SHARE");
   if (plan.revision !== change.revision) return null;
-  // A person with a place may agree to messages in any mode. A new place needs the list.
+  // A person with a place may turn the messages on in any mode. A new place needs the list.
   const waiting = await waitingFor(c, account);
   if (!waiting && modeFor(plan, term.active) !== "waitlist") return null;
   await takePlace(c, account, "site", { edition });

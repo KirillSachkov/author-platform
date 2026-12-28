@@ -288,7 +288,6 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
     "Воронки бота",
     [
       { title: "Воронка" },
-      { title: "Просмотры", right: true },
       { title: "Запустили", right: true },
       { title: "Получили", right: true },
       { title: "Открыли", right: true },
@@ -301,11 +300,6 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
       const plain = f.source === noSource;
       return [
         `<span class="cr-who">${swatch(colour(f.source))}<span><a class="cr-open" href="${h(funnelRoute(f.source))}">${h(f.title)}</a><span class="rts">${h(plain ? kinds.none : f.source)}${f.stopped ? " · остановлена" : ""}</span></span></span>`,
-        plain
-          ? "–"
-          : f.views === null
-            ? '<span class="mut">нет</span>'
-            : number(f.views),
         `<b>${number(f.steps.started)}</b>`,
         withShare(f.steps.received, f.steps.started),
         withShare(f.steps.opened, f.steps.received),

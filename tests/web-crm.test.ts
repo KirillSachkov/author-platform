@@ -120,7 +120,7 @@ await test("a funnel shows its steps and people, an unknown one is not found", a
   );
   assert.match(page, /<li><b>100<\/b>[^]*?Запустили бот/);
   assert.match(page, /Открытия приложений записываются с /);
-  assert.match(page, /id="manual-views"/);
+  assert.doesNotMatch(page, /[Пп]росмотр/);
   assert.match(page, /name="source" value="tier"/);
   assert.deepEqual(
     web.seen.find((s) => (s.body as { action?: string }).action === "people")
@@ -226,17 +226,18 @@ await test("an opening of an app passes from the same site without a session", a
 await test("the waitlist page shows what the agent sees and changes nothing", async (t) => {
   const web = await cabinet();
   t.after(web.close);
-  const { page } = await web.read("/author/waitlist?filter=agreed");
+  const { page } = await web.read("/author/waitlist?filter=reachable");
   assert.match(page, /Нет разрешения владельца/);
   assert.match(page, /Весна &lt;1&gt;/);
   assert.match(page, /Открыли &lt;b&gt;/);
   assert.match(page, /ждали 5, получили сообщение 2, открыли предложение 1/);
   assert.match(page, /получили 2/);
-  assert.match(page, /filter=agreed"[^>]*aria-current="true"/);
-  assert.doesNotMatch(page, /method="post"|data-enrollment/);
+  assert.match(page, /filter=reachable"[^>]*aria-current="true"/);
+  assert.doesNotMatch(page, /method="post"|data-enrollment|соглас/i);
   assert.ok(
     web.seen.some(
-      ({ body }) => (body as { filter?: string } | null)?.filter === "agreed",
+      ({ body }) =>
+        (body as { filter?: string } | null)?.filter === "reachable",
     ),
   );
 });

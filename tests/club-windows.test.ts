@@ -191,7 +191,7 @@ await test("a command cannot open payment, skip the revision or send without con
   );
 });
 
-await test("the site asks for a consent under the text of the messages", () => {
+await test("the site tells about the messages and turns them on again after /stop", () => {
   const view = { revision: 4, mode: "waitlist", waiting: false } as const;
   const join = enrollmentNotice(view);
   assert.ok(join.includes(waitlistNotice.site));

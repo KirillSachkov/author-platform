@@ -88,8 +88,7 @@ export async function windowsState(c: Connection): Promise<ClubWindowsState> {
     rows: [list],
   } = await c.query<ClubWindowsState["list"]>(
     `SELECT count(*)::int AS waiting,
-      count(*) FILTER(WHERE consented_at IS NOT NULL AND stopped_at IS NULL)::int AS agreed,
-      count(*) FILTER(WHERE consented_at IS NULL AND stopped_at IS NULL)::int AS "withoutConsent",
+      count(*) FILTER(WHERE stopped_at IS NULL)::int AS reachable,
       count(*) FILTER(WHERE stopped_at IS NOT NULL)::int AS stopped
      FROM commerce_club_waitlist`,
   );

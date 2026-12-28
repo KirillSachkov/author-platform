@@ -189,16 +189,16 @@ async def begin(reader, planner):
 
 
 async def join(reader):
-    """Everyone but the silent one agrees. One of them has both a chat and a cabinet."""
+    """Whoever joins gets the messages until /stop. One has both a chat and a cabinet."""
     url = (await reader.ask("link", source="video"))["url"]
     text = "/start " + parse_qs(urlparse(url).query)["start"][0]
     invitation = chat(first, text)
     assert "Продажи откроются позже" in invitation["text"] and "соглашаешься" in invitation["text"]
-    assert (await reader.state())["list"]["waiting"] == 0, "Opening a link is not a consent"
+    assert (await reader.state())["list"]["waiting"] == 0, "Opening a link takes no place"
     for _ in range(2):
         joined = chat(first, button=invitation["waitlist"])
         assert joined["waitlist"]["step"] == "leave"
-    assert (await reader.state())["list"] == dict(waiting=1, agreed=1, withoutConsent=0, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=1, reachable=1, stopped=0)
     left = chat(first, button=joined["waitlist"])
     assert left["waitlist"]["step"] == "show" and (await reader.state())["list"]["waiting"] == 0
     chat(first, button=invitation["waitlist"])
@@ -208,17 +208,22 @@ async def join(reader):
     address, buyer = account()
     revision = (await reader.state())["revision"]
     expect(200, waitlist, dict(action="join", revision=revision), buyer)
-    assert (await reader.state())["list"] == dict(waiting=3, agreed=2, withoutConsent=1, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=3, reachable=3, stopped=0)
     link_chat(address, second)
-    assert (await reader.state())["list"] == dict(waiting=2, agreed=2, withoutConsent=0, stopped=0)
+    assert (await reader.state())["list"] == dict(waiting=2, reachable=2, stopped=0)
 
-    # A record of the previous release: no consent, so no messages, though the chat is known.
+    # A page of the previous release names no edition of the notice. The place is the same.
     silent_address, silent_buyer = account()
     link_chat(silent_address, silent)
     expect(200, waitlist, dict(action="join", revision=revision), silent_buyer)
     chat(gone, button=chat(gone, "/waitlist")["waitlist"])
     assert "Рассылка отключена" in chat(gone, "/stop")["text"]
-    assert (await reader.state())["list"] == dict(waiting=4, agreed=2, withoutConsent=1, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=4, reachable=3, stopped=1)
+    assert "отключены командой /stop" in chat(gone, "/waitlist")["text"]
+    update(gone, "/subscribe")
+    assert (await reader.state())["list"]["stopped"] == 0, "/subscribe returns every message"
+    chat(gone, "/stop")
+    assert (await reader.state())["list"] == dict(waiting=4, reachable=3, stopped=1)
 
     people = (await reader.ask("people"))["rows"]
     assert len(people) == 4
@@ -226,7 +231,7 @@ async def join(reader):
     assert by_chat[str(first)]["source"] == "video" and by_chat[str(first)]["via"] == "bot"
     assert by_chat[str(second)]["person"]["email"] == address
     assert by_chat[str(second)]["source"] == "post"
-    assert by_chat[str(silent)]["consent"] == "none" and by_chat[str(gone)]["consent"] == "stopped"
+    assert by_chat[str(gone)]["stopped"] and not by_chat[str(silent)]["stopped"]
     checks.append(
         "Вступление по метке, повтор, выход, объединение с кабинетом, отказ от сообщений."
     )
@@ -248,7 +253,7 @@ async def funnels(session):
     )
     saved = await ask("compose", id=key, expectedRevision=0, draft=draft)
     review = await ask("review", id=key, expectedRevision=saved["revision"])
-    assert review["approval"]["audience"] == 2, "Only those who agreed"
+    assert review["approval"]["audience"] == 3, "Everyone but the one who sent /stop"
 
     steps = [
         dict(
@@ -325,10 +330,10 @@ async def plan(planner, sender, reader):
     await planner.ask("reviewMessages", **chosen, error="permission_required")
     review = await sender.ask("reviewMessages", **chosen)
     assert review["audience"] == dict(
-        waiting=4, receive=2, withoutConsent=1, stopped=1, withoutTelegram=0, members=0
+        waiting=4, receive=3, stopped=1, withoutTelegram=0, members=0
     )
     assert [m["sending"] for m in review["messages"]] == ["scheduled", "scheduled", "never", "scheduled"]
-    assert [m["recipients"] for m in review["messages"]] == [2, 2, 0, 2]
+    assert [m["recipients"] for m in review["messages"]] == [3, 3, 0, 3]
     assert review["warnings"] == [] and "Зима" not in review["messages"][0]["text"]
     confirm = dict(chosen, token=review["token"], confirmed=True)
     await planner.ask("confirmMessages", **confirm, error="permission_required")
@@ -369,15 +374,15 @@ async def early_access(reader, buyer):
     assert not offered(newcomer), "A place taken after the start gives no early access"
 
     assert drain(unauthorized=True) == []
-    assert chats(drain("down")) == [first, second] and drain() == []
+    assert chats(drain("down")) == [first, second, silent] and drain() == []
     elapse(minutes=2)
     refused = drain("rejected")
-    assert chats(refused) == [first, second] and drain() == []
+    assert chats(refused) == [first, second, silent] and drain() == []
     waiting = (await reader.window("Зима"))["messages"]["items"][0]["outcomes"]
-    assert waiting["waiting"] == 2 and waiting["rejected"] == 0
+    assert waiting["waiting"] == 3 and waiting["rejected"] == 0
     elapse(minutes=11)
     received = drain()
-    assert chats(received) == [first, second] and drain() == []
+    assert chats(received) == [first, second, silent] and drain() == []
     assert "/offers/" + tariff in received[0]["text"], received[0]["text"]
     assert "GMT+5" in received[0]["text"] or "UTC+5" in received[0]["text"]
     follow = next(m["text"] for m in received if m["chat"] == str(second))
@@ -398,7 +403,7 @@ async def early_access(reader, buyer):
 async def opening(planner, reader, buyer, newcomer):
     elapse(hours=6)
     assert (await reader.state())["effective"] == "open" and offered(newcomer)
-    assert chats(drain("lost")) == [first], "The buyer is a member, the others have not agreed"
+    assert chats(drain("lost")) == [first, silent], "The buyer is a member, another has sent /stop"
     elapse(minutes=30)
     assert drain() == [], "A lost answer is never sent again"
     pending = order(newcomer)
@@ -417,10 +422,10 @@ async def opening(planner, reader, buyer, newcomer):
 
     result = (await reader.ask("statistics", window=winter["id"]))["windows"][0]
     assert {k: result[k] for k in ("waited", "received", "opened", "bought", "boughtAll")} == dict(
-        waited=4, received=2, opened=1, bought=1, boughtAll=2
+        waited=4, received=3, opened=1, bought=1, boughtAll=2
     ), result
     everyone = {k: (await reader.ask("people", filter=k))["found"] for k in ("bought", "received", "waiting")}
-    assert everyone == dict(bought=2, received=2, waiting=3), everyone
+    assert everyone == dict(bought=2, received=3, waiting=3), everyone
     checks.append(
         "Потерянный ответ не повторён. Закрытие отменило сообщения и новые оплаты, начатая завершилась. Итоги сошлись."
     )
@@ -441,7 +446,7 @@ async def second_window(planner, sender, reader):
     assert (await reader.state())["effective"] == "open" and drain() == []
     token = (await sender.ask("reviewMessages", **chosen))["token"]
     await sender.ask("confirmMessages", **chosen, token=token, confirmed=True)
-    assert chats(drain()) == [first] and drain() == []
+    assert chats(drain()) == [first, silent] and drain() == []
     until = datetime.now(timezone.utc) + timedelta(days=9)
     extended = await sender.change("change", window=spring["id"], endsAt=local(until))
     assert near(next(w for w in extended["windows"] if w["title"] == "Весна")["endsAt"], until)
@@ -516,16 +521,16 @@ await releaseWaitingMembers();
 console.log("null");
 process.exit();
 """)
-    assert (await reader.state())["list"] == dict(waiting=5, agreed=3, withoutConsent=1, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=5, reachable=4, stopped=1)
 
     chosen = dict(window=key, expectedRevision=1)
     await planner.ask("testMessages", **chosen, operationId=trial_id, error="operation_conflict")
     review = await sender.ask("reviewMessages", **chosen)
-    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 3
+    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 4
     await sender.ask("confirmMessages", **chosen, token=review["token"], confirmed=True)
     await planner.change("setTimeZone", timeZone="Europe/Moscow", error="permission_required")
     elapse(hours=3, minutes=1)
-    assert chats(drain()) == [first, again]
+    assert chats(drain()) == [first, silent, again]
     assert (await reader.state())["list"]["stopped"] == 2, "The chat had refused messages"
 
     # Early access may begin in the minute in which the previous window ended.

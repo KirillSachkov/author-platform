@@ -41,7 +41,6 @@ export const noFacts = (now: Date): Facts => ({
   read: [],
   opens: [],
   sources: [],
-  views: new Map(),
   visited: new Map(),
   learned: new Set(),
   renewing: new Set(),
@@ -77,7 +76,6 @@ export function sampleFacts(now: Date): Facts {
       stopped: true,
     },
   ];
-  facts.views = new Map([["tier", 4200]]);
   const active = new Map<string, Date>();
   for (let i = 0; i < 180; i++) {
     const person = String(7000 + i);
@@ -281,8 +279,8 @@ export function crmReply(
     waitlist: (): CrmReport<"waitlist"> => ({
       counts: {
         waiting: 2,
-        agreed: 1,
-        silent: 1,
+        reachable: 1,
+        stopped: 1,
         received: 1,
         unreceived: 1,
         bought: 0,
@@ -296,7 +294,7 @@ export function crmReply(
         via: i ? "site" : "bot",
         joinedAt: now.toISOString(),
         leftAt: null,
-        consent: i ? "none" : "agreed",
+        stopped: i > 0,
         bought: false,
         messages: i
           ? []
@@ -424,6 +422,6 @@ export const windowsReply = (action: string): object =>
           explanation: "Нет разрешения владельца.",
         },
         invitation: null,
-        list: { waiting: 5, agreed: 2, withoutConsent: 2, stopped: 1 },
+        list: { waiting: 5, reachable: 4, stopped: 1 },
         windows: [spring],
       };

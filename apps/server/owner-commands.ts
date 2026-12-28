@@ -1,7 +1,6 @@
 import {
   feedPath,
   reportPath,
-  viewsPath,
   contactPath,
 } from "../../packages/contracts/event-feed.js";
 import { materialPath } from "../../packages/contracts/materials.js";
@@ -63,8 +62,8 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
       knownSource,
       coursesReady,
     );
-  const report = (path: string, body?: unknown) =>
-    handleReport(request(path, body), knownSource, activeClubAccounts);
+  const report = (path: string) =>
+    handleReport(request(path), activeClubAccounts);
   async function catalogue(path: string, shape: z.ZodType) {
     const response = await handleCourses(request("/api/v1/courses" + path));
     return response.ok
@@ -199,8 +198,6 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
           return report(reportPath);
         case "contact":
           return report(contactPath + "?contact=" + cmd.contact);
-        case "recordViews":
-          return report(viewsPath, { source: cmd.source, views: cmd.views });
         default:
           return handleCrm(request(crmPath, cmd));
       }

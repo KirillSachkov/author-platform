@@ -129,19 +129,20 @@ function windowCard(w: ClubWindow, result: Statistics | undefined) {
 
 const filters: Record<(typeof waitlistFilter.options)[number], string> = {
   waiting: "Ждут",
-  agreed: "Согласны на сообщения",
-  silent: "Без сообщений",
+  reachable: "Можно писать",
+  stopped: "Отписались",
   received: "Получили сообщение",
   unreceived: "Не получили",
   bought: "Купили",
   left: "Вышли",
 };
 type Row = CrmView<"waitlist">["rows"][number];
-const consents: Record<Row["consent"], string> = {
-  agreed: '<span class="badge ok">Можно писать</span>',
-  none: '<span class="badge">Нет согласия</span>',
-  stopped: '<span class="badge err">Отключил</span>',
-};
+const reach = ({ leftAt, stopped }: Row) =>
+  leftAt
+    ? "–"
+    : stopped
+      ? '<span class="badge err">Отписка</span>'
+      : '<span class="badge ok">Можно писать</span>';
 function lastMessage({ messages: all }: Row) {
   const last = all.findLast((m) => m.state === "delivered") ?? all.at(-1);
   if (!last) return "–";
@@ -172,7 +173,7 @@ function people(url: URL, view: CrmView<"waitlist">, filter: string) {
           row.person ? personLink(url, row.person) : "Автор",
           `${h(row.source ? sourceTitle(view, row.source) : row.via === "bot" ? "Бот" : "Сайт")}`,
           `<span class="cr-nw">${when(row.joinedAt)}</span>`,
-          row.leftAt ? "–" : consents[row.consent],
+          reach(row),
           lastMessage(row),
           row.bought
             ? '<span class="badge gold">Купил</span>'
@@ -237,7 +238,9 @@ export async function serveWaitlist(
           {
             label: "Ждут в листе",
             value: number(state.list.waiting),
-            note: `согласны на сообщения ${number(state.list.agreed)}`,
+            note: state.list.stopped
+              ? `отписались ${number(state.list.stopped)}`
+              : "",
           },
           {
             label: "Следующая перемена",

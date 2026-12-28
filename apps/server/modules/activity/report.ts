@@ -9,7 +9,6 @@ export type Fact = {
     kind?: string;
     workshop?: string;
     choice?: string;
-    views?: number;
     targets?: { kind: string }[];
     payment?: string;
     source?: string;
@@ -177,7 +176,7 @@ function newSession() {
 function journey(events: Fact[]) {
   const sources = new Map<
     string,
-    { starts: Set<string>; views: number | null; offerOpens: number }
+    { starts: Set<string>; offerOpens: number }
   >();
   const sessions = new Map<string, ReturnType<typeof newSession>>();
   // Each unlink starts a new interval. Only its first verified link may
@@ -216,13 +215,10 @@ function journey(events: Fact[]) {
     if (source) {
       const row = sources.get(source) ?? {
         starts: new Set<string>(),
-        views: null,
         offerOpens: 0,
       };
       if (type === "bot.entered" && o.contact) row.starts.add(o.contact);
       if (type === "offer.opened") row.offerOpens++;
-      if (type === "video.views_recorded" && o.views !== undefined)
-        row.views = o.views;
       sources.set(source, row);
     }
     if (
@@ -269,10 +265,9 @@ function journey(events: Fact[]) {
     offerOpens,
     checkouts,
     accessIssued,
-    bySource: [...sources].map(([source, { starts, views, offerOpens }]) => ({
+    bySource: [...sources].map(([source, { starts, offerOpens }]) => ({
       source,
       uniqueStarts: starts.size,
-      views,
       offerOpens,
     })),
     workshops: [...sessions].map(

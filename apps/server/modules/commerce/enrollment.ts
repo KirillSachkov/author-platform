@@ -248,12 +248,13 @@ export interface WaitlistPlace {
   mode: EnrollmentMode;
   member: boolean;
   waiting: boolean;
-  /** Agreed to messages and did not stop them. */
-  agreed: boolean;
+  /** Waits and has not sent /stop. */
+  notices: boolean;
   invitation: string | null;
 }
 export type WaitlistStep =
   | { action: "show" }
   | { action: "leave" }
   | { action: "stop" }
+  | { action: "resume" }
   | { action: "join"; edition: number; source: string | null };

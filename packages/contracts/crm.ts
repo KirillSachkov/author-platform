@@ -25,8 +25,8 @@ export const peopleFilter = z.enum([
 ]);
 export const waitlistFilter = z.enum([
   "waiting",
-  "agreed",
-  "silent",
+  "reachable",
+  "stopped",
   "received",
   "unreceived",
   "bought",
@@ -136,7 +136,6 @@ export const funnelRow = z.strictObject({
   title: z.string(),
   kind: z.enum(["app", "publication", "text", "none"]),
   stopped: z.boolean(),
-  views: count.nullable(),
   first: count,
   entries: count,
   /** People of the funnel with full access who never bought the club. Only `steps` leave them out. */

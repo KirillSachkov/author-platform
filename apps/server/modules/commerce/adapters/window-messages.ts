@@ -273,11 +273,10 @@ async function receivedBy(c: Connection, window: string) {
 async function audienceNow(c: Connection) {
   const { rows } = await c.query<{
     subject: string;
-    consented: boolean;
     stopped: boolean;
-    since: Date | null;
+    since: Date;
   }>(
-    `SELECT account_id AS subject,consented_at IS NOT NULL AS consented,stopped_at IS NOT NULL AS stopped,
+    `SELECT account_id AS subject,stopped_at IS NOT NULL AS stopped,
       greatest(joined_at,consented_at) AS since
      FROM commerce_club_waitlist`,
   );
@@ -292,20 +291,18 @@ async function audienceNow(c: Connection) {
   const audience = {
     waiting: rows.length,
     receive: 0,
-    withoutConsent: 0,
     stopped: 0,
     withoutTelegram: 0,
     members: 0,
   };
-  for (const { subject, consented, stopped, since } of rows)
+  for (const { subject, stopped, since } of rows)
     if (members.has(subject)) audience.members++;
     else if (stopped) audience.stopped++;
-    else if (!consented) audience.withoutConsent++;
     else if (!subject.startsWith("bot:") && !linked.has(subject))
       audience.withoutTelegram++;
     else {
       audience.receive++;
-      receivers.push({ subject, since: +since! });
+      receivers.push({ subject, since: +since });
     }
   return { counts: audience, receivers };
 }

@@ -44,7 +44,6 @@ const entries = {
   resources: "resources-client",
   "local-roles": "local-roles-client",
   crm: "crm-client",
-  views: "views-client",
   support: "support-client",
   community: "community-client",
   workshop: "workshop-client",

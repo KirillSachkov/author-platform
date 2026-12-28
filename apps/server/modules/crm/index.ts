@@ -43,6 +43,7 @@ import {
   moscowDay,
   peopleList,
   publicPerson,
+  sourceTitles,
   stepsOf,
   type Facts,
   type Known,
@@ -84,6 +85,13 @@ async function gather() {
   for (const s of others(money.subscriptions))
     if ((s.paid || s.state === "active") && !agreements.has(s.account))
       agreements.set(s.account, s);
+  const titles = sourceTitles(
+    funnels.sources.map(({ source, content }) => ({
+      source,
+      title: content.title,
+    })),
+    entries.entries,
+  );
   const facts: Facts = {
     now: new Date(),
     ...identity,
@@ -92,7 +100,7 @@ async function gather() {
     sources: funnels.sources.map(({ source, stopped, content, app }) => ({
       source,
       app,
-      title: content.title,
+      title: titles.get(source)!,
       stopped,
       kind:
         "app" in content.material
@@ -102,7 +110,6 @@ async function gather() {
             : "text",
     })),
     read,
-    views: visits.views,
     visited: visits.last,
     learned: visits.learned,
     renewing: new Set(
@@ -393,8 +400,8 @@ async function waitlist(
     row.messages.some((m) => m.state === "delivered");
   const matches = {
     waiting: (row) => !row.leftAt,
-    agreed: (row) => !row.leftAt && row.consent === "agreed",
-    silent: (row) => !row.leftAt && row.consent !== "agreed",
+    reachable: (row) => !row.leftAt && !row.stopped,
+    stopped: (row) => !row.leftAt && row.stopped,
     received,
     unreceived: (row) => !row.leftAt && !received(row),
     bought: (row) => row.bought,

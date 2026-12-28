@@ -1,10 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { activityPage as reply } from "../../packages/contracts/analytics.js";
-import { readPostBody } from "./auth-proxy.js";
 import { salesPage } from "./sales-report.js";
 import {
   feedPath,
-  viewsPath,
   contactPath,
   reportPath,
 } from "../../packages/contracts/event-feed.js";
@@ -29,7 +27,6 @@ export const eventLabels: Record<string, string> = {
   "workshop.scheduled": "Практикум запланирован",
   "workshop.rescheduled": "Практикум перенесён",
   "workshop.recorded": "Запись практикума доступна",
-  "video.views_recorded": "Владелец записал просмотры",
   "bot.entered": "Вход в бот",
   "bot.chosen": "Выбор ветви",
   "bot.subscribed": "Подписка на сообщения автора",
@@ -59,7 +56,6 @@ export const eventLabels: Record<string, string> = {
 const fields: Record<string, string> = {
   workshop: "Практикум",
   choice: "Формат",
-  views: "Просмотры ролика",
   contact: "Контакт",
   account: "Кабинет",
   source: "Источник",
@@ -95,24 +91,17 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
   const target = new URL(path, process.env.API_URL);
   target.search = url.search;
   res.setHeader("Cache-Control", "private, no-store");
-  if (req.method !== (path === viewsPath ? "POST" : "GET")) {
+  if (req.method !== "GET") {
     res.writeHead(405).end();
     return;
   }
   const headers: Record<string, string> = { cookie: req.headers.cookie ?? "" };
   if (!screen && req.headers.authorization)
     headers.authorization = req.headers.authorization;
-  let payload: string | undefined;
-  if (path === viewsPath) {
-    payload = await readPostBody(req, res);
-    if (payload === undefined) return;
-    headers["Content-Type"] = "application/json";
-  }
   const result = await fetch(target, {
     headers,
     redirect: "error",
     signal: AbortSignal.timeout(15000),
-    ...(payload !== undefined ? { method: "POST", body: payload } : {}),
   });
   if (!screen) {
     const answer = await result.text();

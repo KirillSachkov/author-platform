@@ -33,6 +33,12 @@ export async function waitlistInChat(
         [subject],
       );
       break;
+    case "resume":
+      await c.query(
+        "UPDATE commerce_club_waitlist SET stopped_at=NULL,consented_at=clock_timestamp() WHERE account_id=$1 AND stopped_at IS NOT NULL",
+        [subject],
+      );
+      break;
     case "join":
       if (
         step.edition === waitlistNotice.edition &&
@@ -45,7 +51,7 @@ export async function waitlistInChat(
     mode: modeFor(plan, member, waiting),
     member,
     waiting: !!waiting,
-    agreed: !!waiting?.agreed,
+    notices: !!waiting?.notices,
     invitation: plan.invitation,
   };
 }

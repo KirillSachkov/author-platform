@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { issuedPublications, openedLinks } from "../../access/index.js";
 export type Topics = (ids: string[]) => Promise<Map<string, string>>;
-import { agreedSubjects } from "../../commerce/index.js";
+import { reachableSubjects } from "../../commerce/index.js";
 import {
   confirmedTelegramAccount,
   linkedRecipients,
@@ -44,9 +44,9 @@ export async function matching(
         r.account_id,
       ]),
     );
-    const agreed = await agreedSubjects(db);
+    const waiting = await reachableSubjects(db);
     contacts = contacts.filter((id) =>
-      agreed.has(accounts.get(id) ?? "bot:" + id),
+      waiting.has(accounts.get(id) ?? "bot:" + id),
     );
   }
   if (!excludeClub) return contacts;

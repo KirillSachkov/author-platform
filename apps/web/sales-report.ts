@@ -18,15 +18,12 @@ export function salesPage(input: unknown) {
     title,
     active: "settings",
     narrow: true,
-    scripts: ["/views.js"],
     body: `
  <a class="link adm-back" href="/author/events">История событий</a>
  ${adminHead(title)}
  ${card("За всё время", { "Уникальные контакты в боте": r.uniqueStarts, "Материалы приняты Telegram": r.materialsDelivered, "Открытия предложений": r.offerOpens, "Начатые заказы": r.checkouts, Покупки: r.orders.length, "Возвраты платежей": r.refunds, "Выдачи доступа": r.accessIssued, "Открытия программ": r.programmeOpens, "Открытия уроков": r.lessonOpens, "Повторные оплаты клуба": r.repeatPayments })}
  ${adminTitle("Источники")}
- <form id="manual-views" class="card adm-record"><label>Метка ролика <input name="source" required maxlength="29" class="input"></label><label>Всего просмотров <input type="number" class="input" min="0" required name="views"></label>
- <button class="btn" type="submit">Записать просмотры</button><output role="status"></output><p class="mut">Новое число заменит прежний итог по метке.</p></form>
- ${r.bySource.map((s) => card(s.source, { "Просмотры ролика": s.views, "Уникальные старты бота": s.uniqueStarts, "Открытия предложения": s.offerOpens })).join("")}
+ ${r.bySource.map((s) => card(s.source, { "Уникальные старты бота": s.uniqueStarts, "Открытия предложения": s.offerOpens })).join("")}
  ${r.workshops.length ? adminTitle("Практикумы") : ""}
  ${r.workshops.map((w) => card(w.workshop, { Регистрации: w.registrations, "Из бота": w.botRegistrations, "С сайта": w.siteRegistrations, "Выбрали эфир": w.live, "Выбрали запись": w.replay, "К эфиру из бота": w.botLiveClicks, "К эфиру с сайта": w.siteLiveClicks, "К записи из бота": w.botReplayClicks, "К записи с сайта": w.siteReplayClicks, "Переходы к предложению": w.offerClicks, "Посетили эфир": w.attendees, "Посмотрели запись": w.viewers })).join("")}
  ${r.cohorts.length ? adminTitle("Клуб по месяцу первой оплаты (UTC)") : ""}
