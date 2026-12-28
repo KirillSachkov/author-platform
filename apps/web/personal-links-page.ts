@@ -270,7 +270,7 @@ export async function serveLinks(
       narrow: true,
       scripts: ["/personal-links.js"],
       body: `${adminHead("Личные ссылки", '<a class="link" href="/author/payments">Все продажи</a>')}
-<p class="lead pl-lead">Продай клуб или курс по своей цене, даже когда продажи закрыты. Ссылку видит только тот, кому ты её дашь.</p>
+<p class="lead pl-lead">Продай клуб или курс по своей цене, даже когда продажи закрыты. В каталоге её нет, адрес знает только тот, кому ты его дашь.</p>
 ${made ? created(made) : ""}${form(known(courses)?.courses ?? null, known(sources))}
 <div class="sh"><h2 class="h2">Созданные ссылки</h2></div>${list(links)}`,
     }),
