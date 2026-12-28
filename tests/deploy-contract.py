@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -241,6 +242,115 @@ class DeployContract(unittest.TestCase):
         self.refused(r"(?s)003-retire\.sql.*строка 2: .*DROP TABLE stand\.old_runs.*"
                      r"строка 4: .*stand\.samples RENAME COLUMN title TO name.*rollback.*Отказ: .*003-retire\.sql.*--allow-migration")
         self.assertNotIn("commented", self.deploy("plan")[0].stdout)
+
+    def test_permission_covers_exactly_the_named_migration(self):
+        first, second = "stand/migrations/003-first-drop.sql", "stand/migrations/004-second-drop.sql"
+        sha = self.release(_003_first_drop="DROP TABLE stand.a;\n", _004_second_drop="TRUNCATE stand.b;\n", _005_plain="SELECT 1;\n")
+        self.refused("Отказ: .*" + second, "--allow-migration", first)
+        self.refused("Отказ: .*" + first, "--allow-migration", second)
+        both = ["--allow-migration", first, "--allow-migration", second]
+        for extra in ("stand/migrations/005-plain.sql", "stand/migrations/001-first.sql", "stand/migrations/999-unknown.sql", "003-first-drop.sql"):
+            self.refused("Отказ: .*" + extra, *both, "--allow-migration", extra)
+        run, orders = self.deploy("plan", *both)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(f"apply {sha} {' '.join(both)}", run.stdout)
+        run, orders = self.deploy("apply", *both)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([order["action"] for order in orders], ["facts", "apply"])
+        for command in ("status", "rollback"):
+            self.assertNotEqual(self.deploy(command, *both)[0].returncode, 0)
+
+    def test_every_dangerous_form_is_found_with_its_line(self):
+        forms = {"DELETE FROM stand.a;": "DELETE FROM stand.a",
+                 "WITH gone AS (DELETE FROM ONLY stand.a RETURNING *) SELECT count(*) FROM gone;": "DELETE FROM ONLY stand.a",
+                 "MERGE INTO stand.a t USING stand.b s ON t.id = s.id WHEN MATCHED THEN DELETE;": "DELETE",
+                 "truncate table stand.a;": "truncate table stand.a",
+                 "ALTER TABLE stand.a ADD COLUMN b int, DROP COLUMN c;": "stand.a DROP COLUMN c",
+                 "ALTER TABLE stand.a DROP c;": "stand.a DROP c",
+                 "ALTER TABLE stand.a RENAME TO b;": "stand.a RENAME TO b",
+                 "ALTER TABLE stand.a SET SCHEMA other;": "stand.a SET SCHEMA other",
+                 "ALTER TABLE stand.a ALTER COLUMN b TYPE numeric(10,2) USING b::numeric;": "ALTER COLUMN b TYPE numeric(10,2) USING",
+                 "ALTER TABLE stand.a ALTER type SET DATA TYPE text;": "ALTER type SET DATA TYPE text",
+                 'ALTER TABLE stand."a b" ALTER "drop" /* why */ SET NOT NULL;': 'stand."a b" ALTER "drop" SET NOT NULL',
+                 "DO $$ BEGIN IF true THEN DROP TABLE stand.a; END IF; END $$;": "DROP TABLE stand.a",
+                 "DO LANGUAGE plpgsql 'BEGIN DELETE FROM stand.a WHERE b = ''x''; END';": "DELETE FROM stand.a",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a DROP COLUMN %I', 'b'); END $$;": "stand.a DROP COLUMN %I",
+                 "DO $o$ BEGIN EXECUTE $i$ TRUNCATE stand.a $i$; END $o$;": "TRUNCATE stand.a",
+                 "DO $$ DECLARE c text := 'DR' || 'OP TABLE stand.a'; BEGIN EXECUTE c; END $$;": "EXECUTE c",
+                 "DO $$ BEGIN EXECUTE 'DR' || 'OP TABLE stand.a'; END $$;": "EXECUTE 'DR'",
+                 "DO $$ BEGIN EXECUTE format('%s TABLE stand.a', 'DROP'); END $$;": "EXECUTE format",
+                 "CREATE FUNCTION stand.f() RETURNS void LANGUAGE sql AS $f$ DELETE FROM stand.a $f$;": "в функции: стирает строки – DELETE FROM",
+                 "CREATE PROCEDURE stand.p() LANGUAGE sql BEGIN ATOMIC DELETE FROM stand.a; END;": "DELETE FROM stand.a",
+                 "SELECT 'DROP TABLE stand.a' \\gexec": "\\gexec",
+                 "SELECT 'it''s'; /* a /* nested */ note */ DROP VIEW stand.v;": "DROP VIEW stand.v",
+                 "SELECT E'it\\'s'; DROP VIEW stand.w;": "DROP VIEW stand.w",
+                 "/* never closed": "не удалось разобрать",
+                 "SELECT 'never closed;": "не удалось разобрать"}
+        # Each form is preceded by two lines, so its command stands on the third.
+        self.release(**{f"_{100 + number}_form": "-- a note\nSELECT 1;\n" + sql + "\n"
+                        for number, sql in enumerate(forms)})
+        run, _ = self.deploy("plan")
+        parts = dict(re.findall(r"  stand/migrations/(\d+)-form\.sql\n((?:    .*\n)*)", run.stdout))
+        refused = set(re.findall(r"Отказ: Опасная миграция stand/migrations/(\d+)-form\.sql, строки: 3\.", run.stderr))
+        for number, (sql, expected) in enumerate(forms.items(), 100):
+            with self.subTest(sql):
+                self.assertIn("    строка 3: ", parts[str(number)])
+                self.assertIn(expected, parts[str(number)])
+                self.assertIn(str(number), refused)
+
+    def test_safe_migrations_need_no_permission(self):
+        self.release(_003_safe="""-- DROP TABLE stand.a; DELETE FROM stand.a
+/* TRUNCATE stand.a; /* nested */ ALTER TABLE stand.a RENAME TO b; */
+CREATE TABLE stand.new (id int PRIMARY KEY, type text NOT NULL, a int REFERENCES stand.a(id) ON DELETE CASCADE ON UPDATE SET NULL);
+CREATE TYPE stand.mood AS ENUM ('drop', 'DELETE FROM stand.a');
+ALTER TYPE stand.mood ADD VALUE 'RENAME';
+ALTER TABLE stand.a ADD COLUMN type text DEFAULT 'DROP TABLE stand.a;', ADD COLUMN "drop" text;
+ALTER TABLE stand.a ALTER COLUMN type SET DEFAULT $$TRUNCATE stand.a;$$, ALTER COLUMN b DROP NOT NULL, ALTER COLUMN c
+  DROP DEFAULT;
+CREATE TEMP TABLE scratch ON COMMIT DROP AS SELECT 1 AS one;
+CREATE FUNCTION stand.t() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  -- DROP TABLE stand.a;
+  IF TG_OP <> 'DELETE' THEN PERFORM 'DROP TABLE stand.a'; UPDATE stand.a SET b = 1; END IF; RETURN NEW; END $$;
+CREATE TRIGGER t AFTER INSERT OR UPDATE OR DELETE ON stand.a FOR EACH ROW EXECUTE FUNCTION stand.t();
+CREATE TRIGGER u BEFORE TRUNCATE ON stand.a EXECUTE FUNCTION stand.t();
+DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a ADD COLUMN %I text', 'x') ; EXECUTE 'SELECT 1' USING 1; END $$;
+GRANT SELECT, DELETE, TRUNCATE ON stand.a TO platform_app;
+INSERT INTO stand.a (b) VALUES (1) ON CONFLICT (b) DO UPDATE SET b = 2;
+SELECT * FROM stand.a FOR UPDATE;
+""", _004_fill="UPDATE stand.a AS t SET b = 2;\n")
+        run, _ = self.deploy("plan")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        # An UPDATE is shown and does not stop the release.
+        self.assertEqual(re.findall("    строка .*", run.stdout), ["    строка 1: меняет строки – UPDATE stand.a AS t SET b = 2"])
+        self.assertEqual(self.deploy("apply")[1][-1]["action"], "apply")
+
+    def test_every_migration_of_the_product_can_be_read(self):
+        shutil.copytree(ROOT / "apps/server/modules", self.root / "apps/server/modules", dirs_exist_ok=True,
+                        ignore=lambda folder, names: [name for name in names if Path(folder, name).is_file() and not name.endswith(".sql")])
+        self.release()
+        run, _ = self.deploy("plan")
+        self.assertIn("  stand/migrations/191-retire-profiles.sql\n    строка 3: удаляет – DROP TABLE stand.profile_space\n", run.stdout)
+        self.assertNotRegex(run.stdout + run.stderr, "не удалось разобрать|Traceback|собирается|psql")
+
+    def test_dangerous_migration_stops_before_the_interrupted_release_is_resolved(self):
+        name = "stand/migrations/003-drop.sql"
+        sha = self.release(_003_drop="DROP TABLE stand.a;\n")
+        current = dict(id="a", revision=self.new, digest=self.digest)
+        applied = [*self.facts["migrations"], "stand/migrations/002-second.sql"]
+        # The interrupted release may have applied it already: the copy of the database returns without it.
+        for phase, migrations in (("prepare", applied), ("closed", applied), ("migrating", [*applied, name]), ("switching", [*applied, name])):
+            with self.subTest(phase=phase):
+                self.put("facts", {**self.facts, "migrations": migrations, "current": current,
+                                   "operation": dict(kind="apply", phase=phase, revision=sha)})
+                self.refused("Отказ: .*" + name)
+                self.put("exits", {"resolve": 1})
+                self.assertEqual([order["action"] for order in self.deploy("apply", "--allow-migration", name)[1]], ["facts", "resolve"])
+                self.put("exits", {})
+        # Behind an open entrance the data stays, so nothing is ahead of it.
+        self.put("facts", {**self.facts, "migrations": [*applied, name], "current": current,
+                           "operation": dict(kind="apply", phase="open", revision=sha)})
+        self.put("exits", {"resolve": 1})
+        self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
 
     def test_the_owner_chooses_what_happens_to_new_writes(self):
         choice = "Выбери rollback --keep-data или rollback --restore-data"
