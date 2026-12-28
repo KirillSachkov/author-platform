@@ -3,7 +3,11 @@ import {
   noSource,
   type CrmReport,
 } from "../packages/contracts/crm.js";
-import { cohorts, revenue } from "../apps/server/modules/crm/club.js";
+import {
+  cohorts,
+  membership,
+  revenue,
+} from "../apps/server/modules/crm/club.js";
 import {
   botTotals,
   funnelRows,
@@ -39,6 +43,8 @@ export const noFacts = (now: Date): Facts => ({
   sources: [],
   views: new Map(),
   visited: new Map(),
+  learned: new Set(),
+  renewing: new Set(),
   club: [],
   payments: [],
 });
@@ -52,21 +58,18 @@ export function sampleFacts(now: Date): Facts {
       source: "tier",
       title: "Тир-лист <моделей>",
       kind: "app",
-      app: "/tier/",
       stopped: false,
     },
     {
       source: "guide",
       title: "Гайд по агентам",
       kind: "publication",
-      app: null,
       stopped: false,
     },
     {
       source: "models",
       title: "Команда /models",
       kind: "app",
-      app: "/tier/",
       stopped: true,
     },
   ];
@@ -88,9 +91,10 @@ export function sampleFacts(now: Date): Facts {
     active.set(uuid(7000 + i), first);
     if (source) {
       if (i % 11) facts.received.push({ id: person, source });
-      if (source === "guide" && i % 3) facts.read.push({ id: person, source });
+      if (source === "guide" && i % 3)
+        facts.read.push({ id: person, source, first });
       if (source === "tier" && i % 4 === 0)
-        facts.opens.push({ id: person, app: "/tier/", first });
+        facts.opens.push({ id: person, source, first });
       facts.contacts.push({
         id: person,
         subscribed: i % 5 < 3 ? first : null,
@@ -120,6 +124,7 @@ export function sampleFacts(now: Date): Facts {
     if (i % 3 === 0) visited.set(id, new Date(+now - i * 5 * hour));
   }
   facts.visited = visited;
+  facts.learned = new Set([...visited.keys()].filter((_, i) => i % 4));
   facts.club = Array.from({ length: 14 }, (_, i) => ({
     account: uuid(100 + i * 2),
     since: new Date(+now - (i * 9 + 1) * day),
@@ -127,6 +132,10 @@ export function sampleFacts(now: Date): Facts {
       i % 6 === 5 ? null : new Date(+now + (i < 12 ? i * 9 + 3 : -2) * day),
     active: i < 12,
   }));
+  // Half of the places are renewed by themselves.
+  facts.renewing = new Set(
+    facts.club.filter((_, i) => i % 2).map((c) => c.account),
+  );
   facts.payments = facts.club.slice(0, 9).map(({ account }, i) => ({
     account,
     amount: 490_000,
@@ -150,7 +159,7 @@ export function crmReply(
     ...p,
     at: new Date(+now - i * 24 * day),
   }));
-  const months = revenue(payments, now);
+  const months = revenue(payments, now, 24);
   const shared = { funnels: funnelRows(people, facts), appsSince };
   const reports = {
     overview: (): CrmReport<"overview"> => ({
@@ -177,6 +186,15 @@ export function crmReply(
       ...shared,
       bot,
       growth: growthOf(people, now),
+      undelivered: people
+        .filter((p) => p.consent === "left")
+        .slice(0, 2)
+        .map((p, i) => ({
+          person: publicPerson(p),
+          kind: i ? "broadcast" : "material",
+          state: i ? "unknown" : "rejected",
+          at: now.toISOString(),
+        })),
     }),
     source: (): CrmReport<"source"> | null => {
       const source = command.action === "source" ? command.source : "";
@@ -204,12 +222,14 @@ export function crmReply(
                 at: now.toISOString(),
                 source: "tier",
                 title: null,
+                skipped: 12,
               },
               {
                 kind: "bot.entered",
                 at: known.entered ?? now.toISOString(),
                 source: known.source,
                 title: null,
+                skipped: 0,
               },
             ],
           }
@@ -236,7 +256,8 @@ export function crmReply(
     club: (): CrmReport<"club"> => ({
       members: 12,
       lifetime: 2,
-      ending: 1,
+      ending: people.filter((p) => p.ending).length,
+      ...membership(facts.club, now),
       chats: 9,
       waiting: 0,
       enrollment: "closed",
@@ -264,7 +285,19 @@ export function crmReply(
           amount: 1_470_000,
         },
       ],
-      payments: [],
+      payments: payments.map((p, i) => {
+        const buyer = people.find((k) => k.account === p.account);
+        return {
+          order: uuid(700 + i),
+          person: buyer ? publicPerson(buyer) : null,
+          title: "Клуб <на месяц>",
+          amount: p.amount,
+          at: p.at.toISOString(),
+          refunded: p.refunded,
+          renewal: i % 2 === 1,
+          source: i % 3 ? "tier" : null,
+        };
+      }),
     }),
   };
   const report = reports[command.action]();
@@ -273,7 +306,7 @@ export function crmReply(
       ...report,
       menu: {
         bot: bot.people,
-        funnels: facts.sources.filter((s) => !s.stopped).length,
+        funnels: facts.sources.length,
         accounts: facts.accounts.length,
         members: people.filter((p) => p.club).length,
       },

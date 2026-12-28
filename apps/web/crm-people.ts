@@ -10,6 +10,7 @@ import {
 } from "../../packages/contracts/crm.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import { adminDate, adminShell, sendAdmin } from "./admin-shell.js";
+import { plural } from "./cabinet-shell.js";
 import { readCrm, refuse } from "./crm-api.js";
 import {
   avatar,
@@ -22,7 +23,6 @@ import {
   personHandle,
   personLink,
   personTitle,
-  share,
   sourceTitle,
   stageBadge,
   table,
@@ -43,13 +43,16 @@ const filterNames: Record<Filter, string> = {
   opened: "Открыли материал",
   account: "Есть на сайте",
   club: "В клубе",
+  ending: "Закончится за неделю",
+  telegram: "С Telegram",
+  email: "С почтой",
   imported: "Из Inside",
-  active: "Были за неделю",
+  active: "Активны за неделю",
 };
 const offered: Record<Audience, Filter[]> = {
   bot: ["consented", "undecided", "left", "opened", "account", "active"],
-  site: ["active", "club", "imported"],
-  club: ["active", "imported"],
+  site: ["active", "telegram", "email", "club", "imported"],
+  club: ["ending", "active", "imported"],
 };
 
 /** What the address asks for. An unknown value is ignored, not refused. */
@@ -157,6 +160,7 @@ const historyNames: Record<string, string> = {
   ...eventLabels,
   "material.delivered": "Материал получен",
   "bot.subscribed": "Согласие на сообщения",
+  "material.opened": "Материал открыт",
   "account.linked": "Вход на сайт через Telegram",
 };
 function history(view: CrmView<"person">) {
@@ -164,7 +168,7 @@ function history(view: CrmView<"person">) {
   return `<ol class="cr-path">${view.history
     .map(
       (e) =>
-        `<li><span><b>${h(historyNames[e.kind] ?? e.kind)}</b>${e.title || e.source ? `<span class="rts">${h(e.title ?? sourceTitle(view, e.source))}</span>` : ""}</span><time class="rts" datetime="${h(e.at)}">${when(e.at)}</time></li>`,
+        `<li><span><b>${h(historyNames[e.kind] ?? e.kind)}</b>${e.title || e.source ? `<span class="rts">${h(e.title ?? sourceTitle(view, e.source))}</span>` : ""}</span><time class="rts" datetime="${h(e.at)}">${when(e.at)}</time></li>${e.skipped ? `<li class="cr-skip"><span class="rts">Ещё ${plural(e.skipped, ["событие", "события", "событий"])}</span></li>` : ""}`,
     )
     .join("")}</ol>`;
 }
@@ -244,27 +248,28 @@ export async function servePeople(
   if (typeof view === "number") return refuse(res, view);
   const bot = audience === "bot";
   const title = bot ? "Подписчики бота" : "Участники";
+  const inBot =
+    (view.counts.consented ?? 0) +
+    (view.counts.undecided ?? 0) +
+    (view.counts.left ?? 0);
   const summary = bot
     ? ""
     : tiles([
         { label: "Всего аккаунтов", value: number(view.total) },
         {
-          label: "Были за неделю",
+          label: "Активны за неделю",
           value: number(view.counts.active ?? 0),
-          note: share(view.counts.active ?? 0, view.total),
+          note: "на сайте или в боте",
         },
         {
-          label: "Есть и в боте",
-          value: number(
-            (view.counts.consented ?? 0) +
-              (view.counts.undecided ?? 0) +
-              (view.counts.left ?? 0),
-          ),
-          note: "зашли в Telegram-бота",
+          label: "С Telegram",
+          value: number(view.counts.telegram ?? 0),
+          note: `${number(inBot)} были в боте`,
         },
         {
-          label: "Перенесены из Inside",
-          value: number(view.counts.imported ?? 0),
+          label: "С почтой",
+          value: number(view.counts.email ?? 0),
+          note: `${number(view.counts.imported ?? 0)} перенесены из Inside`,
         },
       ]);
   sendAdmin(

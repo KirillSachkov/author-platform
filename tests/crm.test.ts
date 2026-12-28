@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
-import { cohorts, revenue } from "../apps/server/modules/crm/club.js";
+import {
+  cohorts,
+  membership,
+  revenue,
+} from "../apps/server/modules/crm/club.js";
 import {
   botTotals,
   funnelRows,
@@ -18,11 +22,10 @@ import { author, crmReply, noFacts, uuid } from "./crm.fixture.js";
 // 01:30 in Moscow: the day there has begun, in UTC it has not.
 const now = new Date("2026-03-09T22:30:00Z");
 const at = (text: string) => new Date(text);
-const source = (name: string, app: string | null = null) => ({
+const source = (name: string, kind: "app" | "publication" | "text") => ({
   source: name,
   title: name,
-  kind: app ? ("app" as const) : ("publication" as const),
-  app,
+  kind,
   stopped: false,
 });
 const entry = (
@@ -41,7 +44,7 @@ const entry = (
 function facts(): Facts {
   return {
     ...noFacts(now),
-    sources: [source("tier", "/tier/"), source("guide")],
+    sources: [source("tier", "app"), source("guide", "text")],
     entries: [
       entry("11", "guide", "2026-03-08T10:00:00Z"),
       entry("11", "tier", "2026-03-09T21:10:00Z", 3),
@@ -66,7 +69,7 @@ function facts(): Facts {
       { id: "11", source: "tier" },
       { id: "13", source: "tier" },
     ],
-    opens: [{ id: "11", app: "/tier/", first: at("2026-03-09T21:20:00Z") }],
+    opens: [{ id: "11", source: "tier", first: at("2026-03-09T21:20:00Z") }],
     accounts: [
       {
         id: uuid(100),
@@ -146,6 +149,59 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
     club: 1,
   });
   assert.deepEqual([first!.first, first!.entries], [1, 4]);
+  // What cannot be measured is not reported as nobody.
+  const opened = (rows: ReturnType<typeof funnelRows>) =>
+    Object.fromEntries(rows.map((f) => [f.source, f.steps.opened]));
+  assert.deepEqual(opened(funnelRows(people, facts())), {
+    tier: 1,
+    guide: null,
+    [noSource]: null,
+  });
+  const before = { ...facts(), opens: [] };
+  assert.equal(opened(funnelRows(joinPeople(before), before)).tier, null);
+});
+
+await test("an opening belongs to the funnel it came from", () => {
+  const known = facts();
+  known.sources.push(source("reels", "app"));
+  known.entries.push(entry("11", "reels", "2026-03-09T21:40:00Z"));
+  const people = joinPeople(known);
+  const openers = (name: string) => {
+    const row = funnelRows(people, known).find((f) => f.source === name)!;
+    const list = peopleList(
+      people,
+      { action: "people", audience: "bot", source: name, filter: "opened" },
+      now,
+    );
+    assert.equal(list.found, row.steps.opened, "the list agrees with the step");
+    return list.found;
+  };
+  assert.equal(openers("tier"), 1);
+  assert.equal(openers("reels"), 0);
+});
+
+await test("a place without a renewal is shown before it ends", () => {
+  const places = (renewing: string[]) => {
+    const people = joinPeople({
+      ...facts(),
+      renewing: new Set(renewing),
+      club: [
+        {
+          account: uuid(100),
+          since: at("2026-02-12T10:00:00Z"),
+          until: at("2026-03-12T10:00:00Z"),
+          active: true,
+        },
+      ],
+    });
+    return peopleList(
+      people,
+      { action: "people", audience: "club", filter: "ending" },
+      now,
+    ).found;
+  };
+  assert.equal(places([]), 1);
+  assert.equal(places([uuid(100)]), 0);
 });
 
 await test("the list finds a person by name, username and email within its audience", () => {
@@ -165,6 +221,31 @@ await test("the list finds a person by name, username and email within its audie
   );
   assert.deepEqual([tier.total, tier.found], [2, 1]);
   assert.equal(tier.counts.opened, 1);
+});
+
+await test("the month counts those who came, left and stayed", () => {
+  const term = (since: string, until: string | null, active = !until) => ({
+    account: since,
+    since: at(since),
+    until: until ? at(until) : null,
+    active,
+  });
+  const change = membership(
+    [
+      term("2026-01-10T10:00:00Z", null),
+      term("2026-01-11T10:00:00Z", "2026-02-20T10:00:00Z"),
+      term("2026-01-12T10:00:00Z", "2026-03-05T10:00:00Z"),
+      term("2026-03-02T10:00:00Z", "2026-04-02T10:00:00Z", true),
+      // Returned on the day of the purchase.
+      term("2026-03-03T10:00:00Z", "2026-03-03T11:00:00Z"),
+    ],
+    now,
+  );
+  assert.deepEqual(change, {
+    joined: 2,
+    gone: 2,
+    retained: { month: "2026-02", before: 3, kept: 2 },
+  });
 });
 
 await test("a month keeps those whose place outlived its end", () => {
@@ -207,8 +288,8 @@ await test("revenue leaves refunds out and follows the Moscow month", () => {
     2,
   );
   assert.deepEqual(months, [
-    { month: "2026-02", amount: 50 },
-    { month: "2026-03", amount: 700 },
+    { month: "2026-02", amount: 50, payments: 1, returned: 0 },
+    { month: "2026-03", amount: 700, payments: 2, returned: 1 },
   ]);
 });
 

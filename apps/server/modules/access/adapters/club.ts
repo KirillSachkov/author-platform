@@ -172,7 +172,9 @@ export async function activeClubAccounts(query: TransactionQuery) {
   return new Set(rows.map((r) => r.account_id));
 }
 
-/** Terms of everyone who has ever been in the club. `until` is null for a lifetime place. */
+/** Terms of everyone who has ever been in the club. `until` is null for a lifetime place, and
+ *  a returned place ends when it was taken back. A bought right keeps no start of its own: its
+ *  period does. `since` is null when neither knows it. */
 export async function clubTerms() {
   const { rows } = await db.query<{
     account: string;
@@ -180,11 +182,11 @@ export async function clubTerms() {
     until: Date | null;
     active: boolean;
   }>(
-    `SELECT account_id AS account,nullif(min(starts_at),'-infinity') AS since,
-       CASE WHEN bool_or(expires_at IS NULL) THEN NULL ELSE max(expires_at) END AS until,
-       bool_or(expires_at IS NULL OR expires_at>access_term_now()) AS active
-     FROM access_purchase_rights WHERE kind='club' AND revoked_at IS NULL AND starts_at<=access_term_now()
-     GROUP BY account_id`,
+    `SELECT r.account_id AS account,min(coalesce(p.paid_at,nullif(r.starts_at,'-infinity'))) AS since,
+       nullif(max(least(coalesce(r.expires_at,'infinity'),coalesce(r.revoked_at,'infinity'))),'infinity') AS until,
+       bool_or(r.revoked_at IS NULL AND (r.expires_at IS NULL OR r.expires_at>access_term_now())) AS active
+     FROM access_purchase_rights r LEFT JOIN access_club_periods p USING(purchase_id,account_id)
+     WHERE r.kind='club' AND r.starts_at<=access_term_now() GROUP BY r.account_id`,
   );
   return rows;
 }

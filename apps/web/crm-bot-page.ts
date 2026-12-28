@@ -21,6 +21,7 @@ import {
   more,
   number,
   palette,
+  personLink,
   share,
   stepOf,
   stepsChart,
@@ -223,10 +224,44 @@ export async function serveFunnelList(
     }),
   );
 }
-export async function serveMail(req: IncomingMessage, res: ServerResponse) {
-  const [view, report] = await Promise.all([
+const messageKinds: Record<string, string> = {
+  material: "Материал воронки",
+  step: "Следующее сообщение воронки",
+  broadcast: "Рассылка",
+  service: "Служебное",
+};
+function undelivered(url: URL, view: CrmView<"bot">) {
+  if (!view.undelivered.length) return "";
+  return `<div id="undelivered">${crmCard(
+    "Не дошли за неделю",
+    table(
+      "Не дошли за неделю",
+      [
+        { title: "Человек" },
+        { title: "Сообщение" },
+        { title: "Что случилось" },
+        { title: "Когда" },
+      ],
+      view.undelivered.map((d) => [
+        d.person ? personLink(url, d.person) : "–",
+        h(messageKinds[d.kind] ?? d.kind),
+        d.state === "rejected"
+          ? "Telegram отклонил: бот заблокирован или аккаунт удалён"
+          : "Telegram не ответил, дошло ли",
+        `<span class="cr-nw">${when(d.at)}</span>`,
+      ]),
+    ),
+  )}</div>`;
+}
+export async function serveMail(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+) {
+  const [view, report, drawer] = await Promise.all([
     readCrm(req.headers.cookie, { action: "bot" }),
     statistics(req.headers.cookie).catch(() => null),
+    openPerson(req.headers.cookie, url),
   ]);
   if (typeof view === "number") return refuse(res, view);
   const mail = report?.broadcasts;
@@ -251,10 +286,16 @@ export async function serveMail(req: IncomingMessage, res: ServerResponse) {
               m.channel ? "Канал" : number(m.total),
               `${number(m.delivered)} <span class="mut">${share(m.delivered, m.total)}</span>`,
               number(m.pending),
-              number(m.rejected + m.suppressed + m.unknown),
+              number(m.rejected) +
+                (m.unknown
+                  ? `<span class="rts cr-nw">ещё ${number(m.unknown)} без ответа</span>`
+                  : "") +
+                (m.suppressed
+                  ? `<span class="rts cr-nw">${number(m.suppressed)} не отправляли</span>`
+                  : ""),
             ]),
           ) +
-            '<p class="fine">Доставлено – Telegram принял сообщение. Прочитал ли его человек, Telegram не сообщает.</p>',
+            '<p class="fine">Доставлено – Telegram принял сообщение. Прочитал ли его человек, Telegram не сообщает. Переходы по кнопкам рассылки бот пока не записывает. «Не отправляли» – человек отписался до отправки.</p>',
         )
       : emptyCard(
           "Рассылок ещё не было",
@@ -267,7 +308,8 @@ export async function serveMail(req: IncomingMessage, res: ServerResponse) {
       title: "Рассылки",
       active: "mail",
       context: view,
-      body: crmHead("Рассылки") + body,
+      body: crmHead("Рассылки") + body + undelivered(url, view) + drawer,
+      scripts: ["/crm.js"],
     }),
   );
 }

@@ -26,18 +26,15 @@ export function senderOf(update: unknown) {
 const report = (id: string, name: TelegramName | null) =>
   internal(profilePath, { id, name });
 
-/** A name is not worth a delayed answer: a failure leaves it to the next review. */
+/** A name is not worth a delayed answer: a failed one is left for the next review. */
 export async function rememberSender(update: unknown) {
   const sender = senderOf(update);
-  if (!sender) return;
-  try {
-    await report(sender.id, sender.name);
-  } catch {
-    console.error("Telegram name not saved");
-  }
+  if (sender) await report(sender.id, sender.name);
 }
 
-/** Asks Telegram for the names of people who came before names were kept. Returns their number. */
+const patience = 3;
+/** Asks Telegram for the names of people who came before names were kept. Returns the number of
+ *  the answered. One failed chat is left for the next review, several in a row end this one. */
 export async function reviewNames(
   getChat: (id: string) => Promise<unknown>,
   pause: () => Promise<unknown> = () => delay(1000),
@@ -45,11 +42,19 @@ export async function reviewNames(
   const { contacts } = unnamedContacts.parse(
     await (await internal(unnamedPath, {})).json(),
   );
+  let answered = 0;
+  let failed = 0;
   for (const id of contacts) {
-    // null: Telegram has no such chat for this bot. A failed call ends the review instead.
-    const chat = await getChat(id);
-    await report(id, chat === null ? null : (readSender(chat)?.name ?? null));
+    try {
+      // null: Telegram has no such chat for this bot.
+      const chat = await getChat(id);
+      await report(id, chat === null ? null : (readSender(chat)?.name ?? null));
+      answered++;
+      failed = 0;
+    } catch (error) {
+      if (++failed === patience) throw error;
+    }
     await pause();
   }
-  return contacts.length;
+  return answered;
 }

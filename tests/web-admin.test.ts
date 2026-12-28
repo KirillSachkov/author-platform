@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { crmReply, uuid } from "./crm.fixture.js";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
 const course = "00000000-0000-4000-8000-000000000001";
@@ -28,7 +29,11 @@ const drafted = {
   published: [],
   released: 2,
 };
-async function cabinet(refunded = false, programme: object = {}) {
+async function cabinet(
+  refunded = false,
+  programme: object = {},
+  report = true,
+) {
   const { released, ...state } = { ...drafted, ...programme };
   return startWebFixture(async (req, res) => {
     if (req.headers.cookie !== "session=author")
@@ -36,16 +41,10 @@ async function cabinet(refunded = false, programme: object = {}) {
     switch (req.url) {
       case "/api/v1/author":
         return json(res, 200, author);
-      case "/api/v1/commerce/payments":
-        return json(res, 200, [
-          {
-            order_id: order,
-            connection: "tbank",
-            external_id: "bank-1",
-            amount: 490000,
-            confirmed_at: new Date().toISOString(),
-          },
-        ]);
+      case "/api/v1/crm":
+        return report
+          ? json(res, 200, crmReply(await readJson(req)))
+          : json(res, 503, {});
       case "/api/v1/commerce/offers":
         return json(res, 200, {
           offers: [
@@ -252,15 +251,27 @@ await test("a lesson placed twice is one draft everywhere", async (t) => {
   assert.match(editor, /1 изменение · черновик/);
 });
 
-await test("a refunded order leaves the revenue and is marked in the sales", async (t) => {
-  const web = await cabinet(true);
+await test("the sales name the buyer, the source and the kind of every payment", async (t) => {
+  const web = await cabinet();
   t.after(web.close);
   const page = await (await read(web.url + "/author/payments")).text();
-  assert.match(page, /Выручка<\/span><span class="kv">0\s₽/);
+  assert.match(page, /Выручка<\/span><span class="cr-value">[1-9][\d\s]*₽/);
   assert.match(page, /badge err">Возврат/);
-  assert.match(page, /data-club-tariff/);
-  // The reports of the CRM may fail on their own. The payments stay.
+  assert.match(page, /Тир-лист &lt;моделей&gt;<\/td>/);
+  assert.match(page, /Клуб &lt;на месяц&gt;<\/a><span class="rts">Продление/);
+  assert.match(page, /href="\/author\/payments\?person=/);
+  const card = await (
+    await read(web.url + "/author/payments?person=" + uuid(100))
+  ).text();
+  assert.match(card, /role="dialog"/);
+});
+
+await test("the tariffs stay when the report of the sales fails", async (t) => {
+  const web = await cabinet(false, {}, false);
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/payments")).text();
   assert.match(page, /Не удалось загрузить отчёт/);
+  assert.match(page, /data-club-tariff/);
 });
 
 await test("the author sees the discounted payments and the regular price together", async (t) => {

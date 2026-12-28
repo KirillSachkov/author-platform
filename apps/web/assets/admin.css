@@ -247,15 +247,6 @@
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
 }
-/* Twelve month names do not fit the narrowest phone. */
-@container pg (max-width: 359.98px) {
-  .adm .blbl > span {
-    min-width: 0;
-  }
-  .adm .blbl > span:nth-child(odd) {
-    visibility: hidden;
-  }
-}
 @container pg (max-width: 599.98px) {
   .adm .adm-back.only-m {
     display: inline-flex;

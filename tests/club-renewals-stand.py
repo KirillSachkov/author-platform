@@ -140,6 +140,12 @@ def expire_cancelled_form(old):
     wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=old)=="t")
     output(*exec_api,"rm","/tmp/expire-"+old)
 
+def report(action,**fields):
+    return expect(200,"crm",dict(action=action,**fields),author)[1]
+
+def refused(buyer):
+    return addresses[buyer] in [d["person"]["email"] for d in report("club")["declined"]]
+
 def confirm_late(a):
     output(*exec_api,"touch","/tmp/resolve-"+a)
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
@@ -264,10 +270,16 @@ try:
             wait(lambda:call("subscription",buyer)["state"]=="declined")
             assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=renewal)=="0"
             wait(lambda:received(buyer,"Банк отклонил оплату клуба","оплати новый период вручную"))
+            # The author sees the refused renewal and when the paid place began.
+            assert refused(buyer)
+            place=report("people",audience="club",query=addresses[buyer])["rows"][0]["club"]
+            assert place["since"] and place["until"]
+            assert any(p["person"] and p["person"]["email"]==addresses[buyer] and not p["renewal"] for p in report("sales")["payments"])
             # Move the expired period back on this isolated account and pay after the lapse.
             sql("UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o'; UPDATE access_purchase_rights SET expires_at=now()-interval '1 month' WHERE purchase_id=:'o'",o=order)
             assert not expect(200,"courses/club",session=buyer)[1]["expires"]
             new,settle=prepay(buyer);settle("paid")
+            assert not refused(buyer), "a later payment closes the refused renewal"
             assert sql("SELECT r.expires_at=p.paid_at+interval '6 months' FROM access_purchase_rights r JOIN commerce_purchases p ON p.order_id=r.purchase_id WHERE p.order_id=:'o' AND r.kind='club'",o=new)=="t"
             sql("UPDATE commerce_club_reminders SET expires_at=now()+interval '1 day' WHERE order_id=:'o'",o=new)
             wait(lambda:received(buyer,"Скоро заканчивается доступ в клуб","Следующий период можно оплатить"))

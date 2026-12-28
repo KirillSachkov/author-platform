@@ -2,10 +2,14 @@
 // so a card can be sent, reloaded and closed with the Back button.
 const pane = () => document.querySelector<HTMLElement>("[data-drawer]");
 let opener: HTMLElement | null = null;
+// The last thing asked for wins: a slow card does not open after it was closed or replaced.
+let asked = 0;
 
 async function show(address: string, remember: boolean) {
+  const turn = ++asked;
   const reply = await fetch(address);
   const page = new DOMParser().parseFromString(await reply.text(), "text/html");
+  if (turn !== asked) return;
   const drawer = page.querySelector("[data-drawer]");
   if (!reply.ok || !drawer) return location.assign(address);
   pane()?.remove();
@@ -17,8 +21,12 @@ function focus() {
   document.querySelector<HTMLElement>("[data-drawer] [data-close]")?.focus();
 }
 function hide() {
+  asked++;
   pane()?.remove();
-  opener?.focus();
+  // A card opened by its address has no opener. The keyboard goes on from the list.
+  (
+    opener ?? document.querySelector<HTMLElement>(".adm [data-person]")
+  )?.focus();
   opener = null;
 }
 document.addEventListener("click", (event) => {

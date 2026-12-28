@@ -1020,13 +1020,13 @@ await test("a name typed before the page script arrives can still be saved", asy
   );
 });
 
-await test("the author can return to learning from the phone and tablet menus", async (t) => {
+await test("the author can return to the site from the phone and tablet menus", async (t) => {
   const { page } = await opened(await open(t));
   for (const width of [390, 768]) {
     await page.setViewportSize({ width, height: 844 });
-    const learning = page.getByRole("link", { name: "Обучение", exact: true });
-    assert.equal(await learning.isVisible(), true);
-    assert.equal(await learning.getAttribute("href"), "/");
+    const site = page.getByRole("link", { name: "Сайт", exact: true });
+    assert.equal(await site.isVisible(), true);
+    assert.equal(await site.getAttribute("href"), "/");
   }
 });
 

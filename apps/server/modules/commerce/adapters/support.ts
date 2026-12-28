@@ -109,10 +109,11 @@ export async function salesFacts() {
       at: Date;
       refunded: boolean;
       club: boolean;
+      renewal: boolean;
     }>(
       `SELECT o.id AS "order",o.account_id AS account,o.title,m.amount,m.confirmed_at AS at,
          EXISTS(SELECT FROM commerce_refunds f WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed') AS refunded,
-         o.parts @> '[{"kind":"club"}]' AS club
+         o.parts @> '[{"kind":"club"}]' AS club,a.method='card-renewal' AS renewal
        FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
        ORDER BY m.confirmed_at DESC,o.id`,
     ),
@@ -121,10 +122,11 @@ export async function salesFacts() {
       state: string;
       amount: number;
       stopped: Date | null;
-      due: Date | null;
+      paid: boolean;
     }>(
-      `SELECT account_id AS account,state,amount,stopped_at AS stopped,CASE WHEN state='active' THEN next_due END AS due
-       FROM commerce_club_consents WHERE state<>'pending' ORDER BY agreed_on DESC`,
+      `SELECT s.account_id AS account,s.state,s.amount,s.stopped_at AS stopped,
+         EXISTS(SELECT FROM commerce_payments p WHERE p.attempt_id=s.parent_attempt) AS paid
+       FROM commerce_club_consents s WHERE s.state<>'pending' AND NOT s.checkout_aborted ORDER BY s.agreed_on DESC`,
     ),
   ]);
   return { payments: payments.rows, subscriptions: subscriptions.rows };

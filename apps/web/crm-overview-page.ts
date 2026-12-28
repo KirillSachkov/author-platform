@@ -38,25 +38,15 @@ const notices: Record<
     sub: "Бот отправит их сам. Если число не падает, проверь диагностику.",
     route: "/author/diagnostics",
   },
-  delivery_rejected: {
+  undelivered: {
     text: (n) =>
       plural(n, [
         "сообщение не дошло",
         "сообщения не дошли",
         "сообщений не дошли",
       ]),
-    sub: "Telegram отклонил отправку: бот заблокирован или аккаунт удалён.",
-    route: crmRoutes.mail,
-  },
-  delivery_unknown: {
-    text: (n) =>
-      plural(n, [
-        "сообщение с неизвестным исходом",
-        "сообщения с неизвестным исходом",
-        "сообщений с неизвестным исходом",
-      ]),
-    sub: "Telegram не подтвердил, дошли ли они.",
-    route: crmRoutes.mail,
+    sub: "За неделю Telegram отклонил их или не подтвердил доставку.",
+    route: crmRoutes.mail + "#undelivered",
   },
   charge_declined: {
     text: (n) =>
@@ -65,7 +55,7 @@ const notices: Record<
         "списания за клуб не прошли",
         "списаний за клуб не прошли",
       ]),
-    sub: "Банк отклонил продление.",
+    sub: "Банк отклонил продление за последний месяц.",
     route: crmRoutes.members,
   },
   club_ending: {
@@ -76,7 +66,7 @@ const notices: Record<
         "мест в клубе закончатся за неделю",
       ]),
     sub: "Автопродления у этих людей нет.",
-    route: crmRoutes.members,
+    route: crmRoutes.members + "?filter=ending",
   },
   undecided: {
     text: (n) =>
@@ -129,7 +119,7 @@ export async function serveOverview(
         {
           label: "Аккаунты на сайте",
           value: number(accounts.total),
-          note: `+${number(accounts.week)} новых за неделю, были ${number(accounts.active)}`,
+          note: `+${number(accounts.week)} новых за неделю, активны ${number(accounts.active)}`,
           route: crmRoutes.people,
         },
         {

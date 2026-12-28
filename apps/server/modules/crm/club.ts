@@ -1,5 +1,24 @@
 import { monthName, moscowMonth, type Facts } from "./people.js";
 
+/** How the membership changed. A place given back or run out is a loss of its last day. */
+export function membership(terms: Facts["club"], now: Date) {
+  const month = moscowMonth(now);
+  const previous = moscowMonth(now, 1);
+  const before = terms.filter(
+    (t) =>
+      (!t.since || t.since < previous) && (!t.until || t.until >= previous),
+  );
+  return {
+    joined: terms.filter((t) => t.since && t.since >= month).length,
+    gone: terms.filter((t) => !t.active && t.until && t.until >= month).length,
+    retained: {
+      month: monthName(previous),
+      before: before.length,
+      kept: before.filter((t) => !t.until || t.until >= month).length,
+    },
+  };
+}
+
 /** Of those who joined in one month, how many still had a place at the end of each month since. */
 export function cohorts(terms: Facts["club"], now: Date) {
   const months = new Map<string, { until: Date | null }[]>();
@@ -29,16 +48,18 @@ export function cohorts(terms: Facts["club"], now: Date) {
 export function revenue(
   payments: { at: Date; amount: number; refunded: boolean }[],
   now: Date,
-  count = 12,
+  count: number,
 ) {
   return Array.from({ length: count }, (_, i) => {
     const from = moscowMonth(now, count - 1 - i);
     const to = moscowMonth(now, count - 2 - i);
+    const own = payments.filter((p) => p.at >= from && p.at < to);
+    const kept = own.filter((p) => !p.refunded);
     return {
       month: monthName(from),
-      amount: payments
-        .filter((p) => !p.refunded && p.at >= from && p.at < to)
-        .reduce((sum, p) => sum + p.amount, 0),
+      amount: kept.reduce((sum, p) => sum + p.amount, 0),
+      payments: own.length,
+      returned: own.length - kept.length,
     };
   });
 }

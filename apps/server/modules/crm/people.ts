@@ -38,17 +38,19 @@ export interface Facts {
     username: string | null;
   }[];
   received: { id: string; source: string }[];
-  read: { id: string; source: string }[];
-  opens: { id: string; app: string; first: Date }[];
+  read: { id: string; source: string; first: Date }[];
+  opens: { id: string; source: string | null; first: Date }[];
   sources: {
     source: string;
     title: string;
     kind: FunnelRow["kind"];
-    app: string | null;
     stopped: boolean;
   }[];
   views: ReadonlyMap<string, number>;
   visited: ReadonlyMap<string, Date>;
+  learned: ReadonlySet<string>;
+  /** Accounts whose place is renewed by itself. */
+  renewing: ReadonlySet<string>;
   club: {
     account: string;
     since: Date | null;
@@ -67,16 +69,20 @@ interface Visit {
 export type Known = Person & {
   contact: string | null;
   visits: ReadonlyMap<string, Visit>;
+  /** The place in the club ends within a week and will not be renewed by itself. */
+  ending: boolean;
 };
 
+const day = 86_400_000;
+const week = 7 * day;
 const latest = (...dates: (Date | null | undefined)[]) =>
   dates.reduce<Date | null>(
     (last, date) => (date && (!last || date > last) ? date : last),
     null,
   );
 const iso = (date: Date | null | undefined) => date?.toISOString() ?? null;
-const pairs = (rows: { id: string; source: string }[]) =>
-  new Set(rows.map((r) => r.id + "/" + r.source));
+const pairs = (rows: { id: string; source: string | null }[]) =>
+  new Set(rows.map((r) => r.id + "/" + (r.source ?? noSource)));
 
 export function joinPeople(facts: Facts): Known[] {
   const owner = (account: string) => facts.owners.get(account) ?? account;
@@ -87,10 +93,8 @@ export function joinPeople(facts: Facts): Known[] {
   );
   const contacts = new Map(facts.contacts.map((c) => [c.id, c]));
   const profiles = new Map(facts.profiles.map((p) => [p.id, p]));
-  const apps = new Map(facts.sources.map((s) => [s.source, s.app]));
   const received = pairs(facts.received);
-  const read = pairs(facts.read);
-  const opened = new Set(facts.opens.map((o) => o.id + o.app));
+  const opened = pairs([...facts.read, ...facts.opens]);
   const club = new Map(
     facts.club.filter((c) => c.active).map((c) => [owner(c.account), c]),
   );
@@ -108,16 +112,14 @@ export function joinPeople(facts: Facts): Known[] {
       contact: e.contact,
       visits: new Map(),
     };
-    const key = e.source === null ? null : e.person + "/" + e.source;
-    const app = e.source === null ? null : apps.get(e.source);
-    known.visits.set(e.source ?? noSource, {
+    const source = e.source ?? noSource;
+    const key = e.person + "/" + source;
+    known.visits.set(source, {
       first: e.first,
       last: e.last,
       entries: e.entries,
-      received: key !== null && received.has(key),
-      opened:
-        key !== null &&
-        (read.has(key) || (!!app && opened.has(e.person + app))),
+      received: received.has(key),
+      opened: opened.has(key),
     });
     bot.set(e.person, known);
   }
@@ -153,7 +155,9 @@ export function joinPeople(facts: Facts): Known[] {
       stage: term
         ? "club"
         : account
-          ? "account"
+          ? facts.learned.has(account.id)
+            ? "learning"
+            : "account"
           : all.some((v) => v.opened)
             ? "opened"
             : all.some((v) => v.received)
@@ -174,6 +178,11 @@ export function joinPeople(facts: Facts): Known[] {
       paid: (account && paid.get(account.id)) ?? 0,
       contact: entry?.contact ?? null,
       visits,
+      ending:
+        !!account &&
+        !!term?.until &&
+        +term.until < +facts.now + week &&
+        !facts.renewing.has(account.id),
     };
   }
   const people = facts.accounts.map((a) => person(a.telegram, a));
@@ -183,14 +192,14 @@ export function joinPeople(facts: Facts): Known[] {
   return people.filter((p) => !facts.author || p.account !== facts.author);
 }
 export function publicPerson(known: Known): Person {
-  const { contact, visits, ...person } = known;
-  void contact;
-  void visits;
+  const { contact, visits, ending, ...person } = known;
+  void [contact, visits, ending];
   return person;
 }
 
-const day = 86_400_000;
 const zone = 3 * 3_600_000;
+export const moscowDate = (at: Date) =>
+  new Date(+at + zone).toISOString().slice(0, 10);
 /** The start of the Moscow day, `back` days ago. */
 export function moscowDay(now: Date, back = 0) {
   return new Date(Math.floor((+now + zone) / day - back) * day - zone);
@@ -201,8 +210,7 @@ export function moscowMonth(now: Date, back = 0) {
     Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - back, 1) - zone,
   );
 }
-export const monthName = (from: Date) =>
-  new Date(+from + zone).toISOString().slice(0, 7);
+export const monthName = (from: Date) => moscowDate(from).slice(0, 7);
 
 export function growthOf(people: Known[], now: Date, source?: string): Growth {
   const arrivals = people.flatMap((p) => {
@@ -275,6 +283,10 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
     .map(({ source, title, kind, stopped }) => {
       const visitors = people.filter((p) => p.visits.has(source));
       const visits = visitors.map((p) => p.visits.get(source)!);
+      const steps = stepsOf(people, source);
+      // A text is read in the chat, and openings of the apps are kept since the first one.
+      const measured =
+        kind === "publication" || (kind === "app" && facts.opens.length > 0);
       return {
         source,
         title,
@@ -283,7 +295,11 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
         views: facts.views.get(source) ?? null,
         first: visitors.filter((p) => p.source === source).length,
         entries: visits.reduce((n, v) => n + v.entries, 0),
-        steps: stepsOf(people, source),
+        steps: {
+          ...steps,
+          received: kind === "none" ? null : steps.received,
+          opened: measured ? steps.opened : null,
+        },
         consented: visitors.filter((p) => p.consent === "yes").length,
         left: visitors.filter((p) => p.consent === "left").length,
         lastEntry: iso(latest(...visits.map((v) => v.last))),
@@ -296,21 +312,26 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
 }
 
 type PeopleCommand = Extract<CrmCommand, { action: "people" }>;
-const week = 7 * day;
-export const activeSince = (p: Person, now: Date, period = week) =>
-  p.active !== null && Date.parse(p.active) > +now - period;
+export const activeThisWeek = (p: Person, now: Date) =>
+  p.active !== null && Date.parse(p.active) > +now - week;
 const filters: Record<
   NonNullable<PeopleCommand["filter"]>,
-  (p: Known, now: Date) => boolean
+  (p: Known, now: Date, source?: string) => boolean
 > = {
   consented: (p) => p.consent === "yes",
   undecided: (p) => p.consent === "undecided",
   left: (p) => p.consent === "left",
-  opened: (p) => [...p.visits.values()].some((v) => v.opened),
+  opened: (p, _now, source) =>
+    source
+      ? !!p.visits.get(source)?.opened
+      : [...p.visits.values()].some((v) => v.opened),
   account: (p) => !!p.account,
   club: (p) => !!p.club,
+  ending: (p) => p.ending,
+  telegram: (p) => !!p.telegram,
+  email: (p) => !!p.email,
   imported: (p) => p.imported,
-  active: (p, now) => activeSince(p, now),
+  active: activeThisWeek,
 };
 const order: Record<PeopleCommand["audience"], (p: Known) => string> = {
   bot: (p) => p.entered ?? "",
@@ -342,7 +363,7 @@ export function peopleList(
     return words.every((w) => text.includes(w));
   };
   const found = base
-    .filter((p) => (!filter || filters[filter](p, now)) && matches(p))
+    .filter((p) => (!filter || filters[filter](p, now, source)) && matches(p))
     .sort(
       (a, b) =>
         order[audience](b).localeCompare(order[audience](a)) ||
@@ -353,7 +374,7 @@ export function peopleList(
     counts: Object.fromEntries(
       Object.entries(filters).map(([name, test]) => [
         name,
-        base.filter((p) => test(p, now)).length,
+        base.filter((p) => test(p, now, source)).length,
       ]),
     ),
     found: found.length,

@@ -297,7 +297,9 @@ async function run(file: string) {
             "answerCallbackQuery",
             JSON.stringify({ callback_query_id: update.callback_query.id }),
           );
-        await rememberSender(update);
+        rememberSender(update).catch(() =>
+          console.error("Telegram name not saved"),
+        );
         offset = update.update_id + 1;
       }
     } catch {

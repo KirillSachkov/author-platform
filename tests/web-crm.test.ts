@@ -161,6 +161,8 @@ await test("mailings and materials show their delivery", async (t) => {
   assert.match(mail, /Первый &lt;выпуск&gt;/);
   assert.match(mail, /Пример сообщения/);
   assert.match(mail, />2 <span class="mut">67%</);
+  // The alert of the overview leads to the people it counts.
+  assert.match(mail, /id="undelivered"[^]*?Материал воронки[^]*?Рассылка/);
   const funnels = (await web.read("/author/bot/funnels")).page;
   assert.match(funnels, /Снятая публикация · 00000000/);
   assert.match(funnels, />1 <span class="mut">33%</);

@@ -612,6 +612,9 @@ a.cr-tile:hover {
   width: 1px;
   background: var(--bd);
 }
+.cr-path > .cr-skip::before {
+  background: var(--bd);
+}
 .cr-path b {
   font-weight: 600;
 }

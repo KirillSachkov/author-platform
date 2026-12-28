@@ -4,7 +4,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   methods,
-  payment,
   offer,
   recurringClub,
   courseSales,
@@ -23,28 +22,33 @@ import {
   emptyRow,
   rowLink,
   sendAdmin,
-  sendClosed,
 } from "./admin-shell.js";
 import type { CrmView } from "../../packages/contracts/crm.js";
 import { plural } from "./cabinet-shell.js";
-import { readCrm } from "./crm-api.js";
+import { readCrm, refuse } from "./crm-api.js";
 import {
   crmCard,
+  crmHead,
   emptyCard,
   funnelRoute,
   meters,
+  more,
+  number,
+  personLink,
   plainChart,
   share,
+  sourceTitle,
+  table,
+  tiles,
+  when,
 } from "./crm-parts.js";
+import { openPerson } from "./crm-people.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { sendSupportCommand } from "./support-api.js";
 
-export type Payment = z.infer<typeof payment>;
-type Order = SupportList["orders"][number];
 type Period = "month" | "year";
-// The list of confirmed payments ends at this number of the latest ones.
-const paymentsLimit = 200;
+type Report = CrmView<"sales">;
 
 // A column of a chart has room for a few characters.
 const compact = (amount: number) =>
@@ -59,36 +63,31 @@ export const price = (amount: number) =>
     minimumFractionDigits: amount % 100 ? 2 : 0,
   }).format(amount / 100);
 
-const get = (path: string, cookie: string) =>
-  fetch(new URL("/api/v1/commerce/" + path, process.env.API_URL), {
-    headers: { cookie, ...extendedClubPlans },
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
 async function read(path: string, cookie: string): Promise<unknown> {
-  const reply = await get(path, cookie);
+  const reply = await fetch(
+    new URL("/api/v1/commerce/" + path, process.env.API_URL),
+    {
+      headers: { cookie, ...extendedClubPlans },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    },
+  );
   if (!reply.ok) throw new Error("Commerce unavailable");
   return reply.json();
-}
-export async function readPayments(cookie: string) {
-  return z.array(payment).parse(await read("payments", cookie));
 }
 export async function readOffers(cookie: string) {
   return z
     .object({ offers: z.array(offer), methods: z.array(methods) })
     .parse(await read("offers", cookie));
 }
-export async function paidOrders(
-  req: IncomingMessage,
-  pages: number,
-  status: "paid" | "refunded" = "paid",
-) {
-  const orders: Order[] = [];
+/** Paid orders whose access has not been given yet. */
+async function unissued(req: IncomingMessage) {
+  const orders: SupportList["orders"] = [];
   let cursor: string | undefined;
-  for (let page = 0; page < pages; page++) {
+  for (let page = 0; page < 8; page++) {
     const reply = await sendSupportCommand(req, {
       action: "list",
-      status,
+      status: "paid",
       ...(cursor ? { cursor } : {}),
     });
     if (!reply.ok) throw new Error("Orders unavailable");
@@ -97,39 +96,8 @@ export async function paidOrders(
     if (!list.nextCursor) break;
     cursor = list.nextCursor;
   }
-  return orders;
+  return orders.filter((o) => !o.issued && !o.refunded).length;
 }
-export async function readRefunded(req: IncomingMessage) {
-  return new Set((await paidOrders(req, 8, "refunded")).map((o) => o.id));
-}
-
-// Months of the Moscow calendar.
-const offset = 3 * 3600000;
-function moscow(now: Date) {
-  const local = new Date(now.getTime() + offset);
-  return { year: local.getUTCFullYear(), month: local.getUTCMonth() };
-}
-export function since(now: Date, monthsBack: number) {
-  const { year, month } = moscow(now);
-  return new Date(Date.UTC(year, month - monthsBack, 1) - offset);
-}
-export function inPeriod(payments: Payment[], from: Date, to?: Date) {
-  return payments.filter((p) => {
-    const at = Date.parse(p.confirmed_at);
-    return at >= from.getTime() && (!to || at < to.getTime());
-  });
-}
-function covered(payments: Payment[], from: Date) {
-  const oldest = payments.at(-1);
-  return (
-    payments.length < paymentsLimit ||
-    (oldest !== undefined && Date.parse(oldest.confirmed_at) < from.getTime())
-  );
-}
-const total = (payments: Payment[], refunded: Set<string>) =>
-  payments
-    .filter((p) => !refunded.has(p.order_id))
-    .reduce((sum, p) => sum + p.amount, 0);
 
 const dative = [
   "январю",
@@ -145,67 +113,66 @@ const dative = [
   "ноябрю",
   "декабрю",
 ];
-export interface Kpi {
-  label: string;
-  value: string;
-  change?: string;
-}
-export const kpis = (items: Kpi[]) =>
-  items.length
-    ? `<div class="g4 m2" style="margin-top: 18px">${items.map((k) => `<div class="card kpi"><span class="rts">${h(k.label)}</span><span class="kv">${h(k.value)}</span>${k.change ? `<span class="kd${k.change.startsWith("−") ? " neg" : ""}">${h(k.change)}</span>` : ""}</div>`).join("")}</div>`
-    : "";
 const signed = (n: number, unit = "") =>
   `${n < 0 ? "−" : "+"}${Math.abs(n)}${unit}`;
 
-export function salesKpis(
-  payments: Payment[],
-  refunded: Set<string>,
-  period: Period,
-  now: Date,
-): Kpi[] {
-  const { year, month } = moscow(now);
-  const step = period === "month" ? 1 : 12;
-  const from = period === "month" ? since(now, 0) : since(now, month);
-  const before = since(now, (period === "month" ? 0 : month) + step);
-  const current = inPeriod(payments, from);
-  const previous = inPeriod(payments, before, from);
-  const known = covered(payments, from);
-  const compare = known && covered(payments, before) && previous.length > 0;
-  const name =
+/** The chosen period and the one before it, summed over the months of the report. */
+function salesTiles(report: Report, period: Period, waiting: number | null) {
+  const total = (months: Report["months"]) =>
+    months.reduce(
+      (sum, m) => ({
+        amount: sum.amount + m.amount,
+        payments: sum.payments + m.payments,
+        returned: sum.returned + m.returned,
+      }),
+      { amount: 0, payments: 0, returned: 0 },
+    );
+  const [year, month] = report.months.at(-1)!.month.split("-").map(Number) as [
+    number,
+    number,
+  ];
+  const inYear = (y: number) =>
+    report.months.filter((m) => m.month.startsWith(y + "-"));
+  const [current, previous, name] =
     period === "month"
-      ? "к " + (dative[(month + 11) % 12] ?? "")
-      : `к ${year - 1} году`;
-  const revenue = total(current, refunded);
-  const past = total(previous, refunded);
-  const note = known ? {} : { change: "по последним 200 платежам" };
-  return [
+      ? [
+          total(report.months.slice(-1)),
+          total(report.months.slice(-2, -1)),
+          "к " + dative[(month + 10) % 12]!,
+        ]
+      : [total(inYear(year)), total(inYear(year - 1)), `к ${year - 1} году`];
+  const change = (now: number, before: number, unit: "%" | "") =>
+    before
+      ? `${signed(unit ? Math.round((100 * (now - before)) / before) : now - before, unit)} ${name}`
+      : "";
+  return tiles([
     {
       label: "Выручка",
-      value: price(revenue),
-      ...(compare && past
-        ? {
-            change: `${signed(Math.round((100 * (revenue - past)) / past), "%")} ${name}`,
-          }
-        : note),
+      value: price(current.amount),
+      note: change(current.amount, previous.amount, "%"),
     },
     {
       label: "Платежи",
-      value: String(current.length),
-      ...(compare
-        ? { change: `${signed(current.length - previous.length)} ${name}` }
-        : {}),
+      value: number(current.payments),
+      note: change(current.payments, previous.payments, ""),
     },
-  ];
+    { label: "Возвраты", value: number(current.returned) },
+    {
+      label: "Ждут выдачи",
+      value: waiting === null ? "нет данных" : number(waiting),
+      route: "/author/support/orders",
+    },
+  ]);
 }
 /** The author's own goal for a month, in rubles. It is set on the server, not in the code. */
 function goalNote(month: number) {
   const goal = Number(process.env.CRM_REVENUE_GOAL ?? "");
   return Number.isSafeInteger(goal) && goal > 0
-    ? `<p class="fine">Цель на месяц – ${price(goal * 100)}, сделано ${share(month, goal * 100)}.</p>`
+    ? `<div class="cr-after">${meters([{ title: `Цель на месяц – ${price(goal * 100)}`, value: month, label: share(month, goal * 100) || "0%" }], goal * 100)}</div>`
     : "";
 }
-function trends(view: CrmView<"sales">) {
-  const months = view.months.map(({ month, amount }) => {
+function trends(view: Report) {
+  const months = view.months.slice(-12).map(({ month, amount }) => {
     const at = month + "-15T12:00:00Z";
     return {
       label: adminDate(at, { month: "short" }).slice(0, 3),
@@ -294,42 +261,33 @@ function courseSettings(sales: z.infer<typeof courseSales> | null) {
       .join("")}`;
 }
 
-function paymentsTable(
-  payments: Payment[],
-  orders: Map<string, Order>,
-  refunded: Set<string> | null,
-) {
-  const cols = "--cols: 1fr 1.6fr 1.4fr 1fr auto";
-  if (!payments.length)
-    return `<div class="rows">${emptyRow("Платежей пока нет.")}</div>`;
-  const rows = payments
-    .map((p) => {
-      const order = orders.get(p.order_id);
-      const date = adminDate(p.confirmed_at);
-      const what = order?.title ?? "Заказ " + p.order_id.slice(0, 8);
-      const state = refunded?.has(p.order_id)
-        ? '<span class="badge err">Возврат</span>'
-        : '<span class="badge ok">Оплачено</span>';
-      return `<a class="tr" style="${cols}" href="/author/support/${p.order_id}" title="${h(`Заказ ${p.order_id} · ${p.connection} · ${p.external_id}`)}"><span class="c4 hide-m">${date}</span><span class="tcell"><span class="rt"><span class="rtt adm-cut">${h(order?.email ?? p.order_id)}</span><span class="rts only-m">${h(what)} · ${date} · ${price(p.amount)}</span></span></span><span class="c2 hide-m">${h(what)}</span><span class="c3 hide-m">${price(p.amount)}</span>${state}</a>`;
-    })
-    .join("");
-  return `<div class="tbl"><div class="tr th" style="${cols}"><span>Дата</span><span>Кто</span><span>Что</span><span>Сумма</span><span>Статус</span></div>${rows}</div>`;
+function paymentsTable(url: URL, report: Report) {
+  if (!report.payments.length) return '<p class="lead">Платежей пока нет.</p>';
+  return table(
+    "Последние платежи",
+    [
+      { title: "Когда" },
+      { title: "Кто" },
+      { title: "Откуда" },
+      { title: "За что" },
+      { title: "Сумма", right: true },
+    ],
+    report.payments.map((p) => [
+      `<span class="cr-nw">${when(p.at)}</span>`,
+      p.person ? personLink(url, p.person) : "–",
+      h(p.source ? sourceTitle(report, p.source) : "Неизвестно"),
+      `<a class="link" href="/author/support/${p.order}">${h(p.title)}</a><span class="rts">${p.renewal ? "Продление" : "Новая покупка"}</span>`,
+      `${price(p.amount)}${p.refunded ? '<br><span class="badge err">Возврат</span>' : ""}`,
+    ]),
+  );
 }
 
 export async function serveSales(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie ?? "";
-  const reply = await get("payments", cookie);
-  if (!reply.ok) {
-    sendClosed(
-      res,
-      reply.status === 401 || reply.status === 403 ? reply.status : 503,
-      "Требуется доступ автора.",
-    );
-    return;
-  }
   const url = new URL(req.url ?? "/author/payments", "http://localhost");
+  const crm = await readCrm(cookie, { action: "sales" });
+  if (crm === 401 || crm === 403) return refuse(res, crm);
   if (url.searchParams.get("courses") === "1") {
-    await reply.body?.cancel();
     const sales = await read("course-sales", cookie)
       .then((data) => courseSales.parse(data))
       .catch(() => null);
@@ -350,41 +308,42 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
-  const payments = z.array(payment).parse(await reply.json());
-  const [orders, refunded, catalog, sales, crm] = await Promise.all([
-    paidOrders(req, 8).catch(() => null),
-    readRefunded(req).catch(() => null),
+  // The tariffs stay open for editing when the report fails.
+  const report = typeof crm === "number" ? null : crm;
+  const [waiting, catalog, sales, drawer] = await Promise.all([
+    unissued(req).catch(() => null),
     readOffers(cookie).catch(() => null),
     read("club-sales", cookie)
       .then((value) => clubSales.parse(value))
       .catch(() => null),
-    readCrm(cookie, { action: "sales" }),
+    openPerson(cookie, url),
   ]);
-  const report = typeof crm === "number" ? null : crm;
-  const now = new Date();
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
-  const month = adminDate(now.toISOString(), { month: "long" });
-  // Purchases of the chosen period that were returned later.
-  const returned =
-    refunded &&
-    inPeriod(
-      payments,
-      since(now, period === "year" ? moscow(now).month : 0),
-    ).filter((p) => refunded.has(p.order_id)).length;
-  const inactive = orders?.filter((o) => !o.issued && !o.refunded).length;
+  const month = adminDate(new Date().toISOString(), { month: "long" });
   sendAdmin(
     res,
     200,
     adminShell({
       title: "Продажи",
       active: "sales",
-      scripts: ["/club.js"],
+      scripts: ["/club.js", "/crm.js"],
       ...(report ? { context: report } : {}),
-      body: `${adminHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
-${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты", value: String(returned ?? "нет данных") }, { label: "Ждут выдачи", value: String(inactive ?? "нет данных") }])}
-<div style="margin-top: 16px">${report ? trends(report) : emptyCard("Не удалось загрузить отчёт", "Платежи и тарифы ниже работают. Обнови страницу позже.")}</div>
-<div class="two" style="margin-top: 28px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
-<div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2><a class="link" href="/author/payments?courses=1">Курсы</a></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffEditor(sales)}</div></div>`,
+      body: `${crmHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
+${
+  report
+    ? salesTiles(report, period, waiting) +
+      trends(report) +
+      crmCard(
+        "Последние платежи",
+        paymentsTable(url, report),
+        more("/author/support/orders", "Все заказы"),
+      )
+    : emptyCard(
+        "Не удалось загрузить отчёт",
+        "Тарифы ниже работают. Обнови страницу позже.",
+      )
+}
+<div class="sh"><h2 class="h2">Тарифы и цены</h2><a class="link" href="/author/payments?courses=1">Курсы</a></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec auto" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffEditor(sales)}${drawer}`,
     }),
   );
 }

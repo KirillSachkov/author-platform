@@ -24,12 +24,14 @@ import { authorizeAuthor } from "../delegation/index.js";
 import { funnelPeople } from "../funnels/index.js";
 import { audience } from "../identity/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
-import { cohorts, revenue } from "./club.js";
+import { cohorts, membership, revenue } from "./club.js";
 import {
+  activeThisWeek,
   botTotals,
   funnelRows,
   growthOf,
   joinPeople,
+  moscowDate,
   moscowDay,
   peopleList,
   publicPerson,
@@ -46,7 +48,7 @@ async function gather() {
   const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
   // The author is known only after identity answers, the rest is read together.
   const identity = await audience();
-  const [entries, funnels, read, visits, club, sales] = await Promise.all([
+  const [entries, funnels, read, visits, club, money] = await Promise.all([
     botEntries(bot),
     funnelPeople(),
     publicationReaders(bot),
@@ -54,29 +56,60 @@ async function gather() {
     clubTerms(),
     salesFacts(),
   ]);
+  const owner = (account: string) => identity.owners.get(account) ?? account;
+  // The author tries the shop too. That is neither money nor a member.
+  const others = <T extends { account: string }>(rows: T[]) =>
+    rows
+      .map((row) => ({ ...row, account: owner(row.account) }))
+      .filter((row) => row.account !== identity.author);
+  const payments = others(money.payments);
+  // The newest agreement of an account decides. The rows arrive newest first.
+  const agreements = new Map<string, (typeof money.subscriptions)[number]>();
+  for (const s of others(money.subscriptions))
+    if (!agreements.has(s.account)) agreements.set(s.account, s);
   const facts: Facts = {
     now: new Date(),
     ...identity,
     ...entries,
     ...funnels,
-    sources: funnels.sources.map(({ source, stopped, content, app }) => ({
+    sources: funnels.sources.map(({ source, stopped, content }) => ({
       source,
       title: content.title,
-      app,
       stopped,
-      kind: app
-        ? "app"
-        : "publicationId" in content.material
-          ? "publication"
-          : "text",
+      kind:
+        "app" in content.material
+          ? "app"
+          : "publicationId" in content.material
+            ? "publication"
+            : "text",
     })),
     read,
     views: visits.views,
     visited: visits.last,
-    club: club.filter((c) => c.account !== identity.author),
-    payments: sales.payments,
+    learned: visits.learned,
+    renewing: new Set(
+      [...agreements.values()]
+        .filter((s) => s.state === "active")
+        .map((s) => s.account),
+    ),
+    // A place bought for life has no period. It began with its payment.
+    club: others(club).map((c) => ({
+      ...c,
+      since:
+        c.since ??
+        payments.findLast((p) => p.club && p.account === c.account)?.at ??
+        null,
+    })),
+    payments,
   };
-  return { facts, people: joinPeople(facts), funnels, visits, sales };
+  return {
+    facts,
+    people: joinPeople(facts),
+    funnels,
+    visits,
+    payments,
+    agreements,
+  };
 }
 type Gathered = Awaited<ReturnType<typeof gather>>;
 
@@ -86,29 +119,23 @@ const appsSince = ({ facts }: Gathered) =>
     .sort((a, b) => +a - +b)[0]
     ?.toISOString() ?? null;
 
-function charges({ facts, sales }: Gathered) {
-  const owner = (account: string) => facts.owners.get(account) ?? account;
-  // The newest agreement of an account decides. The rows arrive newest first.
-  const current = new Map<string, (typeof sales.subscriptions)[number]>();
-  for (const s of sales.subscriptions)
-    if (!current.has(owner(s.account))) current.set(owner(s.account), s);
-  return current;
-}
-/** A place that ends within a week and will not be renewed by itself. */
-function endingPlaces(data: Gathered) {
-  const renewed = charges(data);
-  const limit = +data.facts.now + 7 * day;
-  return data.people.filter(
-    (p) =>
-      p.club?.until &&
-      Date.parse(p.club.until) < limit &&
-      renewed.get(p.account!)?.state !== "active",
+/** Renewals the bank refused within a month, unless the person has paid in another way since.
+ *  A first payment that failed made nobody a member. */
+const declinedCharges = ({ agreements, payments, facts }: Gathered) =>
+  [...agreements.values()].filter(
+    ({ account, state, paid, stopped }) =>
+      state === "declined" &&
+      paid &&
+      stopped &&
+      +stopped > +facts.now - 30 * day &&
+      !payments.some((p) => p.club && p.account === account && p.at > stopped),
   );
+/** What did not reach people during the week. The author's own trials are left out. */
+function undelivered({ facts, funnels }: Gathered) {
+  const own = facts.accounts.find((a) => a.id === facts.author)?.telegram;
+  return funnels.undelivered.filter((d) => d.id !== own);
 }
-const declinedCharges = (data: Gathered) =>
-  [...charges(data)].filter(([, s]) => s.state === "declined");
-
-function activeVisitors({ people, facts, visits }: Gathered, period: number) {
+function visitors({ people, facts, visits }: Gathered, period: number) {
   return people.filter((p) => {
     const last = p.account && visits.last.get(p.account);
     return last && +last > +facts.now - period;
@@ -116,10 +143,10 @@ function activeVisitors({ people, facts, visits }: Gathered, period: number) {
 }
 
 async function overview(data: Gathered): Promise<CrmReport<"overview">> {
-  const { facts, people, funnels, sales } = data;
+  const { facts, people, funnels, payments } = data;
   const { now } = facts;
   const accounts = people.filter((p) => p.registered);
-  const [previous, month] = revenue(sales.payments, now, 2);
+  const [previous, month] = revenue(payments, now, 2);
   const bot = botTotals(people, now);
   const weekAgo = moscowDay(now, 6).toISOString();
   return {
@@ -128,7 +155,7 @@ async function overview(data: Gathered): Promise<CrmReport<"overview">> {
       total: accounts.length,
       week: accounts.filter((p) => !p.imported && p.registered! >= weekAgo)
         .length,
-      active: activeVisitors(data, 7 * day),
+      active: accounts.filter((p) => activeThisWeek(p, now)).length,
     },
     members: people.filter((p) => p.club).length,
     revenue: { month: month!.amount, previous: previous!.amount },
@@ -138,11 +165,10 @@ async function overview(data: Gathered): Promise<CrmReport<"overview">> {
     funnels: funnelRows(people, facts),
     attention: (
       [
-        ["delivery_waiting", funnels.deliveries.waiting],
+        ["delivery_waiting", funnels.waiting],
         ["charge_declined", declinedCharges(data).length],
-        ["club_ending", endingPlaces(data).length],
-        ["delivery_rejected", funnels.deliveries.rejected],
-        ["delivery_unknown", funnels.deliveries.unknown],
+        ["club_ending", people.filter((p) => p.ending).length],
+        ["undelivered", undelivered(data).length],
         ["undecided", bot.undecided],
       ] as const
     ).flatMap(([kind, count]) => (count ? [{ kind, count }] : [])),
@@ -184,12 +210,25 @@ async function person(
     known.contact,
     known.account ? [known.account, ...former] : [],
   );
+  // The journal keeps no openings of the materials the bot gave.
+  const opened = data.facts.read
+    .filter((r) => r.id === known.telegram)
+    .map((r) => ({
+      kind: "material.opened",
+      at: r.first,
+      source: r.source,
+      lesson: null,
+      course: null,
+      material: true,
+      skipped: 0,
+    }));
+  const steps = [...history, ...opened].sort((a, b) => +b.at - +a.at);
   const { courses, lessons } = await titles(
     history.flatMap((h) => (h.lesson ? [h.lesson] : [])),
   );
   return {
     person: publicPerson(known),
-    history: history.map((h) => ({
+    history: steps.map((h) => ({
       kind:
         h.kind === "delivery.delivered" && h.material
           ? "material.delivered"
@@ -200,6 +239,7 @@ async function person(
         (h.lesson && lessons.get(h.lesson)) ??
         (h.course && courses.get(h.course)) ??
         null,
+      skipped: h.skipped,
     })),
   };
 }
@@ -227,11 +267,11 @@ async function learning(data: Gathered): Promise<CrmReport<"learning">> {
   return {
     days: Array.from({ length: 14 }, (_, i) => {
       const from = moscowDay(facts.now, 13 - i);
-      const name = new Date(+from + day / 8).toISOString().slice(0, 10);
+      const name = moscowDate(from);
       return { day: name, people: counted.get(name) ?? 0 };
     }),
-    week: activeVisitors(data, 7 * day),
-    month: activeVisitors(data, 30 * day),
+    week: visitors(data, 7 * day),
+    month: visitors(data, 30 * day),
     courses: top(visits.courses, names.courses),
     lessons: top(visits.lessons, names.lessons).slice(0, 30),
   };
@@ -243,29 +283,30 @@ async function club(data: Gathered): Promise<CrmReport<"club">> {
     clubEnrollment(),
     confirmedMembers(),
   ]);
-  const agreements = [...charges(data).values()];
+  const agreements = [...data.agreements.values()];
+  const confirmed = new Set(
+    chats.map((account) => facts.owners.get(account) ?? account),
+  );
+  const declined = declinedCharges(data);
   const state = (...names: string[]) =>
     agreements.filter((s) => names.includes(s.state)).length;
   const byAccount = new Map(people.map((p) => [p.account, p]));
   return {
     members: members.length,
     lifetime: members.filter((p) => !p.club!.until).length,
-    ending: endingPlaces(data).length,
-    chats: new Set(
-      chats
-        .map((account) => facts.owners.get(account) ?? account)
-        .filter((account) => account !== facts.author),
-    ).size,
+    ending: members.filter((p) => p.ending).length,
+    ...membership(facts.club, facts.now),
+    chats: members.filter((p) => confirmed.has(p.account!)).length,
     waiting: enrollment!.waiting,
     enrollment: enrollment!.effective,
     subscriptions: {
       active: state("active"),
       cancelled: state("cancelled"),
-      declined: state("declined"),
+      declined: declined.length,
     },
     cohorts: cohorts(facts.club, facts.now),
-    declined: declinedCharges(data).flatMap(([account, s]) => {
-      const known = byAccount.get(account);
+    declined: declined.flatMap((s) => {
+      const known = byAccount.get(s.account);
       return known ? [{ person: publicPerson(known), amount: s.amount }] : [];
     }),
   };
@@ -274,11 +315,12 @@ async function sales(data: Gathered): Promise<CrmReport<"sales">> {
   const { facts, people } = data;
   const byAccount = new Map(people.map((p) => [p.account, p]));
   const first = await orderSources(activeClubAccounts);
-  const payments = data.sales.payments.map((p) => {
-    const buyer = byAccount.get(facts.owners.get(p.account) ?? p.account);
-    const known = first.get(p.order) ?? buyer?.source ?? null;
-    return { ...p, buyer, source: known === noSource ? null : known };
-  });
+  // Only what was known at the checkout counts. A funnel entered later did not bring the sale.
+  const payments = data.payments.map((p) => ({
+    ...p,
+    buyer: byAccount.get(p.account),
+    source: first.get(p.order) ?? null,
+  }));
   const titles = new Map(facts.sources.map((s) => [s.source, s.title]));
   const sources = new Map<
     string | null,
@@ -287,12 +329,13 @@ async function sales(data: Gathered): Promise<CrmReport<"sales">> {
   for (const p of payments) {
     if (p.refunded) continue;
     const row = sources.get(p.source) ?? { buyers: new Set(), amount: 0 };
-    row.buyers.add(facts.owners.get(p.account) ?? p.account);
+    row.buyers.add(p.account);
     row.amount += p.amount;
     sources.set(p.source, row);
   }
   return {
-    months: revenue(payments, facts.now),
+    // Two calendar years: the page compares the year with the one before.
+    months: revenue(payments, facts.now, 24),
     buyers: new Set([...sources.values()].flatMap((s) => [...s.buyers])).size,
     sources: [...sources]
       .map(([source, { buyers, amount }]) => ({
@@ -302,13 +345,14 @@ async function sales(data: Gathered): Promise<CrmReport<"sales">> {
         amount,
       }))
       .sort((a, b) => b.amount - a.amount),
-    payments: payments.slice(0, 50).map((p) => ({
+    payments: payments.slice(0, 100).map((p) => ({
       order: p.order,
       person: p.buyer ? publicPerson(p.buyer) : null,
       title: p.title,
       amount: p.amount,
       at: p.at.toISOString(),
       refunded: p.refunded,
+      renewal: p.renewal,
       source: p.source,
     })),
   };
@@ -318,7 +362,7 @@ function context({ facts, people }: Gathered): CrmContext {
   return {
     menu: {
       bot: people.filter((p) => p.entered).length,
-      funnels: facts.sources.filter((s) => !s.stopped).length,
+      funnels: facts.sources.length,
       accounts: people.filter((p) => p.account).length,
       members: people.filter((p) => p.club).length,
     },
@@ -341,6 +385,17 @@ function read(
         growth: growthOf(data.people, data.facts.now),
         funnels: funnelRows(data.people, data.facts),
         appsSince: appsSince(data),
+        undelivered: undelivered(data)
+          .slice(0, 50)
+          .map((d) => {
+            const known = data.people.find((p) => p.telegram === d.id);
+            return {
+              person: known ? publicPerson(known) : null,
+              kind: d.kind,
+              state: d.state,
+              at: d.at.toISOString(),
+            };
+          }),
       } satisfies CrmReport<"bot">;
     case "source":
       return source(data, command.source);

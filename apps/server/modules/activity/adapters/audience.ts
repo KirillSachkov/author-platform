@@ -51,8 +51,8 @@ export async function siteVisits(author: string | null) {
        WHERE occurred_at>now()-interval '31 days' GROUP BY 1`,
       subjects,
     ),
-    db.query<{ account: string; last: Date }>(
-      `${visits} SELECT account,max(occurred_at) AS "last" FROM visits GROUP BY 1`,
+    db.query<{ account: string; last: Date; learned: boolean }>(
+      `${visits} SELECT account,max(occurred_at) AS "last",bool_or(kind='lesson.opened') AS learned FROM visits GROUP BY 1`,
       subjects,
     ),
     readers("course"),
@@ -65,13 +65,15 @@ export async function siteVisits(author: string | null) {
   return {
     days: days.rows,
     last: new Map(last.rows.map((r) => [r.account, r.last])),
+    learned: new Set(last.rows.flatMap((r) => (r.learned ? [r.account] : []))),
     courses: courses.rows,
     lessons: lessons.rows,
     views: new Map(views.rows.map((r) => [r.source, r.views])),
   };
 }
 
-/** The steps of one person. Copies of older facts and the bot's own messages are left out. */
+/** The steps of one person: how they came and what they did lately. `skipped` steps stand between.
+ *  Copies of older facts and the bot's own messages are left out. */
 export async function personHistory(
   contact: string | null,
   accounts: string[],
@@ -83,13 +85,16 @@ export async function personHistory(
     lesson: string | null;
     course: string | null;
     material: boolean;
+    skipped: number;
   }>(
-    `SELECT kind,occurred_at AS at,coalesce(objects->>'source',objects->>'linkSource') AS source,
+    `WITH steps AS (SELECT cursor,kind,occurred_at AS at,coalesce(objects->>'source',objects->>'linkSource') AS source,
        objects->>'lesson' AS lesson,objects->>'course' AS course,coalesce(objects->>'kind'='material',false) AS material
      FROM activity.event WHERE (objects->>'contact'=$1 OR objects->>'account'=ANY($2::text[]))
        AND kind NOT IN ('account.link_observed','access.issued_observed')
        AND (kind NOT LIKE 'delivery.%' OR kind='delivery.delivered' AND objects->>'kind'='material')
-     ORDER BY occurred_at DESC,cursor DESC LIMIT 60`,
+    ), placed AS (SELECT *,row_number() OVER(ORDER BY at DESC,cursor DESC) AS n,count(*) OVER() AS total FROM steps)
+     SELECT kind,at,source,lesson,course,material,CASE WHEN n=50 THEN greatest(total-60,0) ELSE 0 END::int AS skipped
+     FROM placed WHERE n<=50 OR n>total-10 ORDER BY n`,
     [contact, accounts],
   );
   return rows;

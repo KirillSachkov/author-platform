@@ -144,6 +144,7 @@ export const stepOf = (query: URLSearchParams): Step =>
 export function stepSwitch(url: URL, step: Step) {
   const item = (key: Step, label: string) => {
     const target = new URL(url);
+    target.searchParams.delete("person");
     if (key === "hours") target.searchParams.set("step", key);
     else target.searchParams.delete("step");
     return `<a class="segb${key === step ? " on" : ""}" href="${h(target.pathname + target.search)}"${key === step ? ' aria-current="true"' : ""}>${label}</a>`;
@@ -224,6 +225,8 @@ export function stepsChart(steps: FunnelRow["steps"]) {
   return `<ol class="cr-steps">${stepNames
     .map(([key, label], i) => {
       const value = steps[key];
+      if (value === null)
+        return `<li class="cr-none"><b>–</b><span class="cr-step"></span><span class="cr-name">${label}</span><span class="rts">не считаем</span></li>`;
       const part = i ? share(value, steps.started) || "0%" : "все";
       return `<li><b>${number(value)}</b><span class="cr-step"><i style="height:${steps.started ? ((value / steps.started) * 100).toFixed(1) : 0}%"${value ? "" : " hidden"}></i></span><span class="cr-name">${label}</span><span class="rts">${part}</span></li>`;
     })
@@ -237,12 +240,13 @@ export function meters(
     colour?: string;
     route?: string;
   }[],
+  whole?: number,
 ) {
-  const top = Math.max(...rows.map((r) => r.value), 1);
+  const top = whole ?? Math.max(...rows.map((r) => r.value), 1);
   return `<div class="cr-meters">${rows
     .map(({ title, value, label, colour, route }) => {
       const tag = route ? "a" : "div";
-      return `<${tag}${route ? ` href="${h(route)}"` : ""}><span class="cr-line">${colour ? swatch(colour) : ""}<span>${h(title)}</span><b>${h(label ?? number(value))}</b></span><span class="cr-meter"><i class="${colour ?? "cr-c1"}" style="width:${((value / top) * 100).toFixed(1)}%"${value ? "" : " hidden"}></i></span></${tag}>`;
+      return `<${tag}${route ? ` href="${h(route)}"` : ""}><span class="cr-line">${colour ? swatch(colour) : ""}<span>${h(title)}</span><b>${h(label ?? number(value))}</b></span><span class="cr-meter"><i class="${colour ?? "cr-c1"}" style="width:${Math.min((value / top) * 100, 100).toFixed(1)}%"${value ? "" : " hidden"}></i></span></${tag}>`;
     })
     .join("")}</div>`;
 }
@@ -255,16 +259,20 @@ export function table(name: string, columns: Column[], rows: string[][]) {
   const side = (i: number) => (columns[i]!.right ? ' class="cr-r"' : "");
   return `<div class="cr-table" tabindex="0" role="region" aria-label="${h(name)}"><table><thead><tr>${columns.map((c, i) => `<th scope="col"${side(i)}>${h(c.title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${side(i)}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-const withShare = (value: number, whole: number) =>
-  number(value) +
-  (whole && value ? ` <span class="mut">${share(value, whole)}</span>` : "");
+const withShare = (value: number | null, whole: number | null) =>
+  value === null
+    ? "–"
+    : number(value) +
+      (whole && value
+        ? ` <span class="mut">${share(value, whole)}</span>`
+        : "");
 export const funnelRoute = (source: string) =>
   crmRoutes.funnels + "?source=" + encodeURIComponent(source);
 const kinds: Record<FunnelRow["kind"], string> = {
   app: "Приложение в боте",
   publication: "Материал с сайта",
   text: "Текст в сообщении",
-  none: "Обычный запуск бота",
+  none: "Обычный запуск, практикум или незнакомая метка",
 };
 export const funnelKind = (row: FunnelRow) => kinds[row.kind];
 export function funnelTable(funnels: FunnelRow[], colour: Colour) {
@@ -293,8 +301,8 @@ export function funnelTable(funnels: FunnelRow[], colour: Colour) {
             ? '<span class="mut">нет</span>'
             : number(f.views),
         `<b>${number(f.steps.started)}</b>`,
-        plain ? "–" : withShare(f.steps.received, f.steps.started),
-        plain ? "–" : withShare(f.steps.opened, f.steps.received),
+        withShare(f.steps.received, f.steps.started),
+        withShare(f.steps.opened, f.steps.received),
         withShare(f.consented, f.steps.started),
         number(f.left),
         number(f.steps.club),
@@ -325,6 +333,7 @@ const stages = {
   received: "Материал получен",
   opened: "Материал открыт",
   account: "Есть на сайте",
+  learning: "Открыл урок",
   club: "В клубе",
 };
 export const stageBadge = (p: Person) =>

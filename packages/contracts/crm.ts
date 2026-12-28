@@ -4,8 +4,8 @@ import { studentAccountId } from "./support.js";
 import { enrollmentMode } from "./club-enrollment.js";
 
 export const crmPath = "/api/v1/crm";
-/** People who came to the bot by a plain start have no tag. */
-export const noSource = "none";
+/** People who came to the bot without a tag of a funnel. No tag can be spelled like this. */
+export const noSource = "(none)";
 const sourceKey = z.union([sourceTag, z.literal(noSource)]);
 export const audienceName = z.enum(["bot", "site", "club"]);
 export const peopleFilter = z.enum([
@@ -15,6 +15,9 @@ export const peopleFilter = z.enum([
   "opened",
   "account",
   "club",
+  "ending",
+  "telegram",
+  "email",
   "imported",
   "active",
 ]);
@@ -48,7 +51,14 @@ export type CrmCommand = z.infer<typeof crmCommand>;
 
 const count = z.int().nonnegative();
 const at = z.iso.datetime();
-const stage = z.enum(["started", "received", "opened", "account", "club"]);
+const stage = z.enum([
+  "started",
+  "received",
+  "opened",
+  "account",
+  "learning",
+  "club",
+]);
 export type Stage = z.infer<typeof stage>;
 export const person = z.strictObject({
   id: personId,
@@ -87,10 +97,11 @@ const growth = z.strictObject({
   hours: z.array(z.strictObject({ at, sources: z.record(z.string(), count) })),
 });
 export type Growth = z.infer<typeof growth>;
+/** null: this step of the funnel cannot be measured, which is not the same as nobody. */
 const steps = z.strictObject({
   started: count,
-  received: count,
-  opened: count,
+  received: count.nullable(),
+  opened: count.nullable(),
   account: count,
   club: count,
 });
@@ -111,15 +122,20 @@ export type FunnelRow = z.infer<typeof funnelRow>;
 const attention = z.strictObject({
   kind: z.enum([
     "delivery_waiting",
-    "delivery_unknown",
-    "delivery_rejected",
+    "undelivered",
     "charge_declined",
     "club_ending",
     "undecided",
   ]),
   count,
 });
-const month = z.strictObject({ month: z.string(), amount: count });
+/** Purchases of a month. Those returned later are counted, but bring no money. */
+const month = z.strictObject({
+  month: z.string(),
+  amount: count,
+  payments: count,
+  returned: count,
+});
 /** The day of the first recorded opening of a mini app. Earlier ones were not kept. */
 const appsSince = at.nullable();
 
@@ -154,6 +170,15 @@ export const botView = z.strictObject({
   growth,
   funnels: z.array(funnelRow),
   appsSince,
+  /** Messages of the last week that did not arrive or may not have arrived. */
+  undelivered: z.array(
+    z.strictObject({
+      person: person.nullable(),
+      kind: z.string(),
+      state: z.enum(["rejected", "unknown"]),
+      at,
+    }),
+  ),
 });
 export const sourceView = z.strictObject({
   ...context,
@@ -182,6 +207,8 @@ export const personView = z.strictObject({
       at,
       source: z.string().nullable(),
       title: z.string().nullable(),
+      /** Steps left out between this one and the next, older one. */
+      skipped: count,
     }),
   ),
 });
@@ -202,6 +229,12 @@ export const membersView = z.strictObject({
   members: count,
   lifetime: count,
   ending: count,
+  /** People who joined and left since the start of this month. */
+  joined: count,
+  gone: count,
+  /** Of the members at the start of the last full month, those who had a place at its end. */
+  retained: z.strictObject({ month: z.string(), before: count, kept: count }),
+  /** Members Telegram has confirmed in a closed group. */
   chats: count,
   waiting: count,
   enrollment: enrollmentMode,
@@ -236,6 +269,7 @@ export const salesView = z.strictObject({
       amount: count,
       at,
       refunded: z.boolean(),
+      renewal: z.boolean(),
       source: z.string().nullable(),
     }),
   ),

@@ -40,18 +40,18 @@ export async function serveLearning(req: IncomingMessage, res: ServerResponse) {
       context: view,
       body: `${crmHead("Обучение")}${tiles([
         {
-          label: "Учились за неделю",
+          label: "Заходили за неделю",
           value: number(view.week),
           note: view.week
             ? share(view.week, view.menu.accounts) + " аккаунтов"
             : "",
         },
-        { label: "Учились за 30 дней", value: number(view.month) },
+        { label: "Заходили за 30 дней", value: number(view.month) },
         { label: "Аккаунтов на сайте", value: number(view.menu.accounts) },
       ])}<div class="cr-split"><div>${crmCard(
-        "Сколько людей учились по дням",
+        "Заходили на сайт по дням",
         plainChart(
-          "Учились по дням",
+          "Заходили на сайт по дням",
           view.days.map(({ day, people }) => {
             const at = day + "T12:00:00Z";
             return {
@@ -62,7 +62,7 @@ export async function serveLearning(req: IncomingMessage, res: ServerResponse) {
           }),
         ),
       )}${crmCard("Что читают", list(view.lessons, "Уроки ещё никто не открывал."))}</div><div>${crmCard("Курсы", list(view.courses, "Курсы ещё никто не открывал."))}</div></div>
-<p class="fine cr-after">Учился – открыл курс, урок или страницу покупки. В списках каждый человек считается один раз за всё время. Твои открытия не учтены.</p>`,
+<p class="fine cr-after">Заходил – открыл курс, урок или страницу покупки. В списках каждый человек считается один раз за всё время. Твои открытия не учтены.</p>`,
     }),
   );
 }
@@ -114,7 +114,7 @@ export async function serveMembers(
   if (typeof view === "number") return refuse(res, view);
   if (typeof people === "number") return refuse(res, people);
   const { subscriptions: s } = view;
-  const mode = `<span class="badge${view.enrollment === "open" ? " ok" : ""}">${modes[view.enrollment]}</span>`;
+  const mode = `<span class="badge${view.enrollment === "open" ? " ok" : ""}">${modes[view.enrollment]}</span><a class="link" href="/author/club">Изменить набор</a>`;
   sendAdmin(
     res,
     200,
@@ -127,12 +127,21 @@ export async function serveMembers(
         {
           label: "Сейчас в клубе",
           value: number(view.members),
-          note: view.lifetime ? `${number(view.lifetime)} бессрочно` : "",
+          note: `+${number(view.joined)} и −${number(view.gone)} за месяц${view.lifetime ? `, ${number(view.lifetime)} бессрочно` : ""}`,
         },
         {
-          label: "Подтверждены в чатах",
+          label: `Удержали за ${adminDate(view.retained.month + "-15T12:00:00Z", { month: "long" })}`,
+          value: view.retained.before
+            ? share(view.retained.kept, view.retained.before) || "0%"
+            : "–",
+          note: view.retained.before
+            ? `${number(view.retained.kept)} из ${number(view.retained.before)}`
+            : "к началу месяца клуб был пуст",
+        },
+        {
+          label: "В чатах клуба",
           value: number(view.chats),
-          note: "по данным Telegram",
+          note: `ещё ${number(view.members - view.chats)} не вошли`,
         },
         {
           label: "Подписка продлевается",
@@ -143,6 +152,7 @@ export async function serveMembers(
           label: "Закончится за неделю",
           value: number(view.ending),
           note: "без автопродления",
+          route: crmRoutes.members + "?filter=ending",
         },
         ...(view.waiting
           ? [
@@ -156,9 +166,9 @@ export async function serveMembers(
 ${
   view.declined.length
     ? crmCard(
-        "Списание не прошло",
+        `Списания не прошли · ${price(view.declined.reduce((n, d) => n + d.amount, 0))}`,
         table(
-          "Списание не прошло",
+          "Списания не прошли",
           [{ title: "Человек" }, { title: "Сумма", right: true }],
           view.declined.map((d) => [
             personLink(url, d.person),
@@ -168,7 +178,7 @@ ${
       )
     : ""
 }
-${crmCard("Сколько остаются", retention(view.cohorts), more(crmRoutes.sales, "Продажи"))}
+${crmCard("Сколько остаются", retention(view.cohorts) + (view.cohorts.length ? '<p class="fine">Возврат считается уходом. Перерыв между двумя оплатами не виден: человек считается участником всё время.</p>' : ""), more(crmRoutes.sales, "Продажи"))}
 <h2 class="h2 cr-gap">${plural(people.total, ["участник", "участника", "участников"])}</h2>${peopleTools(url, people, "club")}${peopleTable(url, people, "club")}${drawer}`,
     }),
   );

@@ -145,7 +145,7 @@ export function workPage(page: WorkPage) {
       : "";
   const tab = (group: (typeof groups)[number], cls: string, body: string) =>
     `<a class="${cls}${on(holds(group))}" href="${group.items[0]!.route}"${current(holds(group))}>${body}${group.tab[1]}</a>`;
-  const rail = `<nav class="rail" aria-label="Разделы">${groups.map((g) => tab(g, "ri", workIcon(g.tab[0], 22))).join("")}</nav>`;
+  const rail = `<nav class="rail" aria-label="Разделы">${groups.map((g) => tab(g, "ri", workIcon(g.tab[0], 22))).join("")}<a class="ri" href="/">${workIcon("back", 22)}Сайт</a></nav>`;
   const leave = `<div class="sback"><a class="si" href="/">${workIcon("back", 20)}На сайт</a></div>`;
   const entry = (i: Entry) =>
     `<a class="si${on(i.key === key)}" href="${i.route}"${current(i.key === key)}>${workIcon(i.icon, 20)}${i.label}${counter(i)}</a>`;
@@ -157,7 +157,7 @@ export function workPage(page: WorkPage) {
     : "";
   const bottom =
     page.bottom ??
-    `<nav class="nav" aria-label="Разделы">${groups.map((g) => tab(g, "tab", `<span class="tp">${workIcon(g.tab[0], 22)}</span>`)).join("")}</nav>`;
+    `<nav class="nav" aria-label="Разделы">${groups.map((g) => tab(g, "tab", `<span class="tp">${workIcon(g.tab[0], 22)}</span>`)).join("")}<a class="tab" href="/"><span class="tp">${workIcon("back", 22)}</span>Сайт</a></nav>`;
   const scripts = (page.scripts ?? []).map(moduleScript).join("");
   return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Кабинет автора</title>${workHead}${moduleParts(["/cabinet.js", ...(page.scripts ?? [])])}</head><body class="work">${rail}${sidebar}<div class="vp"><main class="view">${sections}${page.body}</main>${rolePanel("author", "footer")}${bottom}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div></div>${scripts}</body></html>`;
 }
