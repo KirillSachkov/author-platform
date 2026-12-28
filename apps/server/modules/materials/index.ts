@@ -472,4 +472,3 @@ import { publishedTitles } from "./adapters/database.js";
 export function publishedMaterialTitles(ids: string[] | null) {
   return publishedTitles(ids);
 }
-

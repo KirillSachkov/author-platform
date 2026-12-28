@@ -511,4 +511,3 @@ export async function publishedTitles(ids: string[] | null) {
     )
   ).rows;
 }
-

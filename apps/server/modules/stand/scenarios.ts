@@ -163,13 +163,13 @@ function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;
 }
 const command = z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("current") }),
-    z.strictObject({ action: z.enum(["resume", "finish"]), id: z.uuid() }),
-    z.strictObject({
-      action: z.literal("start"),
-      situation: z.string().refine(isSituation),
-    }),
-  ]);
+  z.strictObject({ action: z.literal("current") }),
+  z.strictObject({ action: z.enum(["resume", "finish"]), id: z.uuid() }),
+  z.strictObject({
+    action: z.literal("start"),
+    situation: z.string().refine(isSituation),
+  }),
+]);
 
 async function parseCommand(
   req: IncomingMessage,
@@ -199,8 +199,7 @@ async function parseCommand(
     }
   }
   const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
-  if (key && isSituation(key))
-    return { action: "start", situation: key };
+  if (key && isSituation(key)) return { action: "start", situation: key };
   return;
 }
 function json(res: ServerResponse, data: unknown, status = 200) {
@@ -247,7 +246,9 @@ async function manage(
     if (!input.success) {
       if (api) json(res, { error: "invalid_command" }, 400);
       else
-        res.writeHead(400).end("Такой ситуации нет. Выбери её в меню проверки.");
+        res
+          .writeHead(400)
+          .end("Такой ситуации нет. Выбери её в меню проверки.");
       return;
     }
     const action = input.data;
