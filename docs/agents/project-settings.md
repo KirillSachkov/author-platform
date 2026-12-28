@@ -24,11 +24,14 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 
 [How it works](../design/deploy.md). `<SHA>` is the commit the skill chooses.
 
-1. What will change: `python3 tools/deploy.py plan <SHA>`. A migration that removes or renames something counts as removing data. It refuses → remove the cause if it is yours, otherwise report.
+1. What will change: `python3 tools/deploy.py plan <SHA>`.
+   - «Выпускать нечего» → the release is done and the site keeps its earlier SHA. Skip the steps below and report it.
+   - «Опасная миграция» → stop. Send the owner the migration, its lines from `plan` and what each does to the data and to the previous version. `--allow-migration <name>` is the owner's to give: add it to `plan` and `apply` only after the owner has allowed that migration by name. «Вливай» and «выпусти» do not allow it.
+   - Another refusal → remove the cause if it is yours, otherwise report.
 2. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. Settle what fails before the release.
 3. Release: `python3 tools/deploy.py apply <SHA>`. It ends with an error → `python3 tools/deploy.py status`, follow what `apply` printed and report. «Работает прежняя версия» or «работает прежняя» in its output means the return is done: `rollback` would go one release too far. Run `rollback` only when `apply` itself names it.
 4. Check: `python3 tools/checks/live.py <SHA>`, then open the changed place on the live site as a guest. A text changed on purpose → correct `PAGES` in `live.py` or the private `live-check.json`.
-5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the plan named a removal or a rename.
+5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the release carried a migration the owner had to allow.
 
 ## Clean up
 
