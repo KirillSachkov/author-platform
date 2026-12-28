@@ -3,7 +3,8 @@ import type { FunnelDraft } from "../../../../../packages/contracts/funnels.js";
 import { contactPeople, knownContact } from "../../activity/index.js";
 import { pool as db } from "./database.js";
 
-/** Keeps the name of a person this bot has met. A name Telegram no longer gives stays. */
+/** Keeps the name of a person this bot has met. Everyone in Telegram has a first name,
+ *  except deleted accounts: then the last known name stays. */
 export async function saveProfile(
   bot: string,
   id: string,
@@ -11,13 +12,15 @@ export async function saveProfile(
 ) {
   if (!(await knownContact(db.query.bind(db), bot, id))) return false;
   await db.query(
-    name
+    name?.firstName
       ? `INSERT INTO funnels.profile(bot,id,first_name,last_name,username) VALUES($1,$2,$3,$4,$5)
          ON CONFLICT(bot,id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,
            username=excluded.username,checked_at=clock_timestamp()`
       : `INSERT INTO funnels.profile(bot,id) VALUES($1,$2)
          ON CONFLICT(bot,id) DO UPDATE SET checked_at=clock_timestamp()`,
-    name ? [bot, id, name.firstName, name.lastName, name.username] : [bot, id],
+    name?.firstName
+      ? [bot, id, name.firstName, name.lastName, name.username]
+      : [bot, id],
   );
   return true;
 }

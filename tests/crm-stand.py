@@ -116,7 +116,7 @@ assert steps(page(funnel)) == [2, 2, 1, 1, 0]
 card = page(f"{funnel}&person=tg-{first}")
 assert fact(card, "Почта") == buyer_email and "/author/support/students/" in card
 found = page("/author/people?q=" + quote(buyer_email))
-assert found.count("data-person") == 1 and "Вера Образцова" in found
+assert found.count(" data-person ") == 1 and "Вера Образцова" in found
 
 # The numbers of the menu and every page answer for the whole database.
 for path in ("/author", "/author/bot", "/author/bot/funnels", "/author/bot/mail", "/author/people",
