@@ -19,7 +19,7 @@ export function snapshotRefusals({
   const { cutover, original } = entitlements;
   const payments = new Map(entitlements.payments.map((p) => [p.id, p.state]));
   const contacts = byKey(directory.contacts, (c) => c.identity);
-  const links = byKey(currentBindings(directory.links).current, (l) => l.ref);
+  const links = byKey(currentBindings(directory.links), (l) => l.ref);
   // A refund of another product says nothing about the course.
   const otherPayments = new Set(
     entitlements.rights

@@ -9,6 +9,8 @@ import {
   rosterWelcome,
   transferRoster,
 } from "../packages/contracts/transfer-roster.js";
+import { transferSnapshot } from "../packages/contracts/transfer.js";
+import { privateHash } from "../apps/server/modules/transfer/snapshot.js";
 import { processUpdate } from "../apps/telegram/delivery.js";
 
 const roster = {
@@ -169,4 +171,73 @@ await test("the snapshot names refunds, revocations and blocks, a valid right ou
     23: "blocked",
     26: "refund",
   });
+});
+
+await test("the snapshot of the finished transfer is still recognised by its stored digest", () => {
+  const digest =
+    "a85c857f141ede52c20a7f776a361827256bdf5a47715841e4144595ec37c3c7";
+  assert.equal(
+    privateHash("seed", ["series", { b: [{ z: 1, a: null }], a: "Клуб" }]),
+    digest,
+  );
+  assert.equal(
+    privateHash("seed", ["series", { a: "Клуб", b: [{ a: null, z: 1 }] }]),
+    digest,
+  );
+});
+
+await test("a snapshot next to the list has no secret fields and one address for each former lesson", () => {
+  const at = "2026-01-10T12:00:00.000Z";
+  const material = (id: string, target: string, slug = id) => ({
+    id,
+    target,
+    slug,
+    open: false,
+    version: 1,
+  });
+  const light = material("light", "7a02721e-a462-421b-9faa-d8cff454f6ba");
+  const snapshot = {
+    schema: 1,
+    series: "1841dbba-a33e-4411-bed1-c69d295ea15f",
+    revision: 1,
+    asOf: at,
+    directory: {
+      issuer: "https://login.example.test",
+      oldBot: "2000001",
+      newBot: "controlled",
+      accounts: [],
+      logins: [],
+      links: [],
+      contacts: [],
+    },
+    entitlements: {
+      original: "legacy",
+      cutover: at,
+      rights: [],
+      payments: [],
+      subscriptions: [],
+    },
+    destinations: {
+      courses: [],
+      materials: [light],
+      recordings: [],
+      communities: [],
+      club: [
+        { target: "0f191368-42c5-462c-8716-530303577df7", chat: "-1000100" },
+      ],
+    },
+    progress: [],
+  };
+  const accepts = (patch: object) =>
+    transferSnapshot.safeParse({ ...snapshot, ...patch }).success;
+  const materials = (...rows: object[]) =>
+    accepts({ destinations: { ...snapshot.destinations, materials: rows } });
+  assert.equal(accepts({}), true);
+  assert.equal(accepts({ token: "secret" }), false);
+  assert.equal(accepts({ asOf: "2026-01-01T12:00:00.000Z" }), false);
+  for (const slug of ["../private", "//host", "test?next=/", "a#b", "%2fother"])
+    assert.equal(materials({ ...light, slug }), false);
+  const copy = material("copy", "c9173354-fe39-4a37-9f7d-e5a5bd22b191");
+  assert.equal(materials(light, copy), true);
+  assert.equal(materials(light, { ...copy, slug: light.slug }), false);
 });

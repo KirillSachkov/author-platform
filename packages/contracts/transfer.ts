@@ -175,15 +175,3 @@ export const transferSnapshot = z
       row.progress.every((item) => item.at <= row.asOf),
   );
 export type TransferSnapshot = z.infer<typeof transferSnapshot>;
-export const transferCommand = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.enum(["preview", "preview-rollback"]),
-    snapshot: transferSnapshot,
-  }),
-  z.strictObject({
-    action: z.enum(["apply", "undo"]),
-    snapshot: transferSnapshot,
-    confirmation: z.hash("sha256"),
-  }),
-]);
-export type TransferCommand = z.infer<typeof transferCommand>;

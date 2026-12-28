@@ -1,6 +1,5 @@
 // A single disposable process runs the ordinary product handlers against this run's database.
 import { once } from "node:events";
-import { acceptedClub } from "./club-agreement.mjs";
 import {
   glob,
   mkdir,
@@ -25,9 +24,6 @@ if (
   throw Error("An isolated scenario database and supervisor are required");
 }
 process.on("disconnect", () => process.exit(0));
-const clubTerms = JSON.parse(
-  await readFile(new URL("./club-terms.json", import.meta.url), "utf8"),
-);
 async function listen(server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -112,7 +108,6 @@ async function preparePurchase(cookie, offer) {
       res.end(JSON.stringify(payment));
     else res.writeHead(404).end();
   });
-  process.env.CLUB_SALES_AUTHORIZED = "1";
   process.env.TEST_BANK_URL = await listen(bank);
   process.env.TEST_BANK_SECRET = randomBytes(32).toString("hex");
   process.env.COMMERCE_ORIGIN = "http://localhost";
@@ -120,11 +115,8 @@ async function preparePurchase(cookie, offer) {
     await operation("commerce/orders", { id: order, offer }, cookie);
     const {offers} = await (await operation("commerce/offers/"+offer, undefined, cookie)).json();
     const quote = offers[0].purchaseQuote;
-    const agreement = offers[0].parts.some((part) => part.kind === "club")
-      ? await acceptedClub(operation, cookie, order)
-      : {};
     await operation("commerce/attempts", {
-      order, connection: "test", ...agreement,
+      order, connection: "test",
       ...(quote && {purchaseAcceptance:quote.token}),
     }, cookie);
     const body = JSON.stringify(payment);
@@ -191,8 +183,6 @@ async function seed() {
   const { configureAuthor } =
     await import("../../dist/apps/server/modules/identity/index.js");
   await configureAuthor("grant", authorEmail);
-  if (situation === "migration")
-    await operation("commerce/club-terms", clubTerms, author);
   const course = async (action, fields) =>
     (await operation("courses", { action, ...fields }, author)).json();
   const title = "Наблюдение за светом";
@@ -209,7 +199,7 @@ async function seed() {
     version: 2,
     title: "Вечерний свет",
     text: "Сравни направление света.",
-    publish: situation === "migration",
+    publish: false,
   });
   await course("publishProgramme", { courseId: id, version: 3 });
   const parts = [{ kind: "course", id, title, days: null }];
@@ -222,24 +212,6 @@ async function seed() {
   }, author);
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
-  if (situation === "migration") {
-    const { rehearse } = await import("./rehearse-course.mjs");
-    const result = await rehearse({
-      db,
-      author,
-      origin,
-      login,
-      operation,
-      preparePurchase,
-      editCourse: course,
-      courseId: id,
-      materialId,
-      offer,
-    });
-    await configureAuthor("revoke", authorEmail);
-    await operation("auth/sign-out", {}, author);
-    return result;
-  }
   if (!(await configureAuthor("revoke", authorEmail)))
     throw Error("Preparation role remained active");
   await operation("auth/sign-out", {}, author);
@@ -270,13 +242,6 @@ const stateFile = join(root, "fixture.json");
 const fixture = fresh
   ? await seed()
   : JSON.parse(await readFile(stateFile, "utf8"));
-if (situation === "migration") {
-  process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets: fixture.targets });
-  if (fixture.proof?.cohort && !process.env.SCENARIO_COMMUNITY_PORT) {
-    const { cohortBot } = await import("./cohort-bot.mjs");
-    await cohortBot(operation, fixture.proof.cohort.expired?.members ?? fixture.proof.cohort.members);
-  }
-}
 if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
 process.send({ origin, ...fixture });
 await db.end();

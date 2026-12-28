@@ -18,13 +18,12 @@ export type Run = {
   id: string;
   owner_id: string;
   situation: Situation;
-  cutover: string | null;
   phase: "creating" | "active" | "cleaning";
 };
 export async function currentRun() {
   const row = (
     await pool.query<Run>(
-      "SELECT id,owner_id,situation,phase,cutover::text FROM stand.scenario_run",
+      "SELECT id,owner_id,situation,phase FROM stand.scenario_run",
     )
   ).rows[0];
   if (
@@ -34,14 +33,10 @@ export async function currentRun() {
     throw Error("Invalid run record");
   return row;
 }
-export async function reserveRun(
-  owner: string,
-  situation: Situation,
-  cutover: string | null = null,
-) {
+export async function reserveRun(owner: string, situation: Situation) {
   await pool.query(
-    "INSERT INTO stand.scenario_run (id,owner_id,situation,phase,cutover) VALUES ($1,$2,$3,'creating',$4) ON CONFLICT DO NOTHING",
-    [randomUUID(), owner, situation, cutover],
+    "INSERT INTO stand.scenario_run (id,owner_id,situation,phase) VALUES ($1,$2,$3,'creating') ON CONFLICT DO NOTHING",
+    [randomUUID(), owner, situation],
   );
   return (await currentRun())!;
 }

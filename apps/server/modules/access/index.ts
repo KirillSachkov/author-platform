@@ -347,26 +347,6 @@ export function combineRights(...args: Parameters<typeof combineRightsPlan>) {
 }
 
 import * as transferAccess from "./adapters/transfer.js";
-export function inspectTransferAccess(
-  ...args: Parameters<typeof transferAccess.inspectTransferAccess>
-) {
-  return transferAccess.inspectTransferAccess(...args);
-}
-export function grantStamp(
-  ...args: Parameters<typeof transferAccess.grantStamp>
-) {
-  return transferAccess.grantStamp(...args);
-}
-export function removeImportedGrant(
-  ...args: Parameters<typeof transferAccess.removeImportedGrant>
-) {
-  return transferAccess.removeImportedGrant(...args);
-}
-export function importGrant(
-  ...args: Parameters<typeof transferAccess.importGrant>
-) {
-  return transferAccess.importGrant(...args);
-}
 export function issueRosterPlace(
   ...args: Parameters<typeof transferAccess.issueRosterPlace>
 ) {
@@ -387,7 +367,6 @@ export function clubRevoked(
 ) {
   return transferAccess.clubRevoked(...args);
 }
-export type { GrantHandle, GrantWindow } from "./transfer.js";
 export function openedPublication(token: string, id: string) {
   return publications.openedPublication(token, id);
 }

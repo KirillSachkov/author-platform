@@ -449,21 +449,6 @@ export function importedAccounts(
 ) {
   return transferIdentity.importedAccounts(...args);
 }
-export function inspectImportedBuyer(
-  ...args: Parameters<typeof transferIdentity.inspectImportedBuyer>
-) {
-  return transferIdentity.inspectImportedBuyer(...args);
-}
-export function importBuyer(
-  ...args: Parameters<typeof transferIdentity.importBuyer>
-) {
-  return transferIdentity.importBuyer(...args);
-}
-export function removeImportedBuyer(
-  ...args: Parameters<typeof transferIdentity.removeImportedBuyer>
-) {
-  return transferIdentity.removeImportedBuyer(...args);
-}
 import * as telegramIdentity from "./adapters/telegram.js";
 import type { ReleasePlace } from "./adapters/telegram.js";
 export function ensureTelegramBuyer(

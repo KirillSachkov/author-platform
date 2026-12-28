@@ -127,10 +127,5 @@ export async function inspectTransferBilling(
   const blocking =
     (await renewalBlock({ query }, account)) ??
     (await pendingClubForm({ query }, account));
-  const orders = await query(
-    // A place in the list, with its consent, is as much the person's as an order.
-    "SELECT 1 FROM commerce_orders WHERE account_id=$1 UNION ALL SELECT 1 FROM commerce_club_waitlist WHERE account_id=$1 LIMIT 1",
-    [account],
-  );
-  return { blocking: Boolean(blocking), ordered: Boolean(orders.rows.length) };
+  return { blocking: Boolean(blocking) };
 }
