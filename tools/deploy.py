@@ -232,7 +232,7 @@ def show_migrations(sha, pending, allowed):
         lines = []
         for item in findings(output("git", "show", f"{sha}:{MIGRATIONS}{name}")):
             print(f"    строка {item.line}: {item.meaning} – {item.command}")
-            if item.dangerous:
+            if item.dangerous and str(item.line) not in lines:
                 lines.append(str(item.line))
         if lines:
             dangerous.append(name)
@@ -287,18 +287,24 @@ def prepare(settings, requested, scratch, allowed=()):
         if len(commits) > 15:
             print(f"  и ещё {len(commits) - 15}")
     target = migrations_of(sha)
-    guard, dangerous = show_migrations(sha, sorted(target - set(facts["migrations"]) | target & returning(facts, sha)), allowed)
-    foreign = sorted(set(facts["migrations"]) - target)
+    # The host tells None when it could not read the database: then every old migration would look new.
+    readable, applied = facts["migrations"] is not None, set(facts["migrations"] or ())
+    if readable:
+        migration_refusals, dangerous = show_migrations(sha, sorted(target - applied | target & returning(facts, sha)), allowed)
+    else:
+        print("Новые миграции: неизвестно, базу не удалось прочитать")
+        migration_refusals, dangerous = [], None
+    foreign = sorted(applied - target)
     versions = {(facts["services"].get(name) or {}).get("revision") for name in SERVICES}
     # A stopped service, a missing migration or an unfinished release leaves something to install.
-    nothing = (not facts["operation"] and target == set(facts["migrations"]) and versions == known
+    nothing = (not facts["operation"] and readable and target == applied and versions == known
                and all(facts["services"][name].get("running") for name in SERVICES)
                and not any(product_changed(version, sha) for version in known))
     if nothing:
         for problem in facts["problems"]:
             print("Внимание: " + problem)
         print("Выпускать нечего: продукт не менялся, работает " + ", ".join(short(version) for version in sorted(known)))
-        return dict(sha=sha, facts=facts, nothing=True, guard=[], dangerous=[], refusals=[])
+        return dict(sha=sha, facts=facts, nothing=True, migration_refusals=[], dangerous=[], refusals=[])
     if foreign:
         refusals.append("В базе есть миграции, которых нет в цели: " + ", ".join(foreign))
     if facts["downtime"] is not None:
@@ -310,7 +316,7 @@ def prepare(settings, requested, scratch, allowed=()):
         print(f"Образ: {digest}, " + ("уже на сервере" if facts["image"] else delivery))
     refusals.extend(facts["problems"])
     return dict(sha=sha, run=run, digest=digest, public=public, facts=facts, nothing=False,
-                refusals=refusals, guard=guard, dangerous=dangerous)
+                refusals=refusals, migration_refusals=migration_refusals, dangerous=dangerous)
 
 
 def write_archive(channel, images, digest, name):
@@ -368,14 +374,16 @@ def show_plan(settings, requested, allowed):
     with tempfile.TemporaryDirectory() as directory:
         plan = prepare(settings, requested, Path(directory), allowed)
     operation = plan["facts"]["operation"]
-    refuse([*excess(plan, allowed), *plan["guard"], *plan["refusals"],
+    refuse([*unused_permissions(plan, allowed), *plan["migration_refusals"], *plan["refusals"],
             *([operation.get("choice") or "Есть незавершённый выпуск, команда apply сначала разберёт его"] if operation else [])])
     if plan["nothing"]:
         return
     print("Можно ставить: python3 tools/deploy.py apply " + " ".join([plan["sha"], *("--allow-migration " + name for name in allowed)]))
 
 
-def excess(plan, allowed):
+def unused_permissions(plan, allowed):
+    if plan["dangerous"] is None:
+        return []
     return [f"Ключ --allow-migration назван для {name}, но такой опасной миграции в этом выпуске нет"
             for name in allowed if name not in plan["dangerous"]]
 
@@ -386,12 +394,12 @@ def apply(settings, requested, allowed):
         plan = prepare(settings, requested, scratch, allowed)
         operation = plan["facts"]["operation"]
         # The guard comes before everything that changes the server, the way back from an interrupted release included.
-        refuse([*excess(plan, allowed), *plan["guard"], *filter(None, [operation and operation.get("choice")])])
+        refuse([*unused_permissions(plan, allowed), *plan["migration_refusals"], *filter(None, [operation and operation.get("choice")])])
         if operation:
             print("Сначала разбираю незавершённый выпуск")
             change(settings, "resolve")
             plan = prepare(settings, requested, scratch, allowed)
-        refuse([*plan["guard"], *plan["refusals"]])
+        refuse([*plan["migration_refusals"], *plan["refusals"]])
         if plan["nothing"]:
             return
         if not plan["public"] and not plan["facts"]["image"]:

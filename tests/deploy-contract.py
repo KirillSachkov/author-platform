@@ -348,6 +348,16 @@ class DeployContract(unittest.TestCase):
                  "DO $$ BEGIN IF true THEN DROP TABLE stand.a; END IF; END $$;": "DROP TABLE stand.a",
                  "DO LANGUAGE plpgsql 'BEGIN DELETE FROM stand.a WHERE b = ''x''; END';": "DELETE FROM stand.a",
                  "DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a DROP COLUMN %I', 'b'); END $$;": "stand.a DROP COLUMN %I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE text', t, c); END $$;": "меняет тип – %I ALTER COLUMN %I TYPE text",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I.%2$I ALTER %3$I SET DATA TYPE text', s, t, c); END $$;": "меняет тип – %1$I.%2$I ALTER %3$I SET",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE stand.%s ALTER a_%s TYPE text', t, c); END $$;": "меняет тип – stand.%s ALTER a_%s TYPE",
+                 "DO $$ BEGIN EXECUTE format('ALTER TYPE %I ALTER ATTRIBUTE %-10I TYPE text', t, c); END $$;": "меняет тип – ALTER ATTRIBUTE %-10I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %I ALTER %I SET NOT NULL', t, c); END $$;": "%I ALTER %I SET NOT NULL",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE ONLY %1$I DROP %2$I', t, c); END $$;": "удаляет – %1$I DROP %2$I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I RENAME %2$I TO %3$I', t, c, d); END $$;": "переносит – %1$I RENAME %2$I TO",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I SET SCHEMA %2$I', t, s); END $$;": "переносит – %1$I SET SCHEMA %2$I",
+                 "DO $$ BEGIN EXECUTE format('TRUNCATE %1$I', t); END $$;": "очищает таблицу – TRUNCATE %1$I",
+                 "DO $$ BEGIN EXECUTE format('DELETE FROM %1$I WHERE a = %2$L', t, v); END $$;": "стирает строки – DELETE FROM %1$I WHERE",
                  "DO $o$ BEGIN EXECUTE $i$ TRUNCATE stand.a $i$; END $o$;": "TRUNCATE stand.a",
                  "DO $$ DECLARE c text := 'DR' || 'OP TABLE stand.a'; BEGIN EXECUTE c; END $$;": "EXECUTE c",
                  "DO $$ BEGIN EXECUTE 'DR' || 'OP TABLE stand.a'; END $$;": "EXECUTE 'DR'",
@@ -386,15 +396,18 @@ CREATE FUNCTION stand.t() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
   IF TG_OP <> 'DELETE' THEN PERFORM 'DROP TABLE stand.a'; UPDATE stand.a SET b = 1; END IF; RETURN NEW; END $$;
 CREATE TRIGGER t AFTER INSERT OR UPDATE OR DELETE ON stand.a FOR EACH ROW EXECUTE FUNCTION stand.t();
 CREATE TRIGGER u BEFORE TRUNCATE ON stand.a EXECUTE FUNCTION stand.t();
-DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a ADD COLUMN %I text', 'x') ; EXECUTE 'SELECT 1' USING 1; END $$;
+DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a ADD COLUMN %I text', 'x') ; EXECUTE 'SELECT 1' USING 1;
+  EXECUTE format('ALTER TABLE %1$I ADD COLUMN %2$I text DEFAULT %3$L', 'a', 'x', 'DROP'); END $$;
 GRANT SELECT, DELETE, TRUNCATE ON stand.a TO platform_app;
 INSERT INTO stand.a (b) VALUES (1) ON CONFLICT (b) DO UPDATE SET b = 2;
 SELECT * FROM stand.a FOR UPDATE;
-""", _004_fill="UPDATE stand.a AS t SET b = 2;\n")
+""", _004_fill="UPDATE stand.a AS t SET b = 2;\n",
+                     _005_fill="DO $$ BEGIN EXECUTE format('UPDATE %1$I SET %2$I = 2', 'a', 'b'); END $$;\n")
         run, _ = self.deploy("plan")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         # An UPDATE is shown and does not stop the release.
-        self.assertEqual(re.findall("    строка .*", run.stdout), ["    строка 1: меняет строки – UPDATE stand.a AS t SET b = 2"])
+        self.assertEqual(re.findall("    строка .*", run.stdout), ["    строка 1: меняет строки – UPDATE stand.a AS t SET b = 2",
+                                                                       "    строка 1: меняет строки – UPDATE %1$I SET %2$I = 2"])
         self.assertEqual(self.deploy("apply")[1][-1]["action"], "apply")
 
     def test_every_migration_of_the_product_can_be_read(self):
@@ -424,6 +437,32 @@ SELECT * FROM stand.a FOR UPDATE;
                            "operation": dict(kind="apply", phase="open", revision=sha)})
         self.put("exits", {"resolve": 1})
         self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+
+    def test_unread_database_is_the_reason_and_not_the_migrations(self):
+        """Without the list of applied migrations every old one would look new."""
+        self.release(_003_drop="DROP TABLE stand.a;\n")
+        stopped = {**self.facts, "migrations": None, "problems": ["PostgreSQL не работает"]}
+        self.put("facts", stopped)
+        for permission in ([], ["--allow-migration", "stand/migrations/003-drop.sql"]):
+            self.refused("Отказ: PostgreSQL не работает", *permission)
+            text = "".join(getattr(self.deploy("plan", *permission)[0], stream) for stream in ("stdout", "stderr"))
+            self.assertNotRegex(text, "Опасная миграция|DROP TABLE|назван для|Выпускать нечего")
+        # The way back from an interrupted release does not depend on what comes after it.
+        self.put("exits", {"resolve": 1})
+        for phase in ("closed", "migrating", "switching", "open"):
+            with self.subTest(phase=phase):
+                self.put("facts", {**stopped, "operation": dict(kind="apply", phase=phase, revision=self.new)})
+                self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+
+    def test_the_server_tells_an_unread_database_from_an_empty_one(self):
+        host = self.host_with()
+        self.assertEqual(host.facts()["migrations"], ["stand/migrations/001-first.sql"])
+
+        def fail(*_, **__):
+            raise host.facts.__func__.__globals__["Failure"]("psql")
+        host.psql = fail
+        self.assertEqual({key: host.facts()[key] for key in ("migrations", "problems")},
+                         dict(migrations=None, problems=["Не удалось прочитать базу"]))
 
     def change_file(self, name, text="changed\n"):
         path = self.root / name

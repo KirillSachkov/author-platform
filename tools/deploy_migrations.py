@@ -2,6 +2,7 @@
 
 This is a reader of SQL text, not a parser of the language: in doubt it reports. Text of the same length replaces
 comments, strings and quoted names, so a word inside them is never a command and every position keeps its line.
+A placeholder of format() stands for a name: %I, %1$I, %s, %L.
 """
 from dataclasses import dataclass
 import re
@@ -10,7 +11,7 @@ TOKEN = re.compile(r"""
     (?P<comment>--[^\n]*)
   | (?P<escaped>[eE]'(?:[^'\\]|\\.|'')*')
   | (?P<string>'(?:[^']|'')*')
-  | (?P<name>"(?:[^"]|"")*")
+  | (?P<name>"(?:[^"]|"")*"|%(?:\d+\$)?-?(?:\d+|\*(?:\d+\$)?)?[sIL])
   | (?P<dollar>\$(?P<tag>(?:[^\W\d]\w*)?)\$(?P<inside>.*?)\$(?P=tag)\$)
   | [^\W\d][\w$]* | \$?\d+ | \s+
   | (?P<broken>['"$])
