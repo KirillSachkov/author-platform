@@ -210,9 +210,17 @@ export const cardBinding = z.strictObject({
 export const clubControls = z.strictObject({
   bindings: z.array(cardBinding),
 });
-/** What a personal link answers to this person. `order` is their own one that took a place. */
+export const linkState = z.enum([
+  "open",
+  "busy",
+  "used",
+  "expired",
+  "disabled",
+]);
+/** What a personal link answers to this person. `order` is their own one that took a place.
+ *  A link for one recipient asks a guest to sign in and answers the others other_account. */
 export const linkStatus = z.strictObject({
-  state: z.enum(["open", "busy", "used", "expired", "disabled"]),
+  state: z.enum([...linkState.options, "sign_in", "other_account"]),
   order: z.uuid().optional(),
 });
 export type LinkStatus = z.infer<typeof linkStatus>;

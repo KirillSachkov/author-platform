@@ -261,8 +261,11 @@ export async function supportContacts(
 }
 
 /** The confirmed contacts of several accounts at once. */
-export async function contactsOf(accounts: string[]) {
-  const { rows } = await database.query<{
+export async function contactsOf(
+  accounts: string[],
+  query: TransactionQuery = (stmt, args) => database.query(stmt, args),
+) {
+  const { rows } = await query<{
     id: string;
     email: string | null;
     telegram: string | null;

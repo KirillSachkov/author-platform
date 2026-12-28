@@ -39,6 +39,11 @@ import * as people from "./adapters/people.js";
 export function funnelPeople() {
   return people.funnelPeople(process.env.TELEGRAM_BOT_ID ?? "controlled");
 }
+/** The Telegram numbers of the people this bot knows by the @name, given without @. */
+export function peopleNamed(query: TransactionQuery, username: string) {
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  return people.peopleNamed(query, bot, username);
+}
 import {
   appOpen,
   appOpenBytes,

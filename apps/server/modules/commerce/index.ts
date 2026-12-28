@@ -28,7 +28,7 @@ import {
 } from "./adapters/enrollment.js";
 import * as windows from "./club-windows.js";
 import { clubOfferInput } from "./club-offer.js";
-import { handleLinks } from "./personal-links.js";
+import { handleLinks, type PeopleNamed } from "./personal-links.js";
 import * as links from "./adapters/personal-links.js";
 import { recordOpened } from "./adapters/window-notices.js";
 import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
@@ -175,6 +175,7 @@ export async function handleCommerce(
   req: Request,
   resolveSource: (tag: string) => Promise<string | null>,
   checkCourses: db.CheckCourses,
+  peopleNamed: PeopleNamed,
 ) {
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
@@ -290,6 +291,7 @@ export async function handleCommerce(
     return handleLinks(
       actor.accountId,
       disabling ? "disable" : "links",
+      peopleNamed,
       req.method === "POST" ? await readJson(req) : undefined,
     );
   }
@@ -501,6 +503,9 @@ export async function handleCommerce(
       : undefined;
     const link =
       personal && (await links.linkStatus(db.db, offerId, account?.accountId));
+    // Before anything about the product: a refusal would tell a stranger what it is.
+    if (link && (link.state === "sign_in" || link.state === "other_account"))
+      return Response.json({ offers: [], methods: [], link });
     if (personal && !compatible(personal)) return fail(404);
     const offer = personal
       ? {
@@ -554,6 +559,8 @@ export async function handleCommerce(
     req.method === "GET" &&
     z.uuid().safeParse(proofOrder).success
   ) {
+    if (await links.concealedOrder(db.db, account.accountId, proofOrder))
+      return fail(404);
     const result = await documents.agreementFor(
       db.db,
       account.accountId,
@@ -618,7 +625,7 @@ export async function handleCommerce(
     const personal = new Map(unpaid.map((o, i) => [o.id, statuses[i]]));
     return Response.json(
       orders
-        .filter(compatible)
+        .filter((o) => compatible(o) && !links.concealed(personal.get(o.id)))
         .map(
           ({
             selling: available,
@@ -634,7 +641,10 @@ export async function handleCommerce(
               restore_parent === prior.restoration.parent &&
               prior.id === order.offer &&
               order.amount === prior.amount;
-            const link = personal.get(order.id);
+            const status = personal.get(order.id);
+            // An order that holds a place itself needs no way to itself.
+            const link =
+              status?.order === order.id ? { state: status.state } : status;
             const selling = restore_parent
               ? extendedPlans && !!restoring
               : link

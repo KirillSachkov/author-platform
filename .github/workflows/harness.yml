@@ -421,6 +421,8 @@ jobs:
             .evidence/feature-checks/271.json
             .evidence/stand-*/personal-links.json
             .evidence/feature-checks/294.json
+            .evidence/stand-*/personal-links-recipient.json
+            .evidence/feature-checks/295.json
             .evidence/feature-checks/117.json
           include-hidden-files: true
       - run: ./stand clean --light
