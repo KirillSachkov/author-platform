@@ -82,6 +82,7 @@ assert fresh!=link
 worker=status["project"]+"-worker-1"
 output("docker","stop",worker)
 try:
+    older,restarted=next(updates),next(updates)
     uid=next(updates)
     stamp=int(time.time())
     assert submit(fresh,user,uid,date=stamp) and not submit(fresh,user,uid,date=stamp)
@@ -97,6 +98,17 @@ try:
     previous=preceding_second(legacy["updateId"])
     assert previous and not submit_event(legacy) and cursor(legacy["updateId"])==previous
     assert rows()==["member","requested"]
+    # The same person applies by somebody else's invitation. Without a date an earlier number
+    # changes nothing. A later date wins even after Telegram restarts its numbers, and then
+    # the request that this buyer's right had opened is given up.
+    def foreign(update,**date):
+        return submit_event({"event":{**legacy["event"],**date,"invite_link":{"invite_link":"https://t.me/+ForeignInvite"}},"updateId":update})
+    def request(update):
+        return sql("SELECT finished,released FROM community_join_requests WHERE bot='controlled' AND update_id=:'u'",u=update)
+    assert not foreign(older) and cursor(legacy["updateId"])==previous
+    assert request(legacy["updateId"])=="f|f" and rows()==["member","requested"]
+    assert not foreign(restarted,date=stamp+1) and cursor(restarted)==str(stamp+1)
+    assert request(legacy["updateId"])=="t|t" and rows()==["member","outside"]
     uid=next(updates)
     replacement={**legacy,"updateId":uid}
     assert submit_event(replacement)

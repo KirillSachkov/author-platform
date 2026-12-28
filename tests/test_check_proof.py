@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_check_scope import FULL, HEAVY, IMAGE, PRODUCT, SCOPE  # noqa: E402
+from test_check_scope import CHANGE, CONTROL, FULL, HEAVY, IMAGE, PRODUCT, SCOPE  # noqa: E402
 
 FAKE_GH = """#!{python}
 import json, os, sys
@@ -115,7 +115,7 @@ class ProofTest(unittest.TestCase):
     # A merge
 
     def test_the_tree_a_pull_request_proved_only_builds_its_image(self):
-        for paths, proved in ((["apps/web/page.ts"], PRODUCT), (["docs/a.md"], set()), (["tools/backup.py"], HEAVY), (["Dockerfile"], FULL)):
+        for paths, proved in ((["apps/web/page.ts"], PRODUCT), (["docs/a.md"], set()), (["tools/backup.py"], HEAVY | CONTROL), (["Dockerfile"], CHANGE)):
             with self.subTest(paths):
                 merged = self.merge(*paths, proved=proved)
                 self.assertEqual(self.choose("push", merged)[0], "image")
