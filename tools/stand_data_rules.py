@@ -136,8 +136,8 @@ KEPT = {
     "commerce_owner_preferences": {},
     "commerce_payment_refs": {"connection": KEEP, "external_id": PAYMENT},
     "commerce_payments": {"connection": KEEP, "external_id": PAYMENT},
-    # A note and a recipient may name a person. A copied link stays without both.
-    "commerce_personal_links": {"command": Sql("command-'note'-'recipient'"), "title": CONTENT, "currency": KEEP,
+    # A note and a recipient may name a person. A copied link stays without both. The terms repeat purchase_terms.
+    "commerce_personal_links": {"command": Sql("(command-'note'-'recipient') #- '{product,terms}'"), "title": CONTENT, "currency": KEEP,
                                 "parts": CONTENT, "purchase_terms": CONTENT, "recipient_kind": Sql("NULL"),
                                 "recipient": Sql("NULL"), "note": Sql("NULL"), "author_id": KEEP},
     "commerce_purchase_acceptances": {"token": Sql("id::text"), "snapshot": CONTENT, "action": KEEP},
