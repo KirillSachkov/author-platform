@@ -69,7 +69,7 @@ export async function serveLearning(req: IncomingMessage, res: ServerResponse) {
 
 function retention(cohorts: CrmView<"club">["cohorts"]) {
   if (!cohorts.length)
-    return `<p class="lead">Удержание появится, когда в клуб вступят первые люди.</p>`;
+    return `<p class="lead">Удержание появится после первых оплат клуба.</p>`;
   const width = Math.min(Math.max(...cohorts.map((c) => c.kept.length)), 7);
   const month = (name: string) =>
     adminDate(name + "-15T12:00:00Z", { month: "long", year: "numeric" });
@@ -125,9 +125,16 @@ export async function serveMembers(
       scripts: ["/crm.js"],
       body: `${crmHead("Участники клуба", mode)}${tiles([
         {
-          label: "Сейчас в клубе",
+          label: "Платят за клуб",
           value: number(view.members),
-          note: `+${number(view.joined)} и −${number(view.gone)} за месяц${view.lifetime ? `, ${number(view.lifetime)} бессрочно` : ""}`,
+          note: `+${number(view.joined)} и −${number(view.gone)} за месяц`,
+          route: crmRoutes.members + "?filter=subscriber",
+        },
+        {
+          label: "Полный доступ",
+          value: number(view.full),
+          note: "без подписки, в продажах не учтены",
+          route: crmRoutes.members + "?filter=full",
         },
         {
           label: `Удержали за ${adminDate(view.retained.month + "-15T12:00:00Z", { month: "long" })}`,
@@ -136,12 +143,12 @@ export async function serveMembers(
             : "–",
           note: view.retained.before
             ? `${number(view.retained.kept)} из ${number(view.retained.before)}`
-            : "к началу месяца клуб был пуст",
+            : "к началу месяца никто не платил",
         },
         {
           label: "В чатах клуба",
           value: number(view.chats),
-          note: `ещё ${number(view.members - view.chats)} не вошли`,
+          note: `ещё ${number(view.members + view.full - view.chats)} не вошли`,
         },
         {
           label: "Подписка продлевается",
@@ -180,7 +187,7 @@ ${
     : ""
 }
 ${crmCard("Сколько остаются", retention(view.cohorts) + (view.cohorts.length ? '<p class="fine">Возврат считается уходом. Перерыв между двумя оплатами не виден: человек считается участником всё время.</p>' : ""), more(crmRoutes.sales, "Продажи"))}
-<h2 class="h2 cr-gap">${plural(people.total, ["участник", "участника", "участников"])}</h2>${peopleTools(url, people, "club")}${peopleTable(url, people, "club")}${drawer}`,
+<h2 class="h2 cr-gap">${plural(people.total, ["человек", "человека", "человек"])} с доступом в клуб</h2>${peopleTools(url, people, "club")}${peopleTable(url, people, "club")}${drawer}`,
     }),
   );
 }

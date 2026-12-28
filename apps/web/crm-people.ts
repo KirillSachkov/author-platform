@@ -14,7 +14,7 @@ import { plural } from "./cabinet-shell.js";
 import { readCrm, refuse } from "./crm-api.js";
 import {
   avatar,
-  consentBadge,
+  reachBadge,
   crmHead,
   crossIcon,
   facts,
@@ -37,12 +37,13 @@ import { escapeHtml as h } from "./html.js";
 type Audience = Extract<CrmCommand, { action: "people" }>["audience"];
 type Filter = NonNullable<Extract<CrmCommand, { action: "people" }>["filter"]>;
 const filterNames: Record<Filter, string> = {
-  consented: "Можно писать",
-  undecided: "Нет согласия",
+  reachable: "Можно писать",
   left: "Отписались",
+  blocked: "Заблокировали",
   opened: "Открыли материал",
   account: "Есть на сайте",
-  club: "В клубе",
+  subscriber: "Платят за клуб",
+  full: "Полный доступ",
   ending: "Закончится за неделю",
   telegram: "С Telegram",
   email: "С почтой",
@@ -50,9 +51,9 @@ const filterNames: Record<Filter, string> = {
   active: "Активны за неделю",
 };
 const offered: Record<Audience, Filter[]> = {
-  bot: ["consented", "undecided", "left", "opened", "account", "active"],
-  site: ["active", "telegram", "email", "club", "imported"],
-  club: ["ending", "active", "imported"],
+  bot: ["reachable", "left", "blocked", "opened", "account", "active"],
+  site: ["active", "telegram", "email", "subscriber", "full", "imported"],
+  club: ["subscriber", "full", "ending", "active"],
 };
 
 /** What the address asks for. An unknown value is ignored, not refused. */
@@ -102,6 +103,15 @@ export function peopleTools(
   return `<form class="cr-search" role="search" action="${h(url.pathname)}">${kept}<span class="inp ph">${workIcon("search", 18)}<input class="adm-in" type="search" name="q" value="${h(query.get("q") ?? "")}" maxlength="100" autocomplete="off" aria-label="Поиск человека" placeholder="Имя, @username или почта"></span><button class="adm-sr" type="submit">Найти</button></form>
 <nav class="chips cr-chips" aria-label="Кого показать">${chip(null, "Все", view.total)}${offered[audience].map((key) => chip(key, filterNames[key], view.counts[key] ?? 0)).join("")}</nav>`;
 }
+function clubPlace({ club }: Person) {
+  if (!club) return "";
+  const term = club.until
+    ? "до " + adminDate(club.until, longDate)
+    : club.paid
+      ? "навсегда"
+      : "";
+  return `${club.paid ? "Подписка" : "Полный доступ"} ${term}`.trim();
+}
 export function peopleTable(
   url: URL,
   view: CrmView<"people">,
@@ -111,23 +121,17 @@ export function peopleTable(
     return `<div class="card cr-empty"><h2 class="h2">${view.total ? "Никого не нашли" : "Здесь пока никого нет"}</h2><p class="lead">${view.total ? "Измени поиск или фильтр." : "Люди появятся после первого входа."}</p></div>`;
   const from = (p: Person) =>
     `${h(p.entered ? sourceTitle(view, p.source) : p.imported ? "Перенос из Inside" : "Сайт")}<span class="rts cr-nw">${when(p.entered ?? p.registered)}</span>`;
-  const place = (p: Person) =>
-    p.club
-      ? p.club.until
-        ? "до " + adminDate(p.club.until, longDate)
-        : "бессрочно"
-      : "–";
   const columns = {
     bot: [
       { title: "Дошли до", cell: stageBadge },
-      { title: "Рассылка", cell: consentBadge },
+      { title: "Рассылка", cell: reachBadge },
     ],
     site: [
       { title: "Дошли до", cell: stageBadge },
-      { title: "Рассылка", cell: consentBadge },
+      { title: "Рассылка", cell: reachBadge },
     ],
     club: [
-      { title: "Место", cell: place },
+      { title: "Место", cell: clubPlace },
       { title: "Заплатили", cell: (p: Person) => price(p.paid) },
     ],
   }[audience];
@@ -166,7 +170,7 @@ const longDate = { day: "numeric", month: "long", year: "numeric" } as const;
 const historyNames: Record<string, string> = {
   ...eventLabels,
   "material.delivered": "Материал получен",
-  "bot.subscribed": "Согласие на сообщения",
+  "bot.subscribed": "Подписка на сообщения",
   "material.opened": "Материал открыт",
   "account.linked": "Вход на сайт через Telegram",
 };
@@ -216,18 +220,11 @@ export function personDrawer(url: URL, view: CrmView<"person">) {
     ["Последняя активность", when(p.active)],
     ["Почта", p.email ? h(p.email) : "–"],
     ["Telegram", p.telegram ? h(p.telegram) : "–"],
-    [
-      "Клуб",
-      p.club
-        ? p.club.until
-          ? "до " + adminDate(p.club.until, longDate)
-          : "бессрочно"
-        : "Не в клубе",
-    ],
+    ["Клуб", clubPlace(p) || "Нет доступа"],
     ["Оплатили всего", price(p.paid)],
   ];
   return `<div class="cr-over" data-drawer><a class="cr-veil" href="${close}" tabindex="-1" aria-hidden="true"></a><aside class="cr-drawer" role="dialog" aria-modal="true" aria-labelledby="person-name" tabindex="-1"><div class="cr-who">${avatar(p)}<span><h2 class="h2" id="person-name">${h(personTitle(p))}</h2><span class="rts">${h(personHandle(p))}</span></span><a class="cr-close" data-close href="${close}" aria-label="Закрыть карточку">${crossIcon()}</a></div>
-<div class="chips">${stageBadge(p)}${p.consent ? consentBadge(p) : ""}${p.imported ? '<span class="badge">Из Inside</span>' : ""}</div>
+<div class="chips">${stageBadge(p)}${p.reach ? reachBadge(p) : ""}${p.imported ? '<span class="badge">Из Inside</span>' : ""}</div>
 ${chat || access ? `<div class="cr-actions">${chat}${access}</div>` : ""}
 ${facts(rows)}<h3 class="h2">Путь</h3>${history(view)}</aside></div>`;
 }
@@ -256,9 +253,9 @@ export async function servePeople(
   const bot = audience === "bot";
   const title = bot ? "Подписчики бота" : "Участники";
   const inBot =
-    (view.counts.consented ?? 0) +
-    (view.counts.undecided ?? 0) +
-    (view.counts.left ?? 0);
+    (view.counts.reachable ?? 0) +
+    (view.counts.left ?? 0) +
+    (view.counts.blocked ?? 0);
   const summary = bot
     ? ""
     : tiles([

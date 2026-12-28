@@ -28,6 +28,7 @@ import {
 } from "../../access/index.js";
 import { publishedLessonSummaries } from "../../materials/index.js";
 import { knownContact } from "../../activity/index.js";
+import { reachable } from "./reach.js";
 import { matchesBranch } from "./branches.js";
 import { answerWaitlist, stopWaitlist } from "./waitlist.js";
 import { validateGraph } from "../graph.js";
@@ -438,7 +439,7 @@ async function introduce(
  JOIN funnels.source s ON s.tag=e.source_tag JOIN funnels.version v ON v.id=s.version_id
  JOIN funnels.contact c ON c.bot=e.bot AND c.id=e.contact_id
  JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id
- WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND c.subscribed_at IS NOT NULL
+ WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND ${reachable}
  AND NOT c.introduction_closed AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
  AND ($3::bigint IS NULL OR e.update_id=$3)
  AND (SELECT count(*) FROM funnels.delivery x WHERE x.bot=e.bot AND x.entry_update_id=e.update_id
@@ -480,7 +481,7 @@ async function activeParticipation(
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
-       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND NOT c.introduction_closed AND c.introduction=p.id))`,
+       AND (p.operation_id IS NOT NULL OR (${reachable} AND NOT c.introduction_closed AND c.introduction=p.id))`,
       [id],
     )
   ).rows[0];
@@ -554,8 +555,8 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
             )
           ).rows[0]
         : undefined;
-    // Telegram shows the notice only in an empty chat, so it counts as consent
-    // for a person this bot has never met.
+    // Telegram shows the notice only in an empty chat, so it is recorded as an explicit
+    // consent only for a person this bot has never met.
     const known = await knownContact(query, bot, event.telegramId);
     const fresh = await registerContact(db, bot, event.telegramId);
     const consents =
@@ -573,7 +574,6 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           )
         ).rows[0]
       : undefined;
-    if (event.action === "subscribe" && !last) return;
     const recorded = await db.query(
       `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag, occurred_at,preference_revision)
        VALUES ($1,$2,$3,$4,$5,COALESCE(to_timestamp($6::double precision),clock_timestamp()),$7)
@@ -604,10 +604,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           },
         });
       case "waitlist":
-        if (consents) {
-          await subscribe(db, bot, event.telegramId);
-          await seen(db, bot, event.telegramId);
-        }
+        if (consents) await subscribe(db, bot, event.telegramId);
         return enqueue(db, {
           bot,
           contact: event.telegramId,
@@ -1050,7 +1047,7 @@ export async function dispatchFunnelDelivery(
           )) ??
           (
             await db.query(
-              "SELECT 1 FROM funnels.contact WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL FOR SHARE",
+              `SELECT 1 FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${reachable} FOR SHARE`,
               [bot, reserved.contact_id],
             )
           ).rowCount)

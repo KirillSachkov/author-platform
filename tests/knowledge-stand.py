@@ -85,7 +85,7 @@ try:
     guest=build_opener(HTTPCookieProcessor(CookieJar()))
     html=guest.open(link).read().decode()
     assert "Рабочий шаблон" in html and "Скопировать для агента" in html and "К курсу" not in html
-    assert tick()["kind"]=="idle"
+    assert tick()["text"]=="Продолжение" and tick()["kind"]=="idle"
     def metrics():
         return next(s for s in author_command("funnels","list")["sources"] if s["source"]==ref)
     assert metrics()["opened"]==0 and metrics()["subscriptions"]==0
@@ -161,6 +161,8 @@ try:
     author_command("funnels","save",slug=check,expectedRevision=0,draft=actions)
     version = author_command("funnels","publish",slug=check,expectedRevision=1)["versionId"]
     author_command("funnels","entry",source=check,versionId=version)
+    # Isolate the branches from the introduction of the first material.
+    sql("UPDATE funnels.contact SET introduction=NULL WHERE bot='controlled' AND id=:'user'",user=str(user))
     issue(check)
     update(user,"/subscribe")
     for expected in ["entered","lessonOpened","access","Есть доступ"]:
@@ -201,11 +203,12 @@ try:
     author_command("funnels","entry",source=another,versionId=published["versionId"])
     with ThreadPoolExecutor(max_workers=2) as executor:
         list(executor.map(lambda source:update(concurrent,"/start f_"+source),[ref,another]))
-    assert all(tick()["chat"]==str(concurrent) for _ in range(2))
-    assert tick()["kind"]=="idle"
+    # Two materials and one introduction. A later subscription adds nothing.
+    jobs=[tick() for _ in range(3)]
+    assert {job["chat"] for job in jobs}=={str(concurrent)} and [job["text"] for job in jobs].count("Продолжение")==1,jobs
     with ThreadPoolExecutor(max_workers=2) as executor:
         list(executor.map(lambda _:update(concurrent,"/subscribe"),range(2)))
-    assert tick()["chat"]==str(concurrent) and tick()["kind"]=="idle"
+    assert tick()["kind"]=="idle"
     author_command("courses/club/guides","categorize",ids=[mid],category="Наблюдения")
     def review():
         identity=str(uuid4())
@@ -289,7 +292,7 @@ try:
     for reader in [early,late]:
         if reader==late:
             update(reader,"/start f_"+ref)
-            assert tick()["chat"]==str(reader)
+            assert tick()["chat"]==str(reader) and tick()["text"]=="Продолжение"
 
         ident=int(uuid4().hex[:12],16)
         for _ in range(2):

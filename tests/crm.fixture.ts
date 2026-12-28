@@ -46,6 +46,7 @@ export const noFacts = (now: Date): Facts => ({
   learned: new Set(),
   renewing: new Set(),
   club: [],
+  full: [],
   payments: [],
 });
 
@@ -100,8 +101,7 @@ export function sampleFacts(now: Date): Facts {
         facts.opens.push({ id: person, app: "/tier/", source, first });
       facts.contacts.push({
         id: person,
-        subscribed: i % 5 < 3 ? first : null,
-        left: i % 25 === 4 ? first : null,
+        reach: i % 25 === 4 ? "left" : i % 25 === 9 ? "blocked" : "yes",
       });
     }
     // Every seventh person has no username, and one has hidden everything.
@@ -135,6 +135,12 @@ export function sampleFacts(now: Date): Facts {
       i % 6 === 5 ? null : new Date(+now + (i < 12 ? i * 9 + 3 : -2) * day),
     active: i < 12,
   }));
+  facts.full = [105, 121, 131].map((n) => ({
+    account: uuid(n),
+    since: new Date(+now - day),
+    until: null,
+    active: true,
+  }));
   // Half of the places are renewed by themselves.
   facts.renewing = new Set(
     facts.club.filter((_, i) => i % 2).map((c) => c.account),
@@ -143,6 +149,7 @@ export function sampleFacts(now: Date): Facts {
     account,
     amount: 490_000,
     refunded: i === 8,
+    club: true,
   }));
   return facts;
 }
@@ -170,6 +177,7 @@ export function crmReply(
       bot,
       accounts: { total: facts.accounts.length, week: 4, active: 21 },
       members: 12,
+      full: 3,
       revenue: {
         month: months.at(-1)!.amount,
         previous: months.at(-2)!.amount,
@@ -177,11 +185,10 @@ export function crmReply(
       enrollment: "closed",
       growth: growthOf(people, now),
       steps: stepsOf(people),
-      attention: bot.undecided
+      attention: bot.people
         ? [
             { kind: "delivery_waiting", count: 3 },
             { kind: "charge_declined", count: 1 },
-            { kind: "undecided", count: bot.undecided },
           ]
         : [],
     }),
@@ -190,7 +197,7 @@ export function crmReply(
       bot,
       growth: growthOf(people, now),
       undelivered: people
-        .filter((p) => p.consent === "left")
+        .filter((p) => p.reach === "left")
         .slice(0, 2)
         .map((p, i) => ({
           person: publicPerson(p),
@@ -258,7 +265,7 @@ export function crmReply(
     }),
     club: (): CrmReport<"club"> => ({
       members: 12,
-      lifetime: 2,
+      full: 3,
       ending: people.filter((p) => p.ending).length,
       ...membership(facts.club, now),
       chats: 9,
@@ -267,7 +274,7 @@ export function crmReply(
       subscriptions: { active: 7, cancelled: 2, declined: 1 },
       cohorts: cohorts(facts.club, now),
       declined: people
-        .filter((p) => p.club)
+        .filter((p) => p.club?.paid)
         .slice(0, 1)
         .map((p) => ({ person: publicPerson(p), amount: 490_000 })),
     }),
@@ -344,7 +351,7 @@ export function crmReply(
         bot: bot.people,
         funnels: facts.sources.length,
         accounts: facts.accounts.length,
-        members: people.filter((p) => p.club).length,
+        members: people.filter((p) => p.club?.paid).length,
       },
       titles: Object.fromEntries([
         ...facts.sources.map((s) => [s.source, s.title]),

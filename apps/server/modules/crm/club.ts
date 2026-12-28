@@ -1,5 +1,51 @@
 import { monthName, moscowMonth, type Facts } from "./people.js";
 
+export type Term = Facts["club"][number];
+function joined(terms: Term[]): Term {
+  const since = terms.flatMap((t) => (t.since ? [+t.since] : []));
+  const until = terms.map((t) => t.until);
+  return {
+    account: terms[0]!.account,
+    since: since.length ? new Date(Math.min(...since)) : null,
+    until: until.includes(null)
+      ? null
+      : new Date(Math.max(...until.map((u) => +u!))),
+    active: terms.some((t) => t.active),
+  };
+}
+/** Money tells a subscriber from a person with full access. A moved or given place was never
+ *  sold, so it takes no part in the funnels, the retention and the losses. `sold` tells for each
+ *  order whether its money was kept. */
+export function splitTerms(
+  terms: (Term & { purchase: string })[],
+  sold: ReadonlyMap<string, { kept: boolean }>,
+) {
+  const club: Term[] = [];
+  const full: Term[] = [];
+  for (const account of new Set(terms.map((t) => t.account))) {
+    const all = terms.filter((t) => t.account === account);
+    const bought = all.filter((t) => sold.has(t.purchase));
+    const given = all.filter((t) => !sold.has(t.purchase));
+    const paid = bought.filter((t) => sold.get(t.purchase)!.kept);
+    // Gifted days move the next charge, so they belong to the subscription they continue.
+    // A place for life, a gift after a gap and a gift after a refund do not.
+    let end = paid.length ? joined(paid).until : null;
+    const gifts: Term[] = [];
+    for (const gift of given.sort((a, b) => +(a.since ?? 0) - +(b.since ?? 0)))
+      if (end && gift.until && +(gift.since ?? 0) <= +end) {
+        gifts.push(gift);
+        end = new Date(Math.max(+end, +gift.until));
+      }
+    const own = bought.length
+      ? { ...joined([...bought, ...gifts]), since: joined(bought).since }
+      : null;
+    if (own) club.push(own);
+    const free = given.filter((t) => t.active && !gifts.includes(t));
+    if (!own?.active && free.length) full.push(joined(free));
+  }
+  return { club, full };
+}
+
 /** How the membership changed. A place given back or run out is a loss of its last day. */
 export function membership(terms: Facts["club"], now: Date) {
   const month = moscowMonth(now);

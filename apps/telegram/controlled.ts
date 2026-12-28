@@ -1,4 +1,4 @@
-import { rememberSender, reviewNames } from "./names.js";
+import { blockOf, rememberSender, reportBlock, reviewNames } from "./names.js";
 import {
   processUpdate,
   delivery,
@@ -69,6 +69,8 @@ if (command === "reserve" || command === "previous-reserve") {
     process.argv[3] === "notice" ? 0 : undefined,
   );
   await rememberSender(update);
+  const change = blockOf(update);
+  if (change) await reportBlock(change.id, change.blocked);
   if (!result) console.log(JSON.stringify({ kind: "ignored" }));
   else if ("queued" in result) console.log(JSON.stringify({ kind: "queued" }));
   else {

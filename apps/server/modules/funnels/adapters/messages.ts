@@ -17,9 +17,10 @@ import {
 } from "../../identity/index.js";
 import { purchasingAccounts } from "../../commerce/index.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import { startedPeople } from "../../activity/index.js";
 import { uploadMedia, validAssets } from "./assets.js";
+import { reachable } from "./reach.js";
 
-const subscribed = "seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL";
 type Edition = {
   id: string;
   revision: number;
@@ -99,10 +100,15 @@ async function snapshot(
       ? [destination]
       : (
           await db.query<{ id: string }>(
-            `SELECT id FROM funnels.contact
-  WHERE bot=$1 AND ${subscribed} AND ($2::text[] IS NULL OR id=ANY($2))
-  ORDER BY id`,
-            [bot, target.recipients === "all" ? null : target.recipients],
+            `SELECT p.id FROM unnest($2::text[]) AS p(id)
+  LEFT JOIN funnels.contact c ON c.bot=$1 AND c.id=p.id
+  WHERE ${reachable} AND ($3::text[] IS NULL OR p.id=ANY($3))
+  ORDER BY p.id`,
+            [
+              bot,
+              await startedPeople((s, p) => db.query(s, p), bot),
+              target.recipients === "all" ? null : target.recipients,
+            ],
           )
         ).rows.map((r) => r.id);
   audience = await matching(topics, db, bot, target, audience);
@@ -191,10 +197,11 @@ async function enqueue(
       destination,
     ],
   );
-  if (trial && !mode)
+  // A person who pressed a plain start has no contact of the funnels yet.
+  if (!mode)
     await db.query(
-      "INSERT INTO funnels.contact(bot,id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
-      [bot, destination],
+      "INSERT INTO funnels.contact(bot,id) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING",
+      [bot, recipients],
     );
   await db.query(
     `INSERT INTO funnels.delivery(id,bot,operation_id,kind,body,contact_id,channel_id,due_at,offer_id)
@@ -434,7 +441,7 @@ export async function activeMessage(
       1 &&
     !!(
       await db.query(
-        `SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${subscribed}
+        `SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${reachable}
  AND (unsubscribed_at IS NULL OR unsubscribed_at < (SELECT created_at FROM funnels.operation WHERE id=$3)) FOR SHARE`,
         [bot, contact, operation],
       )

@@ -42,6 +42,8 @@ export function funnelPeople() {
 import {
   appOpen,
   appOpenBytes,
+  blockPath,
+  blockReport,
   profilePath,
   profileReport,
   unnamedPath,
@@ -145,6 +147,12 @@ export async function handleFunnels(
       const report = profileReport.safeParse(await readJson(request));
       if (!report.success) return error(400, "invalid_profile");
       await people.saveProfile(bot, report.data.id, report.data.name);
+      return Response.json({ ok: true });
+    }
+    case blockPath: {
+      const report = blockReport.safeParse(await readJson(request));
+      if (!report.success) return error(400, "invalid_block");
+      await people.recordBlock(bot, report.data.id, report.data.blocked);
       return Response.json({ ok: true });
     }
     case unnamedPath:
