@@ -24,6 +24,8 @@ PAGES = {"/": (200, ["Получить код", "Войти через Telegram"
 ASSET = re.compile(r'(?:src|href)="(/[^"]+\.(?:js|css|woff2)[^"]*)"')
 SLOW_SECONDS = 5
 ATTEMPTS, PAUSE_SECONDS = 3, 5
+LOOKS = 8  # Docker may call a new container "starting" for half a minute.
+SERVICES = ("api", "web", "worker", "telegram", "bridge")
 PRIVATE = "~/.config/author-platform/live-check.json"
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 OFFER = {"path": f"/offers/{UUID}", "price": r"\d{1,3}(?: \d{3})*(?:,\d\d)? ₽"}
@@ -136,6 +138,53 @@ def settle(origin, revision, expected=None, pause=PAUSE_SECONDS):
     return wrong
 
 
+def service_problems(services, revision):
+    """Service name to what is wrong with it."""
+    wrong = {}
+    for name in SERVICES:
+        service = services.get(name)
+        if not service:
+            wrong[name] = "нет контейнера"
+        elif service["restarting"]:
+            wrong[name] = "перезапускается"
+        elif not service["running"]:
+            wrong[name] = "остановлен"
+        elif service["revision"] != revision:
+            wrong[name] = f"версия {service['revision'][:8] if service['revision'] else 'неизвестна'}, нужна {revision[:8]}"
+        elif service["health"] == "unhealthy":
+            wrong[name] = "нездоров"
+        elif service["health"] == "starting":
+            wrong[name] = "ещё запускается"
+        elif service["answer"] != 200:
+            wrong[name] = "проверка здоровья " + (f"ответила {service['answer']}" if service["answer"] else "не ответила")
+        elif service["working"] is False:
+            wrong[name] = "не обращается к базе больше минуты"
+    return wrong
+
+
+def settle_services(look, revision, pause):
+    """Two looks in a row without a fault at the same processes: one look at a crash loop may find it running."""
+    before, wrong = None, {}
+    for attempt in range(LOOKS):
+        if attempt:
+            time.sleep(pause)
+        try:
+            facts = look()
+        except SystemExit as error:
+            return [str(error)]
+        if facts["busy"]:
+            return ["На сервере идёт выпуск, повтори проверку после него"]
+        started = {name: service["started"] for name, service in facts["services"].items()}
+        again = [name for name in SERVICES if before and before.get(name) != started.get(name)]
+        if again:
+            return [name + ": перезапускается" for name in again]
+        settled, wrong = before and not wrong, service_problems(facts["services"], revision)
+        if settled and not wrong:
+            break
+        before = started
+    return [f"{name}: {reason}" for name, reason in wrong.items()]
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Проверка сайта после выпуска глазами гостя")
     parser.add_argument("revision", help="полный SHA выпуска")
@@ -145,18 +194,21 @@ def main(arguments=None):
         parser.error("нужен полный SHA из 40 знаков")
     expected = None
     if args.url:
-        print("Цена и урок не проверены: это не рабочий сайт")
+        print("Цена, урок и сервисы не проверены: это не рабочий сайт")
     else:
         sys.path.insert(0, str(ROOT))
         from tools import deploy
-        args.url = deploy.read_settings()["origin"]
+        settings = deploy.read_settings()
+        args.url = settings["origin"]
         expected = read_expected(deploy.private_json)
     wrong = settle(args.url, args.revision, expected)
+    if expected:
+        wrong = [*wrong, *settle_services(lambda: deploy.host_facts(settings), args.revision, PAUSE_SECONDS)]
     for reason in wrong:
         print("Ошибка: " + reason, file=sys.stderr)
     if wrong:
         raise SystemExit(1)
-    print("Сайт работает для гостя")
+    print("Сайт работает для гостя" + (", сервисы работают" if expected else ""))
 
 
 if __name__ == "__main__":

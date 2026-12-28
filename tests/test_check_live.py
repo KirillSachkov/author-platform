@@ -120,6 +120,8 @@ class CommandTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
         self.enterContext(mock.patch("tools.deploy.read_settings", return_value={"origin": "https://example.test"}))
         self.site = self.enterContext(mock.patch("live.settle", return_value=[]))
+        self.enterContext(mock.patch("live.PAUSE_SECONDS", 0))
+        self.host = self.enterContext(mock.patch("tools.deploy.host_facts", side_effect=lambda _: self.server()))
 
     def write(self, value, mode=0o600):
         self.file.write_text(value if isinstance(value, str) else json.dumps(value))
@@ -169,11 +171,65 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual(self.command()[0], 0)
                 self.assertEqual(self.site.call_args.args, ("https://example.test", SHA, value))
 
+    @staticmethod
+    def server(busy=False, **changes):
+        """What the host reports. A change of None takes the service away."""
+        services = {name: dict(revision=SHA, running=True, restarting=False, health="healthy" if name == "api" else None,
+                               started="2026-01-01T00:00:00Z", answer=200, working=True if name == "worker" else None)
+                    for name in ("api", "web", "worker", "telegram", "bridge")}
+        for name, change in changes.items():
+            services[name] = change and {**services[name], **change}
+        return dict(busy=busy, services={name: value for name, value in services.items() if value})
+
+    def test_broken_service_is_an_error_of_the_release(self):
+        self.write(SHUT)
+        for change, words in ((dict(worker=dict(running=False)), "worker: остановлен"),
+                              (dict(telegram=dict(restarting=True)), "telegram: перезапускается"),
+                              (dict(worker=dict(health="unhealthy")), "worker: нездоров"),
+                              (dict(telegram=dict(health="starting")), "telegram: ещё запускается"),
+                              (dict(telegram=dict(revision="b" * 40)), "telegram: версия bbbbbbbb, нужна aaaaaaaa"),
+                              (dict(bridge=dict(revision=None)), "bridge: версия неизвестна, нужна aaaaaaaa"),
+                              (dict(telegram=dict(answer=503)), "telegram: проверка здоровья ответила 503"),
+                              (dict(telegram=dict(answer=None)), "telegram: проверка здоровья не ответила"),
+                              (dict(worker=dict(working=False)), "worker: не обращается к базе"),
+                              (dict(worker=None), "worker: нет контейнера"), (dict(busy=True), "идёт выпуск")):
+            with self.subTest(words):
+                self.host.side_effect = lambda _, change=change: self.server(**change)
+                code, text = self.command()
+                self.assertEqual(code, 1)
+                self.assertEqual(text.count("Ошибка: "), 1, text)
+                self.assertIn(words, text)
+                self.assertNotIn("работает для гостя", text)
+
+    def test_crash_loop_between_two_looks_is_an_error(self):
+        self.write(SHUT)
+        looks = iter([self.server(), *[self.server(telegram=dict(started="2026-01-01T00:00:09Z"))] * 9])
+        self.host.side_effect = lambda _: next(looks)
+        code, text = self.command()
+        self.assertEqual(code, 1)
+        self.assertIn("telegram: перезапускается", text)
+
+    def test_service_that_becomes_healthy_passes(self):
+        self.write(SHUT)
+        looks = iter([self.server(telegram=dict(health="starting", answer=None))] * 3 + [self.server()] * 2)
+        self.host.side_effect = lambda _: next(looks)
+        self.assertEqual(self.command()[0], 0)
+
+    def test_unreachable_server_does_not_hide_what_is_wrong_with_the_pages(self):
+        self.write(SHUT)
+        self.site.return_value = ["/club: ответ 502 вместо 200"]
+        self.host.side_effect = SystemExit("Не удалось прочитать состояние")
+        code, text = self.command()
+        self.assertEqual(code, 1)
+        self.assertIn("/club: ответ 502", text)
+        self.assertIn("Не удалось прочитать состояние", text)
+
     def test_local_stand_needs_neither_the_private_file_nor_the_server(self):
         code, text = self.command("--url", "http://127.0.0.1:1")
         self.assertEqual(code, 0)
         self.assertIn("не проверены", text)
         self.assertEqual(self.site.call_args.args, ("http://127.0.0.1:1", SHA, None))
+        self.host.assert_not_called()
 
 
 if __name__ == "__main__":
