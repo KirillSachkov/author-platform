@@ -11,7 +11,6 @@ const unreachable = new Set([
   "EAI_AGAIN",
   "EHOSTUNREACH",
   "ENETUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
 ]);
 const neverConnected = (error: unknown) =>
   error instanceof Error &&

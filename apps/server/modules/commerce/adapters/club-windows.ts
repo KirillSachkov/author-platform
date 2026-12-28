@@ -264,6 +264,10 @@ export async function changeWindows(
   /** "Early access from now" arrives as a minute that has already begun. */
   const earlyMoment = (value: string | null) =>
     value === null ? null : Math.max(moment(value), now);
+  /** A moment that has seconds is shown to the minute. Sent back as shown, it is the same. */
+  const unchanged = (value: string, stored: number | null) =>
+    stored !== null &&
+    [stored, stored - (stored % 60_000)].includes(moment(value));
   const found = (id: string) => {
     const window = live.find((w) => w.id === id);
     if (!window) throw new Refusal(404, "window_not_found");
@@ -366,18 +370,17 @@ export async function changeWindows(
         title: command.title ?? window.title,
         after: command.after ?? window.after,
         starts:
-          command.startsAt === undefined
+          command.startsAt === undefined ||
+          unchanged(command.startsAt, window.starts)
             ? window.starts
             : moment(command.startsAt),
         ends:
           command.endsAt === undefined ? window.ends : moment(command.endsAt),
         early:
-          command.earlyAt === undefined
+          command.earlyAt === undefined ||
+          (command.earlyAt && unchanged(command.earlyAt, window.early))
             ? window.early
-            : command.earlyAt !== null &&
-                moment(command.earlyAt) === window.early
-              ? window.early
-              : earlyMoment(command.earlyAt),
+            : earlyMoment(command.earlyAt),
       };
       if (next.starts !== window.starts || next.early !== window.early) {
         if (window.starts <= now) throw new Refusal(409, "window_started");

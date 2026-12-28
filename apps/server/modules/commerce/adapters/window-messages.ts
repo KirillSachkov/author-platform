@@ -230,7 +230,7 @@ export async function changeMessages(
         const since = sinceOf(message, window, time.at);
         return receivers.filter(
           (r) =>
-            (time.at > now || r.since <= since) &&
+            (since > now || r.since <= since) &&
             !received.has(message.key + " " + r.subject),
         ).length;
       };

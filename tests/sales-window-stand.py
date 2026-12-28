@@ -29,7 +29,7 @@ price = 32000
 tariff = str(uuid4())
 checks = []
 # Chats of the bot. The author has their own.
-first, second, silent, gone, owner_chat, quiet, bought = range(user, user + 7)
+first, second, silent, gone, owner_chat, quiet, again, bought = range(user, user + 8)
 trial_id = str(uuid4())
 
 
@@ -502,6 +502,12 @@ async def edges(planner, sender, reader, member):
     expect(200, waitlist, place, quiet_buyer)
     assert "Рассылка отключена" in chat(quiet, "/stop")["text"]
     link_chat(quiet_address, quiet)
+    # The same, but agreed again in the bot. The later consent counts, the place is one.
+    again_address, again_buyer = account()
+    expect(200, waitlist, place, again_buyer)
+    chat(again, "/stop")
+    chat(again, button=chat(again, "/waitlist")["waitlist"])
+    link_chat(again_address, again)
     # Joined in the bot, then linked the cabinet that had bought already.
     chat(bought, button=chat(bought, "/waitlist")["waitlist"])
     link_chat(member, bought)
@@ -510,16 +516,16 @@ await releaseWaitingMembers();
 console.log("null");
 process.exit();
 """)
-    assert (await reader.state())["list"] == dict(waiting=4, agreed=2, withoutConsent=1, stopped=1)
+    assert (await reader.state())["list"] == dict(waiting=5, agreed=3, withoutConsent=1, stopped=1)
 
     chosen = dict(window=key, expectedRevision=1)
     await planner.ask("testMessages", **chosen, operationId=trial_id, error="operation_conflict")
     review = await sender.ask("reviewMessages", **chosen)
-    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 2
+    assert review["audience"]["receive"] == review["messages"][0]["recipients"] == 3
     await sender.ask("confirmMessages", **chosen, token=review["token"], confirmed=True)
     await planner.change("setTimeZone", timeZone="Europe/Moscow", error="permission_required")
     elapse(hours=3, minutes=1)
-    assert chats(drain()) == [first]
+    assert chats(drain()) == [first, again]
     assert (await reader.state())["list"]["stopped"] == 2, "The chat had refused messages"
 
     # Early access may begin in the minute in which the previous window ended.
@@ -527,7 +533,12 @@ process.exit();
     now = datetime.now(timezone.utc)
     dates = dict(startsAt=local(now + timedelta(hours=2)), endsAt=local(now + timedelta(hours=4)))
     await planner.change("schedule", title="Следом", earlyAt=local(now), **dates)
-    assert (await reader.window("Следом"))["status"] == "early"
+    follow = await reader.window("Следом")
+    assert follow["status"] == "early"
+    # The start of early access is shown to the minute. Sent back, it must not let others in.
+    shown = follow["earlyAt"]["local"].replace(" ", "T")
+    await planner.change("change", window=follow["id"], title="Следом", earlyAt=shown)
+    assert (await reader.window("Следом"))["earlyAt"] == follow["earlyAt"]
     await planner.change("disableWindows", mode="open")
     checks.append(
         "Предпросмотр ничего не меняет. Прежнее расписание стало окном. Отказ от сообщений до привязки учтён, участник покинул лист."

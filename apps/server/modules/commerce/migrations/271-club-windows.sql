@@ -71,6 +71,7 @@ CREATE INDEX commerce_club_notices_subject ON commerce_club_notices(subject);
 
 -- Joins two records of one person: the chat with its cabinet, or two cabinets. The earliest
 -- place in the list stays, and an opt-out in either record wins over a consent in the other.
+-- The latest consent stays: it may follow a /stop that came after the earlier one.
 CREATE FUNCTION commerce_move_waitlist(old_subject text, new_subject text)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
@@ -81,8 +82,9 @@ BEGIN
   source=CASE WHEN excluded.joined_at<q.joined_at THEN coalesce(excluded.source,q.source) ELSE coalesce(q.source,excluded.source) END,
   via=CASE WHEN excluded.joined_at<q.joined_at THEN excluded.via ELSE q.via END,
   joined_at=least(q.joined_at,excluded.joined_at),
-  consented_at=coalesce(q.consented_at,excluded.consented_at),
-  consent_edition=CASE WHEN q.consented_at IS NULL THEN excluded.consent_edition ELSE q.consent_edition END,
+  consented_at=greatest(q.consented_at,excluded.consented_at),
+  consent_edition=CASE WHEN q.consented_at IS NULL OR excluded.consented_at>q.consented_at
+   THEN excluded.consent_edition ELSE q.consent_edition END,
   stopped_at=coalesce(q.stopped_at,excluded.stopped_at);
  UPDATE commerce_club_waitlist_past SET subject=new_subject WHERE subject=old_subject;
  -- What either record has already received is never sent again. The record that got further
