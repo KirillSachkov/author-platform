@@ -2,6 +2,7 @@
 
 from http.client import HTTPConnection
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from controlled_evidence import report_passed
@@ -80,6 +81,11 @@ try:
     rooms = expect(200, "community/club", session=session)[1]["rows"]
     assert [room["id"] for room in rooms] == [club]
 
+    with urlopen(Request(web + "/account", headers={"Cookie": session}), timeout=15) as page:
+        cabinet = page.read().decode()
+    for text in ("Условия переноса", "Курс по прежним условиям", "Клуб по праву на курс"):
+        assert text in cabinet, text
+
     # Membership of the former bot is not consent to optional news.
     preference = "courses/news-preference"
     for category in (preference, "courses/live/preferences/announcements"):
@@ -94,7 +100,7 @@ report_passed(
     300,
     "moved-member.json",
     [
-        "Перенесённый участник вошёл через Telegram в свой кабинет и увидел курс, отметку «Изучено» и закладку.",
+        "Перенесённый участник вошёл через Telegram в свой кабинет и увидел курс, отметку «Изучено», закладку и условия переноса.",
         "Прежняя ссылка открыла тот же урок. Гость прочитать его не смог.",
         "Необязательные новости остались выключены, пока участник не включил их сам.",
     ],

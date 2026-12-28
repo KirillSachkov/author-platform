@@ -65,18 +65,7 @@ async function telegram(
   command: z.infer<typeof communityCommand>,
   timeout = command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
 ) {
-  let origin = "http://telegram:8081";
-  if (
-    process.env.SCENARIO_CHILD === "1" &&
-    process.env.SCENARIO_SITUATION === "migration"
-  ) {
-    const port = process.env.SCENARIO_COMMUNITY_PORT;
-    if (!port) return communityResult.parse({ state: "unavailable" });
-    origin =
-      "http://127.0.0.1:" +
-      z.coerce.number().int().min(1).max(65535).parse(port);
-  }
-  const response = await fetch(origin + "/community", {
+  const response = await fetch("http://telegram:8081/community", {
     method: "POST",
     headers: {
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
