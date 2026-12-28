@@ -103,7 +103,6 @@ export async function processUpdate(raw: unknown, noticeSince?: number) {
   const event = readUpdate(raw);
   if (!event) return null;
   if (
-    event.action === "workshop" ||
     event.action === "waitlist" ||
     event.action === "entry" ||
     event.action === "subscribe" ||
@@ -134,7 +133,6 @@ export async function processUpdate(raw: unknown, noticeSince?: number) {
     }
     // A member may return through any link of the bot. Tell them once.
     if (
-      event.action === "workshop" ||
       event.action === "entry" ||
       (event.action === "waitlist" && event.step === "open")
     ) {

@@ -63,17 +63,6 @@ function pollManagedMembership() {
 }
 pollManagedMembership();
 
-import { dispatchWorkshopNotice } from "./modules/funnels/index.js";
-function pollWorkshops() {
-  const schedule = (busy: boolean) =>
-    setTimeout(pollWorkshops, busy ? 100 : 5000).unref();
-  dispatchWorkshopNotice().then(schedule, () => {
-    console.error("Workshop delivery delayed");
-    schedule(false);
-  });
-}
-pollWorkshops();
-
 import {
   dispatchWindowNotice,
   releaseWaitingMembers,

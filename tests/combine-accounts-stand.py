@@ -853,8 +853,6 @@ def manual_basis_and_preferences(person):
         left=source,
         right=dest,
     )
-    expect(200, "workshop", dict(action="wait"), mail)
-    expect(200, "workshop", dict(action="wait"), chat)
     result = add_telegram(email, mail, person)
     command = review(result, email, person)
     assert result["preview"]["rights"] == 1
@@ -864,13 +862,10 @@ def manual_basis_and_preferences(person):
     assert (
         sql(
             """SELECT (SELECT NOT enabled FROM funnels.news_preference WHERE account_id=:'right'),
-        (SELECT NOT enabled FROM funnels.live_preference WHERE account_id=:'right' AND category='reminders'),
-        (SELECT count(*)=1 FROM funnels.workshop_waitlist WHERE subject=:'right'),
-        (SELECT count(*) FROM funnels.workshop_waitlist WHERE subject=:'left')""",
-            left=source,
+        (SELECT NOT enabled FROM funnels.live_preference WHERE account_id=:'right' AND category='reminders')""",
             right=dest,
         )
-        == "t|t|t|0"
+        == "t|t"
     )
     # The two original views may each still be submitting a preference.
     output(

@@ -7,8 +7,6 @@ export type Fact = {
     order?: string;
     offer?: string;
     kind?: string;
-    workshop?: string;
-    choice?: string;
     targets?: { kind: string }[];
     payment?: string;
     source?: string;
@@ -157,43 +155,11 @@ export function salesReport(
   };
 }
 
-function newSession() {
-  return {
-    participants: {
-      byContact: new Map<string, string>(),
-      choices: new Map<string, { choice: string; site: boolean }>(),
-    },
-    botLiveClicks: 0,
-    siteLiveClicks: 0,
-    botReplayClicks: 0,
-    siteReplayClicks: 0,
-    offerClicks: 0,
-  };
-}
-
 function journey(events: Fact[]) {
   const sources = new Map<
     string,
     { starts: Set<string>; offerOpens: number }
   >();
-  const sessions = new Map<string, ReturnType<typeof newSession>>();
-  // Each unlink starts a new interval. Only its first verified link may
-  // identify bot registrations made while the contact was unbound.
-  const accounts = new Map<string, string[]>();
-  for (const {
-    type,
-    objects: { contact, account },
-  } of events.toReversed()) {
-    if (
-      (type === "account.linked" || type === "account.link_observed") &&
-      contact &&
-      account
-    ) {
-      const links = accounts.get(contact) ?? [];
-      links.push(account);
-      accounts.set(contact, links);
-    }
-  }
   let materialsDelivered = 0,
     lessonOpens = 0,
     programmeOpens = 0,
@@ -219,46 +185,6 @@ function journey(events: Fact[]) {
       if (type === "offer.opened") row.offerOpens++;
       sources.set(source, row);
     }
-    if (
-      type === "account.unlinked" &&
-      o.contact &&
-      accounts.get(o.contact)?.at(-1) === o.account
-    )
-      accounts.get(o.contact)?.pop();
-    if (!o.workshop) continue;
-    const session = sessions.get(o.workshop) ?? newSession();
-    const account = o.account ?? (o.contact && accounts.get(o.contact)?.at(-1));
-    const previous =
-      type !== "workshop.registered" && o.contact
-        ? session.participants.byContact.get(o.contact)
-        : undefined;
-    const identity =
-      previous ??
-      (account
-        ? "account/" + account
-        : o.contact
-          ? "contact/" + o.contact
-          : null);
-    if (
-      (type === "workshop.registered" || type === "workshop.changed") &&
-      identity &&
-      o.choice
-    ) {
-      const first = session.participants.choices.get(identity);
-      if (o.contact) session.participants.byContact.set(o.contact, identity);
-      session.participants.choices.set(identity, {
-        choice: o.choice,
-        site: first?.site ?? Boolean(o.account),
-      });
-    }
-    if (type === "workshop.cancelled" && identity)
-      session.participants.choices.delete(identity);
-    if (type === "workshop.live_clicked")
-      session[o.account ? "siteLiveClicks" : "botLiveClicks"]++;
-    if (type === "workshop.replay_clicked")
-      session[o.account ? "siteReplayClicks" : "botReplayClicks"]++;
-    if (type === "workshop.offer_clicked") session.offerClicks++;
-    sessions.set(o.workshop, session);
   }
   return {
     materialsDelivered,
@@ -272,27 +198,5 @@ function journey(events: Fact[]) {
       uniqueStarts: starts.size,
       offerOpens,
     })),
-    workshops: [...sessions].map(
-      ([
-        workshop,
-        {
-          participants: { choices },
-          ...clicks
-        },
-      ]) => ({
-        workshop,
-        registrations: choices.size,
-        siteRegistrations: [...choices.values()].filter((c) => c.site).length,
-        botRegistrations: [...choices.values()].filter((c) => !c.site).length,
-        live: [...choices.values()].filter((c) => c.choice === "live").length,
-        replay: [...choices.values()].filter((c) => c.choice === "replay")
-          .length,
-        liveClicks: clicks.botLiveClicks + clicks.siteLiveClicks,
-        replayClicks: clicks.botReplayClicks + clicks.siteReplayClicks,
-        ...clicks,
-        attendees: null,
-        viewers: null,
-      }),
-    ),
   };
 }

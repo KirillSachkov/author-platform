@@ -15,11 +15,11 @@ await test("a planned scenario shows the future route and awaits owner acceptanc
   const article = renderScenario(
     {
       issue: 1000,
-      title: "Запись на практикум",
+      title: "Запись на разбор",
       status: "planned",
       role: "Участник",
-      target: { kind: "route", value: "/workshop" },
-      steps: ["Открой запись на практикум."],
+      target: { kind: "route", value: "/review" },
+      steps: ["Открой запись на разбор."],
       expected: "Открывается форма записи.",
       evidence: [],
       ownerAcceptance: [],
@@ -28,8 +28,8 @@ await test("a planned scenario shows the future route and awaits owner acceptanc
     revision,
   );
   assert.match(article, /data-status="planned">Запланировано</);
-  assert.match(article, /<code>\/workshop<\/code>/);
-  assert.doesNotMatch(article, /href="\/workshop"/);
+  assert.match(article, /<code>\/review<\/code>/);
+  assert.doesNotMatch(article, /href="\/review"/);
   assert.match(article, /Личная приёмка ожидается/);
 });
 

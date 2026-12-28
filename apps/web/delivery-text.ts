@@ -23,7 +23,7 @@ export function deliveryText(material: Draft) {
         if (
           url.username ||
           url.password ||
-          /^(?:\/account|\/auth|\/orders|\/checkout|\/workshop)(?:\/|$)/i.test(
+          /^(?:\/account|\/auth|\/orders|\/checkout)(?:\/|$)/i.test(
             url.pathname,
           )
         )

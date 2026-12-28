@@ -17,17 +17,6 @@ import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const eventLabels: Record<string, string> = {
-  "workshop.waitlisted": "Вступление в лист ожидания",
-  "workshop.left": "Выход из листа ожидания",
-  "workshop.cancelled": "Отмена записи на практикум",
-  "workshop.registered": "Регистрация на практикум",
-  "workshop.changed": "Смена формата участия",
-  "workshop.live_clicked": "Переход к эфиру",
-  "workshop.replay_clicked": "Переход к записи",
-  "workshop.offer_clicked": "Переход к предложению",
-  "workshop.scheduled": "Практикум запланирован",
-  "workshop.rescheduled": "Практикум перенесён",
-  "workshop.recorded": "Запись практикума доступна",
   "bot.entered": "Вход в бот",
   "bot.chosen": "Выбор ветви",
   "bot.subscribed": "Подписка на сообщения автора",
@@ -55,8 +44,6 @@ export const eventLabels: Record<string, string> = {
   "community.joined": "Подтверждено членство",
 };
 const fields: Record<string, string> = {
-  workshop: "Практикум",
-  choice: "Формат",
   contact: "Контакт",
   account: "Кабинет",
   source: "Источник",

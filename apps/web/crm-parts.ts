@@ -278,7 +278,7 @@ const kinds: Record<FunnelRow["kind"], string> = {
   app: "Приложение в боте",
   publication: "Материал с сайта",
   text: "Текст в сообщении",
-  none: "Обычный запуск, практикум или незнакомая метка",
+  none: "Обычный запуск или незнакомая метка",
 };
 export const funnelKind = (row: FunnelRow) => kinds[row.kind];
 export function funnelTable(funnels: FunnelRow[], colour: Colour) {

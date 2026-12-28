@@ -63,18 +63,6 @@ await test("consulting a sales plan cannot change it and client rights cannot be
     false,
   );
   assert.equal(
-    authorCall.safeParse({ tool: "workshop", command: { action: "wait" } })
-      .success,
-    false,
-  );
-  assert.equal(
-    authorCall.safeParse({
-      tool: "workshop",
-      command: { action: "list", token: "other" },
-    }).success,
-    false,
-  );
-  assert.equal(
     authorCall.safeParse({ tool: "settings", command: { action: "connect" } })
       .success,
     false,

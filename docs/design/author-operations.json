@@ -226,12 +226,6 @@
     ],
     "/author/verification/runs": [
       "checks.reports"
-    ],
-    "/author/workshop": [
-      "workshop.list",
-      "workshop.schedule",
-      "workshop.reschedule",
-      "workshop.record"
     ]
   },
   "other": [

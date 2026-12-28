@@ -24,8 +24,6 @@ export function salesPage(input: unknown) {
  ${card("За всё время", { "Уникальные контакты в боте": r.uniqueStarts, "Материалы приняты Telegram": r.materialsDelivered, "Открытия предложений": r.offerOpens, "Начатые заказы": r.checkouts, Покупки: r.orders.length, "Возвраты платежей": r.refunds, "Выдачи доступа": r.accessIssued, "Открытия программ": r.programmeOpens, "Открытия уроков": r.lessonOpens, "Повторные оплаты клуба": r.repeatPayments })}
  ${adminTitle("Источники")}
  ${r.bySource.map((s) => card(s.source, { "Уникальные старты бота": s.uniqueStarts, "Открытия предложения": s.offerOpens })).join("")}
- ${r.workshops.length ? adminTitle("Практикумы") : ""}
- ${r.workshops.map((w) => card(w.workshop, { Регистрации: w.registrations, "Из бота": w.botRegistrations, "С сайта": w.siteRegistrations, "Выбрали эфир": w.live, "Выбрали запись": w.replay, "К эфиру из бота": w.botLiveClicks, "К эфиру с сайта": w.siteLiveClicks, "К записи из бота": w.botReplayClicks, "К записи с сайта": w.siteReplayClicks, "Переходы к предложению": w.offerClicks, "Посетили эфир": w.attendees, "Посмотрели запись": w.viewers })).join("")}
  ${r.cohorts.length ? adminTitle("Клуб по месяцу первой оплаты (UTC)") : ""}
  ${r.cohorts.map((c) => card(c.month, { Покупатели: c.buyers, "Оплатили повторно": c.repeatBuyers, "С действующим доступом": c.active + " из " + c.buyers })).join("")}
  ${r.orders.length ? adminTitle("Источники заказов") : ""}

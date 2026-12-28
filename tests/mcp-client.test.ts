@@ -28,7 +28,6 @@ await test("a fresh compatible client discovers the tool but has no author conne
         "club",
         "sales",
         "enrollment",
-        "workshop",
         "analytics",
         "settings",
         "checks",

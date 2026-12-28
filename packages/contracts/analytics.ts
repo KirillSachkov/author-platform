@@ -34,25 +34,6 @@ export const salesReport = z.object({
       repeatBuyers: count,
     }),
   ),
-  workshops: z.array(
-    z.object({
-      workshop: z.string(),
-      registrations: count,
-      botRegistrations: count,
-      siteRegistrations: count,
-      siteLiveClicks: count,
-      botLiveClicks: count,
-      botReplayClicks: count,
-      siteReplayClicks: count,
-      live: count,
-      replay: count,
-      liveClicks: count,
-      replayClicks: count,
-      offerClicks: count,
-      attendees: count.nullable(),
-      viewers: count.nullable(),
-    }),
-  ),
 });
 export const activityPage = z.object({
   events: z.array(

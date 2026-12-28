@@ -46,7 +46,6 @@ const entries = {
   crm: "crm-client",
   support: "support-client",
   community: "community-client",
-  workshop: "workshop-client",
   funnels: "funnels-client",
   "club-guides": "club-guides-client",
   club: "club-client",

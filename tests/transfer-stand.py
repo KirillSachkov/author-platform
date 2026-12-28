@@ -206,19 +206,6 @@ source["directory"]["accounts"].append(actor("occupied"))
 source["directory"]["logins"].append(
     dict(account="occupied", issuer=issuer, subject="s-occupied", email=duplicate_address)
 )
-sql("INSERT INTO funnels.workshop_waitlist(subject) VALUES ('bot:'||:'id')", id=user + 1)
-conflict = command("preview", source)
-assert any(
-    r["reason"] == "workshop-conflict" and r["source"] == "second" for r in conflict["review"]
-)
-assert not conflict["canApply"]
-command("apply", source, conflict["confirmation"], "transfer_review_required")
-assert (
-    sql(
-        "DELETE FROM funnels.workshop_waitlist WHERE subject='bot:'||:'id' RETURNING 1", id=user + 1
-    )
-    == "1"
-)
 unexpected = deepcopy(source)
 unexpected["entitlements"]["subscriptions"] = ["first", "free"]
 held = command("preview", unexpected)
@@ -454,27 +441,12 @@ sql(
     id=first,
     m=uuid4().hex + "@example.test",
 )
-# A workshop ticket requested after the import can outlive a visit to Telegram.
-sql(
-    """INSERT INTO funnels.workshop_ticket(digest,bot,contact_id,expires_at)
-    VALUES(:'d','controlled',:'id',now()+interval '1 day')""",
-    d=uuid4().hex,
-    id=user + 1,
-)
 reverse = command("preview-rollback", next_source)
 assert reverse["changes"]["preserve"] >= 3 and reverse["canApply"]
 command("undo", next_source, reverse["confirmation"])
 assert memberships(second) == "0|0|0"
 assert expect(200, "account", session=session)[1]["accountId"] == first
 assert sql("""SELECT count(*) FROM identity."user" WHERE id=:'id'""", id=free) == "0"
-assert (
-    sql(
-        """SELECT count(*) FROM funnels.workshop_ticket w JOIN identity.telegram_link l
-    ON w.bot=l.bot AND w.contact_id=l.telegram_id WHERE l.account_id=:'id' AND expires_at>now()""",
-        id=second,
-    )
-    == "1"
-)
 assert (
     sql(
         """SELECT (SELECT count(*) FROM access_purchase_rights WHERE account_id=:'id'),

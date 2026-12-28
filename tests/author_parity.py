@@ -286,7 +286,6 @@ async def exercise(writer, editor, publisher, owner, srv):
     await enrollment(writer, editor, owner, cabinet)
     await club_contracts(writer, editor, publisher, cabinet, same)
     await sales(writer, editor, cabinet, srv, course)
-    await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
     await crm(editor, owner, source)
     return earlier
@@ -547,54 +546,6 @@ async def sales(writer, editor, cabinet, srv, course):
             assert left.pop("clubExpiry") <= actual.pop("clubExpiry") <= right.pop("clubExpiry")
     assert earlier == catalog == later
     assert (await call("payments"))["payments"] == cabinet("commerce/payments")
-    starts = datetime.now(timezone.utc) + timedelta(days=10)
-
-    def instant(value):
-        return value.isoformat(timespec="seconds").replace("+00:00", "Z")
-
-    event = dict(
-        slug="light_" + uuid4().hex[:8],
-        title="Практикум",
-        startsAt=instant(starts),
-        endsAt=instant(starts + timedelta(hours=1)),
-        offerId=tariff["id"],
-        liveUrl="https://example.test/talk",
-    )
-    await denied(writer, "workshop", "schedule", **event)
-    await request(editor, "workshop", "schedule", **event)
-
-    async def current():
-        actual = await request(editor, "workshop", "list")
-        assert actual == cabinet("workshop", dict(action="list"))
-        return next(row for row in actual["items"] if row["slug"] == event["slug"])
-
-    slug = event["slug"]
-    first = await current()
-    move = dict(
-        slug=slug,
-        version=first["version"],
-        startsAt=instant(starts + timedelta(days=1)),
-        endsAt=instant(starts + timedelta(days=1, hours=1)),
-    )
-    await denied(writer, "workshop", "reschedule", **move)
-    await request(editor, "workshop", "reschedule", **move)
-    stale = cabinet("workshop", dict(action="reschedule", **move), 409)
-    await request(editor, "workshop", "reschedule", **move, error=stale["error"])
-    moved = await current()
-    assert moved["version"] == first["version"] + 1
-    assert moved["startsAt"].replace(".000Z", "Z") == move["startsAt"]
-    record = dict(slug=slug, version=moved["version"], replayUrl="https://example.test/recording")
-    await request(editor, "workshop", "record", **record, error="workshop_unavailable")
-    sql(
-        """UPDATE funnels.workshop SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE slug=:'s'""",
-        s=slug,
-    )
-    await denied(writer, "workshop", "record", **record)
-    await request(editor, "workshop", "record", **record)
-    assert (await current())["recorded"]
-    assert (
-        cabinet("workshop", dict(action="record", **record), 409)["error"] == "workshop_unavailable"
-    )
 
 
 async def crm(editor, owner, source):

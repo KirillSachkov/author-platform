@@ -11,7 +11,7 @@ export const prepareAccountMerge: PrepareAccountMerge = async (query, pair) => {
   if (!orders || (orders.renewal && access.overlapsRenewal(orders.renewal)))
     return null;
   const progress = await combineLearning(query, pair);
-  const preferences = await combinePreferences(query, pair);
+  const preferences = combinePreferences(query, pair);
   return {
     summary: {
       purchases: orders.purchases,
