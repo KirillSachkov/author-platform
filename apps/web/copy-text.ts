@@ -6,7 +6,8 @@ function copySelected(text: string) {
   area.style.position = "fixed";
   area.style.opacity = "0";
   area.style.fontSize = "16px";
-  document.body.append(area);
+  // Everything outside an open modal window is out of reach of the selection.
+  (document.querySelector("dialog:modal") ?? document.body).append(area);
   area.focus({ preventScroll: true });
   area.select();
   area.setSelectionRange(0, text.length);
@@ -18,6 +19,7 @@ function copySelected(text: string) {
     area.remove();
   }
 }
+/** Whether the text is in the clipboard. A refusal leaves the caller to show it for copying by hand. */
 export async function copyText(text: string) {
   if (!window.isSecureContext) return copySelected(text);
   try {

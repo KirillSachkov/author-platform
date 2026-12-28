@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { copyText } from "./copy-text.js";
 import { messageComposer } from "./message-composer.js";
 import { messagesClient } from "./messages-client.js";
 import {
@@ -562,12 +563,8 @@ entry.onsubmit = (event) => {
     copy.className = "btn";
     copy.textContent = "Скопировать ссылку";
     copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(link.href);
-        copy.textContent = "Скопировано";
-      } catch {
-        window.getSelection()?.selectAllChildren(link);
-      }
+      if (await copyText(link.href)) copy.textContent = "Скопировано";
+      else window.getSelection()?.selectAllChildren(link);
     };
     required("#entry-result").replaceChildren(link, copy);
     await refresh();
