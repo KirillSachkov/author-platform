@@ -39,7 +39,6 @@ WIPED = {
     "funnels.message_dispatch": {},
     "funnels.news_review": {},
     "funnels.operation": {},
-    "funnels.workshop_ticket": {"contact_id": TELEGRAM},
     "identity.account": {},
     "identity.account_recovery": {"old_email": EMAIL, "new_email": EMAIL},
     "identity.contact_change": {"old_email": EMAIL, "new_email": EMAIL, "old_telegram": TELEGRAM,
@@ -82,7 +81,7 @@ PERSONAL_FIELDS = ("recipient", "recipients", "eligible", "telegramid", "telegra
 # Facts of the journal. An unknown one stops the pull, because it may name a person.
 JOURNAL_KEYS = ("account", "amount", "attempt", "channel", "choice", "community", "contact", "course", "currency",
                 "delivery", "entryUpdate", "kind", "lesson", "linkSource", "notice", "offer", "operation", "order",
-                "payment", "source", "step", "targets", "update", "version", "views", "workshop")
+                "payment", "source", "step", "targets", "update", "version", "views")
 
 KEPT = {
     "access_club_periods": {"account_id": KEEP},
@@ -170,11 +169,6 @@ KEPT = {
                         "last_name": Sql("NULL"), "username": Sql("NULL")},
     "funnels.source": {"tag": KEEP},
     "funnels.version": {"slug": KEEP, "content": CONTENT},
-    "funnels.workshop": {"slug": KEEP, "title": CONTENT, "live_url": CONTENT, "replay_url": CONTENT},
-    "funnels.workshop_notice": {"slug": KEEP, "subject": SUBJECT, "kind": KEEP, "state": KEEP,
-                                "channel": KEEP},
-    "funnels.workshop_registration": {"slug": KEEP, "subject": SUBJECT, "choice": KEEP, "email_backup": KEEP},
-    "funnels.workshop_waitlist": {"subject": SUBJECT, "email_backup": KEEP},
     "identity.account_merge": {"source_id": KEEP, "destination_id": KEEP},
     "identity.author": {"user_id": KEEP},
     "identity.imported_buyer": {"account_id": KEEP},

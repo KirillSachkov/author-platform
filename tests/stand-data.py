@@ -47,9 +47,6 @@ INSERT INTO funnels.event(bot,update_id,contact_id,action,occurred_at) VALUES ('
 INSERT INTO funnels.delivery(id,bot,contact_id,kind,body,due_at,state) VALUES
  (gen_random_uuid(),'5550001','7312345678','service','{"text":"Анна, привет"}',now(),'pending'),
  (gen_random_uuid(),'5550001','7387654321','service','{"text":"Борис, привет"}',now(),'delivered');
-INSERT INTO funnels.workshop(slug,title,starts_at,ends_at,live_url,offer_id)
- VALUES ('w','Практикум',now(),now()+interval '1 hour','https://example.test/live',gen_random_uuid());
-INSERT INTO funnels.workshop_registration(slug,subject,choice) VALUES ('w','bot:7312345678','live'),('w','anna','live');
 INSERT INTO commerce_club_waitlist(account_id,source,via,consented_at) VALUES ('bot:7387654321','video','bot',now()),
  ('anna',NULL,'site',now());
 INSERT INTO commerce_club_windows(id,title,mode,starts_at,ends_at,after_mode)
