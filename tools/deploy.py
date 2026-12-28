@@ -55,19 +55,24 @@ def output(*command, check=True):
     return result.stdout.strip() if check else result
 
 
-def read_settings():
-    path = Path(os.environ.get("AUTHOR_DEPLOY_CONFIG_FILE") or Path.home() / ".config/author-platform/deploy.json")
+def private_json(path, name, missing=""):
+    """Read a file only its owner can open. The repository is public, so the file has to lie outside the checkout."""
     try:
-        path = path.resolve(strict=True)
+        path = Path(path).resolve(strict=True)
         info = path.stat()
         if (path.is_relative_to(ROOT) or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                 or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)):
-            raise SystemExit("Для настроек выпуска нужен личный файл 0600 вне рабочей копии")
-        value = json.loads(path.read_text())
+            raise SystemExit(f"{name}: нужен личный файл 0600 вне рабочей копии")
+        return json.loads(path.read_text())
     except OSError:
-        raise SystemExit("Не удалось открыть настройки выпуска ~/.config/author-platform/deploy.json") from None
+        raise SystemExit(f"{name}: не удалось открыть файл{missing}") from None
     except ValueError:
-        raise SystemExit("Настройки выпуска должны быть объектом JSON") from None
+        raise SystemExit(f"{name}: нужен объект JSON") from None
+
+
+def read_settings():
+    value = private_json(os.environ.get("AUTHOR_DEPLOY_CONFIG_FILE") or Path.home() / ".config/author-platform/deploy.json",
+                         "Настройки выпуска ~/.config/author-platform/deploy.json")
     if (not isinstance(value, dict) or not {"ssh", "directory", "origin"} <= set(value) <= set(SETTINGS)
             or any(not isinstance(text, str) or not re.fullmatch(SETTINGS[name], text) for name, text in value.items())):
         raise SystemExit("Проверь настройки выпуска: нужны ssh, directory и origin с адресом https")

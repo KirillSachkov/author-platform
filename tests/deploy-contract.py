@@ -222,6 +222,59 @@ class DeployContract(unittest.TestCase):
         host.run = run
         self.assertEqual(host.containers()["api"]["Id"], "new")
 
+    def host_with(self, answers=(), recent="t", **changes):
+        """A host whose Docker answers from memory and refuses every command that could change something."""
+        host = runpy.run_path(str(ROOT / "tools/deploy_server.py"))["Host"](str(self.home), "https://example.test")
+        (self.home / "compose.yaml").write_text("")
+        host._config = dict(name="example", services={**{name: dict(environment={}) for name in SERVICES},
+                                                      "postgres": dict(environment=dict(POSTGRES_USER="platform", POSTGRES_DB="platform"))})
+        containers = [dict(Id=name, Image="image", Config=dict(Env=["REVISION=" + self.new], Labels={"com.docker.compose.service": name}),
+                           State=dict(dict(Running=True, Restarting=False, StartedAt="2026-01-01T00:00:00Z"), **changes.get(name, {})),
+                           NetworkSettings=dict(Networks=dict(isolated=dict(IPAddress="172.20.0.5", GlobalIPv6Address=""),
+                                                              providers=dict(IPAddress="172.21.0.5", GlobalIPv6Address="")))) for name in SERVICES]
+        self.asked = []
+
+        def run(*command, check=True, **_):
+            text, code = "", 0
+            if command[1] == "ps":
+                text = "\n".join(SERVICES)
+            elif command[1] == "inspect":
+                text = json.dumps(containers)
+            elif "psql" in command:
+                self.asked.append(command[-1])
+                self.assertRegex(command[-1], "^SELECT ")
+                text = recent if "pg_stat_activity" in command[-1] else "stand/migrations/001-first.sql"
+            else:
+                self.assertEqual(command[:7], ("docker", "compose", "exec", "-T", "api", "node", "-e"))
+                questions = json.loads(command[-1])
+                self.assertEqual({question[1] for question in questions}, {"GET"})
+                text, code = json.dumps([[name, dict(answers or ()).get(name, 200)] for name, *_ in questions]), answers is None
+            self.assertTrue(not code or not check, command)
+            return subprocess.CompletedProcess(command, int(code), text.encode(), b"")
+
+        host.run, host.problems = run, lambda: []
+        return host
+
+    def test_facts_tell_whether_the_services_really_work(self):
+        services = self.host_with().facts()["services"]
+        self.assertEqual(services["worker"], dict(revision=self.new, running=True, restarting=False, health=None,
+                                                  started="2026-01-01T00:00:00Z", answer=200, working=True))
+        self.assertIsNone(services["telegram"]["working"])
+        query, = [text for text in self.asked if "pg_stat_activity" in text]
+        self.assertIn("'172.20.0.5','172.21.0.5'", query)
+        services = self.host_with(answers=dict(telegram=503, bridge="ECONNREFUSED"), recent="f",
+                                  worker=dict(Health=dict(Status="unhealthy")), telegram=dict(Restarting=True)).facts()["services"]
+        self.assertEqual((services["worker"]["health"], services["worker"]["working"]), ("unhealthy", False))
+        self.assertEqual((services["telegram"]["restarting"], services["telegram"]["answer"]), (True, 503))
+        self.assertEqual(services["bridge"]["answer"], "ECONNREFUSED")
+
+    def test_facts_survive_a_stopped_api_and_ask_nothing_during_a_release(self):
+        self.assertIsNone(self.host_with(answers=None).facts()["services"]["worker"]["answer"])
+        host = self.host_with()
+        host.busy = lambda: True
+        self.assertIsNone(host.facts()["services"]["worker"]["answer"])
+        self.assertEqual(self.asked, [])
+
     def release(self, message="Изменить базу", **migrations):
         """Put migrations into main as one checked commit. A keyword names the file: _003_x is 003-x.sql."""
         for name, sql in migrations.items():
