@@ -1,9 +1,8 @@
-"""A single synthetic person from two placements to registration, payment and return."""
-from datetime import datetime, timedelta, timezone
+"""A single synthetic person from two placements to payment and return."""
 from http.cookiejar import CookieJar
 import json
 import os
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 from urllib.request import build_opener, HTTPCookieProcessor
 from uuid import uuid4
 
@@ -61,7 +60,7 @@ def journey():
     lesson = "courses/"+course+"/lessons/"+locked
     author("courses/club", "include", kind="course", id=course)
     draft = dict(title="Приглашение", material=dict(publicationId=material), first="invite",
-                 steps=[dict(id="invite", text="Отправь /start workshop", delaySeconds=0)])
+                 steps=[dict(id="invite", text="Разбери свой пример", delaySeconds=0)])
     author("funnels", "save", slug=first, expectedRevision=0, draft=draft)
     version = author("funnels", "publish", slug=first, expectedRevision=1)["versionId"]
     for source in (first, last):
@@ -73,29 +72,16 @@ def journey():
         assert "Подготовь три примера" in guest.open(link).read().decode()
         if source == first:
             telegram("/subscribe")
-            assert telegram()["text"] == "Отправь /start workshop"
+            assert telegram()["text"] == "Разбери свой пример"
     assert telegram()["kind"] == "idle"
     offer = expect(200, "commerce/offers", dict(title="Клуб", amount=amount, parts=[
         dict(kind="club", id="00000000-0000-4000-8000-000000000040", title="Клуб", days=None, months=6)
     ]), owner)[1]["id"]
-    at = datetime.now(timezone.utc) + timedelta(days=1)
-    author("workshop", "schedule", slug=first, title="Разбор примеров", liveUrl="https://meeting.example.test",
-           offerId=offer, startsAt=at.isoformat(), endsAt=(at+timedelta(hours=1)).isoformat(), windowHours=48)
-    telegram("/start workshop")
-    token = parse_qs(urlparse(telegram()["text"].splitlines()[-1]).fragment)["token"][0]
-    expect(200, "workshop", dict(action="register", slug=first, token=token, choice="replay"))
-    sql("UPDATE funnels.workshop SET starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour' WHERE slug=:'s'", s=first)
-    author("workshop", "record", slug=first, version=1, replayUrl="https://recording.example.test/archive")
-    for target in ("replay", "offer"):
-        result = expect(200, "workshop", dict(action="open", slug=first, target=target, token=token))[1]
-        assert result["url"] == ("https://recording.example.test/archive" if target=="replay" else "/offers/"+offer)
     _, buyer = account()
     proof, challenge = begin("link", buyer)
     assert telegram("/start " + challenge)["kind"] == "prompt"
     telegram("approve:" + proof["attemptId"], callback=True)
     expect(200, "auth/telegram/complete", proof, buyer)
-    workshop = expect(200, "workshop", dict(action="list"), buyer)[1]
-    assert next(item for item in workshop["items"] if item["slug"]==first)["registration"]["choice"]=="replay"
     expect(200, "commerce/offers/"+offer, session=buyer)
     expect(403, lesson, session=buyer)
     one = pay(offer, buyer)
@@ -127,19 +113,14 @@ def journey():
             break
         cursor = page["nextCursor"]
     events = expect(200, "events/contact?contact="+contact, session=owner)[1]["events"]
-    for kind in ("workshop.registered", "workshop.replay_clicked"):
-        assert [e["objects"]["workshop"] for e in events if e["type"]==kind] == [first]
     assert {e["objects"]["order"] for e in events if e["type"]=="purchase.confirmed"} == {one, two}
     assert after["uniqueStarts"] == before["uniqueStarts"]+1
     assert after["repeatPayments"] == before["repeatPayments"]+1
-    workshop, = [w for w in after["workshops"] if w["workshop"]==first]
-    assert workshop["registrations"] == workshop["replay"] == workshop["replayClicks"] == workshop["offerClicks"] == 1
-    assert workshop["attendees"] is None and workshop["viewers"] is None
     orders = [row for row in after["orders"] if row["order"] in (one, two)]
     assert len(orders)==2 and all(r["first"]==first and r["last"]==last for r in orders)
     assert after == report()
     print(json.dumps(dict(revision=revision, result="PASS", controlled=True, placements=2,
-                          contacts=1, registrations=1, replayClicks=1, viewers=None, purchases=2,
+                          contacts=1, purchases=2,
                           repeatPayments=1, duplicatedBankNotifications=True)))
 
 

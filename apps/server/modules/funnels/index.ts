@@ -12,8 +12,8 @@ import {
 } from "../../../../packages/contracts/funnels.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
-import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
-import { hasConfirmedPurchase, publishedClubOffer } from "../commerce/index.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import { hasConfirmedPurchase } from "../commerce/index.js";
 import {
   confirmedTelegram,
   confirmedTelegramAccount,
@@ -261,34 +261,6 @@ export function liveSetting(...args: Parameters<typeof live.preference>) {
   return live.preference(...args);
 }
 
-import { workshopCommand } from "../../../../packages/contracts/workshop.js";
-import { runWorkshop } from "./adapters/workshops.js";
-export async function handleWorkshop(request: Request) {
-  if (request.method !== "POST") return error(405, "post_required");
-  if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
-    return error(415, "json_required");
-  const parsed = workshopCommand.safeParse(await readJson(request));
-  if (!parsed.success) return error(400, "invalid_request");
-  const cmd = parsed.data;
-  const actor = await accountForAuthorRoute(request.headers);
-  const author = actor?.role === "author";
-  if (!actor && !("token" in cmd) && cmd.action !== "list")
-    return error(401, "sign_in");
-  if (!author && ["schedule", "reschedule", "record"].includes(cmd.action))
-    return error(403, "author_required");
-  if (cmd.action === "schedule" && !(await publishedClubOffer(cmd.offerId)))
-    return error(400, "club_offer_required");
-  const result = await runWorkshop(actor?.accountId, author, cmd);
-  if (result === undefined) return error(401, "sign_in");
-  if (result && "identity" in result)
-    return Response.json({ ...result, canEmailBackup: Boolean(actor?.email) });
-  return result ? Response.json(result) : error(409, "workshop_unavailable");
-}
-import { dispatchNotice } from "./adapters/workshop-notices.js";
-export function dispatchWorkshopNotice() {
-  return dispatchNotice();
-}
-
 import { stoppedSince } from "./adapters/reach.js";
 /** Whether a chat of this bot sent /stop after the moment and has not returned. */
 export function stoppedBot(
@@ -305,13 +277,6 @@ export function combinePreferences(
   ...args: Parameters<typeof combinePreferencesPlan>
 ) {
   return combinePreferencesPlan(...args);
-}
-
-import { inspectWorkshop } from "./adapters/workshops.js";
-export function inspectTransferWorkshop(
-  ...args: Parameters<typeof inspectWorkshop>
-) {
-  return inspectWorkshop(...args);
 }
 
 async function mediaResponse(bot: string, id: string, delivery?: string) {

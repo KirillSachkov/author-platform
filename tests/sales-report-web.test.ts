@@ -19,7 +19,6 @@ await test("the owner sees sources, and follows a contact", async (t) => {
         refunds: 0,
         repeatPayments: 0,
         orders: [],
-        workshops: [],
         cohorts: [],
         bySource: [{ source: "post", uniqueStarts: 1, offerOpens: 0 }],
       });

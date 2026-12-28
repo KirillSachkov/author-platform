@@ -234,7 +234,6 @@ export const funnelEvent = z.discriminatedUnion("action", [
     messageDate: telegramMessageDate.optional(),
     notice: z.literal(startNotice.edition).optional(),
   }),
-  z.strictObject({ ...update, action: z.literal("workshop") }),
   z.strictObject({
     ...update,
     action: z.literal("waitlist"),

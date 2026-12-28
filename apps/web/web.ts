@@ -1,7 +1,6 @@
 import { serveAsset } from "./assets.js";
 import { serveRecording } from "./recording-stream.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
-import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
@@ -170,10 +169,6 @@ const serve: RequestListener = (req, res) => {
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => unavailable(res));
-    return;
-  }
-  if (isWorkshop(req.url)) {
-    serveWorkshop(req, res).catch(() => unavailable(res));
     return;
   }
   if (isFunnelRoute(req)) {

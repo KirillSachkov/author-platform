@@ -1,6 +1,5 @@
 import { supportCommand } from "../../packages/contracts/support.js";
 import { authorFunnelCommand } from "../../packages/contracts/funnels.js";
-import { authorWorkshop } from "../../packages/contracts/workshop.js";
 import {
   attachmentCommand,
   authorMaterialCommand as materialCommand,
@@ -154,15 +153,6 @@ try {
         inputSchema: z.strictObject({ command: enrollmentCommand }),
       },
       ({ command }) => run({ tool: "enrollment", command }, profile),
-    );
-    server.registerTool(
-      "workshop",
-      {
-        description:
-          "Читать расписание и число регистраций, планировать и переносить практикум, добавлять запись. Для изменения прочитай текущую редакцию. Выпуск затрагивает участников.",
-        inputSchema: z.strictObject({ command: authorWorkshop }),
-      },
-      ({ command }) => run({ tool: "workshop", command }, profile),
     );
     server.registerTool(
       "analytics",

@@ -21,7 +21,6 @@ import {
   clubSales,
 } from "./commerce.js";
 import { clubEnrollmentPlan } from "./club-enrollment.js";
-import { authorWorkshop } from "./workshop.js";
 import { report } from "./check-reports.js";
 
 const action = <T extends string>(name: T) =>
@@ -128,7 +127,6 @@ export const authorCall = z.discriminatedUnion("tool", [
   z.strictObject({ tool: z.literal("support"), command: supportCommand }),
   z.strictObject({ tool: z.literal("sales"), command: salesCommand }),
   z.strictObject({ tool: z.literal("enrollment"), command: enrollmentCommand }),
-  z.strictObject({ tool: z.literal("workshop"), command: authorWorkshop }),
   z.strictObject({ tool: z.literal("analytics"), command: analyticsCommand }),
   z.strictObject({ tool: z.literal("settings"), command: settingsCommand }),
   z.strictObject({ tool: z.literal("checks"), command: checksCommand }),

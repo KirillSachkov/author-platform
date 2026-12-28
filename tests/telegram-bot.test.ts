@@ -282,15 +282,12 @@ await test("entries reject message times outside the Unix seconds range", () => 
   }
 });
 
-await test("workshop requests need a private chat, no cabinet or email", () => {
-  const request = { ...message, text: "/start workshop" };
-  assert.deepEqual(readUpdate({ update_id: 128, message: request }), {
-    updateId: 128,
-    telegramId: "123",
-    action: "workshop",
-  });
+await test("a start with an unknown label, as the former workshop, asks the bot for nothing", () => {
   assert.equal(
-    readUpdate({ update_id: 129, message: { ...request, forward_origin: {} } }),
+    readUpdate({
+      update_id: 128,
+      message: { ...message, text: "/start workshop" },
+    }),
     null,
   );
 });

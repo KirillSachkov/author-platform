@@ -5,7 +5,6 @@ import { sourceReport } from "./interests.js";
 import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
 import { activeMessage, messageCommand } from "./messages.js";
 import { validAssets, readMedia } from "./assets.js";
-import { workshopLink } from "./workshop-token.js";
 import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
@@ -532,7 +531,6 @@ async function choose(
 
 // The journal knows an entry and a tap. A tap on the waitlist belongs to no step.
 function journalAction(event: FunnelEvent) {
-  if (event.action === "workshop") return "entry";
   if (event.action === "waitlist")
     return event.step === "open" ? "entry" : "choose";
   return event.action;
@@ -594,17 +592,6 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
     );
     if (!recorded.rowCount) return;
     switch (event.action) {
-      case "workshop":
-        return enqueue(db, {
-          bot,
-          contact: event.telegramId,
-          kind: "service",
-          body: {
-            text:
-              "Выбери эфир или запись. Это личная ссылка на сутки, не пересылай её.\n" +
-              (await workshopLink(db, bot, event.telegramId)),
-          },
-        });
       case "waitlist":
         if (consents) await subscribe(db, bot, event.telegramId);
         return enqueue(db, {

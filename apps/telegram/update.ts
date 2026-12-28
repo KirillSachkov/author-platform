@@ -55,8 +55,6 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
       message.date === undefined ? {} : { messageDate: message.date };
     if (message.text === "/start")
       return { updateId, telegramId, action: "material", ...entryTime };
-    if (message.text === "/start workshop")
-      return { updateId, telegramId, action: "workshop" };
     if (message.text === "/subscribe")
       return { updateId, telegramId, action: "subscribe" };
     if (message.text === "/stop")

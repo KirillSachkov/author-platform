@@ -22,9 +22,7 @@ import {
   funnelBotPath,
   funnelMediaId,
 } from "../../packages/contracts/funnels.js";
-import { workshopPath } from "../../packages/contracts/workshop.js";
 import {
-  handleWorkshop,
   handleAppOpen,
   handleFunnels,
   knownSource,
@@ -65,7 +63,6 @@ import {
   handleDelegation,
   revokeAgentsSince,
 } from "./modules/delegation/index.js";
-const workshop = toNodeHandler(handleWorkshop);
 const funnels = toNodeHandler((request: Request) =>
   handleFunnels(publicationTopics, request, publicationCourses),
 );
@@ -179,11 +176,6 @@ const serve: RequestListener = (req, res) => {
     (req.url === crmPath ? crm : appOpens)(req, res).catch(() =>
       unavailable(res),
     );
-    return;
-  }
-  if (req.url === workshopPath) {
-    res.setHeader("Cache-Control", "private, no-store");
-    workshop(req, res).catch(() => unavailable(res));
     return;
   }
   const funnel =

@@ -107,45 +107,17 @@ await test("club groups use the first paid month, count renewals once and check 
   ]);
 });
 
-await test("re-registration updates a choice, clicks and file deliveries never imply attendance or opens", () => {
-  const workshop = "may";
-  const sign = event("workshop.registered", 2, {
-    contact,
-    workshop,
-    choice: "live",
-  });
-  const { workshops, materialsDelivered, lessonOpens, bySource } = salesReport(
+await test("file deliveries never imply opens, and a person counts once in each source", () => {
+  const { materialsDelivered, lessonOpens, bySource } = salesReport(
     [
       start(1, "a"),
       start(2, "a"),
       start(3, "b"),
-      sign,
       link,
-      event("workshop.changed", 6, { account, workshop, choice: "replay" }),
-      event("workshop.replay_clicked", 7, { account, workshop }),
       event("delivery.delivered", 6, { contact, kind: "material" }),
     ],
     new Set(),
   );
-  assert.deepEqual(workshops, [
-    {
-      workshop,
-      registrations: 1,
-      botRegistrations: 1,
-      siteRegistrations: 0,
-      siteLiveClicks: 0,
-      botLiveClicks: 0,
-      botReplayClicks: 0,
-      siteReplayClicks: 1,
-      live: 0,
-      replay: 1,
-      liveClicks: 0,
-      replayClicks: 1,
-      offerClicks: 0,
-      attendees: null,
-      viewers: null,
-    },
-  ]);
   assert.equal(materialsDelivered, 1);
   assert.equal(lessonOpens, 0);
   assert.deepEqual(bySource, [
@@ -185,98 +157,4 @@ await test("contact history follows confirmed intervals, excluding other account
     ),
     false,
   );
-});
-
-await test("anonymous bot registrations stay separate from site accounts until confirmed and keep their original channel", () => {
-  const workshop = "march";
-  const events = [
-    event("workshop.registered", 1, { workshop, contact, choice: "live" }),
-    event("workshop.registered", 2, { workshop, account, choice: "replay" }),
-    event("workshop.live_clicked", 3, { workshop, contact }),
-    event("workshop.replay_clicked", 4, { workshop, account }),
-  ];
-  const session = salesReport(events, new Set()).workshops[0]!;
-  assert.equal(session.registrations, 2);
-  assert.equal(session.botRegistrations, 1);
-  assert.equal(session.siteRegistrations, 1);
-  assert.equal(session.botLiveClicks, 1);
-  assert.equal(session.siteReplayClicks, 1);
-  const linked = salesReport([...events, link], new Set()).workshops[0]!;
-  assert.equal(linked.registrations, 1);
-  assert.equal(linked.botRegistrations, 1);
-  assert.equal(linked.siteRegistrations, 0);
-});
-
-await test("changing a bot registration after unlink keeps its original registration", () => {
-  const workshop = "march";
-  const { workshops } = salesReport(
-    [
-      link,
-      event("workshop.registered", 6, { workshop, contact, choice: "live" }),
-      unlink,
-      event("workshop.changed", 16, { workshop, contact, choice: "replay" }),
-    ],
-    new Set(),
-  );
-  const row = workshops[0]!;
-  assert.equal(row.registrations, 1);
-  assert.equal(row.botRegistrations, 1);
-  assert.equal(row.live, 0);
-  assert.equal(row.replay, 1);
-});
-
-await test("a bot registration between bindings follows the next verified account", () => {
-  const workshop = "march";
-  const next = "second";
-  const { workshops } = salesReport(
-    [
-      link,
-      unlink,
-      event("workshop.registered", 16, { workshop, contact, choice: "live" }),
-      event("account.linked", 17, { account: next, contact }),
-      event("workshop.changed", 18, {
-        workshop,
-        account: next,
-        choice: "replay",
-      }),
-    ],
-    new Set(),
-  );
-  const row = workshops[0]!;
-  assert.equal(row.registrations, 1);
-  assert.equal(row.botRegistrations, 1);
-  assert.equal(row.siteRegistrations, 0);
-  assert.equal(row.replay, 1);
-});
-
-await test("a cancelled registration leaves the report, and a new one counts by its own channel", () => {
-  const workshop = "march";
-  const joined = event("workshop.registered", 1, {
-    workshop,
-    contact,
-    choice: "live",
-  });
-  const cancelled = event("workshop.cancelled", 7, { workshop, account });
-  const row = (events: Parameters<typeof salesReport>[0]) => {
-    const w = salesReport(events, new Set()).workshops[0]!;
-    return [
-      w.registrations,
-      w.botRegistrations,
-      w.siteRegistrations,
-      w.live,
-      w.replay,
-    ];
-  };
-  assert.deepEqual(
-    row([joined, event("workshop.cancelled", 2, { workshop, contact })]),
-    [0, 0, 0, 0, 0],
-  );
-  // Registered in the bot, linked and then cancelled on the site.
-  assert.deepEqual(row([joined, link, cancelled]), [0, 0, 0, 0, 0]);
-  const again = event("workshop.registered", 8, {
-    workshop,
-    account,
-    choice: "replay",
-  });
-  assert.deepEqual(row([joined, link, cancelled, again]), [1, 0, 1, 0, 1]);
 });

@@ -18,17 +18,12 @@ import {
   funnelPath,
   funnelMediaPath,
 } from "../../packages/contracts/funnels.js";
-import { workshopPath } from "../../packages/contracts/workshop.js";
 import type { Dispatch } from "./modules/delegation/index.js";
 import { activeClubAccounts } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
 import { handleCrm } from "./modules/crm/index.js";
 import { crmPath } from "../../packages/contracts/crm.js";
-import {
-  handleWorkshop,
-  handleFunnels,
-  knownSource,
-} from "./modules/funnels/index.js";
+import { handleFunnels, knownSource } from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -130,8 +125,6 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
         request(funnelPath, call.command),
         publicationCourses,
       );
-    case "workshop":
-      return handleWorkshop(request(workshopPath, call.command));
     case "support":
       return handleSupport(
         request(supportPath, call.command),

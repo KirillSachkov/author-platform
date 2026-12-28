@@ -93,7 +93,7 @@ ${group("Состояние", [
   {
     icon: "path",
     title: "От источника до покупки",
-    sub: "Источники, заказы и практикумы",
+    sub: "Источники, заказы и повторные оплаты",
     route: "/author/events/report",
     aside: open,
   },
@@ -189,13 +189,6 @@ ${group("Редакторы", [
     title: "Цепочки бота",
     sub: "Шаги воронок, посты и рассылки",
     route: "/author/funnels",
-    aside: open,
-  },
-  {
-    icon: "cal",
-    title: "Открытый практикум",
-    sub: "Расписание и регистрация",
-    route: "/author/workshop",
     aside: open,
   },
 ])}

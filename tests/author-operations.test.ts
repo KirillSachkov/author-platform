@@ -62,16 +62,10 @@ await test("consulting a sales plan cannot change it and client rights cannot be
     }).success,
     false,
   );
+  // The open workshop is gone together with its tool.
   assert.equal(
-    authorCall.safeParse({ tool: "workshop", command: { action: "wait" } })
+    authorCall.safeParse({ tool: "workshop", command: { action: "list" } })
       .success,
-    false,
-  );
-  assert.equal(
-    authorCall.safeParse({
-      tool: "workshop",
-      command: { action: "list", token: "other" },
-    }).success,
     false,
   );
   assert.equal(

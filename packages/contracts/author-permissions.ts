@@ -244,8 +244,6 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     }
     case "analytics":
       return ["analytics"];
-    case "workshop":
-      return call.command.action === "list" ? ["read"] : ["publish", "send"];
     case "settings": {
       switch (call.command.action) {
         case "connection":

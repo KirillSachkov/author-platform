@@ -20,7 +20,6 @@ import { announcementFeed } from "./announcements.js";
 import { activityPage, salesReport } from "./analytics.js";
 import { crmViews } from "./crm.js";
 import { parseClubWindowsReply } from "./club-windows.js";
-import { workshopView } from "./workshop.js";
 import { storedReports } from "./check-reports.js";
 import { diagnostics } from "./diagnostics.js";
 
@@ -187,12 +186,6 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           );
       }
     }
-    case "workshop":
-      return ok(
-        call.command.action === "list"
-          ? workshopView.parse(view)
-          : success.parse(view),
-      );
     case "analytics": {
       switch (call.command.action) {
         case "events":
