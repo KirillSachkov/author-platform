@@ -49,7 +49,7 @@ HEAVY = re.compile(
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous-|publish-|release|reliability|scenario-|stand-"
+    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous[-_]|publish-|release|reliability|scenario-|stand-"
     r"|test-callback|roster|transfer|video-privacy).*")
 DEPLOY = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.github/.+|tools/(?:deploy|release|publish_image|migrate|docker_retry)[^/]*"
