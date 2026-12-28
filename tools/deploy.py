@@ -183,6 +183,25 @@ def short(revision):
     return revision[:8] if revision else "неизвестно"
 
 
+def image_sources(sha):
+    """What the image is built from, as git paths: the COPY lines of the Dockerfile and the file itself. In doubt everything."""
+    text = output("git", "show", f"{sha}:Dockerfile", check=False).stdout
+    sources = {"Dockerfile", ".dockerignore"}
+    for line in re.findall(r"^\s*(?:COPY|ADD)\b.*|--mount=.*", text, re.MULTILINE | re.IGNORECASE):
+        command, *words = line.split()
+        paths = [word for word in words if not word.startswith("--")]
+        if any(word.startswith("--from=") for word in words):
+            continue
+        if command.upper() != "COPY" or len(paths) < 2 or re.search(r"[\[\\$]|<<", line):
+            return ["."]
+        sources.update(paths[:-1])
+    return sorted(sources) if "COPY" in text else ["."]
+
+
+def product_changed(old, sha):
+    return output("git", "diff", "--quiet", "--no-renames", old, sha, "--", *image_sources(sha), check=False).returncode != 0
+
+
 def migrations_of(revision):
     files = output("git", "ls-tree", "-r", "--name-only", revision, "--", MIGRATIONS).splitlines()
     return {path.removeprefix(MIGRATIONS) for path in files if re.search(r"/migrations/[^/]+\.sql$", path)}
@@ -265,6 +284,16 @@ def prepare(settings, requested, scratch, allowed=()):
     target = migrations_of(sha)
     guard, dangerous = show_migrations(sha, sorted(target - set(facts["migrations"]) | target & returning(facts, sha)), allowed)
     foreign = sorted(set(facts["migrations"]) - target)
+    versions = {(facts["services"].get(name) or {}).get("revision") for name in SERVICES}
+    # A stopped service, a missing migration or an unfinished release leaves something to install.
+    nothing = (not facts["operation"] and target == set(facts["migrations"]) and versions == known
+               and all(facts["services"][name].get("running") for name in SERVICES)
+               and not any(product_changed(version, sha) for version in known))
+    if nothing:
+        for problem in facts["problems"]:
+            print("Внимание: " + problem)
+        print("Выпускать нечего: продукт не менялся, работает " + ", ".join(short(version) for version in sorted(known)))
+        return dict(sha=sha, facts=facts, nothing=True, guard=[], dangerous=[], refusals=[])
     if foreign:
         refusals.append("В базе есть миграции, которых нет в цели: " + ", ".join(foreign))
     if facts["downtime"] is not None:
@@ -275,7 +304,8 @@ def prepare(settings, requested, scratch, allowed=()):
         delivery = "сервер скачает из реестра" if public else "пакет закрыт, образ пойдёт через ssh"
         print(f"Образ: {digest}, " + ("уже на сервере" if facts["image"] else delivery))
     refusals.extend(facts["problems"])
-    return dict(sha=sha, run=run, digest=digest, public=public, facts=facts, refusals=refusals, guard=guard, dangerous=dangerous)
+    return dict(sha=sha, run=run, digest=digest, public=public, facts=facts, nothing=False,
+                refusals=refusals, guard=guard, dangerous=dangerous)
 
 
 def write_archive(channel, images, digest, name):
@@ -335,6 +365,8 @@ def show_plan(settings, requested, allowed):
     operation = plan["facts"]["operation"]
     refuse([*excess(plan, allowed), *plan["guard"], *plan["refusals"],
             *([operation.get("choice") or "Есть незавершённый выпуск, команда apply сначала разберёт его"] if operation else [])])
+    if plan["nothing"]:
+        return
     print("Можно ставить: python3 tools/deploy.py apply " + " ".join([plan["sha"], *("--allow-migration " + name for name in allowed)]))
 
 
@@ -355,6 +387,8 @@ def apply(settings, requested, allowed):
             change(settings, "resolve")
             plan = prepare(settings, requested, scratch, allowed)
         refuse([*plan["guard"], *plan["refusals"]])
+        if plan["nothing"]:
+            return
         if not plan["public"] and not plan["facts"]["image"]:
             send_image(settings, plan, scratch)
         before = {name: plan["facts"]["services"][name]["revision"] for name in SERVICES}

@@ -352,6 +352,67 @@ SELECT * FROM stand.a FOR UPDATE;
         self.put("exits", {"resolve": 1})
         self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
 
+    def change_file(self, name, text="changed\n"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return self.release("Изменить " + name)
+
+    def running(self, revision, **facts):
+        self.put("facts", {**self.facts, "migrations": [*self.facts["migrations"], "stand/migrations/002-second.sql"],
+                           "services": {name: dict(revision=revision, running=True) for name in SERVICES}, **facts})
+
+    def test_nothing_is_released_when_the_product_did_not_change(self):
+        for name in ("Dockerfile", ".dockerignore"):
+            shutil.copy(ROOT / name, self.root)
+        installed = self.release()
+        self.change_file("docs/design/deploy.md")
+        self.change_file("tools/deploy_extra.py")
+        latest = self.change_file("tests/some.test.ts")
+        # Neither GitHub nor the image matters when there is nothing to install.
+        self.put("runs", [])
+        self.published.clear()
+        self.running(installed)
+        for args in (("plan",), ("apply",), ("apply", latest), ("apply", installed)):
+            run, orders = self.deploy(*args)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("Выпускать нечего", run.stdout)
+            self.assertNotIn("Можно ставить", run.stdout)
+            self.assertEqual({order["action"] for order in orders}, {"facts"})
+        self.refused("999-unknown", "--allow-migration", "stand/migrations/999-unknown.sql")
+        # An interrupted release is resolved all the same.
+        self.running(installed, operation=dict(kind="apply", phase="open", revision=installed))
+        self.put("exits", {"resolve": 1})
+        self.assertIn("незаверш", self.deploy("plan")[0].stderr)
+        self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+        self.put("exits", {})
+        # In doubt there is something to install.
+        for change in (dict(migrations=self.facts["migrations"]),
+                       dict(services={name: dict(revision=installed, running=name != "worker") for name in SERVICES}),
+                       dict(services={name: dict(revision=self.old if name == "bridge" else installed, running=True) for name in SERVICES})):
+            with self.subTest(change=change):
+                self.running(installed, **change)
+                self.assertNotIn("Выпускать нечего", self.deploy("plan")[0].stdout)
+        self.running(installed, migrations=["stand/migrations/999-foreign.sql"])
+        self.refused("999-foreign")
+
+    def test_every_part_of_the_image_is_the_product(self):
+        shutil.copy(ROOT / "Dockerfile", self.root)
+        before = self.release()
+        for name in ("apps/web/home.ts", "apps/web/assets/notes.md", "packages/contracts/index.ts", "package.json", "package-lock.json",
+                     "tsconfig.json", "tools/migrate.sh", "tools/scenarios/run.mjs", "docs/design/feature-checks/1.json",
+                     "tests/fixtures/recovery.webm", ".dockerignore", "Dockerfile"):
+            with self.subTest(name):
+                self.running(before)
+                # The last one brings the whole context, so any file may be in the image.
+                before = self.change_file(name, *(["FROM scratch\nADD . /\n"] if name == "Dockerfile" else []))
+                run, _ = self.deploy("plan")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("Можно ставить", run.stdout)
+        self.running(before)
+        self.change_file("README.md")
+        self.assertIn("Можно ставить", self.deploy("plan")[0].stdout)
+
     def test_the_owner_chooses_what_happens_to_new_writes(self):
         choice = "Выбери rollback --keep-data или rollback --restore-data"
         self.put("facts", {**self.facts, "operation": dict(kind="apply", phase="migrating", revision=self.new, choice=choice)})
