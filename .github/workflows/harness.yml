@@ -453,7 +453,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: npm ci --no-audit --no-fund && npm run build
+      - run: |
+          npm ci --no-audit --no-fund && npm run build
+          python3 -m venv "$RUNNER_TEMP/enrollment"
+          "$RUNNER_TEMP/enrollment/bin/pip" install mcp==1.26.0
       - name: Подготовить браузер для проверки набора
         uses: ./.github/actions/agent-browser
       - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
@@ -465,6 +468,7 @@ jobs:
             ./stand up --light
             python3 tests/club-tariffs-stand.py
             python3 tests/club-enrollment-stand.py --browser
+            "$RUNNER_TEMP/enrollment/bin/python" tests/club-windows-stand.py
             python3 tests/combine-accounts-stand.py
             python3 tests/receipt-stand.py
             python3 tests/club-sale-stand.py
@@ -489,6 +493,8 @@ jobs:
             .evidence/feature-checks/147.json
             .evidence/feature-checks/148.json
             .evidence/feature-checks/149.json
+            .evidence/stand-*/club-windows.json
+            .evidence/feature-checks/271.json
             .evidence/feature-checks/117.json
           include-hidden-files: true
       - run: ./stand clean --light

@@ -9,6 +9,12 @@
     "/author/people": ["analytics.people", "analytics.person"],
     "/author/learning": ["analytics.learning"],
     "/author/members": ["analytics.club", "analytics.people", "analytics.person"],
+    "/author/waitlist": [
+      "enrollment.state",
+      "enrollment.statistics",
+      "enrollment.people",
+      "analytics.waitlist"
+    ],
     "/author/announcements/new": [
       "programme.reviewAnnouncement",
       "programme.announce",
@@ -278,6 +284,20 @@
     "sales.clubTerms": "Чтение действующей редакции условий клуба",
     "sales.setClubTerms": "Публикация полной новой редакции условий клуба",
     "sales.publishOffer": "Создание отдельного предложения через API",
-    "sales.setTerms": "Редакция условий разовой покупки через API"
+    "sales.setTerms": "Редакция условий разовой покупки через API",
+    "enrollment.link": "Ссылка на вступление в лист из бота с меткой источника",
+    "enrollment.open": "Открыть продажи сейчас, до срока или бессрочно",
+    "enrollment.close": "Закрыть продажи сейчас и выбрать режим",
+    "enrollment.schedule": "Запланировать окно продаж и ранний доступ",
+    "enrollment.change": "Перенести, продлить или переименовать окно",
+    "enrollment.cancel": "Отменить будущее окно",
+    "enrollment.disableWindows": "Отключить все окна и оставить один режим",
+    "enrollment.setTimeZone": "Часовой пояс, в котором автор называет время",
+    "enrollment.setInvitation": "Текст приглашения в лист в боте",
+    "enrollment.saveMessages": "Черновик сообщений окна",
+    "enrollment.testMessages": "Проба сообщений окна себе",
+    "enrollment.reviewMessages": "Предпросмотр сообщений и получателей перед подтверждением",
+    "enrollment.confirmMessages": "Подтверждение просмотренного плана отправки",
+    "enrollment.cancelMessages": "Отзыв подтверждённого плана отправки"
   }
 }

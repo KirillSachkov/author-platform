@@ -96,6 +96,8 @@ function browserFamily(file, action) {
     case "crm-club-page.ts":
     case "crm-people.ts":
       return "analytics";
+    case "crm-waitlist-page.ts":
+      return action === "waitlist" ? "analytics" : "enrollment";
     case "crm-bot-page.ts":
       return action === "list" ? "funnel" : "analytics";
     case "funnels-client.ts":
@@ -113,6 +115,11 @@ function browserFamily(file, action) {
       return "material_draft";
     case "delegation-client.ts":
       if (["register", "revoke"].includes(action)) return null;
+      break;
+    // A person joins or leaves the waitlist here. The author has no such action.
+    case "enrollment-page.ts":
+    case "enrollment-client.ts":
+      return null;
   }
   return "unclassified";
 }
@@ -144,6 +151,8 @@ function pagesFor(file, command) {
       return command === "analytics.learning"
         ? ["/author/learning"]
         : ["/author/members"];
+    case "crm-waitlist-page.ts":
+      return ["/author/waitlist"];
     case "crm-people.ts":
       return [
         "/author/people",
