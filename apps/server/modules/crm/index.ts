@@ -72,8 +72,9 @@ async function gather() {
     ...identity,
     ...entries,
     ...funnels,
-    sources: funnels.sources.map(({ source, stopped, content }) => ({
+    sources: funnels.sources.map(({ source, stopped, content, app }) => ({
       source,
+      app,
       title: content.title,
       stopped,
       kind:
@@ -113,8 +114,9 @@ async function gather() {
 }
 type Gathered = Awaited<ReturnType<typeof gather>>;
 
-const appsSince = ({ facts }: Gathered) =>
+const appsSince = ({ facts }: Gathered, app?: string | null) =>
   facts.opens
+    .filter((o) => !app || o.app === app)
     .map((o) => o.first)
     .sort((a, b) => +a - +b)[0]
     ?.toISOString() ?? null;
@@ -179,7 +181,7 @@ function source(data: Gathered, name: string): CrmReport<"source"> | null {
   const { facts, people, funnels } = data;
   const funnel = funnelRows(people, facts).find((f) => f.source === name);
   if (!funnel) return null;
-  const content = funnels.sources.find((s) => s.source === name)?.content;
+  const { content, app } = funnels.sources.find((s) => s.source === name) ?? {};
   const step = content?.steps.find((s) => s.id === content.first);
   return {
     funnel,
@@ -192,7 +194,7 @@ function source(data: Gathered, name: string): CrmReport<"source"> | null {
               "app" in content.material ? content.material.app.label : null,
           }
         : null,
-    appsSince: funnel.kind === "app" ? appsSince(data) : null,
+    appsSince: funnel.kind === "app" ? appsSince(data, app) : null,
   };
 }
 async function person(

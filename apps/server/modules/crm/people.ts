@@ -39,11 +39,12 @@ export interface Facts {
   }[];
   received: { id: string; source: string }[];
   read: { id: string; source: string; first: Date }[];
-  opens: { id: string; source: string | null; first: Date }[];
+  opens: { id: string; app: string; source: string | null; first: Date }[];
   sources: {
     source: string;
     title: string;
     kind: FunnelRow["kind"];
+    app: string | null;
     stopped: boolean;
   }[];
   views: ReadonlyMap<string, number>;
@@ -276,17 +277,18 @@ export function funnelRows(people: Known[], facts: Facts): FunnelRow[] {
     source: noSource,
     title: "Без метки",
     kind: "none" as const,
+    app: null,
     stopped: false,
   };
   const used = people.some((p) => p.visits.has(noSource));
   return [...facts.sources, ...(used && !known.has(noSource) ? [plain] : [])]
-    .map(({ source, title, kind, stopped }) => {
+    .map(({ source, title, kind, app, stopped }) => {
       const visitors = people.filter((p) => p.visits.has(source));
       const visits = visitors.map((p) => p.visits.get(source)!);
       const steps = stepsOf(people, source);
-      // A text is read in the chat, and openings of the apps are kept since the first one.
+      // A text is read in the chat. An app counts since it first told about an opening.
       const measured =
-        kind === "publication" || (kind === "app" && facts.opens.length > 0);
+        kind === "publication" || facts.opens.some((o) => o.app === app);
       return {
         source,
         title,

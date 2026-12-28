@@ -93,8 +93,13 @@ export async function funnelPeople(bot: string) {
          WHERE e.bot=$1 AND e.action='entry' AND e.source_tag IS NOT NULL`,
         [bot],
       ),
-      db.query<{ id: string; source: string | null; first: Date }>(
-        "SELECT contact_id AS id,source_tag AS source,first_at AS first FROM funnels.app_open WHERE bot=$1",
+      db.query<{
+        id: string;
+        app: string;
+        source: string | null;
+        first: Date;
+      }>(
+        "SELECT contact_id AS id,app,source_tag AS source,first_at AS first FROM funnels.app_open WHERE bot=$1",
         [bot],
       ),
       db.query<{ source: string; stopped: boolean; content: FunnelDraft }>(
@@ -123,7 +128,13 @@ export async function funnelPeople(bot: string) {
     profiles: profiles.rows,
     received: received.rows,
     opens: opens.rows,
-    sources: sources.rows,
+    sources: sources.rows.map((s) => ({
+      ...s,
+      app:
+        "app" in s.content.material
+          ? appPath(s.content.material.app.url)
+          : null,
+    })),
     waiting: waiting.rows[0]!.count,
     undelivered: undelivered.rows,
   };

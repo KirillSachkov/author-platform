@@ -35,7 +35,7 @@ def fact(html, name):
     return re.search(f"<dt>{name}</dt><dd>(.*?)</dd>", html)[1]
 
 def steps(html):
-    return [int(n) for n in re.findall(r'<li><b>(\d+)</b><span class="cr-step">', html)]
+    return [None if n == "–" else int(n) for n in re.findall(r'<li(?: class="cr-none")?><b>(\d+|–)</b><span class="cr-step">', html)]
 
 saved = command("save", slug=tag, expectedRevision=0, draft={
     "title": "Приложение " + tag, "singleMessage": True, "first": "card",
@@ -44,7 +44,7 @@ saved = command("save", slug=tag, expectedRevision=0, draft={
 version = command("publish", slug=tag, expectedRevision=saved["revision"])["versionId"]
 command("entry", source=tag, versionId=version)
 funnel = "/author/bot/funnels?source=" + tag
-assert steps(page(funnel)) == [0, 0, 0, 0, 0]
+assert steps(page(funnel)) == [0, 0, None, 0, 0]
 
 # The name comes with the first update. A later update brings the new one.
 named = {"first_name": "Вера", "username": tag + "_old"}
@@ -94,7 +94,7 @@ assert opened(launch(first, other=reader)) == 403
 assert opened(launch(first, age=90000)) == 403
 assert opened(launch(first), path="/unknown/") == 404
 assert opened(launch(first), origin="https://other.example.test") == 403
-assert visits() == "0" and steps(page(funnel)) == [2, 2, 0, 0, 0]
+assert visits() == "0" and steps(page(funnel)) == [2, 2, None, 0, 0]
 assert opened(launch(first)) == opened(launch(first)) == 204
 assert visits() == "1", "a repeated request within one visit is counted once"
 sql("UPDATE funnels.app_open SET last_at=last_at-interval '1 hour' WHERE app=:'app'", app=app)

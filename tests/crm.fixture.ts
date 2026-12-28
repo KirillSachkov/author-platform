@@ -58,18 +58,21 @@ export function sampleFacts(now: Date): Facts {
       source: "tier",
       title: "Тир-лист <моделей>",
       kind: "app",
+      app: "/tier/",
       stopped: false,
     },
     {
       source: "guide",
       title: "Гайд по агентам",
       kind: "publication",
+      app: null,
       stopped: false,
     },
     {
       source: "models",
       title: "Команда /models",
       kind: "app",
+      app: "/tier/",
       stopped: true,
     },
   ];
@@ -94,7 +97,7 @@ export function sampleFacts(now: Date): Facts {
       if (source === "guide" && i % 3)
         facts.read.push({ id: person, source, first });
       if (source === "tier" && i % 4 === 0)
-        facts.opens.push({ id: person, source, first });
+        facts.opens.push({ id: person, app: "/tier/", source, first });
       facts.contacts.push({
         id: person,
         subscribed: i % 5 < 3 ? first : null,

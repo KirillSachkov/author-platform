@@ -26,6 +26,7 @@ const source = (name: string, kind: "app" | "publication" | "text") => ({
   source: name,
   title: name,
   kind,
+  app: kind === "app" ? "/tier/" : null,
   stopped: false,
 });
 const entry = (
@@ -69,7 +70,14 @@ function facts(): Facts {
       { id: "11", source: "tier" },
       { id: "13", source: "tier" },
     ],
-    opens: [{ id: "11", source: "tier", first: at("2026-03-09T21:20:00Z") }],
+    opens: [
+      {
+        id: "11",
+        app: "/tier/",
+        source: "tier",
+        first: at("2026-03-09T21:20:00Z"),
+      },
+    ],
     accounts: [
       {
         id: uuid(100),
@@ -157,7 +165,10 @@ await test("the bot's numbers follow the Moscow day and count a person once", ()
     guide: null,
     [noSource]: null,
   });
-  const before = { ...facts(), opens: [] };
+  const before = {
+    ...facts(),
+    opens: facts().opens.map((o) => ({ ...o, app: "/other/" })),
+  };
   assert.equal(opened(funnelRows(joinPeople(before), before)).tier, null);
 });
 
