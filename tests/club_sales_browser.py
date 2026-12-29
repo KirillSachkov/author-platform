@@ -80,7 +80,7 @@ def check_private_checkout(buyer, offer, parent, expire):
             "wait",
             "--fn",
             """location.pathname==='/club' &&
-            document.querySelector('#renewal-state')?.textContent.includes('Банк отклонил оплату') &&
+            document.querySelector('#renewal-state')?.textContent.includes('Оплата не прошла') &&
             !document.querySelector('[data-restore-club]')""",
         )
         assert "Восстановить подписку" not in browser("snapshot", "-i")

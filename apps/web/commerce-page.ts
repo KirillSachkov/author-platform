@@ -651,9 +651,14 @@ function unfinishedOrder(
     !o.link &&
     !o.renewalBlocked &&
     !pausedEnrollment(o) &&
+    (!clubPart(o.parts) || !!view) &&
     o.methods.length > 0;
   const other =
-    begun && clubPart(o.parts) && payableAnew && !resumed && !o.automatic
+    begun &&
+    clubPart(o.parts) &&
+    !o.automatic &&
+    !o.renewalBlocked &&
+    (resumed || payableAnew)
       ? begunNotice(begun)
       : "";
   // The confirmation comes a moment after the bank brings the buyer back.
