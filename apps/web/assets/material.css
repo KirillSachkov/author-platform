@@ -763,6 +763,9 @@ html[data-scheme="dark"] .app .lpad .acts.end {
 .app .reader-home > .kc-grid {
   align-items: start;
 }
+.app .reader-home > .link {
+  justify-self: start;
+}
 .app .reader-home > .lapse b {
   font-weight: 600;
 }

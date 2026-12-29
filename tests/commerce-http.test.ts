@@ -436,6 +436,49 @@ await test("Home reminds only about a recent purchase without a result", async (
   assert.equal(paymentStrip(null, now), "");
 });
 
+await test("only a club order on its way takes the place of the club on Home", async () => {
+  const { homePurchases } = await import("../apps/web/orders.js");
+  const order = {
+    id: randomUUID(),
+    offer: randomUUID(),
+    title: "Свет",
+    amount: 100,
+    currency: "RUB" as const,
+    parts: [],
+    methods: [],
+    paid: false,
+    issued: false,
+    payments: 0,
+    state: "awaiting" as const,
+    formOpen: "tbank" as const,
+  };
+  const club = {
+    ...order,
+    parts: [
+      {
+        kind: "club" as const,
+        id: randomUUID(),
+        title: "Клуб",
+        days: null,
+        months: 1 as const,
+        recurring: false,
+      },
+    ],
+  };
+  assert.equal(homePurchases([club]).clubOrder, true);
+  assert.equal(homePurchases([order]).clubOrder, false);
+  const declined = {
+    ...club,
+    state: "failed" as const,
+    placed: new Date().toISOString(),
+  };
+  assert.match(homePurchases([declined]).payment, /Оплата не прошла/);
+  assert.equal(homePurchases([declined]).clubOrder, false);
+  assert.equal(homePurchases([club]).purchased, false);
+  assert.equal(homePurchases([{ ...order, paid: true }]).purchased, true);
+  assert.equal(homePurchases(null).clubOrder, false);
+});
+
 await test("a buyer with only the course can open it and ask about the group from either link", async (t) => {
   const id = randomUUID();
   const course = randomUUID();
