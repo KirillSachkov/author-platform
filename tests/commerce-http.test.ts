@@ -309,6 +309,12 @@ await test("historical orders and saved community links open the same target", a
       'href="/account?returnTo=%2Fcommunities%2F' + group + '"',
     ),
   );
+  const entry = await fetch(
+    web.url +
+      "/account?returnTo=" +
+      encodeURIComponent("/communities/" + group),
+  );
+  assert.ok((await entry.text()).includes('href="/communities/' + group + '"'));
   assert.equal(
     (await fetch(web.url + "/communities/" + "-".repeat(36))).status,
     404,
