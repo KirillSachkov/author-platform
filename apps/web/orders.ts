@@ -21,13 +21,16 @@ export const renewalMessages = {
   reconciling: "Уточняем результат списания в банке",
 };
 export const orderStates = {
-  awaiting: "Ждём оплату",
+  awaiting: "Не оплачен",
   unknown: "Проверяем оплату",
   failed: "Оплата не прошла",
   paid: "Оплачено, открываем доступ",
   issued: "Оплачено",
   refunded: "Возврат подтверждён",
 };
+
+export const orderState = (o: Pick<OrderView, "state" | "expired">) =>
+  o.expired ? "Время на оплату вышло" : orderStates[o.state];
 
 export async function readOrders(cookie: string) {
   const reply = await fetch(
@@ -143,12 +146,21 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
   if (!order) return "";
   const ok = order.state === "paid";
   const bad = order.state === "failed";
+  const begun = order.state === "awaiting";
+  // Only a payment that somebody is working on turns.
   const mark = ok
     ? icon("check", 18)
     : bad
       ? icon("cross", 18)
-      : '<span class="pspin" aria-hidden="true"></span>';
-  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}?return=payment">${mark}<span class="rt"><b>${h(clubPart(order.parts) ? "Клуб" : order.title)}</b><span>${ok ? "Оплачено" : orderStates[order.state]}</span></span>${icon("chevron", 18)}</a>`;
+      : begun
+        ? icon("card", 18)
+        : '<span class="pspin" aria-hidden="true"></span>';
+  const text = ok
+    ? "Оплачено"
+    : begun
+      ? "Оплата не завершена"
+      : orderState(order);
+  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(clubPart(order.parts) ? "Клуб" : order.title)}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
 }
 export function orderDate(order: OrderView) {
   const date = order.paidAt ?? order.placed;

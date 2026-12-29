@@ -50,7 +50,7 @@ import {
   limitedPayments,
   clubTerm,
   orderDate,
-  orderStates,
+  orderState,
   renewalMessages,
   orderTitle,
   restoreUntil,
@@ -69,7 +69,7 @@ const chevron = workIcon("chev", 16);
 export function paymentRow(order: OrderView) {
   const club = Boolean(clubPart(order.parts));
   const date = orderDate(order);
-  const state = order.state === "issued" ? "" : orderStates[order.state];
+  const state = order.state === "issued" ? "" : orderState(order);
   return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
 }
 
@@ -172,6 +172,12 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
       : "",
   ].join("");
   return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
+}
+// A purchase that has not been paid yet has no charges to turn off: it only waits to go on.
+function unpaidOrder(order: OrderView | undefined) {
+  return order
+    ? `<section class="card enrollment-card"><h2 class="h2">Оплата не завершена</h2><p class="lead">${h(orderTitle(order))} · ${price(order.amount)}</p><a class="btn btn-acc" href="/orders/${order.id}">К заказу</a></section>`
+    : "";
 }
 function payments(orders: OrderView[]) {
   const paid = orders.filter((o) => o.paid);
@@ -303,7 +309,12 @@ interface SubscriptionPage {
   cabinet: Cabinet | null;
 }
 export function subscriptionPage(view: SubscriptionPage) {
-  const { data, sub, enrollment, cabinet } = view;
+  const { data, enrollment, cabinet } = view;
+  const purchases = view.orders.filter((o) => clubPart(o.parts));
+  const begun = purchases.find((o) => o.state === "awaiting" && o.formOpen);
+  // Until the first payment there is no subscription to speak of.
+  const sub =
+    purchases.length && !purchases.some((o) => o.paid) ? null : view.sub;
   const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.
@@ -341,7 +352,7 @@ export function subscriptionPage(view: SubscriptionPage) {
       : hasSite(cabinet)
         ? backBar("Кабинет", "/account")
         : backBar("Твои материалы", "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, view.restore, view.presentation)}${payments(view.orders)}${data?.lifetime ? "" : sales}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${unpaidOrder(begun)}${renewal(sub, discount, view.restore, view.presentation)}${payments(view.orders)}${data?.lifetime ? "" : sales}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

@@ -123,6 +123,7 @@ export function manualGrant(c: Grant, actor: string) {
         const block = await renewalBlock(client, accountId);
         if (
           block?.reason === "reconciling" ||
+          block?.reason === "pending" ||
           consent?.state === "pending" ||
           conflictingForm(
             c.days === null,

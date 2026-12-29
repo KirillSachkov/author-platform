@@ -4,6 +4,7 @@ import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
 import { randomUUID } from "node:crypto";
 import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
+import { continuation } from "./adapters/open-form.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
 import { receiptContact } from "../../../../packages/contracts/receipt-contact.js";
@@ -442,15 +443,20 @@ export async function handleCommerce(
       const renewalBlocked =
         club && rights
           ? (clubPaymentBlock(rights, club, renewal, order) ??
-            (otherForm ? "reconciling" : undefined))
+            (otherForm
+              ? pending?.unpaid
+                ? "pending"
+                : "reconciling"
+              : undefined))
           : undefined;
       const expiry =
         club && club.months !== null && rights && renewalBlocked !== "lifetime"
           ? new Date(rights.endings[club.months]).toISOString()
           : undefined;
+      // A renewal is charged for an order paid long ago: its result stands in the club.
       const paymentOrder =
-        renewalBlocked === "reconciling"
-          ? renewal?.prepayment
+        renewalBlocked === "reconciling" || renewalBlocked === "pending"
+          ? renewal?.reason === renewalBlocked && !renewal.charging
             ? renewal.order_id
             : otherForm
           : undefined;
@@ -510,7 +516,7 @@ export async function handleCommerce(
           : {}),
       };
     };
-    return { terms, enrollment, rights, renewal };
+    return { terms, enrollment, rights, renewal, edition };
   };
   const catalog = async () => {
     const { terms, enrollment } = await checkoutTerms();
@@ -681,7 +687,7 @@ export async function handleCommerce(
   }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
-    const [orders, { terms, rights, renewal }] = await Promise.all([
+    const [orders, { terms, rights, renewal, edition }] = await Promise.all([
       db.orders(account.accountId),
       checkoutTerms(),
     ]);
@@ -717,7 +723,8 @@ export async function handleCommerce(
           ({
             selling: available,
             editable,
-            formOpen,
+            form,
+            expired,
             restore_parent,
             clubControls,
             pendingMethods,
@@ -733,6 +740,7 @@ export async function handleCommerce(
             // An order that holds a place itself needs no way to itself.
             const link =
               status?.order === order.id ? { state: status.state } : status;
+            const club = order.parts.find((p) => p.kind === "club");
             const selling = restore_parent
               ? extendedPlans && !!restoring
               : link
@@ -744,7 +752,28 @@ export async function handleCommerce(
               ...(extendedPlans && !editable && !order.paid
                 ? { editLocked: true }
                 : {}),
-              ...(extendedPlans && formOpen && !order.paid ? { formOpen } : {}),
+              ...(extendedPlans && form && !order.paid
+                ? {
+                    formOpen: form.connection,
+                    ...(club
+                      ? {
+                          formState:
+                            continuation(
+                              form,
+                              restoring ? restoration : edition,
+                              club.months && rights
+                                ? new Date(rights.endings[club.months])
+                                    .toISOString()
+                                    .slice(0, 10)
+                                : null,
+                            ) ?? ("stale" as const),
+                        }
+                      : {}),
+                  }
+                : {}),
+              ...(extendedPlans && expired && order.state === "failed"
+                ? { expired: true as const }
+                : {}),
               ...(extendedPlans && restoring
                 ? { restoration: prior.restoration }
                 : {}),
@@ -930,10 +959,13 @@ export async function handleCommerce(
         purchaseAcceptance: z.hash("sha256").optional(),
         // Back to the bank form this order already has, by the consent given for it.
         resume: z.literal(true).optional(),
+        // The buyer has seen that no automatic charge follows this payment.
+        payOnce: z.literal(true).optional(),
       })
-      .refine(
-        (a) =>
-          !a.resume || !(a.consent || a.clubAgreement || a.purchaseAcceptance),
+      .refine((a) =>
+        a.resume
+          ? !(a.consent || a.clubAgreement || a.purchaseAcceptance)
+          : !a.payOnce,
       )
       .safeParse(body);
     if (!b.success || !enabledMethods().includes(b.data.connection))
@@ -949,6 +981,7 @@ export async function handleCommerce(
       b.data.receiptContact,
       b.data.clubAgreement,
       b.data.resume,
+      b.data.payOnce,
     );
     if (!start) return fail(409);
     if ("receiptChanged" in start) return Response.json(start, { status: 409 });

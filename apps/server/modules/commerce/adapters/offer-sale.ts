@@ -74,9 +74,15 @@ export async function pendingClubForm(
   account: string,
 ) {
   return (
-    await c.query<{ order_id: string; permanent: boolean; connection: Method }>(
+    await c.query<{
+      order_id: string;
+      permanent: boolean;
+      connection: Method;
+      /** The bank says that the buyer has not paid. */
+      unpaid: boolean;
+    }>(
       `
- SELECT o.id AS order_id,a.connection,o.parts @> '[{"kind":"club","months":null}]' AS permanent
+ SELECT o.id AS order_id,a.connection,a.status='pending' AND NOT a.recheck_order AND a.connection<>'prodamus' AS unpaid,o.parts @> '[{"kind":"club","months":null}]' AS permanent
  FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
  WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'
    AND a.method <> 'card-renewal' AND a.status IN ('pending','authorized','unknown')

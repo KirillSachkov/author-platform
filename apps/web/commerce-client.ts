@@ -175,6 +175,7 @@ function prepare(form: HTMLFormElement) {
           ? { lifetimePurchase: true }
           : {}),
         ...(resume ? { resume: true } : {}),
+        ...("once" in form.dataset ? { payOnce: true } : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
         ...confirmation,
         order,

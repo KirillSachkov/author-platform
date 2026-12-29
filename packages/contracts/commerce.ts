@@ -283,6 +283,11 @@ export const orderView = offer.extend({
   editLocked: z.literal(true).optional(),
   // The method whose bank form for this order can still be returned to.
   formOpen: methods.optional(),
+  // How a club order goes on through that form: "once" starts no automatic charges,
+  // "stale" waits until the bank closes a form whose terms are no longer valid.
+  formState: z.enum(["agreed", "once", "stale"]).optional(),
+  // The last form was closed by its time, not by a declined card.
+  expired: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),

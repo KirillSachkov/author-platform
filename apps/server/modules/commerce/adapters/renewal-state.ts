@@ -76,19 +76,20 @@ export function clubPaymentBlock(
 // A club payment can outlive a cancelled agreement or have no agreement
 // at all. Read the same account-wide set for quotes and under the checkout lock.
 const blockers = `FROM (
-        SELECT parent.order_id,false AS prepayment,s.agreed_on,CASE
+        SELECT parent.order_id,false AS prepayment,${chargePending} AS charging,s.state<>'pending' AS stopped,s.agreed_on,CASE
           WHEN ${chargePending} OR parent.status=ANY($2::text[])
-            OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded'))
-            OR (parent.status='pending' AND s.state<>'pending') THEN 'reconciling'
+            OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) THEN 'reconciling'
+          -- The renewal was turned off before the first payment, and the bank form is still open.
+          WHEN parent.status='pending' AND s.state<>'pending' THEN 'pending'
           WHEN s.state IN ('pending','active') THEN ${subscriptionState}
         END AS reason
         FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
         WHERE s.account_id=$1
         UNION ALL
-        SELECT order_id,true,created_at,'reconciling'
+        SELECT order_id,true,false,true,created_at,'reconciling'
         FROM (${unsettledPrepayments}) u WHERE u.account_id=$1
         UNION ALL
-        SELECT order_id,true,paid_at,'reconciling'
+        SELECT order_id,true,false,true,paid_at,'reconciling'
         FROM (${pendingClubIssues}) w WHERE w.account_id=$1
       ) blockers WHERE reason IS NOT NULL`;
 
@@ -112,9 +113,12 @@ export async function renewalBlock(
     await client.query<{
       reason: NonNullable<OrderView["renewalBlocked"]>;
       order_id: string;
-      prepayment: boolean;
+      /** The bank decides on a renewal, not on the first payment of the order. */
+      charging: boolean;
+      /** Nothing is left to turn off. */
+      stopped: boolean;
     }>(
-      `SELECT reason,order_id,prepayment ${blockers} ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
+      `SELECT reason,order_id,charging,stopped ${blockers} ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
       [account, blockingStates],
     )
   ).rows[0];
@@ -126,7 +130,7 @@ export async function inspectTransferBilling(
 ) {
   const block = await renewalBlock({ query }, account);
   // The person can end a renewal; a payment closes only with its result.
-  if (block && block.reason !== "reconciling")
+  if (block && block.reason !== "reconciling" && !block.stopped)
     return { blocking: "renewal" as const };
   return {
     blocking:

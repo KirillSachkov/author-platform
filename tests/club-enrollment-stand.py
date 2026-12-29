@@ -277,7 +277,7 @@ try:
     assert "data-club-waitlist" in page("/club", other)
     paused_order = page("/orders/" + unpaid, other)
     assert 'name="method"' not in paused_order
-    assert "Ждём оплату" not in paused_order and "Лист ожидания" in paused_order
+    assert "Продолжить оплату" not in paused_order and "Лист ожидания" in paused_order
     assert "returnTo=" in page(direct, None)
     order(other, 409)
     blocked(other, unpaid)
@@ -311,7 +311,7 @@ try:
     order(other, 409)
     blocked(other, unpaid)
     closed_order = page("/orders/" + unpaid, other)
-    assert "Ждём оплату" not in closed_order and "Набор закрыт" in closed_order
+    assert "Продолжить оплату" not in closed_order and "Набор закрыт" in closed_order
     assert "Набор закрыт" in page(direct, student)
     assert "data-offer=" not in page(direct, student)
     assert notify(payment) == (200, "OK")

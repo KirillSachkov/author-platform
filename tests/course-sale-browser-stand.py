@@ -264,15 +264,17 @@ try:
     order = orders[0]["id"]
     returning = web + "/orders/" + order + "?return=payment"
     browser("open", returning)
-    browser("wait", "--text", "Ждём оплату")
+    browser("wait", "--text", "Проверяем оплату")
+    # The bank has confirmed nothing: the order offers the way back.
+    browser("wait", "--text", "Оплата не завершена")
     # One button leads back to the same bank form.
     assert evaluate("document.querySelectorAll('form[data-order] :is([type=checkbox],select)').length") == 0
-    reveal(browser, "form[data-resume] button[type=submit]", "Перейти к оплате")
+    reveal(browser, "form[data-resume] button[type=submit]", "Продолжить оплату")
     browser("click", "form[data-resume] button[type=submit]")
     browser("wait", "--url", "https://bank.example.test/form/**")
     assert payment_on_form() == payment
     browser("open", returning)
-    browser("wait", "--text", "Ждём оплату")
+    browser("wait", "--text", "Проверяем оплату")
     assert notify(payment, state="failed") == (200, "OK")
     browser("wait", "--text", "Попробовать ещё раз")
     edition = json.loads(

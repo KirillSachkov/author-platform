@@ -12,6 +12,8 @@ export interface Result extends PaymentReference {
   status: Status;
   rebill?: string;
   card?: BoundCard;
+  /** Failed because the time of the bank form ran out. */
+  expired?: true;
 }
 export type Review = PaymentReference & { status: "review" };
 export type BankEvent =
