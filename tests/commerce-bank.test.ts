@@ -755,12 +755,11 @@ await test("only a form that nobody has tried to pay is closed at the bank", asy
     assert.equal(ended, sent.length);
     return sent.length;
   };
-  for (const Status of ["NEW", "FORM_SHOWED"]) {
+  for (const Status of ["NEW", "FORM_SHOWED", "AUTH_FAIL"]) {
     assert.equal(await closes({ Status }), 1);
     assert.equal(sent[0]?.PaymentId, "123");
   }
   for (const Status of [
-    "AUTH_FAIL",
     "AUTHORIZING",
     "3DS_CHECKING",
     "AUTHORIZED",

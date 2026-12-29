@@ -573,7 +573,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
 // Two forms of one order could both be paid, so the old one is closed before the terms are shown.
 const startAnew = (o: OrderView, cls: string) =>
   o.closable
-    ? `<form data-close-form="${o.id}" class="pagain" novalidate><p class="psub">Начатую оплату закроем в банке, деньги по ней не спишутся. Затем покажем условия.</p><span class="ferr" role="alert" data-error hidden></span><button class="btn ${cls}" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${recurringClub(o.parts) ? "Оформить с автопродлением" : "Оформить заново"}</span></button></form>`
+    ? `<p class="psub">${o.formState === "once" ? "Нужно автопродление? Закроем" : "Закроем"} начатую оплату без списания и покажем условия.</p><form data-close-form="${o.id}" class="pagain" novalidate><span class="ferr" role="alert" data-error hidden></span><button class="btn ${cls}" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${recurringClub(o.parts) ? "Оформить с автопродлением" : "Оформить заново"}</span></button></form>`
     : "";
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -582,7 +582,7 @@ function orderSteps(o: OrderView): { steps: Steps; label: string } {
   const access = "Шаг 3 из 3: доступ";
   switch (o.state) {
     case "failed":
-      return { steps: ["done", o.closed ? "cur" : "bad", ""], label: payment };
+      return { steps: ["done", o.formEnd ? "cur" : "bad", ""], label: payment };
     case "paid":
       return { steps: ["good", "good", "cur run"], label: access };
     case "issued":
@@ -771,11 +771,13 @@ function unfinishedOrder(
       ),
     failed: () =>
       statusView({
-        ring: o.closed ? "mutr" : "bad",
-        mark: ringIcon(o.closed ? "card" : "cross"),
-        title: o.closed ? "Заказ не оплачен" : orderState(o),
-        text: o.closed
-          ? "Прежняя форма банка закрыта, деньги не списаны."
+        ring: o.formEnd ? "mutr" : "bad",
+        mark: ringIcon(o.formEnd ? "card" : "cross"),
+        title: o.formEnd ? "Заказ не оплачен" : orderState(o),
+        text: o.formEnd
+          ? o.formEnd === "closed"
+            ? "Прежняя форма банка закрыта, деньги не списаны."
+            : "Прошлый платёж банк вернул. Срок зачисления зависит от банка карты."
           : o.expired
             ? "Деньги не списаны." +
               (payableAnew ? " Оплату можно оформить заново." : "")
@@ -786,7 +788,7 @@ function unfinishedOrder(
             : other +
               payAgain(
                 o,
-                o.closed
+                o.formEnd
                   ? "Перейти к оплате"
                   : o.expired
                     ? "Оплатить заново"

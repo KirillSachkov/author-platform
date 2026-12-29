@@ -565,7 +565,11 @@ def given_up():
     assert 200 in codes and set(codes) <= {200, 409}, codes
     assert cancels(aid) == "2" and facts(key) == "1|0"
     free = row(who, key)
-    assert free["state"] == "failed" and free["closed"] and "expired" not in free
+    assert (free["state"], free["formEnd"]) == ("failed", "closed") and "expired" not in free
+    # The bank reports the closed form afterwards. The order does not wait for it again.
+    old = dict(attempt=aid, reference=ref, amount=47300, connection="tbank")
+    assert notify(old, "CANCELED") == (200, "OK")
+    assert row(who, key)["state"] == "failed"
     page = order_page(key, who)
     assert "Прежняя форма банка закрыта" in page and "Банк отклонил платёж" not in page
     attempt(who, dict(order=key, connection="tbank", resume=True, payOnce=True), 409)
@@ -589,11 +593,30 @@ def given_up():
         assert cancels(aid) == "0" and facts(key).startswith("1|")
         assert call("subscription", who)["state"] == "cancelled"
     # The card went through a moment before the request: the bank returns the money.
+    # The confirmation may come after that and must not open the club.
+    for confirmed in (False, True):
+        who, key, url, aid, ref = begin()
+        flag("late", aid)
+        assert close(who, key) == {"state": "failed"}
+        back = row(who, key)
+        assert (back["formEnd"], facts(key)) == ("returned", "1|0"), back
+        page = order_page(key, who)
+        assert "Прошлый платёж банк вернул" in page and "Перейти к оплате" in page
+        if confirmed:
+            late = dict(attempt=aid, reference=ref, amount=47300, connection="tbank")
+            assert notify(late, RebillId=ref) == (200, "OK")
+            reconcile_attempt(aid)
+            assert row(who, key)["state"] == "refunded", row(who, key)
+        else:
+            assert agree(who, key) != url
+        assert not row(who, key)["issued"] and call("subscription", who)["state"] != "active"
+        assert not call("orders?plans=3&enrollment=1", who)[0]["club"]
+    # A card was refused on the form, and nothing else is on its way: it is closed as well.
     who, key, url, aid, ref = begin()
-    flag("late", aid)
-    close(who, key)
-    assert not row(who, key)["issued"] and facts(key) == "1|0"
-    assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=aid) == "1"
+    flag("state", aid, "AUTH_FAIL")
+    reconcile_attempt(aid)
+    output("docker", "exec", container, "rm", "/tmp/state-" + aid)
+    assert close(who, key) == {"state": "failed"} and cancels(aid) == "1"
     # The terms have changed since: the same way out.
     who, key, url, aid, ref = begin(turn_off=False)
     sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=aid)

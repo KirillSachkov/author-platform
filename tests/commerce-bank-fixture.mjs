@@ -461,7 +461,7 @@ createServer(async (req, res) => {
     if (
       method === "tbank" &&
       amount === undefined &&
-      ["NEW", "FORM_SHOWED"].includes(payment?.Status)
+      ["NEW", "FORM_SHOWED", "AUTH_FAIL"].includes(payment?.Status)
     ) {
       observe(payment.OrderId, { action: "cancel" });
       if (existsSync("/tmp/keep-" + payment.OrderId)) {

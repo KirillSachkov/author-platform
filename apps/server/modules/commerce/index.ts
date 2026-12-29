@@ -729,7 +729,7 @@ export async function handleCommerce(
           editable,
           form,
           expired,
-          closed,
+          formEnd,
           restore_parent,
           clubControls,
           pendingMethods,
@@ -803,8 +803,8 @@ export async function handleCommerce(
             ...(extendedPlans && expired && order.state === "failed"
               ? { expired: true as const }
               : {}),
-            ...(extendedPlans && closed && order.state === "failed"
-              ? { closed: true as const }
+            ...(extendedPlans && formEnd && order.state === "failed"
+              ? { formEnd }
               : {}),
             ...(extendedPlans && restoring
               ? { restoration: prior.restoration }

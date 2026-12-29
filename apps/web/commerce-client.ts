@@ -279,7 +279,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
     }
     wait(false);
     error.textContent =
-      "Банк пока не закрыл прежнюю оплату. Попробуй ещё раз через минуту.";
+      "Банк пока не закрыл прежнюю оплату. Попробуй позже: через некоторое время он закроет её сам.";
     error.hidden = false;
   };
   form.addEventListener("submit", (event) => {

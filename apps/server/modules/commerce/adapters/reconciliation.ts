@@ -2,7 +2,7 @@ import type { Method } from "../../../../../packages/contracts/commerce.js";
 import type { Result, Review } from "./payment-event.js";
 import { closeUnpaid, reconcile, verifiedNotice } from "./bank.js";
 import * as db from "./database.js";
-import { endUnpaidRenewal } from "./open-form.js";
+import { requestClose } from "./open-form.js";
 
 // Keep the same attempt lock until all observed payment IDs are persisted.
 // Only a renewal preparing its first Init may act on a missing order.
@@ -45,9 +45,7 @@ export async function closeForm(id: string) {
     async (a) => {
       // Another tab or the bank was faster.
       if (a.status !== "pending") return;
-      await closeUnpaid(a, () =>
-        db.transaction((c) => endUnpaidRenewal(c, a.id)),
-      );
+      await closeUnpaid(a, () => db.transaction((c) => requestClose(c, a.id)));
       const found = await reconcile(a, db.rememberReferences);
       if (found && found !== "missing")
         await db.recordReconciliation(
