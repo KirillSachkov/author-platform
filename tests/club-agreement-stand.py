@@ -45,9 +45,13 @@ def attempt(who, body, code=200):
     return call("attempts", who, body, code)
 
 
-def order_page(key, who):
-    with urlopen(Request(web + "/orders/" + key, headers={"Cookie": who}), timeout=10) as response:
+def opened(path, who):
+    with urlopen(Request(web + path, headers={"Cookie": who}), timeout=10) as response:
         return response.read().decode()
+
+
+def order_page(key, who):
+    return opened("/orders/" + key, who)
 
 
 def midnight():
@@ -576,9 +580,9 @@ def given_up():
     # Only the new agreement starts the renewal.
     assert call("subscription", who)["state"] == "cancelled"
     # Nothing has been paid, so the page of the subscription has none to show.
-    assert call("subscription?paid=1", who) is None
+    assert "Автопродление" not in opened("/club", who)
     fresh = agree(who, key)
-    assert call("subscription?paid=1", who) is None
+    assert "Автопродление" not in opened("/club", who)
     assert fresh != url and facts(key) == "2|1" and row(who, key)["formState"] == "agreed"
     close(who, key, 409)
     again, reference = fresh.split("/")[-2:]
@@ -586,6 +590,7 @@ def given_up():
     bound = dict(RebillId=reference, CardId="12345678", Pan="400000******4321")
     assert notify(payment, **bound) == (200, "OK")
     assert row(who, key)["issued"] and call("subscription", who)["state"] == "active"
+    assert "Автопродление" in opened("/club", who)
     close(who, key, 409)
 
     # The money is on its way or already paid: the form is left to the bank.
