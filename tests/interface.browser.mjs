@@ -3257,15 +3257,17 @@ test("a member outside the community meets one small window a day in the middle 
   answered();
   await closed;
   assert.equal(new URL(page.url()).pathname,"/");
-  // The way back takes the window away.
-  await go(path(1));
+  // The way back inside the site takes the window away: the document stays the same.
+  await go("/courses");
+  await page.evaluate(() => { window.sameDocument = true; });
   await forget();
-  await go("/");
+  await page.locator('a[href="/"]:visible').first().click();
+  await page.waitForURL((url) => url.pathname === "/");
   await dialog.waitFor();
   await page.goBack();
-  await page.waitForURL((url) => url.pathname === path(1));
-  await page.waitForLoadState("networkidle");
-  assert.equal(await dialog.count(),0);
+  await page.waitForURL((url) => url.pathname === "/courses");
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await page.evaluate(() => window.sameDocument),true);
   await forget();
   await go("/");
   await dialog.waitFor();

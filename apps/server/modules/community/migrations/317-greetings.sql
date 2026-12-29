@@ -12,3 +12,5 @@ CREATE INDEX community_greetings_due ON community_greetings(retry_after) WHERE s
 INSERT INTO community_greetings(bot,chat,person,state)
 SELECT DISTINCT r.bot,i.chat,r.person,'skipped' FROM community_join_requests r
 JOIN community_invitations i USING(digest) WHERE r.approved AND r.person=i.person;
+-- When Telegram confirmed the entry. It stays after the person has left.
+ALTER TABLE community_join_requests ADD COLUMN entered_at timestamptz;

@@ -162,10 +162,18 @@ await test("the link of a letter is answered with an invitation, a stranger is l
     stranger?.reply_markup?.inline_keyboard[0]?.[0]?.url ?? "",
     /connect=telegram/,
   );
+  // The club has ended, or another cabinet of the same person holds it.
   answer = communityAnswer("no-club");
+  const other = await reply();
   assert.match(
-    (await reply())?.reply_markup?.inline_keyboard[0]?.[0]?.url ?? "",
-    /\/club$/,
+    other?.text ?? "",
+    /Если покупал по почте, войди на сайт по ней/,
+  );
+  assert.deepEqual(
+    other?.reply_markup?.inline_keyboard.map(
+      ([button]) => new URL(button!.url).pathname,
+    ),
+    ["/account", "/club"],
   );
   broken = true;
   const silent = await reply();

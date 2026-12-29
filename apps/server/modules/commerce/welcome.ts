@@ -98,27 +98,30 @@ export function clubWelcome(
 }
 
 // Telegram refuses a button with a local address.
-function step(text: string, label: string, url: string) {
-  const secure = telegramLink(url);
+function steps(text: string, links: { label: string; url: string }[]) {
+  const secure = links.every(({ url }) => telegramLink(url));
   return {
-    text: text + (secure ? "" : "\n\n" + url),
-    buttons: secure ? [{ label, url }] : [],
+    text: [text, ...(secure ? [] : links.map(({ url }) => url))].join("\n\n"),
+    buttons: secure ? links : [],
   };
 }
 /** The answer to the link of a letter. */
 export function communityAnswer(input: ClubChats | "unlinked" | "no-club") {
+  const connect = {
+    label: "Подключить Telegram",
+    url: site(connectTelegramRoute),
+  };
   // Signing in through Telegram would make another cabinet, without the purchase.
   if (input === "unlinked")
-    return step(
+    return steps(
       "Этот Telegram ещё не подключён к кабинету. Войди на сайт по почте, на которую пришло письмо, и подключи Telegram: после этого я пришлю приглашение в сообщество.",
-      "Подключить Telegram",
-      site(connectTelegramRoute),
+      [connect],
     );
+  // The club has ended, or it was bought in another cabinet of this person.
   if (input === "no-club")
-    return step(
-      "Сейчас у твоего кабинета нет доступа в сообщество клуба. Срок и продление – на странице клуба.",
-      "Открыть страницу клуба",
-      site("/club"),
+    return steps(
+      "У кабинета с этим Telegram сейчас нет доступа в сообщество клуба. Если покупал по почте, войди на сайт по ней и подключи Telegram. Срок и продление – на странице клуба.",
+      [connect, { label: "Открыть страницу клуба", url: site("/club") }],
     );
   return message(
     [

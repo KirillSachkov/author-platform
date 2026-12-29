@@ -46,7 +46,7 @@ export async function observeMembership<T extends { state: string }>(
     }
     if (result.state === "member") {
       await client.query(
-        `UPDATE community_join_requests r SET finished=true,settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
+        `UPDATE community_join_requests r SET finished=true,entered_at=coalesce(r.entered_at,clock_timestamp()),settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.chat=$5
            AND ((i.account_id=$3 AND i.target=$4 AND NOT r.finished AND (r.managed_by IS NOT NULL OR r.approved)) OR (r.managed_by=$3 AND r.managed_target=$4 AND NOT r.released AND r.settle_after IS NOT NULL))`,
         [bot, person, account, target, chat],
@@ -181,7 +181,8 @@ export async function applyMembershipSource(
     confirmed: boolean;
   }>(
     `WITH facts AS (UPDATE community_join_requests r SET
-    approved=($4 AND r.digest IS NOT DISTINCT FROM $5),released=NOT ($4 AND r.digest IS NOT DISTINCT FROM $5),settle_after=NULL,finished=true
+    approved=($4 AND r.digest IS NOT DISTINCT FROM $5),released=NOT ($4 AND r.digest IS NOT DISTINCT FROM $5),settle_after=NULL,finished=true,
+    entered_at=CASE WHEN $4 AND r.digest IS NOT DISTINCT FROM $5 THEN coalesce(r.entered_at,clock_timestamp()) ELSE r.entered_at END
     FROM community_invitations i WHERE i.digest=r.digest AND r.bot=$1 AND i.chat=$2 AND r.person=$3 AND r.managed_by IS NOT NULL AND NOT r.released
     RETURNING r.managed_by,r.managed_target,r.approved AS confirmed) SELECT managed_by,managed_target,bool_or(confirmed) AS confirmed FROM facts GROUP BY managed_by,managed_target`,
     [bot, chat, person, member, key],
@@ -379,7 +380,6 @@ export function accountOf(bot: string, person: string) {
   );
 }
 
-// Leaving clears the approval and releases the admission, so either mark tells of an entry.
 // After two cabinets are joined, the person still names the entry through the other one.
 export async function enteredTargets(
   account: string,
@@ -389,9 +389,7 @@ export async function enteredTargets(
 ) {
   const { rows } = await db.query<{ target: string }>(
     `SELECT DISTINCT i.target FROM community_join_requests r JOIN community_invitations i USING(digest,person)
-     JOIN community_source_cursor e ON e.bot=r.bot AND e.chat=i.chat AND e.person=r.person
-     WHERE (r.approved OR r.released) AND (i.account_id=$1 OR r.person=$2) AND i.target=ANY($3::uuid[])
-       AND to_timestamp(e.occurred_at)>=date_trunc('second',$4::timestamptz)`,
+     WHERE r.entered_at>=$4 AND (i.account_id=$1 OR r.person=$2) AND i.target=ANY($3::uuid[])`,
     [account, person, targets, since],
   );
   return new Set(rows.map((row) => row.target));
