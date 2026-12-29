@@ -11,6 +11,7 @@ import {
   type ClubPresentation,
 } from "../../packages/contracts/club-agreement.js";
 import { freeClub, type FreeClub } from "../../packages/contracts/free-club.js";
+import { connectTelegramRoute } from "../../packages/contracts/telegram.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -344,26 +345,22 @@ function receiptField(email: string | null) {
   return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
 }
 // Rights and prices stay as they are: the page only says it before the money.
-function freeClubNotice(free: FreeClub, cabinet: Cabinet) {
+function freeClubNotice(free: FreeClub) {
   const known = free.state === "place";
-  // Without the site there is no profile: the bot gives the club to the Telegram itself.
-  const profile = !free.linked && hasSite(cabinet);
-  const own = free.linked || profile;
   const text = [
     known
       ? "Участникам на дату переезда он положен бесплатно и навсегда."
       : "Участникам закрытых групп клуба и курса на дату переезда он положен бесплатно и навсегда.",
-    // The same cabinet receives the place, and its open payment holds it back.
-    own && free.waits
+    // An open payment of this cabinet holds the place back.
+    free.waits
       ? "Сначала отключи автопродление, а начатую оплату не завершай."
       : "",
-    profile ? "Подключи Telegram в кабинете:" : "Открой бота и нажми «Начать»:",
+    free.linked ? "Открой бота и нажми «Начать»:" : "Подключи Telegram:",
     known ? "доступ откроется сам." : "если ты в списке, доступ откроется сам.",
-    own ? "" : "Затем выйди из этого кабинета и войди через Telegram.",
   ];
-  const action = profile
-    ? '<a class="btn btn-sec" href="/account">Подключить Telegram</a>'
-    : `<a class="btn ${known ? "btn-acc" : "btn-sec"}" href="${h(free.bot)}" target="_blank" rel="noopener">${known ? "Получить клуб в боте" : "Проверить в боте"}</a>`;
+  const action = free.linked
+    ? `<a class="btn ${known ? "btn-acc" : "btn-sec"}" href="${h(free.bot)}" target="_blank" rel="noopener">${known ? "Получить клуб в боте" : "Проверить в боте"}</a>`
+    : `<a class="btn btn-sec" href="${connectTelegramRoute}">Подключить Telegram</a>`;
   return `<section class="card enrollment-card" data-free-club="${free.state}"><h2 class="h2">${known ? "Клуб уже твой, платить не нужно" : "Проверь до оплаты: клуб может быть уже твоим"}</h2><p class="lead">${text.filter(Boolean).join(" ")}</p>${action}</section>`;
 }
 export function offerPage(
@@ -406,7 +403,7 @@ export function offerPage(
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
-  const warning = free && cabinet && club ? freeClubNotice(free, cabinet) : "";
+  const warning = free && cabinet && club ? freeClubNotice(free) : "";
   const contact = cabinet
     ? receiptField(cabinet.email)
     : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
@@ -483,17 +480,12 @@ const ringIcon = (name: string) =>
 function statusView(s: Status, name = "", hidden = false) {
   return `<div class="pstat" role="status" aria-live="polite"${name ? ` data-payment-view="${name}"` : ""}${hidden ? " hidden" : ""}><span class="pring ${s.ring}">${s.mark}</span><h1 class="h1">${s.title}</h1>${s.text ? `<p class="psub">${s.text}</p>` : ""}${s.actions ?? ""}</div>`;
 }
-function payAgain(
-  o: OrderView,
-  label: string,
-  cabinet: Cabinet | null,
-  view?: ClubPresentation,
-) {
+function payAgain(o: OrderView, label: string, view?: ClubPresentation) {
   if (o.link) return linkNotice(o.link, "h2");
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
-  const warning =
-    o.freeClub && cabinet ? freeClubNotice(o.freeClub, cabinet) : "";
-  return warning + payment(o, label, view);
+  return (
+    (o.freeClub ? freeClubNotice(o.freeClub) : "") + payment(o, label, view)
+  );
 }
 function payment(o: OrderView, label: string, view?: ClubPresentation) {
   const paused = pausedEnrollment(o);
@@ -570,7 +562,7 @@ function unfinishedOrder(
               : paused ||
                 (o.automatic
                   ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-                  : payAgain(o, "Перейти к оплате", cabinet, view))) +
+                  : payAgain(o, "Перейти к оплате", view))) +
             check("link") +
             notes,
         },
@@ -630,7 +622,7 @@ function unfinishedOrder(
         actions:
           (o.automatic
             ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-            : payAgain(o, "Попробовать ещё раз", cabinet, view)) + notes,
+            : payAgain(o, "Попробовать ещё раз", view)) + notes,
       }),
     refunded: () =>
       statusView({
@@ -785,7 +777,7 @@ function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
     main: `<div class="pform"><h1 class="h1">${h(o.title)}</h1>
     ${openForNow(o)}
     <details><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
-    ${order ? payAgain(o, "Оплатить", cabinet) : `<form class="pform" data-offer="${o.id}" novalidate>${receiptField(cabinet?.email ?? null)}${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
+    ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${receiptField(cabinet?.email ?? null)}${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
     aside: saleCard(o, cabinet),
   });
 }

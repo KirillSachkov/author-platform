@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
 import { serveCommerce } from "../apps/web/commerce-page.js";
+import { connectTelegramRoute } from "../packages/contracts/telegram.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
 await test("the publication route forwards a full Unicode offer", async () => {
@@ -931,7 +932,6 @@ await test("a buyer hears before paying for the club that it may already be free
   const id = randomUUID();
   const bot = "https://t.me/synthetic_example_bot?start=transfer";
   let free: object | undefined;
-  let courses: object[] = [];
   const club = {
     id,
     title: "Клуб",
@@ -968,7 +968,7 @@ await test("a buyer hears before paying for the club that it may already be free
             mine: 0,
             lives: false,
             navigator: false,
-            courses,
+            courses: [],
           })
         : json(res, 200, {
             offers: [club],
@@ -996,29 +996,14 @@ await test("a buyer hears before paying for the club that it may already be free
   free = { ...free, waits: true };
   assert.match(await page(), /Сначала отключи автопродление/);
 
-  // Without the site there is no profile to link Telegram in: the bot does it.
+  // The place is known only by a linked Telegram, and every cabinet can link one, with the site or without.
   free = { state: "ask", linked: false, waits: true, bot };
   const reader = await page();
   assert.match(reader, /Проверь до оплаты/);
-  assert.ok(reader.includes(`href="${bot}"`));
-  // The bot opens another cabinet, which no payment of this one holds back.
-  assert.match(reader, /выйди из этого кабинета и войди через Telegram/);
-  assert.doesNotMatch(reader, /автопродление/);
-  courses = [
-    {
-      id: randomUUID(),
-      title: "Курс",
-      cover: "first",
-      modules: 1,
-      lessons: 1,
-      club: false,
-      updated: false,
-      stopped: null,
-    },
-  ];
-  const owner = await page();
-  assert.match(owner, /href="\/account">Подключить Telegram/);
-  assert.ok(!owner.includes(bot));
+  assert.ok(reader.includes(`href="${connectTelegramRoute}"`));
+  assert.ok(!reader.includes(bot));
+  // Once it is linked, the payment of this cabinet holds the place back.
+  assert.match(reader, /Сначала отключи автопродление/);
   // An order placed earlier says the same above its payment.
   const order = await (
     await fetch(web.url + "/orders/" + id, {

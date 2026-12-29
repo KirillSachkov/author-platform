@@ -371,6 +371,11 @@ class DeployContract(unittest.TestCase):
                      "новый обязательный столбец без значения по умолчанию – stand.a ADD c int",
                  'ALTER TABLE stand.a ADD COLUMN IF NOT EXISTS "not" text NOT NULL, ADD d int NOT NULL DEFAULT 1;': 'stand.a ADD COLUMN IF NOT EXISTS "not" text',
                  "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I ADD COLUMN %2$I text NOT NULL', t, c); END $$;": "%1$I ADD COLUMN %2$I text NOT NULL",
+                 "ALTER TABLE stand.a ADD COLUMN value text NOT NULL;": "stand.a ADD COLUMN value text NOT NULL",
+                 "ALTER TABLE stand.a ADD serial int NOT NULL REFERENCES stand.b ON DELETE SET DEFAULT;": "stand.a ADD serial int NOT NULL",
+                 "ALTER TABLE stand.a ADD COLUMN b int NOT NULL DEFAULT NULL;": "новый обязательный столбец",
+                 "CREATE TABLE IF NOT EXISTS stand.a (id int); ALTER TABLE stand.a ADD COLUMN b int NOT NULL;": "новый обязательный столбец",
+                 "UPDATE stand . a * SET b = 2 WHERE true;": "меняет все строки: нет WHERE",
                  "SELECT 'DROP TABLE stand.a' \\gexec": "\\gexec",
                  "SELECT 'it''s'; /* a /* nested */ note */ DROP VIEW stand.v;": "DROP VIEW stand.v",
                  "SELECT E'it\\'s'; DROP VIEW stand.w;": "DROP VIEW stand.w",
@@ -394,6 +399,7 @@ class DeployContract(unittest.TestCase):
 CREATE TABLE stand.new (id int PRIMARY KEY, type text NOT NULL, b int, a int REFERENCES stand.a(id) ON DELETE CASCADE ON UPDATE SET NULL);
 ALTER TABLE stand.new ADD COLUMN c int NOT NULL, ADD CHECK (c > 0);
 CREATE UNIQUE INDEX one_b ON stand.new (b);
+UPDATE stand.new SET b = 1;
 ALTER TABLE stand.a ADD COLUMN ready bool NOT NULL DEFAULT false, ADD COLUMN n bigserial NOT NULL, ADD COLUMN note text
   CHECK (note IS NOT NULL OR ready);
 CREATE TYPE stand.mood AS ENUM ('drop', 'DELETE FROM stand.a');
@@ -414,14 +420,16 @@ INSERT INTO stand.a (b) VALUES (1) ON CONFLICT (b) DO UPDATE SET b = 2;
 SELECT * FROM stand.a FOR UPDATE;
 """, _004_fill="UPDATE stand.a AS t SET b = 2 WHERE b IS NULL;\n",
                      _005_fill="DO $$ BEGIN EXECUTE format('UPDATE %1$I SET %2$I = 2 WHERE %2$I = 1', 'a', 'b'); END $$;\n",
-                     _006_rule="ALTER TABLE stand.a ADD CONSTRAINT positive CHECK (b > 0);\nCREATE UNIQUE INDEX one ON stand.a (b);\n")
+                     _006_rule="ALTER TABLE stand.a ADD CONSTRAINT positive CHECK (b > 0);\nCREATE UNIQUE INDEX one ON stand.a (b);\n",
+                     _007_merge="MERGE INTO stand.a t USING stand.b s ON t.id = s.id WHEN MATCHED THEN UPDATE SET b = s.b;\n")
         run, _ = self.deploy("plan")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         # An UPDATE of chosen rows and a new constraint are shown and do not stop the release.
         self.assertEqual(re.findall("    строка .*", run.stdout), ["    строка 1: меняет строки – UPDATE stand.a AS t SET b = 2 WHERE b IS NULL",
                                                                        "    строка 1: меняет строки – UPDATE %1$I SET %2$I = 2 WHERE %2$I = 1",
                                                                        "    строка 1: новое ограничение на готовой таблице – stand.a ADD CONSTRAINT positive CHECK (b > 0)",
-                                                                       "    строка 2: новое ограничение на готовой таблице – CREATE UNIQUE INDEX one ON stand.a (b)"])
+                                                                       "    строка 2: новое ограничение на готовой таблице – CREATE UNIQUE INDEX one ON stand.a (b)",
+                                                                       "    строка 1: меняет строки – UPDATE SET b = s.b"])
         self.assertEqual(self.deploy("apply")[1][-1]["action"], "apply")
 
     def test_every_migration_of_the_product_can_be_read(self):

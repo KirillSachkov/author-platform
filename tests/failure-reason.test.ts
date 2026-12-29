@@ -49,7 +49,21 @@ await test("the log names the cause of a refused code without the address or the
     duplicate,
     /code=23505 schema=identity table=user constraint=user_email_key/,
   );
-  for (const line of [rejected, broken, duplicate]) {
+  const refused = failureReason(
+    new AggregateError([
+      failed("", {
+        code,
+        command: `AUTH PLAIN ${address}`,
+        column: address,
+        syscall: "connect",
+      }),
+    ]),
+  );
+  assert.match(
+    refused,
+    /^AggregateError at .*caused by Error command=AUTH PLAIN syscall=connect at /,
+  );
+  for (const line of [rejected, broken, duplicate, refused]) {
     assert.ok(!line.includes(address), line);
     assert.ok(!line.includes(code), line);
     assert.ok(!line.includes("\n"), line);

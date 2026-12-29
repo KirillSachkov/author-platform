@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import {
+  transferEntry,
+  transferStart,
+} from "../../../../../packages/contracts/transfer-entry.js";
 import type { FreeClub } from "../../../../../packages/contracts/free-club.js";
 import type {
   RosterCommand,
@@ -402,7 +406,10 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
     linked: Boolean(telegram),
     waits: (await inspectTransferBilling(direct, account)).blocking,
     // The command that gives the place and says so.
-    bot: `https://${bot === "controlled" ? "telegram.invalid" : "t.me"}/${name}?start=transfer`,
+    bot:
+      bot === "controlled"
+        ? "https://telegram.invalid/?start=" + transferStart
+        : transferEntry(name ?? ""),
   });
   if (!telegram) return found("ask");
   const place = await readPlace(direct, telegram);

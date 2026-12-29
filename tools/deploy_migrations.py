@@ -26,20 +26,22 @@ COMMAND = re.compile(r"""
   | \b(?P<rename>RENAME|SET\s+SCHEMA)\b
   | \b(?P<type>ALTER\s+(?:(?:COLUMN|ATTRIBUTE)\s+)?(?!(?:TABLE|COLUMN)\b)[\w$]+\s+(?:SET\s+DATA\s+)?TYPE)\b
   | \b(?P<required>(?:ALTER\s+(?:COLUMN\s+)?[\w$]+\s+)?SET\s+NOT\s+NULL)\b
-  | \b(?P<update>UPDATE\s+(?:ONLY\s+)?[\w$.]+\s+(?:(?:AS\s+)?[\w$]+\s+)?SET)\b
-  | \b(?P<column>ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?
-      (?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE|GENERATED|VALUE|ATTRIBUTE)\b)[\w$]+\s+[\w$"])
+  | \b(?P<update>UPDATE\s+(?:ONLY\s+)?[\w$]+(?:\s*\.\s*[\w$]+)*(?:\s*\*)?\s+(?:(?:AS\s+)?[\w$]+\s+)?SET)\b
+  | \b(?P<merge>THEN\s+UPDATE\s+SET)\b
+  | \b(?P<column>ADD\s+(?:COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?|(?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b))
+      [\w$]+\s+[\w$"])
   | \b(?P<constraint>ADD\s+(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY\s+KEY|FOREIGN\s+KEY|EXCLUDE)|CREATE\s+UNIQUE\s+INDEX)\b
   | (?P<psql>\\\S+)""", re.IGNORECASE | re.VERBOSE)
 MEANING = dict(drop="удаляет", delete="стирает строки", truncate="очищает таблицу", rename="переименовывает или переносит",
-               type="меняет тип", required="запрещает пустое значение", update="меняет строки", rewrite="меняет все строки: нет WHERE",
-               column="новый обязательный столбец без значения по умолчанию", constraint="новое ограничение на готовой таблице",
-               psql="команда psql, её действие здесь не видно", hidden="команда собирается при выполнении, её текст здесь не виден",
-               broken="файл не удалось разобрать с этого места")
+               type="меняет тип", required="запрещает пустое значение", update="меняет строки", merge="меняет строки",
+               rewrite="меняет все строки: нет WHERE", column="новый обязательный столбец без значения по умолчанию",
+               constraint="новое ограничение на готовой таблице", psql="команда psql, её действие здесь не видно",
+               hidden="команда собирается при выполнении, её текст здесь не виден", broken="файл не удалось разобрать с этого места")
 # Shown for the reader, and the release goes on. A constraint the data breaks fails on the fresh copy, before the
 # working site is touched. The rest stops the release: it loses data, or the previous version cannot write any more.
-SHOWN = {"update", "constraint"}
-CREATED = re.compile(r"\bCREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w$.]+)", re.IGNORECASE)
+SHOWN = {"update", "merge", "constraint"}
+# With IF NOT EXISTS the table may be an old one, with rows.
+CREATED = re.compile(r"\bCREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?!IF\b)([\w$.]+)", re.IGNORECASE)
 INDEXED = re.compile(r"[^;(]*?\bON\s+(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE)
 TABLE = re.compile(r"\bALTER\s+(?:FOREIGN\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE)
 # A string right after these words is code: a function, a DO block or a command that a block runs.
@@ -136,17 +138,21 @@ def own(masked, start, stop=";"):
 
 def judged(kind, shown, masked, match, table):
     """What the command does to the rows that exist, or None when it cannot touch them."""
+    created = {shown[slice(*item.span(1))] for item in CREATED.finditer(masked, 0, match.start())}
     if kind == "update":
-        return kind if re.search(r"\bWHERE\b", own(masked, match.start()), re.IGNORECASE) else "rewrite"
+        target = re.compile(r"UPDATE\s+(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE).match(masked, match.start())
+        if shown[slice(*target.span(1))] in created:
+            return None
+        return kind if re.search(r"\bWHERE\b(?!\s+true\s*$)", own(masked, match.start()), re.IGNORECASE) else "rewrite"
     if kind == "column":
-        rule = own(masked, match.start(), ",;")
-        filled = re.search(r"\b(?:DEFAULT|GENERATED|(?:small|big)?serial)\b", rule, re.IGNORECASE)
+        # The match ends on the first letter of the type. SET DEFAULT is what a foreign key does later.
+        rule = re.sub(r"\bSET\s+DEFAULT\b", "", own(masked, match.end() - 1, ",;"), flags=re.IGNORECASE)
+        filled = re.search(r"\bDEFAULT\s+(?!NULL\b)|\bGENERATED\b|^(?:small|big)?serial\b", rule, re.IGNORECASE)
         if filled or not re.search(r"\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b", rule, re.IGNORECASE):
             return None
     if kind in ("column", "constraint"):
         index = INDEXED.match(masked, match.end())
         table = table or index and shown[slice(*index.span(1))]
-        created = {shown[slice(*item.span(1))] for item in CREATED.finditer(masked, 0, match.start())}
         return None if table in created else kind
     return kind
 
@@ -154,11 +160,11 @@ def judged(kind, shown, masked, match, table):
 def commands(shown, masked, offset, nested, runs):
     for match in COMMAND.finditer(masked):
         kind = match.lastgroup
-        if not kind or kind in ("update", "column", "constraint") and not runs:
+        if not kind or kind in ("update", "merge", "column", "constraint") and not runs:
             continue
         opening = masked.rfind(";", 0, match.start()) + 1
         tables = list(TABLE.finditer(masked, opening, match.start()))
-        start = match.start() + (len(match[0]) - len("DELETE") if match[0].upper().startswith("THEN") else 0)
+        start = match.start() + len(re.match(r"(?:THEN\s+)?", match[0], re.IGNORECASE)[0])
         # One ALTER TABLE carries several actions: show this one and the name of its table.
         end = re.compile(r"(?:\([^()]*\)|[^,;])*" if tables else r"[^;]*").match(masked, start).end()
         table = shown[slice(*tables[-1].span(1))] if tables else ""

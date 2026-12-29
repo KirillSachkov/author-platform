@@ -85,6 +85,8 @@ offer = str(uuid4())
 sql("""INSERT INTO commerce_offers(id,title,amount,currency,parts) VALUES(:'o','Клуб',19500,'RUB',
        jsonb_build_array(jsonb_build_object('kind','club','id',:'club'::text,'title','Клуб','months',3,'days',NULL)))""",
     o=offer, club=club)
+# The page of an offer opens only while its term is on sale.
+sql("UPDATE commerce_club_sales SET quarter=true")
 # Nothing changes for a visitor until the owner applies the list.
 assert welcome not in text(stranger)
 
