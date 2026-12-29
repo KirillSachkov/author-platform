@@ -2,6 +2,8 @@
 
 A public repository: use synthetic data in it and keep real content, account records and credentials in private storage. Write to people in Russian, agent instructions in English.
 
+Before any write on a Mac with a shared workspace, even outside `pipeline`, follow `${KIRILL_HOME_REPO:-$HOME/Work/Tools/home}/docs/workspace-writers.md` if present. Reserve the task worktree and any shared resources before writing. Release them after delivery or cancellation.
+
 | Task | Start here |
 | --- | --- |
 | Build, fix or change anything, release, merge, clean up | The `pipeline` skill with [the settings](docs/agents/project-settings.md), both and the Issue read again after a compaction: from the owner's words to the live site |
