@@ -1,6 +1,6 @@
 """Choose the Harness jobs of a run. JOBS is the one place that says which job a change needs.
 
-  scope.py choose --event E [--base SHA] [--sha SHA]   route, jobs and evidence for the workflow
+  scope.py choose --event E [--base SHA] [--sha SHA]   route and jobs for the workflow
   scope.py result                                      check $RESULTS, the `needs` of the last job
 
 Routes:
@@ -33,13 +33,14 @@ JOBS = {
     "course-release": "product",
     "club-tariffs": "product",
     "club-agreements": "product",
+    # A new command of the author may appear in any module, so no list of paths would find them all.
+    "author-acceptance": "product",
     "stand-rules": "heavy",
     "stand-control": "control",
     "rehearsal": "heavy",
     "backup-restore": "heavy",
     "release": "heavy",
     "receive-release": "heavy",
-    "author-acceptance": "heavy",
     "deploy": "deploy",
     "interface": "night",
 }
@@ -55,7 +56,7 @@ HEAVY = re.compile(
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts|apps/web/release-ingress\.ts"
-    r"|tests/(?:author-acceptance|author_evidence|backup|deploy|import-release|library_rehearsal|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
+    r"|tests/(?:backup|deploy|import-release|library_rehearsal|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
     r"|test-callback|roster|transfer).*"
     # Shared with the ordinary checks: accounts, purchase, communities, video and the browser of the heavy ones.
     r"|tests/(?:[^/]*[_-]fixture\.(?:py|mjs)|(?:commerce|community)-profile\.py|video-playback-stand\.py"
@@ -149,8 +150,6 @@ if __name__ == "__main__":
     route, jobs, reason = choose(args.event, args.base, args.sha)
     print(f"route={route}")
     print("jobs=" + json.dumps(jobs))
-    # The evidence of the ordinary jobs is kept when author-acceptance compares it.
-    print("evidence=" + str("author-acceptance" in jobs).lower())
     line = f"Маршрут {route}: {reason}"
     print(line, file=sys.stderr)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

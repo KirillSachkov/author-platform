@@ -828,7 +828,10 @@ await test("a material from the bot reports that it was shown and hands over its
   // A refused clipboard still leaves the copy command of the browser.
   await page.evaluate(() => {
     window.refused = true;
-    document.addEventListener("copy", () => { window.selected = document.activeElement.value; });
+    document.addEventListener("copy", () => {
+      const { value, selectionStart, selectionEnd } = document.activeElement;
+      window.selected = value.slice(selectionStart, selectionEnd);
+    });
   });
   await press("Скопировать для агента");
   await page.waitForFunction(() => window.selected);

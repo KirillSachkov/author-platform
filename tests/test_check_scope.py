@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SCOPE = ROOT / "tools/checks/scope.py"
 WORKFLOW = (ROOT / ".github/workflows/harness.yml").read_text(encoding="utf-8")
 
-PRODUCT = {"code", "stand", "commerce", "learning-video", "editorial", "course-release", "club-tariffs", "club-agreements"}
-HEAVY = PRODUCT | {"stand-rules", "rehearsal", "backup-restore", "author-acceptance", "release", "receive-release"}
+PRODUCT = {"code", "stand", "commerce", "learning-video", "editorial", "course-release", "club-tariffs", "club-agreements",
+           "author-acceptance"}
+HEAVY = PRODUCT | {"stand-rules", "rehearsal", "backup-restore", "release", "receive-release"}
 CONTROL = {"stand-control"}
 # Everything a change can need. A full run adds what is only watched at night.
 CHANGE = HEAVY | CONTROL | {"deploy"}
@@ -23,7 +24,7 @@ IMAGE = {"release", "receive-release"}
 def choose(folder, *args):
     run = subprocess.run([sys.executable, SCOPE, "choose", *args], cwd=folder, check=True, capture_output=True, text=True)
     outputs = dict(line.split("=", 1) for line in run.stdout.splitlines())
-    return outputs["route"], set(json.loads(outputs["jobs"])), outputs["evidence"]
+    return outputs["route"], set(json.loads(outputs["jobs"]))
 
 
 class ScopeTest(unittest.TestCase):
@@ -48,9 +49,8 @@ class ScopeTest(unittest.TestCase):
             change(root, write)
             git("add", "-A")
             git("commit", "-qm", "change", "--allow-empty")
-            route, jobs, evidence = choose(root, "--event", "pull_request", "--base", base)
+            route, jobs = choose(root, "--event", "pull_request", "--base", base)
             self.assertEqual(route, "change")
-            self.assertEqual(evidence, str(HEAVY <= jobs).lower())
             return jobs
 
     def files(self, *paths):
@@ -73,7 +73,7 @@ class ScopeTest(unittest.TestCase):
         for path in ("compose.release.yaml", ".node-version", "tools/scenarios/runtime.mjs", "apps/server/modules/transfer/index.ts",
                      "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
                      "packages/contracts/transfer.ts", "apps/server/transfer.ts", "apps/server/modules/access/adapters/transfer.ts",
-                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/release_drafts.py",
+                     "apps/server/modules/materials/adapters/objects.ts", "tests/backup-stand.py", "tests/release_drafts.py",
                      "tests/previous-release-stand.py", "tests/previous_release.py", "tests/deploy-stand.py"):
             with self.subTest(path):
                 self.assertLessEqual(HEAVY, self.files("apps/web/page.ts", path))
@@ -121,6 +121,9 @@ class ScopeTest(unittest.TestCase):
                 ("apps/server/modules/commerce/adapters/renewals.ts", {"commerce", "club-tariffs", "club-agreements", "stand"}),
                 ("tests/club-renewals-stand.py", {"commerce"}),
                 ("tests/commerce-bank-fixture.mjs", {"commerce", "club-tariffs", "club-agreements"}),
+                ("packages/contracts/author-api.ts", {"editorial", "author-acceptance"}),
+                ("docs/design/author-operations.json", {"editorial", "author-acceptance"}),
+                ("tests/author_evidence.py", {"editorial", "learning-video", "author-acceptance"}),
                 ("packages/contracts/commerce.ts", {"code", "commerce", "club-tariffs", "club-agreements"}),
                 ("apps/server/modules/access/adapters/club.ts", {"commerce", "stand", "learning-video"}),
                 ("apps/server/modules/identity/index.ts", {"stand", "commerce", "club-tariffs"}),
@@ -154,8 +157,8 @@ class ScopeTest(unittest.TestCase):
 
     def test_an_empty_change_and_a_manual_run_are_checked_in_full(self):
         self.assertEqual(self.scope(lambda *_: None), CHANGE)
-        self.assertEqual(choose(ROOT, "--event", "workflow_dispatch"), ("full", FULL, "true"))
-        self.assertEqual(choose(ROOT, "--event", "pull_request"), ("full", FULL, "true"))
+        self.assertEqual(choose(ROOT, "--event", "workflow_dispatch"), ("full", FULL))
+        self.assertEqual(choose(ROOT, "--event", "pull_request"), ("full", FULL))
 
 
 class WorkflowTest(unittest.TestCase):
@@ -180,7 +183,7 @@ class ResultTest(unittest.TestCase):
     """The last job is the only one a merge and a release wait for."""
 
     def result(self, route, chosen, **changes):
-        needs = {"scope": {"result": "success", "outputs": {"route": route, "jobs": json.dumps(sorted(chosen)), "evidence": "true"}}}
+        needs = {"scope": {"result": "success", "outputs": {"route": route, "jobs": json.dumps(sorted(chosen))}}}
         needs |= {job: {"result": "success" if job in chosen else "skipped", "outputs": {}} for job in FULL}
         for job, change in changes.items():
             needs[job.replace("_", "-")].update(change)
