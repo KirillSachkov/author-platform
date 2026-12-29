@@ -173,7 +173,7 @@ export async function serveDocument(edition: string | undefined) {
     title: "Условия клуба",
     cabinet: null,
     screen: "solo",
-    bars: backBar("Клуб", "/club"),
+    bars: backBar("Подписка", "/club"),
     body: `<article class="page cpage narrow club-document"><h1 class="h1">Условия клуба</h1><p>Редакция ${doc.edition}</p>
  ${section("offer", "Оферта клуба", doc.offer)}
  ${section("membership", "Участие в клубе", [doc.composition, doc.telegram, doc.limitations].join("\n"))}

@@ -3,6 +3,7 @@ import test from "node:test";
 import { clubId } from "../packages/contracts/club-id.js";
 import { advance } from "../packages/contracts/club-agreement.js";
 import { subscriptionPage } from "../apps/web/club-page.js";
+import type { OrderView } from "../packages/contracts/commerce.js";
 import type { Offer } from "../apps/web/orders.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
@@ -126,4 +127,60 @@ await test("a member is offered every plan except the one already renewing", () 
   assert.doesNotMatch(html, /href="\/offers\/[0-]+4000-8000-0+2"/);
   assert.match(html, /href="\/offers\/[0-]+4000-8000-0+3"/);
   assert.match(html, /href="\/offers\/[0-]+4000-8000-0+4"/);
+});
+
+await test("a begun renewing plan leaves no second way to pay on the page of the subscription", () => {
+  const date = "2028-07-14T21:00:00.000Z";
+  const order = (
+    state: "awaiting" | "issued",
+    recurring: boolean,
+  ): OrderView => ({
+    id: crypto.randomUUID(),
+    title: "Клуб",
+    amount: recurring ? 446000 : 139000,
+    currency: "RUB",
+    parts: [
+      {
+        kind: "club",
+        id: clubId,
+        title: "Клуб",
+        days: null,
+        months: recurring ? 12 : 3,
+        recurring,
+      },
+    ],
+    methods: ["tbank"],
+    paid: state === "issued",
+    issued: state === "issued",
+    payments: 0,
+    state,
+    ...(state === "awaiting" && { formOpen: "tbank" }),
+  });
+  const page = (orders: OrderView[]) =>
+    subscriptionPage({
+      data: { author: false, expires: null, previous: date, items: [] },
+      sub: {
+        id: crypto.randomUUID(),
+        state: "declined",
+        amount: 139000,
+        months: 3,
+        prohibited: false,
+        reconciling: false,
+        next_due: null,
+      },
+      restore: {
+        parent: crypto.randomUUID(),
+        offer: crypto.randomUUID(),
+        amount: 139000,
+        until: date,
+      },
+      offers: [],
+      orders,
+      cabinet: null,
+    });
+  const paid = order("issued", false);
+  assert.match(page([paid]), /data-restore-club/);
+  const begun = page([order("awaiting", true), paid]);
+  assert.match(begun, /К заказу[\s\S]*Закончился 1[45] июля 2028/);
+  assert.doesNotMatch(begun, /data-restore-club/);
 });

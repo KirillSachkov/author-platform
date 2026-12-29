@@ -140,11 +140,11 @@ export function resourcesPage(
           ? "а"
           : "ов";
   const empty = !resources.length
-    ? "Ресурсов пока нет"
+    ? "Здесь появятся ресурсы: шаблоны, файлы и ссылки."
     : saved && !resources.some((r) => r.saved)
       ? "В закладках пока пусто"
       : "Нет ресурсов с такими фильтрами";
-  const results = `<section class="rs-grid" id="materials" data-count="${n} ресурс${suffix}">${rows.map((r) => card(r, topic)).join("") || `<div><p>${empty}</p>${resources.length ? `<a class="link" href="${saved && resources.some((r) => r.saved) ? route + "?filter=saved" : route}">${saved && !resources.some((r) => r.saved) ? "Все ресурсы" : "Сбросить фильтры"}</a>` : ""}</div>`}</section>`;
+  const results = `<section class="rs-grid" id="materials" data-count="${n} ресурс${suffix}">${rows.map((r) => card(r, topic)).join("") || (resources.length ? `<div><p>${empty}</p><a class="link" href="${saved && resources.some((r) => r.saved) ? route + "?filter=saved" : route}">${saved && !resources.some((r) => r.saved) ? "Все ресурсы" : "Сбросить фильтры"}</a></div>` : `<p>${empty}</p>`)}</section>`;
   if (get("fragment") === "results") return results;
   const title = saved ? "Закладки" : "Ресурсы";
   return cabinetPage({
@@ -168,6 +168,6 @@ export function resourcesPage(
         icon: "mark",
       },
     ],
-    body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}<div class="kf-layout">${filters(params)}${results}</div></div>`,
+    body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}${resources.length ? `<div class="kf-layout">${filters(params)}${results}</div>` : results}</div>`,
   });
 }

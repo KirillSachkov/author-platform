@@ -438,9 +438,14 @@ select.inp {
   width: 100%;
   text-align: left;
 }
-.pagain > :is(.field, .pcons) {
+.pagain > :is(.field, .pcons, .club-conditions, .purchase-terms, p, ul) {
   width: 100%;
   max-width: 360px;
+}
+/* What the payment is stands on one line with the consents under it. */
+.pstat .pagain > p {
+  margin: 0;
+  text-align: left;
 }
 .pagain .btn {
   margin-top: 8px;
@@ -542,3 +547,49 @@ select.inp {
   border-radius: 18px;
   background: var(--card);
 }
+
+/* A page that only says why it is closed: one card, one step. */
+.app .emptycard.notice {
+  gap: 12px;
+  margin-top: 0;
+  padding: 24px 20px;
+  background: var(--card);
+}
+.app .emptycard.notice > * {
+  margin: 0;
+}
+/* A long address goes to the next line and never under the button of its row. */
+#signed-in .row > .rt {
+  min-width: 0;
+}
+#account-email {
+  overflow-wrap: anywhere;
+}
+/* What is bought and the consents stand on one line with the fields of the payment. */
+.pform :is(ul, p).fine {
+  margin: 0;
+  text-align: left;
+}
+:is(.pform, .pagain) ul.fine {
+  margin: 0;
+  text-align: left;
+  padding-left: 18px;
+}
+.order-details .rows { margin-block: 4px 8px; }
+.order-details .purchase-terms { color: var(--mfg); font-size: 14px; line-height: 1.45; }
+:is(.pform, .pagain, .order-details) .purchase-terms > summary {
+  color: var(--mfg);
+  font-size: 14px;
+}
+.clubp .club-entry {
+  margin-top: 20px;
+}
+.clubp > .lead {
+  margin: 8px 0 18px;
+}
+/* The switch that is on is light in the dark theme, so its knob is dark. */
+:root[data-scheme="dark"] .app.app.app .clubp .sw.on::after,
+:root[data-scheme="dark"] .app .sw.on > span {
+  background: var(--card);
+}
+.order-help { margin: 14px 0 0; text-align: center; }

@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
+  homeBar,
   cabinetOrNull,
   cabinetPage,
   knowledgeMenu,
@@ -30,6 +31,7 @@ function messagePage(
   text: string,
   cabinet: Cabinet | null,
   returnTo = "/club",
+  bars = backBar("Знания", "/courses/library"),
 ) {
   const signIn = !cabinet;
   return cabinetPage({
@@ -39,7 +41,7 @@ function messagePage(
     menu: cabinet ? knowledgeMenu(cabinet, "collections") : [],
     bars: cabinet
       ? backBar("Подборки", "/courses/library?view=collections")
-      : backBar("Знания", "/courses/library"),
+      : bars,
     scripts: ["/community.js"],
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account?returnTo=${encodeURIComponent(returnTo)}" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
@@ -114,12 +116,27 @@ async function servePage(
     return;
   }
   const cabinet = await cabinetOrNull(cookie);
+  if (!cabinet) {
+    res
+      .writeHead(401)
+      .end(
+        messagePage(
+          "Сообщество",
+          "Войди, чтобы открыть группу",
+          null,
+          url.pathname,
+          homeBar(null),
+        ),
+      );
+    return;
+  }
   res.end(
     cabinetPage({
       title: "Сообщество",
       cabinet,
       section: "home",
-      bars: backBar("Главная", "/"),
+      bars: homeBar(cabinet),
+      scripts: ["/community.js"],
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),
   );

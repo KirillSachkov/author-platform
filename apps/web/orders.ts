@@ -138,9 +138,12 @@ export const begunClub = (orders: OrderView[]) =>
   );
 const unfinished = new Set(["awaiting", "unknown", "failed", "paid"]);
 const stripDays = 3;
-// Home reminds about the latest purchase that has not reached its result.
-export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
-  const order = orders?.find(
+/** The latest purchase that has not reached its result: home reminds about it. */
+export const unfinishedPurchase = (
+  orders: OrderView[] | null,
+  now = Date.now(),
+) =>
+  orders?.find(
     (o) =>
       unfinished.has(o.state) &&
       !o.openCourse &&
@@ -151,11 +154,35 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
         (o.placed && now - Date.parse(o.placed) < stripDays * 86400000)) &&
       !orders.some(
         (later) =>
+          later.id !== o.id &&
           later.paid &&
           later.offer === o.offer &&
           (later.paidAt ?? "") > (o.placed ?? ""),
       ),
   );
+/** What home knows of the purchases. A club order on its way takes the place of the offer. */
+export function homePurchases(orders: OrderView[] | null, now = Date.now()) {
+  const latest = unfinishedPurchase(orders, now);
+  const clubs = orders?.filter((o) => clubPart(o.parts) && !o.automatic) ?? [];
+  // While a payment is opening the club, another one cannot be made.
+  const opening = clubs.find((o) => o.state === "paid");
+  const club =
+    opening ??
+    begunClub(clubs) ??
+    // A plan that has left the sale cannot be paid any more, so the club is offered again.
+    ((latest?.state === "awaiting" || latest?.formEnd) &&
+    !latest.saleClosed &&
+    !latest.link
+      ? clubs.find((o) => o === latest)
+      : undefined);
+  const other = latest && !(opening && clubPart(latest.parts)) ? latest : null;
+  return {
+    payment: [...new Set([other, club])].map(strip).join(""),
+    clubOrder: !!club,
+    purchased: !!orders?.some((o) => o.paid),
+  };
+}
+function strip(order: OrderView | null | undefined) {
   if (!order) return "";
   const ok = order.state === "paid";
   const bad = order.state === "failed" && !order.formEnd;
@@ -174,7 +201,7 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
         ? "Оплата не завершена"
         : "Заказ не оплачен"
       : orderState(order);
-  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(clubPart(order.parts) ? "Клуб" : order.title)}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
+  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(orderTitle(order))}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
 }
 export function orderDate(order: OrderView) {
   const date = order.paidAt ?? order.placed;

@@ -18,7 +18,7 @@ import {
   readCabinet,
 } from "./cabinet-shell.js";
 import { homePage } from "./home-page.js";
-import { paymentStrip, readOrders } from "./orders.js";
+import { homePurchases, readOrders } from "./orders.js";
 import { readLives } from "./live-page.js";
 import { readerPage } from "./reader-page.js";
 
@@ -81,7 +81,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
         cards,
         files,
         community,
-        payment: paymentStrip(orders),
+        ...homePurchases(orders),
       }),
     );
     return;
@@ -126,7 +126,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       community,
       seen: welcomeSeen(cookie, "club"),
       openedNews: openedNews(cookie),
-      payment: paymentStrip(orders),
+      ...homePurchases(orders),
     }),
   );
 }

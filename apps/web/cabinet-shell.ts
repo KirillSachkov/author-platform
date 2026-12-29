@@ -266,6 +266,9 @@ export function backLink(label: string, route: string) {
 export function backBar(label: string, route: string, aside = "") {
   return `<div class="cbar">${backLink(label, route)}${aside}</div>`;
 }
+/** The way up from a page that stands under Home, by the name Home has for this person. */
+export const homeBar = (cabinet: Cabinet | null) =>
+  backBar(cabinet && !hasSite(cabinet) ? "Твои материалы" : "Главная", "/");
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
@@ -488,7 +491,7 @@ export function profileMenu(
     },
     {
       label: "Мои покупки",
-      route: "/account?tab=purchases",
+      route: "/orders",
       icon: "card",
       on: active === "purchases",
     },

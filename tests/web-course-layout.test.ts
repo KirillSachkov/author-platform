@@ -519,7 +519,7 @@ await test("collection cards keep guide order, notes and only the permitted prev
     cards: [closed, first],
   });
   const html = await open("/club/collections/" + id(32));
-  const grid = part(html, 'aria-label="Ко всем материалам"', "</ol>");
+  const grid = part(html, 'aria-label="К знаниям"', "</ol>");
   assert.ok(grid.indexOf(titles[2]!) < grid.indexOf(titles[0]!));
   assert.ok(grid.indexOf(titles[0]!) < grid.indexOf(titles[1]!));
   assert.ok(grid.includes("Слушай &lt;в наушниках&gt;"));

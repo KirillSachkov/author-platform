@@ -29,7 +29,12 @@ import {
   type Attempt,
 } from "./database.js";
 
-export async function subscription(account: string, agreements = false) {
+/** With `paid` a plan that waits for its first payment does not stand for the subscription. */
+export async function subscription(
+  account: string,
+  agreements = false,
+  paid = false,
+) {
   return (
     (
       await db.query<{
@@ -50,8 +55,9 @@ export async function subscription(account: string, agreements = false) {
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1 AND NOT checkout_aborted
+       AND (NOT $2 OR EXISTS(SELECT FROM commerce_attempts a JOIN commerce_purchases p USING(order_id) WHERE a.id=s.parent_attempt))
      ORDER BY (s.state IN ('active','pending')) DESC,agreed_on DESC,parent_attempt DESC LIMIT 1`,
-        [account],
+        [account, paid],
       )
     ).rows[0] ?? null
   );

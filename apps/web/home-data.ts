@@ -21,6 +21,10 @@ export interface HomeData {
   // Announcements already opened in this browser.
   openedNews: Set<string>;
   payment?: string;
+  /** The purchase in `payment` is of the club, so nothing of the club is offered beside it. */
+  clubOrder?: boolean;
+  /** There are paid orders to look at. */
+  purchased?: boolean;
 }
 
 export function communityLink(

@@ -62,3 +62,9 @@ await test("a resource instruction adds to setup and verification", () => {
 await test("sign-in returns to the resource directory", () => {
   assert.equal(learningDestination("/courses/resources"), "/courses/resources");
 });
+await test("sign-in returns to the group that a letter leads to", () => {
+  const group = "/communities/abc123de-3456-4567-89ab-cdef12345678";
+  assert.equal(learningDestination(group), group);
+  for (const other of ["/communities", group + "/more", "/" + group])
+    assert.equal(learningDestination(other), undefined);
+});

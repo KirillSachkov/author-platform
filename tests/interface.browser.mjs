@@ -1747,7 +1747,7 @@ test("wide workspace centers the profile and reader sections", async (t) => {
   const { page, go } = await openCourse(t, { lessonCards: true, reducedMotion: "reduce" });
   for (const [url, selector] of [
     ["/account", "#signed-in .pgrid"],
-    ["/account?tab=purchases", "#signed-in"],
+    ["/orders", ".page.cpage"],
     ["/account?tab=notifications", "#signed-in .rows"],
     ["/", "main > .hm"],
     ["/courses", ".ccards"],
@@ -3116,7 +3116,7 @@ test("a phone keeps the mark named, the way back in the bar and no empty strip o
   await page.locator(".lbar.hid").waitFor({ state: "attached" });
   // A short sheet keeps the height of its list.
   await page.setViewportSize({ width: 390, height: 844 });
-  await go("/account");
+  await go("/account?tab=notifications");
   await page.getByRole("button", { name: "Настроить уведомления" }).tap();
   const sheet = page.locator("#notifications");
   await sheet.waitFor();

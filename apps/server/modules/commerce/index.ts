@@ -674,7 +674,11 @@ export async function handleCommerce(
     );
   }
   if (route === "subscription" && req.method === "GET") {
-    const sub = await subscriptions.subscription(account.accountId, agreements);
+    const sub = await subscriptions.subscription(
+      account.accountId,
+      agreements,
+      query.get("paid") === "1",
+    );
     return Response.json(
       subscriptionView.parse(
         sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },

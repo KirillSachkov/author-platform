@@ -166,7 +166,7 @@ await test("an issued historical course reports missing acceptance evidence", as
 
 await test("the club explains a renewal under reconciliation", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -243,8 +243,18 @@ await test("payment return opens one issued course and keeps its order in purcha
   const bundle = await load();
   assert.equal(bundle.status, 200);
   assert.match(await bundle.text(), /Курсы твои/);
+  // Before the payment the courses are named, and their pages are still closed.
+  state = "failed";
+  const unpaid = await (await load()).text();
+  assert.match(unpaid, /rtitle">Свет<[\s\S]*rtitle">Цвет</);
+  assert.doesNotMatch(unpaid, /href="\/courses\/[0-9a-f-]{36}/);
   state = "refunded";
-  assert.equal((await load()).status, 200);
+  const returnedMoney = await load();
+  assert.equal(returnedMoney.status, 200);
+  // What was bought is still named, and nothing leads to a closed door.
+  const closed = await returnedMoney.text();
+  assert.match(closed, /rtitle">Свет<[\s\S]*rtitle">Цвет</);
+  assert.doesNotMatch(closed, /href="\/(?:courses|communities)\/[0-9a-f-]{36}/);
 });
 
 await test("historical orders and saved community links open the same target", async (t) => {
@@ -267,18 +277,44 @@ await test("historical orders and saved community links open the same target", a
           state: "issued",
         },
       ]);
+    if (req.headers.cookie && req.url === "/api/v1/courses/cabinet")
+      return json(res, 200, {
+        email: null,
+        author: false,
+        club: { expires: null, previous: null },
+        mine: 0,
+        lives: false,
+        navigator: false,
+        courses: [],
+      });
     return json(res, 401, {});
   });
   t.after(web.close);
   const html = await (await fetch(web.url + "/orders/" + id)).text();
   assert.ok(html.includes('href="/communities/' + group + '"'));
   for (const uuid of [group, old]) {
-    const response = await fetch(web.url + "/communities/" + uuid);
+    const response = await fetch(web.url + "/communities/" + uuid, {
+      headers: { cookie: "session=reader" },
+    });
     assert.equal(response.status, 200);
-    assert.ok(
-      (await response.text()).includes('data-community="target-' + group + '"'),
-    );
+    const page = await response.text();
+    assert.ok(page.includes('data-community="target-' + group + '"'));
+    assert.ok(page.includes('src="/community.js'));
   }
+  // A letter leads here too, and the reader may be signed out.
+  const guest = await fetch(web.url + "/communities/" + group);
+  assert.equal(guest.status, 401);
+  assert.ok(
+    (await guest.text()).includes(
+      'href="/account?returnTo=%2Fcommunities%2F' + group + '"',
+    ),
+  );
+  const entry = await fetch(
+    web.url +
+      "/account?returnTo=" +
+      encodeURIComponent("/communities/" + group),
+  );
+  assert.ok((await entry.text()).includes('href="/communities/' + group + '"'));
   assert.equal(
     (await fetch(web.url + "/communities/" + "-".repeat(36))).status,
     404,
@@ -391,7 +427,11 @@ await test("guest club checkout directs to the current edition without accepting
 });
 
 await test("Home reminds only about a recent purchase without a result", async () => {
-  const { paymentStrip } = await import("../apps/web/orders.js");
+  const { homePurchases } = await import("../apps/web/orders.js");
+  const paymentStrip = (
+    orders: Parameters<typeof homePurchases>[0],
+    at: number,
+  ) => homePurchases(orders, at).payment;
   const now = Date.parse("2026-12-01T12:00:00Z");
   const order = {
     id: randomUUID(),
@@ -434,6 +474,56 @@ await test("Home reminds only about a recent purchase without a result", async (
   };
   assert.equal(paymentStrip([paid, order], now), "");
   assert.equal(paymentStrip(null, now), "");
+});
+
+await test("only a club order on its way takes the place of the club on Home", async () => {
+  const { homePurchases } = await import("../apps/web/orders.js");
+  const order = {
+    id: randomUUID(),
+    offer: randomUUID(),
+    title: "Свет",
+    amount: 100,
+    currency: "RUB" as const,
+    parts: [],
+    methods: [],
+    paid: false,
+    issued: false,
+    payments: 0,
+    state: "awaiting" as const,
+    formOpen: "tbank" as const,
+  };
+  const club = {
+    ...order,
+    parts: [
+      {
+        kind: "club" as const,
+        id: "00000000-0000-4000-8000-000000000040" as const,
+        title: "Клуб",
+        days: null,
+        months: 1 as const,
+        recurring: false,
+      },
+    ],
+  };
+  assert.equal(homePurchases([club]).clubOrder, true);
+  assert.equal(homePurchases([order]).clubOrder, false);
+  const declined = {
+    ...club,
+    state: "failed" as const,
+    placed: new Date().toISOString(),
+  };
+  assert.match(homePurchases([declined]).payment, /Оплата не прошла/);
+  assert.equal(homePurchases([declined]).clubOrder, false);
+  const closed = {
+    ...declined,
+    formOpen: undefined,
+    formEnd: "closed" as const,
+  };
+  assert.match(homePurchases([closed]).payment, /Заказ не оплачен/);
+  assert.equal(homePurchases([closed]).clubOrder, true);
+  assert.equal(homePurchases([club]).purchased, false);
+  assert.equal(homePurchases([{ ...order, paid: true }]).purchased, true);
+  assert.equal(homePurchases(null).clubOrder, false);
 });
 
 await test("a buyer with only the course can open it and ask about the group from either link", async (t) => {
@@ -532,7 +622,7 @@ for (const periods of [null, 2])
     const id = randomUUID(),
       proposal = randomUUID();
     const web = await startWebFixture((req, res) => {
-      if (req.url === "/api/v1/commerce/subscription")
+      if (req.url === "/api/v1/commerce/subscription?paid=1")
         return json(res, 200, {
           id,
           state: "active",
@@ -586,7 +676,7 @@ await test("the buyer confirms a proposed tariff through the public web endpoint
 
 await test("the club keeps the UTC date agreed at checkout across Moscow midnight", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -612,7 +702,7 @@ async function clubWithLastDiscount(reconciling: boolean) {
         expires: "2028-07-14T23:10:00.000Z",
         items: [],
       });
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -682,14 +772,9 @@ await test("an unpaid club order goes on from the order, the club and another pl
       return json(res, 200, [{ ...order, ...change }, ...another]);
     if (req.url === "/api/v1/courses/club")
       return json(res, 200, { author: false, expires: null, items: [] });
-    if (req.url === "/api/v1/commerce/subscription")
-      return json(res, 200, {
-        id: randomUUID(),
-        state: "pending",
-        amount: 47100,
-        reconciling: false,
-        next_due: null,
-      });
+    // The page asks for a paid subscription only, and there is none yet.
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
+      return json(res, 200, null);
     if (req.url?.startsWith("/api/v1/commerce/offers"))
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 409, {});

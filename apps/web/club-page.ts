@@ -36,9 +36,11 @@ import {
   cabinetOrNull,
   cabinetPage,
   hasSite,
+  homeBar,
   profileMenu,
   longDate,
 } from "./cabinet-shell.js";
+import { buyerSupportLink } from "./buyer-support.js";
 import { adminHead, adminRow, adminShell, rowLink } from "./admin-shell.js";
 import { authorGuides } from "./author-routes.js";
 import { icon, workIcon } from "./graphics.js";
@@ -159,20 +161,15 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
   if (data.lifetime)
     return '<div class="card ink">Клуб · Бессрочный доступ</div>';
   const until = data.expires ?? data.previous;
-  if (!until)
-    return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
+  if (!until) return "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
 
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
-  const buttons = [
+  const button =
     data.expires && annual
       ? `<a class="btn sm" style="${dark}" href="/offers/${annual.id}">Перейти на год</a>`
-      : "",
-    !data.expires && tariffs.length
-      ? `<a class="btn sm" style="${dark}" href="#tariffs">Вернуться в клуб</a>`
-      : "",
-  ].join("");
-  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
+      : "";
+  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${button ? `<div style="margin-top: 12px">${button}</div>` : ""}</div>`;
 }
 // A purchase that has not been paid yet has no charges to turn off: it only waits to go on.
 function unpaidOrder(order: OrderView | undefined) {
@@ -187,14 +184,15 @@ function payments(orders: OrderView[]) {
         `<div class="rows">${paid.map(paymentRow).join("")}</div>`
     : "";
 }
-function tariffList(tariffs: Offer[]) {
+// The only list of the page needs no caption of its own.
+function tariffList(tariffs: Offer[], title: string) {
   const list = tariffs
     .map(
       (o) =>
         `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)!.months)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
-  return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;
+  return `<div id="tariffs">${title ? head(title) : ""}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;
 }
 function selection(data: Club) {
   const badge = { archived: "В архиве", included: "По клубу", available: "" };
@@ -249,7 +247,7 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
     get("commerce/offers?enrollment=1" + noticeQuery(followed)),
-    get("commerce/subscription"),
+    get("commerce/subscription?paid=1"),
     cabinetOrNull(cookie),
     readOrders(cookie).catch(() => []),
   ]);
@@ -258,7 +256,6 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
-  // The charges of an order that restores the club can be turned off before it is paid.
   const recovery =
     sub && ["declined", "cancelled"].includes(sub.state) && !sub.reconciling
       ? await get("commerce/club-restoration")
@@ -314,9 +311,7 @@ export function subscriptionPage(view: SubscriptionPage) {
   const { data, enrollment, cabinet } = view;
   const purchases = view.orders.filter((o) => clubPart(o.parts));
   const begun = begunClub(purchases);
-  // Until the first payment there is no subscription to speak of.
-  const sub =
-    purchases.length && !purchases.some((o) => o.paid) ? null : view.sub;
+  const { sub } = view;
   const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.
@@ -331,30 +326,56 @@ export function subscriptionPage(view: SubscriptionPage) {
     );
   };
   const all = view.offers.filter((o) => clubPart(o.parts));
-  const tariffs = closed ? [] : all.filter((o) => !current(o));
+  const tariffs = closed
+    ? []
+    : all.filter((o) => !current(o) && o.id !== begun?.offer);
+  // While a payment is opening the club, a second one is not offered.
+  const opening = purchases.some((o) => o.state === "paid");
   const notice =
-    enrollment && (closed || enrollment.waiting)
+    enrollment && !opening && (closed || enrollment.waiting)
       ? enrollmentNotice(enrollment, data ? undefined : "/club")
       : "";
+  const opened = data && (data.lifetime || (data.expires ?? data.previous));
+  // An order that takes the only payment of the club leaves nothing else to choose.
+  const engaged =
+    begun &&
+    (begun.state === "unknown" ||
+      recurringClub(begun.parts) ||
+      clubPart(begun.parts)?.months === null);
+  const caption =
+    begun || (data?.expires && sub?.state === "active")
+      ? "Другие тарифы"
+      : opened
+        ? "Продлить"
+        : purchases.some((o) => o.paid)
+          ? "Тарифы"
+          : "";
   const sales =
     notice +
-    (closed || (all.length && !tariffs.length) ? "" : tariffList(tariffs));
-  const opened = data && (data.lifetime || (data.expires ?? data.previous));
-  const signIn = data
-    ? ""
-    : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account?returnTo=%2Fclub" style="margin-top: 6px">Войти</a></div>';
+    (closed || engaged || opening || (all.length && !tariffs.length)
+      ? ""
+      : tariffList(tariffs, caption));
+  const about =
+    opened || begun
+      ? ""
+      : '<p class="lead">Клуб sachkov.dev: курсы, эфиры и все материалы.</p>';
+  const signIn =
+    data || notice
+      ? ""
+      : '<p class="fine club-entry">Уже есть подписка? <a class="link" href="/account?returnTo=%2Fclub">Войти</a></p>';
+  const support = buyerSupportLink();
+  const help = support ? `<p class="fine club-entry">${support}</p>` : "";
   return cabinetPage({
     title: "Подписка",
     cabinet,
     section: "home",
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
-    bars: !cabinet
-      ? backBar("Главная", "/")
-      : hasSite(cabinet)
+    bars:
+      cabinet && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
-        : backBar("Твои материалы", "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${unpaidOrder(begun)}${renewal(sub, discount, view.restore, view.presentation)}${payments(view.orders)}${data?.lifetime ? "" : sales}<p class="ferr" data-club-status role="status"></p></div>`,
+        : homeBar(cabinet),
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${opening ? "" : unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening || engaged ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }
