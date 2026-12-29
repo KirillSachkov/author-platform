@@ -926,7 +926,13 @@ export async function handleCommerce(
         receiptContact: receiptContact.optional(),
         lifetimePurchase: z.literal(true).optional(),
         purchaseAcceptance: z.hash("sha256").optional(),
+        // Back to the bank form this order already has, by the consent given for it.
+        resume: z.literal(true).optional(),
       })
+      .refine(
+        (a) =>
+          !a.resume || !(a.consent || a.clubAgreement || a.purchaseAcceptance),
+      )
       .safeParse(body);
     if (!b.success || !enabledMethods().includes(b.data.connection))
       return fail(400);
@@ -940,6 +946,7 @@ export async function handleCommerce(
       b.data.lifetimePurchase,
       b.data.receiptContact,
       b.data.clubAgreement,
+      b.data.resume,
     );
     if (!start) return fail(409);
     if ("receiptChanged" in start) return Response.json(start, { status: 409 });

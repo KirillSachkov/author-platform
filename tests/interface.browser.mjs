@@ -613,7 +613,8 @@ await test("approval can still be cancelled while another tab is finishing sign-
 
 await test("a guest enters a marked offer without an address or order and returns after chat approval", async (t) => {
   const offerId = id(400);
-  const target = "/offers/" + offerId + "?source=autumn";
+  // The offer keeps its mark and the order being edited while its guest signs in.
+  const target = "/offers/" + offerId + "?source=autumn#order-" + id(402);
   let orders = 0;
   const tabs = await telegramTabs(t, (req, res) => {
     if (
@@ -659,12 +660,10 @@ await test("a guest enters a marked offer without an address or order and return
     if (r.method() === "POST" && r.url().includes("/commerce/")) orders++;
   });
   await page.goto(tabs.url + target);
-  await page
-    .getByRole("link", { name: /Войти и продолжить/ })
-    .click({ timeout: 3000 });
-  assert.equal(new URL(page.url()).searchParams.get("returnTo"), target);
+  assert.equal(await page.getByText("Оплатить").count(), 0);
+  assert.equal(await page.locator("input:visible").count(), 0);
   const reopened = page.waitForResponse(
-    (r) => r.request().isNavigationRequest() && r.url() === tabs.url + target,
+    (r) => r.request().isNavigationRequest() && r.url() === tabs.url + target.split("#")[0],
     { timeout: 5000 },
   );
   await page.getByRole("button", { name: "Войти через Telegram" }).click();

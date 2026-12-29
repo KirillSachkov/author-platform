@@ -271,11 +271,26 @@ await test("before paying for a partly owned bundle, the buyer sees which course
     methods: ["test"],
     existingCourses: [{ id: course, basis: "lifetime" }],
   };
-  const web = await startWebFixture((_req, res) =>
-    json(res, 200, { offers: [sale], methods: ["test"] }),
+  const buyer = {
+    email: null,
+    author: false,
+    club: { expires: null, previous: null },
+    mine: 0,
+    lives: false,
+    navigator: false,
+    courses: [],
+  };
+  const web = await startWebFixture((req, res) =>
+    req.url === "/api/v1/courses/cabinet"
+      ? json(res, 200, buyer)
+      : json(res, 200, { offers: [sale], methods: ["test"] }),
   );
   t.after(web.close);
-  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  const html = await (
+    await fetch(web.url + "/offers/" + id, {
+      headers: { cookie: "session=buyer" },
+    })
+  ).text();
   assert.ok(html.includes("«Ритм» уже доступен навсегда."));
   assert.ok(html.includes('data-offer="' + id + '"'));
 });

@@ -455,7 +455,7 @@ def stranger(link, buyer=None):
         texts.append(json.dumps(call(200, "commerce/orders?enrollment=1&plans=2", session=buyer), ensure_ascii=False))
         texts.append(page("/orders", buyer)[1])
     else:
-        assert f"/account?returnTo=%2Foffers%2F{link['id']}" in html
+        assert 'id="email-form"' in html
     for secret in filter(None, (link["title"], "217,13", str(price), *link["recipient"].values())):
         assert all(secret not in text for text in texts), secret
 

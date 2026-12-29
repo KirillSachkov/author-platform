@@ -29,6 +29,7 @@ import {
   type Part,
 } from "../../packages/contracts/commerce.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
+import { entryScreens, entryScripts } from "./account-page.js";
 import { serveSales } from "./admin-sales-page.js";
 import { readJsonBody, readPostBody } from "./auth-proxy.js";
 import { buyerSupportLink } from "./buyer-support.js";
@@ -133,12 +134,12 @@ interface Checkout {
   title: string;
   cabinet: Cabinet | null;
   back: { label: string; route: string };
-  grid: "one" | "two" | "two st";
+  grid: "one" | "two" | "two st" | "two st guest";
   steps: Steps;
   step: string;
   main: string;
   aside?: string;
-  status?: number;
+  scripts?: string[];
 }
 function checkoutPage(page: Checkout) {
   return cabinetPage({
@@ -147,7 +148,7 @@ function checkoutPage(page: Checkout) {
     screen: "solo",
     bars: backBar(page.back.label, page.back.route),
     body: `<div class="page cpage"><div class="payp ${page.grid}">${steps(page.steps, page.step)}<div class="paygrid ${page.grid}"><div class="paym">${page.main}</div>${page.aside ?? ""}</div></div></div>`,
-    scripts,
+    scripts: page.scripts ?? scripts,
   });
 }
 function listPage(
@@ -187,6 +188,12 @@ type Payable = Pick<
   | "existingCourses"
   | "lifetimePurchase"
 >;
+const memberMark = (o: Pick<Payable, "lifetimePurchase">) =>
+  o.lifetimePurchase
+    ? '<input type="hidden" name="lifetimePurchase" value="true">'
+    : "";
+const lifetimeNote =
+  '<p class="fine">Разовая оплата. Доступ без ограничения срока и без автоматических списаний.</p>';
 // The choices a payment needs besides the order itself.
 function terms(o: Payable, view?: ClubPresentation) {
   const club = clubPart(o.parts);
@@ -200,7 +207,7 @@ function terms(o: Payable, view?: ClubPresentation) {
         : "";
   const switching =
     club?.months === null
-      ? '<p class="fine">Разовая оплата. Доступ без ограничения срока и без автоматических списаний.</p>'
+      ? lifetimeNote
       : club && !recurring
         ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
         : "";
@@ -209,9 +216,6 @@ function terms(o: Payable, view?: ClubPresentation) {
     ? purchaseComponents(o.parts) +
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
-    : "";
-  const member = o.lifetimePurchase
-    ? '<input type="hidden" name="lifetimePurchase" value="true">'
     : "";
   // A purchase for good has already said it above the form.
   const existing =
@@ -232,7 +236,7 @@ function terms(o: Payable, view?: ClubPresentation) {
       .join("") ?? "";
   return (
     existing +
-    member +
+    memberMark(o) +
     method +
     (o.methods.includes("prodamus")
       ? '<p class="fine">Иностранные карты – через Prodamus, без автосписаний. Проверьте сумму после конвертации на странице оплаты.</p>' +
@@ -332,17 +336,38 @@ function closedLinkPage(
   cabinet: Cabinet | null,
   signIn: string,
 ) {
+  const { title, text } = closedLinks.sign_in;
+  const guest = !cabinet && link.state === "sign_in";
   return cabinetPage({
     title: "Ссылка на покупку",
     cabinet,
     screen: "solo",
     bars: backBar("Главная", "/"),
-    body: `<div class="page cpage narrow clubp"><section class="card enrollment-card">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</section></div>`,
+    body: `<div class="page cpage narrow clubp">${guest ? entryHere(title, text) : `<section class="card enrollment-card">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</section>`}</div>`,
+    ...(guest ? { scripts: entryScripts } : {}),
   });
 }
+// A guest signs in on the page of the offer itself. The same page then takes the payment.
+function entryHere(title: string, text: string, chosen = "", details = "") {
+  return `<div class="entry-here">${entryScreens({ title, intro: `${chosen}<p class="lead">${text}</p>`, details })}</div>`;
+}
+// What a guest should know of the offer beside its card. The consents are asked at the payment.
+function guestDetails(o: Offer) {
+  const club = clubPart(o.parts);
+  if (club)
+    return (
+      (club.discount
+        ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
+        : "") +
+      (club.months === null ? lifetimeNote : "") +
+      currentDocument
+    );
+  const q = o.purchaseQuote;
+  return q ? purchaseSummary(q) : offerTerms();
+}
+// The cashier sends the receipt here. An address of the cabinet is offered, another may be given.
 function receiptField(email: string | null) {
-  const receiptLabel = "Почта или телефон для чека";
-  return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
+  return `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="receiptContact" type="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="email" placeholder="name@example.com" maxlength="254" required value="${h(email ?? "")}"></label>`;
 }
 // Rights and prices stay as they are: the page only says it before the money.
 function freeClubNotice(free: FreeClub) {
@@ -372,7 +397,6 @@ export function offerPage(
   clubOffers: Offer[],
   cabinet: Cabinet | null,
   source: string | null,
-  signIn: string,
   view?: ClubPresentation,
   free?: FreeClub,
 ) {
@@ -408,14 +432,9 @@ export function offerPage(
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const warning = free && cabinet && club ? freeClubNotice(free) : "";
-  const contact = cabinet
-    ? receiptField(cabinet.email)
-    : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
   const course = courses[0];
-  const payLabel = `Оплатить · ${price(o.amount)}`;
-  const action = cabinet
-    ? payButton(payLabel)
-    : `<a class="v4" href="${h(signIn)}" data-sign-in title="Войти и продолжить оформление" aria-label="Войти и продолжить оформление. ${payLabel}">${payLabel}</a>`;
+  // Only an account has a renewal that stands in the way.
+  const guest = !cabinet && !o.renewalBlocked;
   return checkoutPage({
     title,
     cabinet,
@@ -424,19 +443,22 @@ export function offerPage(
       : courses.length === 1 && course
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },
-    grid: "two",
+    grid: guest ? "two st guest" : "two",
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
-    main: o.renewalBlocked
-      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${warning}${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${contact}${
-          o.methods.length
-            ? club && cabinet && !view
-              ? noDocument
-              : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${action}${club || courses.length ? "" : offerTerms()}`
-            : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
-        }</form>`,
+    main: guest
+      ? entryHere(title, "Сначала войди в аккаунт", periods, guestDetails(o))
+      : o.renewalBlocked
+        ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${warning}${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
+        : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${receiptField(cabinet?.email ?? null)}${
+            o.methods.length
+              ? club && !view
+                ? noDocument
+                : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить · ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
+              : '<p class="empty">Способы оплаты пока недоступны.</p>'
+          }</form>`,
     aside: saleCard(o, cabinet),
+    ...(guest ? { scripts: entryScripts } : {}),
   });
 }
 // Everything an order opens, each with its own place.
@@ -459,12 +481,14 @@ const receiptNames = {
   unavailable: "Чек пока недоступен",
 };
 function orderNotes(o: OrderView, short: boolean) {
+  // Until the money has come there is one thing to do, and it stands above.
+  if (!o.paid) return o.state === "awaiting" ? "" : buyerSupportLink();
   return [
     ...(o.acceptedTerms ?? []).map(
       (q) =>
         `<details class="purchase-terms"><summary>Принятие оферты · редакция ${q.edition}</summary><p>${h(q.acceptedAt)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
     ),
-    o.paid && coursesIn(o).length && !o.acceptedTerms?.length
+    coursesIn(o).length && !o.acceptedTerms?.length
       ? '<p class="fine">Сведения о принятии оферты не сохранены.</p>'
       : "",
     o.receipt ? `<p class="fine">${receiptNames[o.receipt]}</p>` : "",
@@ -498,7 +522,13 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   if (clubPart(o.parts) && !view) return noDocument;
-  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  // The bank form is open and its terms are the same: the consent given for it still holds.
+  const resumed =
+    o.state === "awaiting" && o.editLocked && o.methods.length === 1;
+  const choices = resumed
+    ? `<input type="hidden" name="method" value="${o.methods[0]}">${memberMark(o)}`
+    : terms(o, view);
+  return `<form data-order="${o.id}"${resumed ? " data-resume" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -1060,7 +1090,6 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       clubOffers,
       cabinet,
       url.searchParams.get("source"),
-      signIn,
       cabinet ? await forCheckout(cookie, item) : undefined,
       catalog?.freeClub,
     ),
@@ -1116,7 +1145,7 @@ async function serveOrders(
     return;
   }
   const returning = url.searchParams.get("return") === "payment";
-  const actions = await orderAgreement(cookie, order);
+  const actions = order.paid ? await orderAgreement(cookie, order) : "";
   if (order.issued) {
     const courses = coursesIn(order);
     if (returning && order.paid && courses.length === 1 && courses[0])

@@ -11,6 +11,26 @@ import { serveCommerce } from "../apps/web/commerce-page.js";
 import { connectTelegramRoute } from "../packages/contracts/telegram.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
+const readerCabinet = {
+  email: "buyer@example.test",
+  author: false,
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+};
+const asBuyer = { headers: { cookie: "session=buyer" } };
+// Answers for a person who has signed in, together with `asBuyer`.
+const startBuyerFixture: typeof startWebFixture = (handler, env) =>
+  startWebFixture(
+    (req, res) =>
+      req.url === "/api/v1/courses/cabinet"
+        ? json(res, 200, readerCabinet)
+        : handler(req, res),
+    env,
+  );
+
 await test("the publication route forwards a full Unicode offer", async () => {
   const title = "界".repeat(200);
   const body = JSON.stringify({
@@ -85,7 +105,7 @@ await test("an unpaid order opens a course already included in the buyer's club"
 
 await test("checkout shows only methods available for that offer", async (t) => {
   const id = randomUUID();
-  const web = await startWebFixture((_req, res) =>
+  const web = await startBuyerFixture((_req, res) =>
     json(res, 200, {
       offers: [
         {
@@ -103,7 +123,7 @@ await test("checkout shows only methods available for that offer", async (t) => 
     }),
   );
   t.after(web.close);
-  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  const html = await (await fetch(web.url + "/offers/" + id, asBuyer)).text();
   assert.match(html, /name="method" value="test"/);
   assert.doesNotMatch(html, /value="tbank"/);
 });
@@ -129,11 +149,7 @@ await test("an old offer with no payment methods still lets a guest sign in to c
   );
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
-  assert.ok(
-    html.includes(
-      'href="/account?returnTo=' + encodeURIComponent("/offers/" + id) + '"',
-    ),
-  );
+  assert.match(html, /data-telegram-login/);
   assert.doesNotMatch(html, /Оплатить ·/);
 });
 
@@ -511,8 +527,11 @@ await test("six month checkout distinguishes initial payment, next amount and ca
     html,
     /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
   );
-  assert.match(html, /Оплатить · 470\s₽/);
-  assert.match(html, /650\s₽/);
+  // A guest signs in here first: there is nothing to fill in or to pay before that.
+  assert.match(html, /Вступить в клуб[\s\S]*Сначала войди в аккаунт/);
+  assert.ok(html.indexOf("telegram-login") < html.indexOf("email-login"));
+  assert.match(html, /470\s₽/);
+  assert.doesNotMatch(html, /Оплатить|receiptContact|data-offer=/);
 });
 
 for (const periods of [null, 2])
@@ -724,13 +743,6 @@ await test("changing club term retains the placement through a direct visit", as
     await fetch(web.url + "/offers/" + id + "?source=partner_128&unexpected=1")
   ).text();
   assert.ok(html.includes('href="/offers/' + annual + '?source=partner_128"'));
-  const direct = await (
-    await fetch(web.url + "/offers/" + id + "?source=partner_128")
-  ).text();
-  const entry =
-    "/account?returnTo=" +
-    encodeURIComponent("/offers/" + id + "?source=partner_128");
-  assert.ok(direct.includes('href="' + entry + '"'));
 });
 
 await test("Prodamus webhook proxy preserves signed form data without sending browser credentials", async (t) => {
@@ -853,7 +865,7 @@ await test("a personal link to a course asks for the terms, and its closed order
     link: { state: "open" },
   };
   let editLocked = true;
-  const web = await startWebFixture((req, res) =>
+  const web = await startBuyerFixture((req, res) =>
     json(
       res,
       200,
@@ -878,7 +890,7 @@ await test("a personal link to a course asks for the terms, and its closed order
   );
   t.after(web.close);
   const page = async (path: string) =>
-    (await fetch(web.url + path, { redirect: "manual" })).text();
+    (await fetch(web.url + path, { ...asBuyer, redirect: "manual" })).text();
   const open = await page("/offers/" + id);
   assert.match(open, /Купить курс[\s\S]*Принимаю тестовую оферту/);
   assert.ok(open.includes(`value="${"b".repeat(64)}"`));
@@ -920,7 +932,7 @@ await test("a link for one person tells the others neither what it sells nor to 
   };
   const guest = await page({ state: "sign_in" });
   assert.match(guest, /<h1[^>]*>Войди, чтобы открыть предложение/);
-  assert.ok(guest.includes("/account?returnTo=%2Foffers%2F" + id));
+  assert.match(guest, /data-telegram-login/);
   const other = await page({ state: "other_account" });
   assert.match(other, /<h1[^>]*>Ссылка не для этого кабинета/);
   assert.ok(!other.includes("/orders/"));
@@ -1016,4 +1028,54 @@ await test("a buyer hears before paying for the club that it may already be free
     })
   ).text();
   assert.match(order, /data-free-club="ask"/);
+});
+
+await test("a payment already begun shows one way back to the bank and asks for nothing again", async (t) => {
+  const id = randomUUID();
+  const quote = {
+    url: "https://example.test/legal/purchase/v1",
+    text: "Синтетическая редакция",
+    label: "Принимаю тестовую оферту",
+    summary: "Доступ после оплаты",
+    baseAmount: 30000,
+    materialsAmount: 28300,
+    supportAmount: 0,
+    edition: 1,
+    digest: "a".repeat(64),
+    token: "b".repeat(64),
+  };
+  const order = {
+    id,
+    title: "Ритм",
+    amount: 28300,
+    currency: "RUB",
+    parts: [{ kind: "course", id: randomUUID(), title: "Ритм", days: null }],
+    methods: ["test"],
+    purchaseQuote: quote,
+    acceptedTerms: [{ ...quote, acceptedAt: "2026-03-01T10:00:00.000Z" }],
+    clubControls: {
+      bindings: [{ parent: randomUUID(), prohibited: false, last4: null }],
+    },
+    state: "awaiting",
+    paid: false,
+    issued: false,
+    payments: 0,
+  };
+  let begun = true;
+  const web = await startBuyerFixture((_req, res) =>
+    json(res, 200, [{ ...order, ...(begun ? { editLocked: true } : {}) }]),
+  );
+  t.after(web.close);
+  const page = async () => (await fetch(web.url + "/orders/" + id)).text();
+  const waiting = await page();
+  assert.match(waiting, /Ждём оплату[\s\S]*data-resume[\s\S]*Перейти к оплате/);
+  assert.doesNotMatch(
+    waiting,
+    /type="checkbox"|Заказ [\da-f]{8}-|Принятие оферты|Отвязать|Изменить заказ/,
+  );
+  // Nothing was sent to the bank yet: the terms have to be accepted first.
+  begun = false;
+  const fresh = await page();
+  assert.match(fresh, /name="purchaseAcceptance"/);
+  assert.doesNotMatch(fresh, /data-resume/);
 });

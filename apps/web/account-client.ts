@@ -942,13 +942,6 @@ window.addEventListener("pageshow", (event) => {
 const email = find<HTMLInputElement>("email");
 const code = find<HTMLInputElement>("code");
 if (email && code) {
-  try {
-    email.value = sessionStorage.getItem("checkout-email") ?? "";
-    sessionStorage.removeItem("checkout-email");
-    if (email.value && screen === "entry-step") show("email-step", false);
-  } catch {
-    // Browser storage may be disabled.
-  }
   email.addEventListener("input", () => setError("email"));
   find("email-form")?.addEventListener("submit", (event) => {
     event.preventDefault();

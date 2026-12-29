@@ -232,21 +232,22 @@ try:
     browser("network", "route", "https://bank.example.test/**", "--body", '{"synthetic":true}')
     browser("wait", "--text", "навсегда")
     browser("wait", "--text", "30 дней")
-    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
+    # A guest signs in on the page of the offer. Nothing is asked or paid before that.
+    browser("wait", "#telegram-login:not([disabled])")
+    assert evaluate("!document.querySelector('form[data-offer]')") is True
     capture("payment")
-    browser("fill", "input[name=email]", buyer_email)
-    browser("click", "form[data-offer] .v4")
-    browser("wait", "--text", "Подтверди принятие оферты")
-    browser("check", "[name=purchaseAcceptance]")
-    browser("click", "form[data-offer] .v4")
-    browser("wait", "--text", "Получить код")
+    browser("click", "#email-login")
+    browser("wait", "#email")
     capture("auth")
     browser("fill", "#email", buyer_email)
     click("Получить код")
     browser("wait", "--text", "Введи код")
     private_batch(browser_args, [["fill", "#code", wait(code_for_buyer)]])
-    browser("wait", "--url", offer_url)
+    browser("wait", "form[data-offer]")
+    assert browser("get", "url") == offer_url
     wait_for_layout(browser)
+    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
+    assert browser("get", "value", "[name=receiptContact]") == buyer_email
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
     browser("select", "form[data-offer] select", "test")
     browser("check", "[name=purchaseAcceptance]")
@@ -262,6 +263,14 @@ try:
     assert len(orders) == 1 and orders[0]["state"] == "awaiting"
     order = orders[0]["id"]
     returning = web + "/orders/" + order + "?return=payment"
+    browser("open", returning)
+    browser("wait", "--text", "Ждём оплату")
+    # One button leads back to the same bank form.
+    assert evaluate("document.querySelectorAll('form[data-order] :is([type=checkbox],select)').length") == 0
+    reveal(browser, "form[data-resume] button[type=submit]", "Перейти к оплате")
+    browser("click", "form[data-resume] button[type=submit]")
+    browser("wait", "--url", "https://bank.example.test/form/**")
+    assert payment_on_form() == payment
     browser("open", returning)
     browser("wait", "--text", "Ждём оплату")
     assert notify(payment, state="failed") == (200, "OK")

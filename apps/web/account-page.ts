@@ -120,7 +120,17 @@ export interface EntryBack {
   label: string;
   route: string;
 }
-function entryPage(back: EntryBack | null = null, unavailable = false) {
+interface Entry {
+  title: string;
+  // What stands between the heading and the ways to sign in, and after them.
+  intro?: string;
+  details?: string;
+  unavailable?: boolean;
+}
+// Every step of signing in. They fill the page of sign-in or a part of another page,
+// which opens again for the person who has signed in.
+export function entryScreens(entry: Entry) {
+  const { title, intro = "", details = "", unavailable = false } = entry;
   const localDelivery = process.env.PLATFORM_LOCAL_DELIVERY === "1";
   const localTelegram = process.env.PLATFORM_LOCAL_TELEGRAM === "1";
   const mailHint = localDelivery
@@ -132,11 +142,11 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
   const terms = `<p class="fine">Продолжая, ты принимаешь <a href="https://sachkov.dev/legal/terms">условия</a> и <a href="https://sachkov.dev/legal/privacy">политику данных</a>.</p>`;
   const choice = localTelegram
     ? ""
-    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}${terms}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
+    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">${title}</h1>${intro}${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}${terms}${details}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
   const alternate = localTelegram
     ? '<p class="fine">Вход через Telegram будет доступен после подключения бота стенда.</p>'
     : '<div class="or">или</div>' + telegramButton("telegram-alternate");
-  const email = `<section id="email-step" data-view="email"${unavailable || choice ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${alternate}${terms}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
+  const email = `<section id="email-step" data-view="email"${unavailable || choice ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">${choice ? "Вход" : title}</h1>${choice ? "" : intro}<label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${alternate}${terms}${choice ? "" : details}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
   const code = `<section id="code-step" data-view="code" hidden><form class="authw" id="code-form" method="post" novalidate><h1 class="h1" tabindex="-1">Введи код</h1><p class="psub" id="recipient" style="margin: -4px 0 4px; max-width: none"></p>${codeField("code")}${fieldError("code")}${link("resend", "Отправить ещё раз")}${link("edit-email", "Изменить почту")}</form></section>`;
   const states = [
     statusScreen({
@@ -167,6 +177,10 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       hidden: !unavailable,
     }),
   ].join("");
+  return `<div class="entry-steps" data-steps${controlledTelegram()}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`;
+}
+export const entryScripts = ["/account.js"];
+function entryPage(back: EntryBack | null = null, unavailable = false) {
   return cabinetPage({
     title: "Вход",
     cabinet: null,
@@ -175,8 +189,8 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="entry-steps" data-steps${controlledTelegram()}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
-    scripts: ["/account.js"],
+    body: entryScreens({ title: "Вход", unavailable }),
+    scripts: entryScripts,
   });
 }
 

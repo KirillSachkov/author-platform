@@ -134,6 +134,42 @@
     max-width: 420px;
   }
 }
+/* Signing in on the page of an offer: the same steps without a window of their own. */
+.entry-here .entry-steps {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+.app.solo .entry-here :is(.entry-steps .authw, .apad.center.cardw) {
+  width: auto;
+  max-width: 440px;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.entry-here .statw {
+  display: block;
+  min-height: 0;
+  padding-top: 16px;
+}
+.entry-here :is(.hdr, .abk) {
+  display: none;
+}
+.entry-here .authw :is(.lead, .fine) {
+  margin: 0 auto;
+  text-align: center;
+}
+.entry-here .authw .lead {
+  margin-bottom: 8px;
+}
+.entry-here .authw :is(ul, .purchase-terms) {
+  text-align: left;
+}
+.paygrid.guest .paya {
+  order: -1;
+}
 select.inp {
   appearance: none;
   padding-right: 44px;
