@@ -4,6 +4,40 @@ const admin = z.object({
   status: z.literal("administrator"),
   can_invite_users: z.literal(true),
 });
+const present = z.object({
+  status: z.enum(["creator", "administrator", "member", "restricted"]),
+  is_member: z.literal(true).optional(),
+  user: z.object({ first_name: z.string() }),
+});
+/** Names the newcomer, so that Telegram tells them about the message. */
+async function greet(call: Call, chat: string, person: string) {
+  const found = present.safeParse(
+    await call("getChatMember", { chat_id: chat, user_id: person }),
+  );
+  if (
+    !found.success ||
+    (found.data.status === "restricted" && !found.data.is_member)
+  )
+    return { state: "outside" };
+  const name = found.data.user.first_name;
+  const hello = "Привет, ";
+  const sent = await call("sendMessage", {
+    chat_id: chat,
+    text: `${hello}${name}! Добро пожаловать в клуб.`,
+    entities: [
+      {
+        type: "text_mention",
+        offset: hello.length,
+        length: name.length,
+        user: { id: Number(person), is_bot: false, first_name: name },
+      },
+    ],
+  });
+  return {
+    state: "member",
+    greeted: z.object({ message_id: z.number() }).safeParse(sent).success,
+  };
+}
 async function administers(call: Call, bot: string, chat: string) {
   const own = await call("getChatMember", { chat_id: chat, user_id: bot });
   return admin.safeParse(own).success;
@@ -54,6 +88,7 @@ export async function communityOperation(
         : "unavailable",
     };
   const { chat, person, action } = command;
+  if (command.action === "greet") return greet(call, chat, person);
   if (command.action === "approve") {
     if (command.expires <= Date.now() / 1000) return { state: "outside" };
     const approved = await call("approveChatJoinRequest", {

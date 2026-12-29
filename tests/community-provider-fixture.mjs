@@ -61,7 +61,13 @@ serveTelegramOperations(
         writeFileSync(memberHold + ".started", "started");
         while (existsSync(memberHold)) await delay(30);
       }
-      return { status };
+      return { status, user: { id: Number(person), first_name: "Мария" } };
+    }
+    if (method === "sendMessage") {
+      if (state.refuseGroup) return false;
+      state.greetings = [...(state.greetings ?? []), body];
+      publish();
+      return { message_id: state.greetings.length };
     }
     if (
       method === "declineChatJoinRequest" &&
@@ -131,10 +137,16 @@ serveTelegramOperations(
   },
   "100",
   new Set(["-1003800", "-1003801", "-1003802"]),
-  async ({ id }) => {
+  async ({ id, chat, text, buttons }) => {
     const hold = "/tmp/funnel-relay-hold-" + id;
     writeFileSync("/tmp/funnel-relay-started-" + id, "started");
     while (existsSync(hold)) await delay(50);
-    return "delivered";
+    const outcome = state.relay ?? "delivered";
+    state.messages = [
+      ...(state.messages ?? []),
+      { chat, text, buttons, outcome },
+    ];
+    publish();
+    return outcome;
   },
 );

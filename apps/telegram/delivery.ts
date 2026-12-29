@@ -10,13 +10,17 @@ import {
   type FunnelDelivery,
   type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
+import {
+  communityInvitation,
+  communityInvitationPath,
+} from "../../packages/contracts/community.js";
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
 import {
   rosterPlace,
   rosterWelcome,
   type RosterPlace,
 } from "../../packages/contracts/transfer-roster.js";
-import { readUpdate, transferChat } from "./update.js";
+import { communityChat, readUpdate, transferChat } from "./update.js";
 
 class RefusedRequest extends Error {
   constructor() {
@@ -90,6 +94,26 @@ async function greeting(chat: string) {
   };
 }
 
+async function invitation(chat: string) {
+  try {
+    const response = await internal(
+      communityInvitationPath,
+      { person: chat },
+      25000,
+    );
+    return {
+      kind: "message" as const,
+      ...communityInvitation.parse(await response.json()),
+    };
+  } catch {
+    return {
+      kind: "message" as const,
+      text: "Сейчас не получилось проверить доступ. Открой ссылку из письма ещё раз через минуту.",
+      buttons: [],
+    };
+  }
+}
+
 /** `noticeSince` is the second the start notice appeared, when it is shown. */
 export async function processUpdate(raw: unknown, noticeSince?: number) {
   const chat = transferChat(raw);
@@ -98,6 +122,13 @@ export async function processUpdate(raw: unknown, noticeSince?: number) {
       chat,
       reply: await greeting(chat),
       // Nothing is queued. The answer repeats on the next command.
+      acknowledge: () => Promise.resolve(),
+    };
+  const visitor = communityChat(raw);
+  if (visitor)
+    return {
+      chat: visitor,
+      reply: await invitation(visitor),
       acknowledge: () => Promise.resolve(),
     };
   const event = readUpdate(raw);
@@ -194,8 +225,25 @@ export function cabinetAddress(value: string | undefined) {
 
 export function delivery(
   chat: string,
-  reply: BotReply | Awaited<ReturnType<typeof greeting>>,
+  reply: BotReply | Awaited<ReturnType<typeof greeting | typeof invitation>>,
 ) {
+  if ("buttons" in reply)
+    return {
+      method: "sendMessage",
+      body: JSON.stringify({
+        chat_id: chat,
+        text: reply.text,
+        ...(reply.buttons.length
+          ? {
+              reply_markup: {
+                inline_keyboard: reply.buttons.map(({ label, url }) => [
+                  { text: label, url },
+                ]),
+              },
+            }
+          : {}),
+      }),
+    };
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
     const form = new FormData();

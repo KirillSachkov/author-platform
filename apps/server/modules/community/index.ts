@@ -35,6 +35,11 @@ import {
   ingestAdmission,
   applyMembershipSource,
   requestOpen,
+  accountOf,
+  claimGreeting,
+  nextGreeting,
+  queueGreetings,
+  settleGreeting,
   nextRequest,
   finishRequest,
   pending,
@@ -66,6 +71,8 @@ export function clubCommunityIds() {
 const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
+// The bot answered, but Telegram did not give the result.
+class CommunityRefusal extends Error {}
 async function telegram(
   command: z.infer<typeof communityCommand>,
   timeout = command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
@@ -79,7 +86,8 @@ async function telegram(
     body: JSON.stringify(command),
     signal: AbortSignal.timeout(timeout),
   });
-  if (!response.ok) throw new Error("Community provider unavailable");
+  if (!response.ok)
+    throw new CommunityRefusal("Community provider unavailable");
   return communityResult.parse(await response.json());
 }
 function checkMembership(
@@ -396,6 +404,127 @@ export async function handleCommunity(
     linked: !!person,
     rows,
   });
+}
+
+const welcomeInviteSeconds = 7 * 24 * 3600;
+const chatUrl = (chat: string) =>
+  chat.startsWith("-100")
+    ? "https://t.me/c/" + chat.slice(4) + "/1"
+    : undefined;
+// Personal invitations for a message from the bot. They live longer than the ones
+// opened on the site: approval checks the person and the current right again.
+// Nothing is created until every chat has answered or the wait is over, and an
+// unreachable bot is always waited for: it could not send the message either.
+export async function clubInvitations(
+  account: string,
+  waitIsOver: () => Promise<boolean>,
+) {
+  const person = await confirmedTelegram(account);
+  if (!person) return null;
+  const { targets, introductions } = settings();
+  const rights = await communityRights(account);
+  const own = targets.filter((t) => t.scope === "club" && rights.has(t.id));
+  let reachable = !own.length;
+  const observed = [];
+  for (const target of own) {
+    let state: z.infer<typeof communityResult>["state"] = "unavailable";
+    try {
+      ({ state } = await checkMembership(account, target.id, {
+        action: "observe",
+        chat: target.chat,
+        person,
+      }));
+      reachable = true;
+    } catch (error) {
+      if (error instanceof CommunityRefusal) reachable = true;
+    }
+    observed.push({ ...target, state });
+  }
+  let complete = observed.every((t) => t.state !== "unavailable");
+  if (!complete && (!(await waitIsOver()) || !reachable)) return null;
+  const chats = [];
+  for (const { id, chat, title, state } of observed) {
+    if (state !== "outside") {
+      chats.push({
+        title,
+        open: state === "member" ? chatUrl(chat) : undefined,
+      });
+      continue;
+    }
+    const expires = Math.floor(
+      Math.min(
+        Date.now() / 1000 + welcomeInviteSeconds,
+        rights.get(id) ?? Infinity,
+      ),
+    );
+    let invite: string | undefined;
+    try {
+      ({ invite } = await checkMembership(account, id, {
+        action: "invite",
+        chat,
+        person,
+        expires,
+      }));
+      if (invite)
+        await saveInvitation(invite, bot(), chat, person, account, id, expires);
+    } catch {
+      if (!(await waitIsOver())) return null;
+      complete = false;
+    }
+    chats.push({ title, invite });
+  }
+  return { person, chats, complete, introduction: introductions.club };
+}
+export type ClubInvitations = NonNullable<
+  Awaited<ReturnType<typeof clubInvitations>>
+>;
+/** For a person who has come to the bot. Null: this Telegram has no club with a community. */
+export async function clubInvitationsFor(person: string) {
+  const account = await accountOf(bot(), person);
+  if (!account) return null;
+  const found = await clubInvitations(account, () => Promise.resolve(true));
+  // The bot asks this itself, so it is running: only Telegram may be silent.
+  if (!found) return { chats: [], complete: false };
+  return found.chats.length ? found : null;
+}
+
+// A greeting is late after a day, and a refusal of the group is repeated a few times.
+const greetingAttempts = 5;
+/** Greets in the group those whom the bot itself has admitted to it. */
+export async function processGreeting() {
+  const groups = settings().targets.filter(
+    (t) => t.scope === "club" && t.kind === "group",
+  );
+  if (!groups.length) return;
+  await queueGreetings(
+    bot(),
+    groups.map((t) => t.id),
+  );
+  const next = await nextGreeting(bot());
+  if (!next) return;
+  const { chat, person, attempts } = next;
+  if (next.late) return settleGreeting(bot(), chat, person, "skipped");
+  const { state } = await telegram({ action: "observe", chat, person });
+  if (state === "unavailable") return;
+  if (state !== "member") return settleGreeting(bot(), chat, person, "skipped");
+  if (!(await claimGreeting(bot(), chat, person))) return;
+  const greeted = await telegram({ action: "greet", chat, person }).then(
+    (result) => result.greeted,
+    () => null,
+  );
+  // A lost answer may be a greeting everyone has read.
+  await settleGreeting(
+    bot(),
+    chat,
+    person,
+    greeted === null
+      ? "unknown"
+      : greeted
+        ? "delivered"
+        : attempts + 1 < greetingAttempts
+          ? "pending"
+          : "rejected",
+  );
 }
 
 async function reconcileAdmission(

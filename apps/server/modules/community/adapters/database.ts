@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { createHash } from "node:crypto";
+import { confirmedTelegramAccount } from "../../identity/index.js";
 // An observation holds its connection while Telegram answers, up to twelve seconds.
 const db = guarded(
   new Pool({ ...poolSettings(5), connectionTimeoutMillis: 15000 }),
@@ -367,4 +368,57 @@ export async function confirmedMembers() {
     "SELECT DISTINCT account_id AS account FROM community_membership_observations WHERE member",
   );
   return rows.map((r) => r.account);
+}
+
+/** The cabinet a person of the bot has linked. */
+export function accountOf(bot: string, person: string) {
+  return confirmedTelegramAccount(
+    (statement, parameters) => db.query(statement, parameters),
+    bot,
+    person,
+  );
+}
+
+export async function queueGreetings(bot: string, targets: string[]) {
+  await db.query(
+    `INSERT INTO community_greetings(bot,chat,person)
+     SELECT DISTINCT r.bot,i.chat,r.person FROM community_managed_reviews r JOIN community_invitations i USING(digest,person)
+     WHERE r.bot=$1 AND r.managed_target=ANY($2::text[])
+       AND NOT EXISTS(SELECT FROM community_greetings g WHERE g.bot=r.bot AND g.chat=i.chat AND g.person=r.person)
+     ON CONFLICT DO NOTHING`,
+    [bot, targets],
+  );
+}
+export async function nextGreeting(bot: string) {
+  const { rows } = await db.query<{
+    chat: string;
+    person: string;
+    attempts: number;
+    late: boolean;
+  }>(
+    `UPDATE community_greetings SET retry_after=now()+(attempts+1)*interval '30 seconds'
+     WHERE (bot,chat,person)=(SELECT bot,chat,person FROM community_greetings
+       WHERE bot=$1 AND state='pending' AND retry_after<=now() ORDER BY retry_after LIMIT 1 FOR UPDATE SKIP LOCKED)
+     RETURNING chat,person,attempts,created_at<now()-interval '1 day' AS late`,
+    [bot],
+  );
+  return rows[0];
+}
+export async function claimGreeting(bot: string, chat: string, person: string) {
+  const { rowCount } = await db.query(
+    "UPDATE community_greetings SET state='sending',attempts=attempts+1 WHERE bot=$1 AND chat=$2 AND person=$3 AND state='pending'",
+    [bot, chat, person],
+  );
+  return rowCount === 1;
+}
+export async function settleGreeting(
+  bot: string,
+  chat: string,
+  person: string,
+  state: "pending" | "delivered" | "rejected" | "unknown" | "skipped",
+) {
+  await db.query(
+    "UPDATE community_greetings SET state=$4 WHERE bot=$1 AND chat=$2 AND person=$3 AND state IN ('pending','sending')",
+    [bot, chat, person, state],
+  );
 }

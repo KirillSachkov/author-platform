@@ -6,6 +6,7 @@ import {
   themeScript,
 } from "./assets.js";
 import { cover, ring } from "./course-art.js";
+import { clubWindowMark } from "./club-window.js";
 import { currentRole, rolePanel } from "./local-roles.js";
 import {
   cabinetView,
@@ -413,8 +414,15 @@ export function cabinetPage(page: CabinetPage) {
   const bottom = solo
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}${profileTab}</nav>`;
+  // A lesson, a payment and the account, where Telegram is being linked, stay undisturbed.
+  const invites =
+    isMember(cabinet) &&
+    !cabinet?.author &&
+    !solo &&
+    screen === "page" &&
+    !page.profile;
   const scripts = (page.scripts ?? []).map(moduleScript).join("");
-  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}${moduleParts([...cabinetScripts, ...(page.scripts ?? [])])}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}${moduleParts([...cabinetScripts, ...(page.scripts ?? [])])}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}${invites ? clubWindowMark : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

@@ -168,6 +168,7 @@ style(
   "cards.css",
   "sessions.css",
   "home.css",
+  "club-window.css",
   "material.css",
   "resources.css",
   "safe-area.css",

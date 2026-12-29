@@ -62,7 +62,9 @@ import {
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import type { ClubTermView } from "../welcome.js";
 import {
+  clubRights,
   clubTerm,
   offerRights,
   grantPurchase,
@@ -1504,13 +1506,25 @@ async function issuePurchase(
   sale: Parameters<typeof schedulePurchase>[1],
   paid: string,
 ) {
+  const club = sale.parts.some((p) => p.kind === "club");
+  // An automatic charge is due at the very end of the paid period, so its
+  // confirmation comes just after the membership has lapsed.
+  const renewed =
+    club &&
+    (sale.method === "card-renewal" ||
+      (await clubRights(sale.account_id, c)).active);
   await grantPurchase(sale.order_id, sale.account_id, paid, sale.parts, c);
   await c.query("UPDATE commerce_purchases SET issued=true WHERE order_id=$1", [
     sale.order_id,
   ]);
-  if (sale.parts.some((p) => p.kind === "club")) {
+  if (club) {
     await endPlace(c, sale.account_id, "bought");
     await schedulePurchase(c, sale);
+    await c.query(
+      `INSERT INTO commerce_club_welcomes(order_id,renewed,remind_after)
+       VALUES($1,$2,CASE WHEN NOT $2 THEN now()+interval '1 day' END) ON CONFLICT DO NOTHING`,
+      [sale.order_id, renewed],
+    );
   }
 }
 export async function issueNext(checkCourses: CheckCourses) {
@@ -1548,7 +1562,12 @@ const pendingMail = `FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.
   WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL
   AND p.mail_state='pending' AND p.mail_after<=now()`;
 export async function mailNext(
-  send: (order: { id: string; title: string; email: string }) => Promise<void>,
+  send: (order: {
+    id: string;
+    title: string;
+    email: string;
+    club: { renewed: boolean; term: ClubTermView; linked: boolean } | null;
+  }) => Promise<void>,
 ) {
   const candidate = (
     await db.query<{ id: string; account_id: string }>(
@@ -1558,17 +1577,35 @@ export async function mailNext(
   if (!candidate) return;
   // Recovery and merges lock identity first. Recheck ownership and eligibility
   // under the same lock, without changing the order's fiscal destination.
-  return withSupportContacts(candidate.account_id, ({ email }) =>
+  return withSupportContacts(candidate.account_id, ({ email, telegram }) =>
     transaction(async (c) => {
       const o = (
-        await c.query<{ id: string; title: string }>(
-          `SELECT o.id,o.title ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+        await c.query<{
+          id: string;
+          title: string;
+          club: boolean;
+          renewed: boolean;
+        }>(
+          `SELECT o.id,o.title,o.parts @> '[{"kind":"club"}]'::jsonb AS club,
+            coalesce((SELECT w.renewed FROM commerce_club_welcomes w WHERE w.order_id=o.id),false) AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
           [candidate.id, candidate.account_id],
         )
       ).rows[0];
       if (!o) return;
       try {
-        if (email) await send({ ...o, email });
+        if (email)
+          await send({
+            id: o.id,
+            title: o.title,
+            email,
+            club: o.club
+              ? {
+                  renewed: o.renewed,
+                  term: await clubRights(candidate.account_id, c),
+                  linked: !!telegram,
+                }
+              : null,
+          });
       } catch {
         await c.query(
           "UPDATE commerce_purchases SET mail_after=now()+interval '30 seconds' WHERE order_id=$1",

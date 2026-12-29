@@ -2,7 +2,12 @@ import {
   processLostMemberships,
   processManagedMembership,
   processCommunityRequest,
+  processGreeting,
 } from "./modules/community/index.js";
+import {
+  processClubReminder,
+  processClubWelcome,
+} from "./modules/commerce/index.js";
 import { processPurchases } from "./purchases.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import {
@@ -39,6 +44,19 @@ function schedulePurchases() {
   setTimeout(pollPurchases, 2000).unref();
 }
 pollPurchases();
+
+// Messages to buyers. Neither payments nor admission wait for them.
+function pollMessages(run: () => Promise<unknown>, delayed: string) {
+  const schedule = () =>
+    setTimeout(() => pollMessages(run, delayed), 2000).unref();
+  run().then(schedule, () => {
+    console.error(delayed);
+    schedule();
+  });
+}
+pollMessages(processClubWelcome, "Club welcome delayed");
+pollMessages(processClubReminder, "Community reminder delayed");
+pollMessages(processGreeting, "Community greeting delayed");
 
 function pollCommunity() {
   const schedule = () => setTimeout(pollCommunity, 1500).unref();

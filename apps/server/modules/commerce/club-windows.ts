@@ -2,6 +2,7 @@ import type {
   ClubWindowsCommand,
   ClubWindowsState,
 } from "../../../../packages/contracts/club-windows.js";
+import { telegramBotUrl } from "../../../../packages/contracts/telegram.js";
 import {
   adoptScheduleFor,
   changeWindows,
@@ -14,14 +15,7 @@ import { Refusal, type Actor } from "./enrollment.js";
 
 /** A link that opens the invitation in the chat and remembers where the person came from. */
 export function waitlistUrl(source: string) {
-  const name = process.env.TELEGRAM_BOT_USERNAME;
-  const url = new URL(
-    name
-      ? "https://t.me/" + encodeURIComponent(name)
-      : "https://telegram.invalid/author_platform_bot",
-  );
-  url.searchParams.set("start", "w_" + source);
-  return url.href;
+  return telegramBotUrl("w_" + source);
 }
 
 /** Leaves the transaction with an answer and without its changes. */

@@ -191,7 +191,7 @@ def probe(status, project):
                         AND created_at<now()-interval '10 minutes'),
             'access',NOT EXISTS(SELECT FROM commerce_purchases WHERE NOT issued AND revoked_at IS NULL
                       AND paid_at<now()-interval '5 minutes'),
-            'mail',NOT EXISTS(SELECT FROM commerce_purchases WHERE mail_state NOT IN ('sent','suppressed')
+            'mail',NOT EXISTS(SELECT FROM commerce_purchases WHERE mail_state NOT IN ('sent','skipped','suppressed')
                      AND revoked_at IS NULL AND paid_at<now()-interval '15 minutes'),
             'video',NOT EXISTS(SELECT FROM materials_recovery_queue WHERE state IN ('error','failed','unknown','rejected')))""",
                     ]
