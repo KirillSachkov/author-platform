@@ -207,11 +207,11 @@ interface Profile {
 }
 // Renewal, tariffs and payments of a limited subscription.
 function subscriptionRow(cabinet: Cabinet) {
-  const { expires, previous } = cabinet.club;
+  const { expires, previous, lifetime } = cabinet.club;
   const date = expires ?? previous;
   // A lifetime member keeps the term paid for earlier. It ends on its own day.
   const lasts = expires ?? (date && new Date(date).getTime() > Date.now());
-  return date
+  return date && (lasts || !lifetime)
     ? row({
         title: "Подписка",
         sub: (lasts ? "До " : "Закончилась ") + longDate(date, "ifDifferent"),
@@ -253,12 +253,14 @@ function access({ orders, cabinet, known }: Profile) {
         }),
       );
   if (club) rows.unshift(club);
-  const list = rows.length ? `<div class="rows">${rows.join("")}</div>` : "";
+  const list =
+    (cabinet.club.lifetime
+      ? '<p class="fine">Клуб открыт бессрочно.</p>'
+      : "") + (rows.length ? `<div class="rows">${rows.join("")}</div>` : "");
   return !orders || !known
     ? list +
         '<p class="empty">Доступ загрузился не полностью. Обнови страницу.</p>'
-    : list ||
-        `<p class="empty">${cabinet.club.lifetime ? "Клуб открыт бессрочно." : "Здесь появятся твоя подписка и курсы."}</p>`;
+    : list || '<p class="empty">Здесь появятся твоя подписка и курсы.</p>';
 }
 const preferences = [
   {

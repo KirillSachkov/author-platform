@@ -160,8 +160,8 @@ export const unfinishedPurchase = (
       ),
   );
 /** What home knows of the purchases. A club order on its way takes the place of the offer. */
-export function homePurchases(orders: OrderView[] | null) {
-  const latest = unfinishedPurchase(orders);
+export function homePurchases(orders: OrderView[] | null, now = Date.now()) {
+  const latest = unfinishedPurchase(orders, now);
   const clubs = orders?.filter((o) => clubPart(o.parts) && !o.automatic) ?? [];
   const club =
     begunClub(clubs) ??
@@ -179,8 +179,6 @@ export function homePurchases(orders: OrderView[] | null) {
     purchased: !!orders?.some((o) => o.paid),
   };
 }
-export const paymentStrip = (orders: OrderView[] | null, now = Date.now()) =>
-  strip(unfinishedPurchase(orders, now));
 function strip(order: OrderView | undefined) {
   if (!order) return "";
   const ok = order.state === "paid";

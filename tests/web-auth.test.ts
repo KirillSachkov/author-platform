@@ -633,7 +633,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
   // The paid term of a member who got the lifetime place later is not over yet.
   for (const [date, line] of [
     ["2999-03-29T12:00:00Z", "До 29 марта 2999"],
-    ["2020-03-29T12:00:00Z", "Закончилась 29 марта 2020"],
+    ["2020-03-29T12:00:00Z", "Клуб открыт бессрочно"],
   ] as const) {
     previous = date;
     const reply = await fetch(web.url + "/account", {

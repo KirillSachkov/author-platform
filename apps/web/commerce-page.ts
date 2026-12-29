@@ -115,11 +115,17 @@ function sameTerm(parts: Part[]) {
       new Set(parts.map(partTerm)).size === 1)
   );
 }
-function saleCard(sale: Sale, cabinet: Cabinet | null) {
+function saleCard(sale: Sale, cabinet: Cabinet | null, linked = true) {
   const club = clubPart(sale.parts);
+  const line = (p: Part) => {
+    const text = `<span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>`;
+    return linked
+      ? `<a class="row" href="${partRoute(p)}">${text}${icon("chevron", 18, { cls: "mutc" })}</a>`
+      : `<div class="row">${text}</div>`;
+  };
   const contents =
     !club && !sameTerm(sale.parts)
-      ? `<div class="rows" style="margin-top: 12px">${sale.parts.map((p) => `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>`
+      ? `<div class="rows" style="margin-top: 12px">${sale.parts.map(line).join("")}</div>`
       : "";
   return `<div class="paya"><div class="pord"><span class="pcov">${cover(sale, cabinet)}</span><div class="pot"><span class="rt"><b>${h(club ? "Клуб" : sale.title)}</b><span>${saleSummary(sale)}</span></span><span class="ppr">${price(sale.amount)}</span></div></div>${contents}</div>`;
 }
@@ -822,7 +828,7 @@ function unfinishedOrder(
     steps: progress.steps,
     step: progress.label,
     main: displayed + offline + (o.state === "refunded" ? "" : actions),
-    aside: saleCard(o, cabinet),
+    aside: saleCard(o, cabinet, o.state !== "refunded"),
   });
 }
 // Everything about a paid order itself stays closed for the day it is needed. Help stays in sight.

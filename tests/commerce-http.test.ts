@@ -244,7 +244,12 @@ await test("payment return opens one issued course and keeps its order in purcha
   assert.equal(bundle.status, 200);
   assert.match(await bundle.text(), /Курсы твои/);
   state = "refunded";
-  assert.equal((await load()).status, 200);
+  const returnedMoney = await load();
+  assert.equal(returnedMoney.status, 200);
+  // What was bought is still named, and nothing leads to a closed door.
+  const closed = await returnedMoney.text();
+  assert.match(closed, /rtitle">Свет<[\s\S]*rtitle">Цвет</);
+  assert.doesNotMatch(closed, /href="\/(?:courses|communities)\/[0-9a-f-]{36}/);
 });
 
 await test("historical orders and saved community links open the same target", async (t) => {
@@ -391,7 +396,11 @@ await test("guest club checkout directs to the current edition without accepting
 });
 
 await test("Home reminds only about a recent purchase without a result", async () => {
-  const { paymentStrip } = await import("../apps/web/orders.js");
+  const { homePurchases } = await import("../apps/web/orders.js");
+  const paymentStrip = (
+    orders: Parameters<typeof homePurchases>[0],
+    at: number,
+  ) => homePurchases(orders, at).payment;
   const now = Date.parse("2026-12-01T12:00:00Z");
   const order = {
     id: randomUUID(),

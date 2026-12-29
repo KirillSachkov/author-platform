@@ -378,7 +378,7 @@ export function subscriptionPage(view: SubscriptionPage) {
       cabinet && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
         : homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${opening ? "" : unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

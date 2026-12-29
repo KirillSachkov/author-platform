@@ -328,6 +328,7 @@ await test("the tariffs of the subscription never run on under its payments", as
   assert.match(await page([begun()]), /К заказу[\s\S]*Другие тарифы/);
   // A payment that is opening the club leaves nothing else to buy.
   assert.doesNotMatch(await page([order("paid")]), /id="tariffs"/);
+  assert.doesNotMatch(await page([order("paid"), begun()]), /К заказу/);
 });
 
 await test("the profile lists a course that was given without a purchase", async (t) => {
@@ -360,12 +361,17 @@ await test("the profile lists a course that was given without a purchase", async
   assert.doesNotMatch(access, /Здесь появятся|не полностью/);
   assert.match(await page(), /Свет[\s\S]*Доступ загрузился не полностью/);
   // The club for good has nothing to manage, and it is still what this person has.
-  const lasting = await site(t, {
-    cabinet: { ...cabinet, club: { ...cabinet.club, lifetime: true } },
-    orders: [],
-  });
-  assert.match(
-    await (await lasting("/account")).text(),
-    /Мой доступ[\s\S]*Клуб открыт бессрочно/,
-  );
+  const club = { ...cabinet.club, lifetime: true };
+  const ended = { ...club, previous: "2020-03-29T12:00:00Z" };
+  for (const person of [
+    { ...cabinet, club },
+    { ...cabinet, club: ended },
+    { ...given, club },
+  ]) {
+    const lasting = await site(t, { cabinet: person, orders: [] });
+    const html = await (await lasting("/account")).text();
+    assert.match(html, /Мой доступ[\s\S]*Клуб открыт бессрочно/);
+    if (person.courses.length) assert.match(html, /Свет/);
+    assert.doesNotMatch(html, /Закончилась|Здесь появятся/);
+  }
 });
