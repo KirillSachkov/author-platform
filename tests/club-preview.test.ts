@@ -129,7 +129,8 @@ await test("a member is offered every plan except the one already renewing", () 
   assert.match(html, /href="\/offers\/[0-]+4000-8000-0+4"/);
 });
 
-await test("a plan that waits for its payment is not shown as the subscription", () => {
+await test("a begun renewing plan leaves no second way to pay on the page of the subscription", () => {
+  const date = "2028-07-14T21:00:00.000Z";
   const order = (
     state: "awaiting" | "issued",
     recurring: boolean,
@@ -157,22 +158,29 @@ await test("a plan that waits for its payment is not shown as the subscription",
   });
   const page = (orders: OrderView[]) =>
     subscriptionPage({
-      data: { author: false, expires: "2028-07-14T21:00:00.000Z", items: [] },
+      data: { author: false, expires: null, previous: date, items: [] },
       sub: {
         id: crypto.randomUUID(),
-        state: "pending",
-        amount: 446000,
-        months: 12,
+        state: "declined",
+        amount: 139000,
+        months: 3,
         prohibited: false,
         reconciling: false,
-        next_due: "2028-07-14T21:00:00.000Z",
+        next_due: null,
       },
-      restore: null,
+      restore: {
+        parent: crypto.randomUUID(),
+        offer: crypto.randomUUID(),
+        amount: 139000,
+        until: date,
+      },
       offers: [],
       orders,
       cabinet: null,
     });
-  const html = page([order("awaiting", true), order("issued", false)]);
-  assert.match(html, /Оплата не завершена[\s\S]*До 1[45] июля 2028/);
-  assert.doesNotMatch(html, /каждый год|Автопродление/);
+  const paid = order("issued", false);
+  assert.match(page([paid]), /data-restore-club/);
+  const begun = page([order("awaiting", true), paid]);
+  assert.match(begun, /К заказу[\s\S]*Закончился 1[45] июля 2028/);
+  assert.doesNotMatch(begun, /data-restore-club/);
 });

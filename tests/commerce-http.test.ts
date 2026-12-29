@@ -166,7 +166,7 @@ await test("an issued historical course reports missing acceptance evidence", as
 
 await test("the club explains a renewal under reconciliation", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -277,18 +277,38 @@ await test("historical orders and saved community links open the same target", a
           state: "issued",
         },
       ]);
+    if (req.headers.cookie && req.url === "/api/v1/courses/cabinet")
+      return json(res, 200, {
+        email: null,
+        author: false,
+        club: { expires: null, previous: null },
+        mine: 0,
+        lives: false,
+        navigator: false,
+        courses: [],
+      });
     return json(res, 401, {});
   });
   t.after(web.close);
   const html = await (await fetch(web.url + "/orders/" + id)).text();
   assert.ok(html.includes('href="/communities/' + group + '"'));
   for (const uuid of [group, old]) {
-    const response = await fetch(web.url + "/communities/" + uuid);
+    const response = await fetch(web.url + "/communities/" + uuid, {
+      headers: { cookie: "session=reader" },
+    });
     assert.equal(response.status, 200);
-    assert.ok(
-      (await response.text()).includes('data-community="target-' + group + '"'),
-    );
+    const page = await response.text();
+    assert.ok(page.includes('data-community="target-' + group + '"'));
+    assert.ok(page.includes('src="/community.js'));
   }
+  // A letter leads here too, and the reader may be signed out.
+  const guest = await fetch(web.url + "/communities/" + group);
+  assert.equal(guest.status, 401);
+  assert.ok(
+    (await guest.text()).includes(
+      'href="/account?returnTo=%2Fcommunities%2F' + group + '"',
+    ),
+  );
   assert.equal(
     (await fetch(web.url + "/communities/" + "-".repeat(36))).status,
     404,
@@ -596,7 +616,7 @@ for (const periods of [null, 2])
     const id = randomUUID(),
       proposal = randomUUID();
     const web = await startWebFixture((req, res) => {
-      if (req.url === "/api/v1/commerce/subscription")
+      if (req.url === "/api/v1/commerce/subscription?paid=1")
         return json(res, 200, {
           id,
           state: "active",
@@ -650,7 +670,7 @@ await test("the buyer confirms a proposed tariff through the public web endpoint
 
 await test("the club keeps the UTC date agreed at checkout across Moscow midnight", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -676,7 +696,7 @@ async function clubWithLastDiscount(reconciling: boolean) {
         expires: "2028-07-14T23:10:00.000Z",
         items: [],
       });
-    if (req.url === "/api/v1/commerce/subscription")
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -746,14 +766,9 @@ await test("an unpaid club order goes on from the order, the club and another pl
       return json(res, 200, [{ ...order, ...change }, ...another]);
     if (req.url === "/api/v1/courses/club")
       return json(res, 200, { author: false, expires: null, items: [] });
-    if (req.url === "/api/v1/commerce/subscription")
-      return json(res, 200, {
-        id: randomUUID(),
-        state: "pending",
-        amount: 47100,
-        reconciling: false,
-        next_due: null,
-      });
+    // The page asks for a paid subscription only, and there is none yet.
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
+      return json(res, 200, null);
     if (req.url?.startsWith("/api/v1/commerce/offers"))
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 409, {});

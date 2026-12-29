@@ -575,7 +575,10 @@ def given_up():
     attempt(who, dict(order=key, connection="tbank", resume=True, payOnce=True), 409)
     # Only the new agreement starts the renewal.
     assert call("subscription", who)["state"] == "cancelled"
+    # Nothing has been paid, so the page of the subscription has none to show.
+    assert call("subscription?paid=1", who) is None
     fresh = agree(who, key)
+    assert call("subscription?paid=1", who) is None
     assert fresh != url and facts(key) == "2|1" and row(who, key)["formState"] == "agreed"
     close(who, key, 409)
     again, reference = fresh.split("/")[-2:]

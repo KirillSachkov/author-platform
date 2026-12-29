@@ -247,7 +247,7 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
     get("commerce/offers?enrollment=1" + noticeQuery(followed)),
-    get("commerce/subscription"),
+    get("commerce/subscription?paid=1"),
     cabinetOrNull(cookie),
     readOrders(cookie).catch(() => []),
   ]);
@@ -256,7 +256,6 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
-  // The charges of an order that restores the club can be turned off before it is paid.
   const recovery =
     sub && ["declined", "cancelled"].includes(sub.state) && !sub.reconciling
       ? await get("commerce/club-restoration")
@@ -312,12 +311,7 @@ export function subscriptionPage(view: SubscriptionPage) {
   const { data, enrollment, cabinet } = view;
   const purchases = view.orders.filter((o) => clubPart(o.parts));
   const begun = begunClub(purchases);
-  // Until the payment there is no subscription to speak of: the plan is only in its order.
-  const sub =
-    (begun && view.sub?.state === "pending") ||
-    (purchases.length && !purchases.some((o) => o.paid))
-      ? null
-      : view.sub;
+  const { sub } = view;
   const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.
@@ -381,7 +375,7 @@ export function subscriptionPage(view: SubscriptionPage) {
       cabinet && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
         : homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${opening ? "" : unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${opening ? "" : unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening || engaged ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }
