@@ -473,6 +473,16 @@ def abandoned():
         chosen = response.read().decode()
     assert "Уже начата оплата" in chosen and f'href="/orders/{first}"' in chosen
     assert 'data-offer="' in chosen
+    # Two forms of one plan opened before that rule keep going, each by its own order.
+    third = order(who, another)
+    sql(
+        """INSERT INTO commerce_attempts(order_id,connection,method,terminal,external_id,payment_url,status)
+        SELECT :'o',connection,method,terminal,'9'||external_id,payment_url||'9',status FROM commerce_attempts WHERE order_id=:'f'""",
+        o=third,
+        f=first,
+    )
+    for key in (first, third):
+        assert "renewalBlocked" not in row(who, key), row(who, key)
     checks.append("Начатая оплата: одна форма, один платёж.")
 
 

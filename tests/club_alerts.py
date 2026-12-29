@@ -92,6 +92,15 @@ def telegram_alerts(author, checks):
     decline = [text for to,text in sent if to == str(user + 22)]
     assert len(expiry) == 1 and f"до {day.day} " in expiry[0], sent
     assert len(decline) == 1 and "отклонил" in decline[0], sent
+    # A form whose time ran out was not refused by the bank.
+    late = chat_only(user + 23)
+    _, over, _ = notification(author, late, "359006", receipt=receipt)
+    sql("""BEGIN;
+        UPDATE commerce_attempts SET status='failed',expired=true WHERE id=:'id';
+        UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=:'id';
+        COMMIT;""", id=over)
+    told = [text for to,text in dispatch_club() if to == str(user + 23)]
+    assert len(told) == 1 and "Время на оплату вышло" in told[0] and "отклонил" not in told[0], told
     assert not dispatch_club() and receipt not in str(sent)
     checks.append("Срок и отказ в боте.")
 
