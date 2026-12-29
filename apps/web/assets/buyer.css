@@ -548,6 +548,7 @@ select.inp {
   gap: 12px;
   margin-top: 0;
   padding: 24px 20px;
+  background: var(--card);
 }
 .app .emptycard.notice > * {
   margin: 0;

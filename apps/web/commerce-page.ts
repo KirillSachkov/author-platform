@@ -411,7 +411,7 @@ export function offerPage(
       title: "Клуб",
       cabinet,
       screen: "solo",
-      bars: backBar("Клуб", "/club"),
+      bars: backBar("Подписка", "/club"),
       body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${paused}</div>`,
       scripts,
     });
@@ -442,7 +442,7 @@ export function offerPage(
     title,
     cabinet,
     back: club
-      ? { label: "Клуб", route: "/club" }
+      ? { label: "Подписка", route: "/club" }
       : courses.length === 1 && course && (!cabinet || hasSite(cabinet))
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },
