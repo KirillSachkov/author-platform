@@ -363,7 +363,7 @@ def one_time():
     )
     call("orders/" + oid + "/club-agreement", stranger, code=404)
     assert "data-order-agreement" not in order_page(oid, stranger)
-    checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
+    checks.append("Вторая оплата с ранней меткой не поменяла договор.")
     checks.append("Разовые покупки – без карты.")
 
 
@@ -499,7 +499,7 @@ def abandoned():
         urls.append(attempt(who, dict(order=key, connection="tbank", resume=True))["url"])
         assert urls[-1] == sql("SELECT payment_url FROM commerce_attempts WHERE order_id=:'o'", o=key)
     assert len(set(urls)) == 2
-    checks.append("Начатая оплата: одна форма, один платёж.")
+    checks.append("Одна форма, один платёж.")
 
 
 def given_up():
@@ -646,7 +646,7 @@ def given_up():
     finally:
         sql("UPDATE commerce_club_enrollment SET mode='open'")
     assert cancels(aid) == "0"
-    checks.append("Неоплаченная форма закрыта у банка, новое согласие – в том же заказе.")
+    checks.append("Форма закрыта, согласие новое.")
 
 
 output(*role, "grant", data=email)
