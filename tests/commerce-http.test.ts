@@ -1047,7 +1047,8 @@ await test("a payment already begun shows one way back to the bank and asks for 
     issued: false,
     payments: 0,
   };
-  let begun = true;
+  let begun = "test";
+  let offered = ["test"];
   let closed = false;
   const web = await startBuyerFixture(
     (_req, res) =>
@@ -1055,7 +1056,8 @@ await test("a payment already begun shows one way back to the bank and asks for 
         {
           ...order,
           editLocked: true,
-          ...(begun ? { formOpen: "test" } : {}),
+          methods: offered,
+          ...(begun ? { formOpen: begun } : {}),
           ...(closed ? { methods: [], saleClosed: true } : {}),
         },
       ]),
@@ -1075,8 +1077,17 @@ await test("a payment already begun shows one way back to the bank and asks for 
   assert.match(over, /снято с продажи[\s\S]*support\.example\.test/);
   assert.doesNotMatch(over, /data-order=/);
   closed = false;
+  // Another method on offer changes nothing: the button leads to the form already open.
+  offered = ["test", "tbank"];
+  begun = "tbank";
+  const chosen = await page();
+  assert.match(chosen, /data-resume[\s\S]*name="method" value="tbank"/);
+  assert.doesNotMatch(chosen, /type="(?:checkbox|radio)"|<select/);
+  // The form belongs to a method no longer offered: choose and accept again.
+  offered = ["test"];
+  assert.doesNotMatch(await page(), /data-resume/);
   // There is no bank form to return to: the terms have to be accepted first.
-  begun = false;
+  begun = "";
   const fresh = await page();
   assert.match(fresh, /name="purchaseAcceptance"/);
   assert.doesNotMatch(fresh, /data-resume/);

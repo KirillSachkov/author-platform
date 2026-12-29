@@ -490,10 +490,7 @@ const receiptNames = {
 // The bank form is open, so the consent given for it still holds. Its terms are compared again
 // by the server, and for the club the page shows no form at all once they differ.
 const returnsToBank = (o: OrderView) =>
-  o.state === "awaiting" &&
-  !!o.formOpen &&
-  o.methods.length === 1 &&
-  o.methods[0] === o.formOpen;
+  o.state === "awaiting" && !!o.formOpen && o.methods.includes(o.formOpen);
 function orderNotes(o: OrderView, short: boolean) {
   return [
     ...(o.acceptedTerms ?? []).map(
@@ -536,7 +533,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   if (clubPart(o.parts) && !view) return noDocument;
   const resumed = returnsToBank(o);
   const choices = resumed
-    ? `<input type="hidden" name="method" value="${o.methods[0]}">${memberMark(o)}`
+    ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
   return `<form data-order="${o.id}"${resumed ? " data-resume" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
