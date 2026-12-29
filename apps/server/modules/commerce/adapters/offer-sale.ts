@@ -118,13 +118,16 @@ export async function admitClubCheckout(
   club: Club,
   account: string,
   order: string,
+  /** A draft charges nothing, so only its payment is held back by a form of the same offer. */
+  step: "draft" | "payment",
 ) {
   if (
     lifetimeBlocks(term, club) ||
-    conflictingForm(club.months === null, await pendingClubForms(c, account), {
-      order,
-      offer,
-    })
+    conflictingForm(
+      club.months === null,
+      await pendingClubForms(c, account),
+      step === "payment" ? { order, offer } : { order },
+    )
   )
     return false;
   // A personal link sells whatever the enrollment, the switches of terms and the tariffs are.
