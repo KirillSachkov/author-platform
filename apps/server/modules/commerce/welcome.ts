@@ -36,7 +36,7 @@ const site = (path: string) =>
     .href;
 export const maxReminders = 7;
 const howToJoin =
-  "Нажми «Вступить» и отправь заявку. Я проверю доступ и сразу её одобрю. Приглашение личное, другим не подойдёт. Действует 7 дней.";
+  "Нажми кнопку ниже и отправь заявку. Я проверю доступ и сразу её одобрю. Приглашение личное, другим не подойдёт. Действует 7 дней.";
 
 // The buttons and the closing lines that every message about the community shares.
 function message(paragraphs: (string | undefined)[], { chats }: ClubChats) {
@@ -97,18 +97,29 @@ export function clubWelcome(
   );
 }
 
-/** The answer to the link of a letter. Without the club it leads to the cabinet that has it. */
-export function communityAnswer(input: ClubChats | null) {
-  if (!input) {
-    const connect = site(connectTelegramRoute);
-    const secure = telegramLink(connect);
-    return {
-      text:
-        "У этого Telegram не вижу клуба. Открой кабинет, в котором ты его купил, и подключи Telegram: после этого я пришлю приглашение в сообщество." +
-        (secure ? "" : "\n\n" + connect),
-      buttons: secure ? [{ label: "Подключить Telegram", url: connect }] : [],
-    };
-  }
+// Telegram refuses a button with a local address.
+function step(text: string, label: string, url: string) {
+  const secure = telegramLink(url);
+  return {
+    text: text + (secure ? "" : "\n\n" + url),
+    buttons: secure ? [{ label, url }] : [],
+  };
+}
+/** The answer to the link of a letter. */
+export function communityAnswer(input: ClubChats | "unlinked" | "no-club") {
+  // Signing in through Telegram would make another cabinet, without the purchase.
+  if (input === "unlinked")
+    return step(
+      "Этот Telegram ещё не подключён к кабинету. Войди на сайт по почте, на которую пришло письмо, и подключи Telegram: после этого я пришлю приглашение в сообщество.",
+      "Подключить Telegram",
+      site(connectTelegramRoute),
+    );
+  if (input === "no-club")
+    return step(
+      "Сейчас у твоего кабинета нет доступа в сообщество клуба. Срок и продление – на странице клуба.",
+      "Открыть страницу клуба",
+      site("/club"),
+    );
   return message(
     [
       invited(input)
@@ -136,7 +147,8 @@ export function communityReminder(input: ClubChats) {
 const joinByLetter = () =>
   [
     "Вступи в сообщество клуба:",
-    "1. Подключи Telegram к кабинету: " + site(connectTelegramRoute),
+    "1. Войди по почте, на которую пришло это письмо, и подключи Telegram: " +
+      site(connectTelegramRoute),
     "2. Бот пришлёт личное приглашение и сразу одобрит заявку. Открыть бота: " +
       telegramBotUrl(communityStart),
   ].join("\n");

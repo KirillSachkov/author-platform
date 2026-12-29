@@ -3208,6 +3208,10 @@ test("a member outside the community meets one small window a day in the middle 
   const forget = () => page.evaluate(() => localStorage.removeItem("club-window"));
   await go("/");
   await dialog.waitFor();
+  // No button is outlined before the reader has pressed a key.
+  await page.waitForFunction(() => document.activeElement?.matches(".club-window"));
+  await page.keyboard.press("Tab");
+  assert.ok(await dialog.getByRole("link",{name:"Подключить Telegram"}).evaluate((link) => link === document.activeElement));
   assert.equal(await dialog.getByRole("link",{name:"Подключить Telegram"}).getAttribute("href"),"/account?connect=telegram#connect-telegram");
   for(const width of [320,390,1280]) {
     await page.setViewportSize({width,height:800});

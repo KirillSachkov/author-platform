@@ -24,7 +24,7 @@ from support_bank_fixture import attempt, notify, order_row, setup
 
 club = "00000000-0000-4000-8000-000000000040"
 chat = "-1003802"
-invited = "Нажми «Вступить»"
+invited = "Нажми кнопку ниже"
 hello = "Добро пожаловать в клуб"
 forgotten = "Не забудь вступить в сообщество клуба"
 setup()
@@ -192,7 +192,7 @@ try:
     wait(lambda: letters(address, "Клуб оплачен"))
 
     # The link of the letter gives nothing to a stranger. The owner gets the invitation from it.
-    assert "не вижу клуба" in update(user + 42, "/start community")["text"]
+    assert "ещё не подключён" in update(user + 42, "/start community")["text"]
     link(user + 42, by_email)
     wait(lambda: sorted(welcome(p["order"]) for p in (second, prolonged)) == ["delivered:1", "skipped:0"])
     [only] = messages(user + 42)
@@ -227,6 +227,7 @@ try:
     link(user + 43, refunded)
     wait(lambda: welcome(third["order"]) == "skipped:0")
     assert not messages(user + 43) and not letters(refunded_address, forgotten)
+    assert "нет доступа в сообщество" in update(user + 43, "/start community")["text"]
 
     # While Telegram cannot confirm the chat, the message waits, then goes without an invitation.
     patch(offlineChats=[chat])

@@ -508,10 +508,10 @@ export function enteredSince(
 ) {
   return enteredTargets(account, person, [...clubCommunityIds()], since);
 }
-/** For a person who has come to the bot. Null: this Telegram has no club with a community. */
+/** For a person who has come to the bot. */
 export async function clubInvitationsFor(person: string) {
   const account = await accountOf(bot(), person);
-  if (!account) return null;
+  if (!account) return "unlinked";
   // The bot answers others only after this person.
   const found = await clubInvitations(
     account,
@@ -520,7 +520,7 @@ export async function clubInvitationsFor(person: string) {
   );
   // The bot asks this itself, so it is running: only Telegram may be silent.
   if (!found) return { chats: [], complete: false };
-  return found.chats.length ? found : null;
+  return found.chats.length ? found : "no-club";
 }
 
 // A greeting is late after a day, and a refusal of the group is repeated a few times.

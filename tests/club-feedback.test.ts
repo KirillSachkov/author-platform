@@ -152,12 +152,20 @@ await test("the link of a letter is answered with an invitation, a stranger is l
   };
   const first = await reply();
   assert.equal(first?.reply_markup?.inline_keyboard[0]?.[0]?.url, invite);
-  answer = communityAnswer(null);
+  answer = communityAnswer("unlinked");
   const stranger = await reply();
-  assert.match(stranger?.text ?? "", /не вижу клуба/);
+  assert.match(
+    stranger?.text ?? "",
+    /ещё не подключён.*по почте, на которую пришло письмо/,
+  );
   assert.match(
     stranger?.reply_markup?.inline_keyboard[0]?.[0]?.url ?? "",
     /connect=telegram/,
+  );
+  answer = communityAnswer("no-club");
+  assert.match(
+    (await reply())?.reply_markup?.inline_keyboard[0]?.[0]?.url ?? "",
+    /\/club$/,
   );
   broken = true;
   const silent = await reply();

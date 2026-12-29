@@ -59,6 +59,7 @@ function open(html: string) {
     if (button) join(dialog, button).catch(() => dialog.close());
   });
   dialog.showModal();
+  dialog.focus();
   rest();
 }
 
