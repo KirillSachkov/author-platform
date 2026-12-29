@@ -1,6 +1,7 @@
 """On a controlled stand, check what a buyer of the club hears after the payment, up to the community."""
 
 import json
+import time
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from community_purchase import (
     patch_provider_state as patch,
     provider_state_file,
     start_provider_state,
+    submit_event,
     submit_join,
     wait,
 )
@@ -146,6 +148,10 @@ try:
     assert window(telegram_only) == (204, "")
     # A person who has joined hears no reminder, even after leaving the group.
     patch(members={chat + ":" + str(user): "left"})
+    person = {"id": user}
+    submit_event(dict(updateId=next(updates), membership=dict(
+        chat={"id": int(chat)}, date=int(time.time()), old_chat_member={"status": "member", "user": person},
+        new_chat_member={"status": "left", "user": person})))
     next_day(first["order"])
     wait(lambda: reminders(first["order"]) == "0:false")
     assert len(messages(user)) == 1

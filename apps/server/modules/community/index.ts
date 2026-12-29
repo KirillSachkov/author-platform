@@ -501,8 +501,12 @@ export type ClubInvitations = NonNullable<
   Awaited<ReturnType<typeof clubInvitations>>
 >;
 /** The club communities a person has entered since that moment, even if they have left them. */
-export function enteredSince(account: string, since: Date) {
-  return enteredTargets(account, [...clubCommunityIds()], since);
+export function enteredSince(
+  account: string,
+  person: string | null,
+  since: Date,
+) {
+  return enteredTargets(account, person, [...clubCommunityIds()], since);
 }
 /** For a person who has come to the bot. Null: this Telegram has no club with a community. */
 export async function clubInvitationsFor(person: string) {

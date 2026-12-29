@@ -3242,6 +3242,29 @@ test("a member outside the community meets one small window a day in the middle 
   await page.route("**/api/v1/community/club/"+chat.id,(route) => route.fulfill({status:503}),{times:1});
   await dialog.getByRole("button",{name:"Вступить"}).click();
   await dialog.getByText("Не удалось получить приглашение").waitFor();
+  // An answer that comes after the window is closed leads nowhere.
+  let answered;
+  const late = new Promise((resolve) => { answered = resolve; });
+  await page.route("**/api/v1/community/club/"+chat.id,async (route) => { await late; await route.fulfill({json:{state:"outside",url:"https://t.me/+LateInvite"}}); },{times:1});
+  await dialog.getByRole("button",{name:"Вступить"}).click();
+  await dialog.getByRole("button",{name:"Позже"}).click();
+  await dialog.waitFor({state:"detached"});
+  const closed = page.waitForResponse((response) => response.url().endsWith(chat.id));
+  answered();
+  await closed;
+  assert.equal(new URL(page.url()).pathname,"/");
+  // The way back takes the window away.
+  await go(path(1));
+  await forget();
+  await go("/");
+  await dialog.waitFor();
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === path(1));
+  await page.waitForLoadState("networkidle");
+  assert.equal(await dialog.count(),0);
+  await forget();
+  await go("/");
+  await dialog.waitFor();
   await page.route("https://t.me/**",(route) => route.fulfill({contentType:"text/html",body:"<p>Telegram"}));
   await page.route("**/api/v1/community/club/"+chat.id,(route) => route.fulfill({json:{state:"outside",url:"https://t.me/+PersonalInvite"}}));
   await dialog.getByRole("button",{name:"Вступить"}).click();

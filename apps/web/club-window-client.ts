@@ -35,6 +35,8 @@ async function join(dialog: HTMLDialogElement, button: HTMLButtonElement) {
       "club",
       button.dataset.windowJoin ?? "",
     );
+    // The reader has closed the window or gone to another page meanwhile.
+    if (!dialog.open) return;
     dialog.close();
     if (url) location.assign(url);
   } catch {

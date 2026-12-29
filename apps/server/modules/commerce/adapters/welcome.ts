@@ -99,17 +99,17 @@ export async function greetNext(): Promise<void> {
       const others = purchase.revoked
         ? []
         : (
-            await c.query<{ renewed: boolean }>(
+            await c.query<{ renewed: boolean; late: boolean }>(
               `UPDATE commerce_club_welcomes SET state='skipped' WHERE state='pending' AND order_id<>$1
-               AND order_id IN (SELECT id FROM commerce_orders WHERE account_id=$2) RETURNING renewed`,
+               AND order_id IN (SELECT id FROM commerce_orders WHERE account_id=$2) RETURNING renewed,created_at<now()-interval '1 day' AS late`,
               [order, account],
             )
           ).rows;
       // Several purchases that waited for Telegram, or two joined cabinets, get one message.
       const renewed = purchase.renewed && others.every((row) => row.renewed);
       // The news about a payment is of no use later. An invitation is.
-      const due =
-        !purchase.revoked && term.active && !(renewed && purchase.late);
+      const late = purchase.late && others.every((row) => row.late);
+      const due = !purchase.revoked && term.active && !(renewed && late);
       await c.query(
         `UPDATE commerce_club_welcomes SET state=CASE WHEN $2 THEN 'sending' ELSE 'skipped' END,
           attempts=attempts+CASE WHEN $2 THEN 1 ELSE 0 END,renewed=$3 WHERE order_id=$1`,
@@ -121,16 +121,22 @@ export async function greetNext(): Promise<void> {
   if (!message) return;
   const outcome = await deliver(invitations.person, message);
   // A message that never left or was refused is safe to repeat. A lost reply may be
-  // a delivered message. A fresh invitation is a reminder too: the next one waits for a day.
+  // a delivered message.
   await db.query(
     `UPDATE commerce_club_welcomes SET
       state=CASE WHEN $2='unsent' OR ($2='rejected' AND attempts<$3) THEN 'pending' ELSE $2 END,
       attempts=attempts-CASE WHEN $2='unsent' THEN 1 ELSE 0 END,
-      retry_after=now()+greatest(1,CASE WHEN $2='unsent' THEN 1 ELSE attempts*attempts END)*interval '1 minute',
-      remind_after=CASE WHEN remind_after IS NOT NULL AND $2='delivered' THEN greatest(remind_after,now()+interval '1 day') ELSE remind_after END
+      retry_after=now()+greatest(1,CASE WHEN $2='unsent' THEN 1 ELSE attempts*attempts END)*interval '1 minute'
      WHERE order_id=$1 AND state='sending'`,
     [order, outcome, maxAttempts],
   );
+  // A fresh invitation is a reminder too: the next one waits for a day.
+  if (outcome === "delivered")
+    await db.query(
+      `UPDATE commerce_club_welcomes SET remind_after=greatest(remind_after,now()+interval '1 day')
+       WHERE remind_after IS NOT NULL AND order_id IN (SELECT id FROM commerce_orders WHERE account_id=$1)`,
+      [account],
+    );
 }
 
 async function stopReminders(order: string) {
@@ -175,7 +181,8 @@ export async function remindNext(): Promise<void> {
        WHERE w.order_id=due.order_id AND o.id=w.order_id AND p.order_id=w.order_id
        RETURNING w.order_id,o.account_id,w.reminders,w.created_at,p.revoked_at IS NOT NULL OR w.created_at<now()-interval '30 days'
         -- Two joined cabinets keep the reminders of the later purchase only.
-        OR EXISTS(SELECT FROM commerce_club_welcomes n JOIN commerce_orders m ON m.id=n.order_id WHERE m.account_id=o.account_id
+        OR EXISTS(SELECT FROM commerce_club_welcomes n JOIN commerce_orders m ON m.id=n.order_id JOIN commerce_purchases q ON q.order_id=n.order_id
+          WHERE m.account_id=o.account_id AND q.revoked_at IS NULL
           AND n.remind_after IS NOT NULL AND (n.created_at,n.order_id)>(w.created_at,w.order_id)) AS over`,
     )
   ).rows[0];
@@ -194,7 +201,11 @@ export async function remindNext(): Promise<void> {
   // Telegram did not answer. Nothing is known about the membership.
   if (linked && !invitations) return;
   // A person who has joined and left knows about the community.
-  const entered = await enteredSince(account, next.created_at);
+  const entered = await enteredSince(
+    account,
+    invitations?.person ?? null,
+    next.created_at,
+  );
   const chats =
     invitations?.chats.filter((chat) => !entered.has(chat.id)) ?? [];
   if (invitations ? !chats.some((chat) => chat.invite) : entered.size) {

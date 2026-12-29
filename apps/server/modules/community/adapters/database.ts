@@ -379,16 +379,20 @@ export function accountOf(bot: string, person: string) {
   );
 }
 
+// Leaving clears the approval and releases the admission, so either mark tells of an entry.
+// After two cabinets are joined, the person still names the entry through the other one.
 export async function enteredTargets(
   account: string,
+  person: string | null,
   targets: string[],
   since: Date,
 ) {
   const { rows } = await db.query<{ target: string }>(
     `SELECT DISTINCT i.target FROM community_join_requests r JOIN community_invitations i USING(digest,person)
      JOIN community_source_cursor e ON e.bot=r.bot AND e.chat=i.chat AND e.person=r.person
-     WHERE r.approved AND i.account_id=$1 AND i.target=ANY($2::uuid[]) AND to_timestamp(e.occurred_at)>=date_trunc('second',$3::timestamptz)`,
-    [account, targets, since],
+     WHERE (r.approved OR r.released) AND (i.account_id=$1 OR r.person=$2) AND i.target=ANY($3::uuid[])
+       AND to_timestamp(e.occurred_at)>=date_trunc('second',$4::timestamptz)`,
+    [account, person, targets, since],
   );
   return new Set(rows.map((row) => row.target));
 }
