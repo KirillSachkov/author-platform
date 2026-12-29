@@ -56,8 +56,8 @@ HEAVY = re.compile(
     r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
     r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/(?:worker|roster|operator)\.ts|apps/server/modules/[^/]+/migrations/.+"
     r"|apps/server/modules/materials/adapters/objects\.ts|apps/web/release-ingress\.ts"
-    r"|tests/(?:backup|deploy|import-release|library_rehearsal|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
-    r"|test-callback|roster|transfer).*"
+    r"|tests/(?:backup|deploy|import-release|previous[-_]|publish-|release|recovery_|reliability|scenario-|stand-"
+    r"|test-callback|roster).*"
     # Shared with the ordinary checks: accounts, purchase, communities, video and the browser of the heavy ones.
     r"|tests/(?:[^/]*[_-]fixture\.(?:py|mjs)|(?:commerce|community)-profile\.py|video-playback-stand\.py"
     r"|(?:bank_server|community_purchase|controlled_evidence|approved_message|stand_browser|club_tariff_browser)\.py)")

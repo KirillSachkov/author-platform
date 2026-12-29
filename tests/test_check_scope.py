@@ -72,7 +72,7 @@ class ScopeTest(unittest.TestCase):
     def test_infrastructure_adds_heavy_checks(self):
         for path in ("compose.release.yaml", ".node-version", "tools/scenarios/runtime.mjs", "apps/server/modules/transfer/index.ts",
                      "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
-                     "packages/contracts/transfer.ts", "apps/server/transfer.ts", "apps/server/modules/access/adapters/transfer.ts",
+                     "packages/contracts/transfer.ts", "apps/server/roster.ts", "apps/server/modules/access/adapters/transfer.ts",
                      "apps/server/modules/materials/adapters/objects.ts", "tests/backup-stand.py", "tests/release_drafts.py",
                      "tests/previous-release-stand.py", "tests/previous_release.py", "tests/deploy-stand.py"):
             with self.subTest(path):

@@ -57,23 +57,6 @@ export function combineLearning(
   return combineLearningPlan(...args);
 }
 
-import * as transferLearning from "./adapters/transfer.js";
-export function progressStamp(
-  ...args: Parameters<typeof transferLearning.progressStamp>
-) {
-  return transferLearning.progressStamp(...args);
-}
-export function removeImportedProgress(
-  ...args: Parameters<typeof transferLearning.removeImportedProgress>
-) {
-  return transferLearning.removeImportedProgress(...args);
-}
-export function importProgress(
-  ...args: Parameters<typeof transferLearning.importProgress>
-) {
-  return transferLearning.importProgress(...args);
-}
-export type { ProgressHandle } from "./transfer.js";
 export function savedResources(account: string) {
   return database.savedResources(account);
 }

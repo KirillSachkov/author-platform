@@ -268,18 +268,6 @@
       "route": "/author/settings",
       "operation": "Выбрать тему на этом устройстве",
       "access": "Локальное состояние браузера, без изменения установки."
-    },
-    {
-      "route": "/author",
-      "operation": "Перенести данные или отменить перенос по проверенному плану",
-      "api": "node dist/apps/server/transfer.js",
-      "actions": [
-        "preview",
-        "apply",
-        "preview-rollback",
-        "undo"
-      ],
-      "access": "Локальная операция администратора установки. Источники и ключ сверки остаются вне клиентского API."
     }
   ],
   "programmatic": {

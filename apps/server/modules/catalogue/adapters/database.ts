@@ -231,23 +231,6 @@ export async function categorizeMaterials(
     );
 }
 
-// Read exactly the published order inside an operator's preview or commit.
-export async function transferProgrammes(
-  query: TransactionQuery,
-  ids: string[],
-) {
-  const { rows } = await query<{ id: string; published: unknown }>(
-    "SELECT id,published FROM catalogue_programmes WHERE id=ANY($1::uuid[]) AND published IS NOT NULL",
-    [ids],
-  );
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      placements(outline.parse(r.published)).map((p) => p.materialId),
-    ]),
-  );
-}
-
 export async function publishedProgrammeIds() {
   return (
     await db.query<{ id: string }>(

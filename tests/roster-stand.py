@@ -11,6 +11,7 @@ from controlled_evidence import report_passed
 from identity_fixture import (
     account, begin, cookie, decide, expect, prefix, sql, start, status, update, user,
 )
+from moved_member_fixture import finished_transfer, moved_buyer, moved_club
 
 server = status["project"] + "-api-1"
 club = "00000000-0000-4000-8000-000000000040"
@@ -102,7 +103,10 @@ groups = dict(action="watch", chats=["-1003802", "-1003900"])
 operate("roster", groups, "transfer_groups_unseen")
 patch_provider_state(noAdmin=False)
 operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "transfer_required_first")
-apply("transfer", snapshot=snapshot)
+finished_transfer(snapshot)
+moved_club(moved_buyer(imported), day)
+for person in (revoked, guest):
+    moved_buyer(person)
 stale = dict(deepcopy(snapshot), series=str(uuid4()))
 operate("roster", dict(action="preview", roster=roster, snapshot=stale), "transfer_snapshot_changed")
 wrong = deepcopy(roster)
@@ -283,16 +287,8 @@ assert text(both).startswith(welcome) and rights(both) == "1|1|1"
 assert text(member).startswith(welcome) and rights(member) == "1|1|1"
 operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "stale_roster")
 
-# A later transfer accepts somebody who already used the list. A rollback keeps the place.
+# A moved cabinet without a right of its own receives the place as everybody else.
 assert text(guest).startswith(welcome) and rights(guest) == "1|1|1"
-delta = dict(deepcopy(snapshot), revision=2)
-delta["entitlements"]["rights"].append(grant("late-hand", "guest"))
-assert apply("transfer", snapshot=delta)["canApply"]
-assert rights(guest) == "1|2|2"
-reverse = operate("transfer", dict(action="preview-rollback", snapshot=delta))
-operate("transfer", dict(action="undo", snapshot=delta, confirmation=reverse["confirmation"]))
-for person in (guest, imported):
-    assert text(person).startswith(welcome) and rights(person) == "1|1|1"
 # After a change of the bot's rights a group proves nothing. The person is not lost.
 changes(-1003802, 100, "member", "administrator", user + 8, own=True)
 assert welcome not in text(missed) and rights(missed) == "0|0|0"
@@ -312,7 +308,7 @@ report_passed(
         "Помесячные подписчики, возврат, посторонний и вступивший позже доступа не получили. Участник вне списка попал на разбор.",
         "Участника вне списка бот узнал в самой группе. Вступивший после даты переезда доступа не получил, даже если его команда обогнала запись о вступлении.",
         "Незавершённая оплата клуба остановила выдачу до сверки.",
-        "Кнопка «Это не я» вернула место владельцу Telegram. Повторный перенос прошёл, откат оставил доступ.",
+        "Кнопка «Это не я» вернула место владельцу Telegram. Повторная команда открыла доступ снова.",
         "Исправление списка не сдвинуло дату переезда и не отняло полученный доступ.",
     ],
 )

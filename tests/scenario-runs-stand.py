@@ -1,6 +1,4 @@
 """Exercise owner controls on a disposable stand and check both sides of cleanup."""
-from datetime import datetime, timezone
-from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -15,15 +13,9 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
-from library_rehearsal import check_library, record_library
-
-course_labels = ("Курс по прежним условиям · Покупка", "Курс по прежним условиям · Ручная выдача")
 
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
 parser = argparse.ArgumentParser()
-parser.add_argument("--video-dir", type=Path)
-parser.add_argument("--migration-only", action="store_true")
-parser.add_argument("--cutover", default=datetime.now(timezone.utc).date().isoformat())
 parser.add_argument("--light", action="store_true")
 parser.add_argument("--existing-owner", help="Existing synthetic owner on the task's light stand")
 args = parser.parse_args()
@@ -64,7 +56,7 @@ def owner_request(path, method="GET", data=None):
     return request(owner_host, path, owner, method, data)
 
 def start(key):
-    code, _, page = owner_request(control + "/start/" + key, "POST", urlencode({"cutover": args.cutover}) if key.startswith("migration") else None)
+    code, _, page = owner_request(control + "/start/" + key, "POST")
     assert code == 200, (key, code)
     return urlsplit(re.search(rb'href="(http://[^"]+)"', page)[1].decode())
 
@@ -103,34 +95,27 @@ def delegated_start(key):
         result = request(host, scenario_api, method="POST", data={"action":"start","situation":"visit"}, token=token)
         assert delegated(token, "current")["run"] is None
         assert result[0] == 403
-    delegated(token, "start", 400, situation=key, cutover="2024-02-30")
-    delegated(token, "start", 400, situation="visit", cutover=args.cutover)
+    delegated(token, "start", 400, situation=key, unknown="value")
     delegated(token, "start", 400, situation="invalid")
     assert delegated(token, "current")["run"] is None
     def begin(_):
-        return delegated(token, "start", situation=key, cutover=args.cutover)
+        return delegated(token, "start", situation=key)
     with ThreadPoolExecutor(2) as pool:
         first, second = pool.map(begin, range(2))
     run = first["run"]
     assert run == second["run"] and run["phase"] == "active"
-    assert run["situation"] == key and run["cutover"] == args.cutover
+    assert run["situation"] == key
     delegated(token, "start", 409, situation="author")
-    delegated(token, "start", 409, situation=key, cutover="2020-01-02" if args.cutover=="2020-01-01" else "2020-01-01")
     delegated(token, "finish", 404, id=str(uuid4()))
     state = delegated(token, "current")
     assert state["run"] == run and state["revision"] == status["revision"]
     return token, run["id"], urlsplit(first["entry"])
 
-def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
+def verify_delegation(key, token, run_id, link, cookie, agent_link):
     assert link.netloc == agent_link.netloc and run_id in owner_request(control)[2].decode()
     agent_cookie = enter(agent_link)
     assert request(agent_link.netloc, agent_link.path)[0] == 403
-    old_path = "/materials/morning-light"
-    assert request(link.netloc, old_path, agent_cookie)[1]["location"] == request(link.netloc, old_path, cookie)[1]["location"]
-    if key == "migration-lifetime":
-        assert delegated(token, "report", id=run_id) == json.loads(owner_request(control + "/report")[2])
-    if key == "migration":
-        check_library(lambda path: request(link.netloc, path, agent_cookie), proof["library"], proof["cohort"]["phase"] == "active")
+    assert library(link, agent_cookie) == library(link, cookie)
     repeated = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     immediate = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     unused = urlsplit(delegated(token, "resume", id=run_id)["entry"])
@@ -151,12 +136,17 @@ def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
     assert request(link.netloc, "/account", enter(resumed))[0] == 200
     assert request(link.netloc, unused.path)[0] == 403
     assert request(link.netloc, "/account", agent_cookie)[0] == 403
-    for action in ("resume", "finish", "report"):
+    for action in ("resume", "finish"):
         delegated(token, action, 401, id=run_id)
-    delegated(token, "start", 401, situation=key, cutover=args.cutover)
+    delegated(token, "start", 401, situation=key)
     delegated(token, "current", 401)
     assert delegated(replacement, "current")["run"]["id"] == run_id
     return replacement
+
+def library(link, cookie):
+    code, _, body = request(link.netloc, "/api/v1/courses/library", cookie)
+    assert code == 200
+    return json.loads(body)
 
 def material(host, cookie, action, **fields):
     code, _, body = request(host, "/api/v1/materials", cookie, "POST", {"action":action, **fields})
@@ -192,7 +182,7 @@ def fail_transition(event):
 def permit_transition():
     sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
 
-def restart_migration_child(run_id):
+def stop_child(run_id):
     # The supervisor keeps the run and its isolated database. Stop only that run's child.
     script = r"""
 const fs = require("node:fs");
@@ -204,144 +194,21 @@ const matches = fs.readdirSync("/proc").filter(pid => {
       && fs.readFileSync("/proc/" + pid + "/environ","utf8").split("\0").includes(path);
   } catch { return false; }
 });
-if (matches.length !== 1) throw Error("Expected one isolated migration process");
+if (matches.length !== 1) throw Error("Expected one isolated process");
 process.kill(Number(matches[0]), "SIGTERM");
 """
     subprocess.run(["docker", "exec", project+"-api-1", "node", "-e", script, str(run_id)], check=True)
 
-def record_terms(link, cookie, key, phase, library):
-    from playwright.sync_api import sync_playwright
-    directory = args.video_dir.resolve()
-    directory.mkdir(parents=True, exist_ok=True)
-    base = f"http://{link.netloc}"
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome")
-        context = browser.new_context(viewport={"width": 980, "height": 800}, record_video_dir=directory)
-        try:
-            context.add_cookies([{"name": name, "value": morsel.value, "url": base}
-                                 for name, morsel in SimpleCookie(cookie).items()])
-            page = context.new_page()
-            page.goto(base + "/materials/morning-light")
-            page.get_by_text("Утренний свет", exact=True).first.wait_for()
-            if key == "migration":
-                record_library(page, base, library, directory, phase == "active")
-            page.goto(base + "/account")
-            terms = page.get_by_text("Условия переноса", exact=True)
-            terms.scroll_into_view_if_needed()
-            page.get_by_text("Группа по прежним условиям", exact=True).first.wait_for()
-            if phase == "lifetime":
-                for label in course_labels:
-                    page.get_by_text(label, exact=True).wait_for()
-            if phase != "scheduled":
-                page.get_by_text("Закрытый канал", exact=True).first.wait_for()
-            page.screenshot(path=directory / (key + ".png"))
-            if phase == "lifetime":
-                context.add_cookies([{"name": name, "value": morsel.value, "url": origin}
-                                     for name, morsel in SimpleCookie(owner).items()])
-                page.goto(origin + control)
-                final = page.locator("section").filter(has_text="На сверку по итогам проверки")
-                second = page.locator("section").filter(has_text="На момент второй партии")
-                for section in (final, second):
-                    section.get_by_text("renewal:overlap").wait_for()
-                    section.get_by_text("prepayment:prepaid").wait_for()
-                second.get_by_text("prepayment:overlap").wait_for()
-                assert "prepayment:overlap" not in final.inner_text()
-                page.screenshot(path=directory / "migration-review.png", full_page=True)
-            video = page.video
-        finally:
-            context.close()
-            browser.close()
-        Path(video.path()).rename(directory / (key + ".webm"))
-
 if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
-    if args.migration_only:
-        for key in ("migration-lifetime", "migration", "migration-boundary"):
-            token = None
-            if not args.existing_owner and key != "migration-boundary":
-                token, delegated_id, agent_link = delegated_start(key)
-            link = start(key)
-            cookie = enter(link)
-            try:
-                run_id = UUID(link.hostname.split(".")[0][4:])
-                code, headers, _ = request(link.netloc, "/materials/morning-light", cookie)
-                assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
-                code, _, page = request(link.netloc, headers["location"], cookie)
-                assert code == 200 and "Утренний свет" in page.decode()
-                assert "Дневник.txt" in page.decode() and "Рассвет.webm" in page.decode()
-                assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
-                proof = json.loads(subprocess.check_output([
-                    "docker", "exec", project+"-api-1", "node", "-e",
-                    "console.log(JSON.stringify(require(process.argv[1]).proof))",
-                    "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
-                ]))
-                if token:
-                    token = verify_delegation(key, token, delegated_id, link, cookie, agent_link, proof)
-                if key == "migration-lifetime":
-                    lifetime = proof["cohort"]
-                    code, _, report = owner_request(control + "/report")
-                    assert code == 200 and json.loads(report)["revision"] == status["revision"]
-                    assert json.loads(report)["cohort"]["phase"] == lifetime["phase"]
-                    if datetime.fromisoformat(lifetime["cutover"].replace("Z","+00:00")) <= datetime.now(timezone.utc):
-                        assert lifetime["phase"] == "lifetime" and lifetime["lifetimeCount"] == 2
-                        assert lifetime["unchangedBilling"] and lifetime["progressRetained"]
-                        assert json.loads(report)["cohort"]["existingMembershipHeld"] is True
-                        assert len(lifetime["members"]) == 4
-                        cohort = json.loads(report)["cohort"]
-                        pending = ["account:unmatched", "renewal:overlap", "participant:ended", "prepayment:prepaid"]
-                        assert cohort["review"] == lifetime["review"] == pending
-                        assert cohort["second"]["review"] == lifetime["second"]["review"] == [
-                            "account:unmatched", "renewal:overlap", "prepayment:overlap", "participant:ended", "prepayment:prepaid"
-                        ]
-                        review_page = owner_request(control)[2].decode()
-                        final, second = review_page.split("<h2>На момент второй партии</h2>")
-                        assert "<h2>На сверку по итогам проверки</h2>" in final
-                        for section in (final, second):
-                            assert "Обнаружено платное продление (renewal:overlap)" in section
-                            assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in section
-                        assert "Не подтверждена разовая предоплата (prepayment:overlap)" in second
-                        assert "prepayment:overlap" not in final
-                        account_page = request(link.netloc, "/account", cookie)[2].decode()
-                        assert "Клуб · Бессрочный доступ" in account_page
-                        for label in course_labels:
-                            assert account_page.count(label) == 1, label
-                        assert request(link.netloc, "/materials/morning-light?from=mail", cookie)[0] == 302
-                        assert request(link.netloc, "/materials/morning-light")[0] == 403
-                    else:
-                        assert lifetime["phase"] == "scheduled"
-                if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
-                    restart_migration_child(run_id)
-                    deadline = time.monotonic() + 10
-                    while request(link.netloc, "/account", cookie)[0] != 410:
-                        assert time.monotonic() < deadline, "Supervisor did not observe the stopped child"
-                        time.sleep(0.1)
-                    resumed = start(key)
-                    assert resumed.netloc == link.netloc
-                    cookie = enter(resumed)
-                    code, _, groups = request(link.netloc, "/api/v1/community/club", cookie)
-                    assert code == 200 and [g["state"] for g in json.loads(groups)["rows"]] == ["member"]
-                    proof["cohort"]["resumedLifetimeGroup"] = True
-                phase = proof["cohort"]["phase"]
-                if key == "migration":
-                    library = proof["library"]
-                    check_library(lambda path: request(link.netloc, path, cookie), library, phase == "active")
-                if args.video_dir:
-                    record_terms(link, cookie, key, phase, proof["library"])
-                assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
-            finally:
-                finish(link, cookie, token)
-        proof["library"] = {
-            **library,
-            "browser": library.get("browser", "Не запускался"),
-            "external": "Не проверялось",
-            "owner": "Личная приёмка ожидается",
-        }
-        assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
-        if proof["cohort"]["phase"] == "active":
-            assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
-        print(json.dumps({**proof, "delegatedParity":not args.existing_owner, "lifetime":lifetime, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
-        raise SystemExit(0)
+    # A delegated client starts, resumes and finishes the run that the owner sees.
+    if not args.existing_owner:
+        token, delegated_id, agent_link = delegated_start("learner")
+        link = start("learner")
+        cookie = enter(link)
+        token = verify_delegation("learner", token, delegated_id, link, cookie, agent_link)
+        finish(link, cookie, token)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
     fail_transition("UPDATE")
     try:
@@ -389,8 +256,18 @@ try:
         if role == "learner":
             orders=json.loads(request(link.netloc,"/api/v1/commerce/orders",cookie)[2])
             assert len(orders)==1 and orders[0]["paid"] and orders[0]["issued"]
-            library=json.loads(request(link.netloc,"/api/v1/courses/library",cookie)[2])
-            assert library["courses"][0]["continueRoute"]
+            courses = library(link, cookie)
+            assert courses["courses"][0]["continueRoute"]
+            # The process stops, the run and its data stay.
+            stop_child(UUID(link.hostname.split(".")[0][4:]))
+            deadline = time.monotonic() + 10
+            while request(link.netloc, "/account", cookie)[0] != 410:
+                assert time.monotonic() < deadline, "Supervisor did not observe the stopped child"
+                time.sleep(0.1)
+            resumed = start(role)
+            assert resumed.netloc == link.netloc
+            cookie = enter(resumed)
+            assert library(link, cookie) == courses
         if role == "telegram":
             invitation = request(link.netloc, "/__scenario/message", cookie)[2].decode()
             reply = re.search(r"<p>Входящее сообщение: /start</p><p>([^<]+)</p>", invitation)
@@ -402,7 +279,7 @@ try:
         finish(link,cookie)
     assert material(owner_host,owner,"read",materialId=outside["id"])["draft"]["title"]=="Контрольный черновик"
     print(json.dumps({"revision":status["revision"], "situations":4,"duplicateStart":True,"interruptedCreation":True,
-        "interruptedCleanup":True,"ownerSessionPreserved":True,"outsideDraftPreserved":True,"cleanRestart":True,
+        "interruptedCleanup":True,"ownerSessionPreserved":True,"outsideDraftPreserved":True,"cleanRestart":True,"stoppedChildResumed":True,"delegatedParity":not args.existing_owner,
         "staleLinksRevoked":True,"removedRunDatabaseAndFiles":True}))
 finally:
     if not args.existing_owner:

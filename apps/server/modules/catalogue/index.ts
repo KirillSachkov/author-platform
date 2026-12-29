@@ -714,12 +714,6 @@ export async function supportMaterials(accountId: string) {
   });
 }
 
-import * as transferCatalogue from "./adapters/database.js";
-export function transferProgrammes(
-  ...args: Parameters<typeof transferCatalogue.transferProgrammes>
-) {
-  return transferCatalogue.transferProgrammes(...args);
-}
 import { materialCategories } from "./adapters/database.js";
 export function publicationTopics(ids: string[]) {
   return materialCategories(ids);

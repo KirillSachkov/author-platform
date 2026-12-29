@@ -9,8 +9,6 @@ import { authorizeAuthor, delegationActive } from "../delegation/index.js";
 import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
-  lifetimeReport,
-  migrationReason,
   validScenarioHost,
   validScenarioOrigin,
   runHost,
@@ -35,18 +33,10 @@ const ready = z.object({
   start: z.string().regex(/^\/(?!\/)/),
   cookie: z.string(),
   caption: z.string().optional(),
-  aliases: z
-    .record(
-      z.string().regex(/^\/materials\/[a-z0-9-]+$/),
-      z.string().regex(/^\/lessons\/[a-f0-9-]{36}$/),
-    )
-    .optional(),
 });
-const lifetimeReady = ready.extend({ proof: lifetimeReport });
 type Runtime = z.infer<typeof ready> & {
   child: ChildProcess;
   id: string;
-  proof?: z.infer<typeof lifetimeReport>;
 };
 let live: Runtime | undefined;
 type Grant = {
@@ -122,11 +112,8 @@ async function runtime(run: Run) {
     PGDATABASE: databaseName(run.id),
     REVISION: process.env.REVISION,
     SCENARIO_CHILD: "1",
-    SCENARIO_CUTOVER: run.cutover ?? undefined,
     SCENARIO_ROOT: directory,
-    SCENARIO_SITUATION: run.situation.startsWith("migration-")
-      ? "migration"
-      : run.situation,
+    SCENARIO_SITUATION: run.situation,
     SCENARIO_INBOX: join(directory, "mail"),
     MATERIAL_OBJECT_ROOT: join(directory, "objects"),
     BETTER_AUTH_SECRET: key,
@@ -143,10 +130,7 @@ async function runtime(run: Run) {
     if (live?.child === child) live = undefined;
   });
   const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(),
-    run.situation.startsWith("migration-") ? 90000 : 30000,
-  );
+  const timer = setTimeout(() => controller.abort(), 30000);
   try {
     const options = { signal: controller.signal };
     const messages: unknown[] = await Promise.race([
@@ -155,9 +139,7 @@ async function runtime(run: Run) {
         throw Error("Scenario runtime exited");
       }),
     ]);
-    const result = (
-      run.situation === "migration-lifetime" ? lifetimeReady : ready
-    ).parse(messages[0]);
+    const result = ready.parse(messages[0]);
     if (fresh) await setPhase(run.id, "active");
     live = { ...result, child, id: run.id };
     return live;
@@ -177,64 +159,17 @@ async function clean(run: Run) {
   await rm(join(root, run.id), { recursive: true, force: true });
   await releaseRun(run.id);
 }
-function transferReport(proof: NonNullable<Runtime["proof"]>) {
-  const { cohort } = proof;
-  const reasons: Record<z.infer<typeof migrationReason>, string> = {
-    account: "Кабинет не сопоставлен",
-    participant: "Нет действующего права на курс",
-    renewal: "Обнаружено платное продление",
-    prepayment: "Не подтверждена разовая предоплата",
-    missing: "Ученик пропущен в списке",
-    publication: "Проверь публикацию",
-    link: "Проверь прежнюю ссылку",
-    programme: "Проверь состав курса",
-    grant: "Проверь основание доступа",
-    scope: "Проверь объём доступа",
-    community: "Проверь доступ к сообществу",
-    reading: "Проверь отметку о прочтении",
-  };
-  const details =
-    cohort.phase === "scheduled"
-      ? "Дата перехода ещё не наступила."
-      : `Проверено на ${escape(cohort.observedAt)}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
-  function section(title: string, items: string[]) {
-    const list = items
-      .map((item) => {
-        const reason = migrationReason.parse(item.split(":")[0]);
-        return `<li>${escape(reasons[reason])} (${escape(item)})</li>`;
-      })
-      .join("");
-    return `<section><h2>${title}</h2>${list ? "<ul>" + list + "</ul>" : "<p>Расхождений нет.</p>"}</section>`;
-  }
-  const report =
-    cohort.phase === "lifetime"
-      ? section("На сверку по итогам проверки", cohort.review) +
-        section("На момент второй партии", cohort.second.review)
-      : "";
-  return `<p>${details}</p>${report}<a href="${scenarioControl}/report">Отчёт JSON</a>`;
-}
 function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;
 }
-const command = z
-  .discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("current") }),
-    z.strictObject({ action: z.literal("report"), id: z.uuid().optional() }),
-    z.strictObject({ action: z.enum(["resume", "finish"]), id: z.uuid() }),
-    z.strictObject({
-      action: z.literal("start"),
-      situation: z.string().refine(isSituation),
-      cutover: z.iso
-        .date()
-        .refine((day) => day >= "2020-01-01")
-        .optional(),
-    }),
-  ])
-  .refine(
-    (input) =>
-      input.action !== "start" ||
-      input.situation.startsWith("migration") === (input.cutover !== undefined),
-  );
+const command = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("current") }),
+  z.strictObject({ action: z.enum(["resume", "finish"]), id: z.uuid() }),
+  z.strictObject({
+    action: z.literal("start"),
+    situation: z.string().refine(isSituation),
+  }),
+]);
 
 async function parseCommand(
   req: IncomingMessage,
@@ -242,7 +177,6 @@ async function parseCommand(
 ): Promise<unknown> {
   if (path !== null && req.method === "GET") {
     if (path === "") return { action: "current" };
-    if (path === "/report") return { action: "report" };
     return;
   }
   if (req.method !== "POST") return;
@@ -265,12 +199,7 @@ async function parseCommand(
     }
   }
   const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
-  if (key && isSituation(key))
-    return {
-      action: "start",
-      situation: key,
-      cutover: new URLSearchParams(body).get("cutover") ?? undefined,
-    };
+  if (key && isSituation(key)) return { action: "start", situation: key };
   return;
 }
 function json(res: ServerResponse, data: unknown, status = 200) {
@@ -280,8 +209,8 @@ function json(res: ServerResponse, data: unknown, status = 200) {
 }
 function summary(run: Run | undefined) {
   if (!run) return null;
-  const { id, situation, phase, cutover } = run;
-  return { id, situation, phase, cutover };
+  const { id, situation, phase } = run;
+  return { id, situation, phase };
 }
 async function manage(
   req: IncomingMessage,
@@ -319,19 +248,13 @@ async function manage(
       else
         res
           .writeHead(400)
-          .end(
-            "Проверь ситуацию и дату перехода с 2020-01-01 в формате ГГГГ-ММ-ДД.",
-          );
+          .end("Такой ситуации нет. Выбери её в меню проверки.");
       return;
     }
     const action = input.data;
     let run = await currentRun();
     if (!run && action.action === "start") {
-      run = await reserveRun(
-        auth.accountId,
-        action.situation,
-        action.cutover ?? null,
-      );
+      run = await reserveRun(auth.accountId, action.situation);
     }
     if (run && run.owner_id !== auth.accountId) {
       res.writeHead(403).end();
@@ -344,15 +267,11 @@ async function manage(
           revision: process.env.REVISION,
           situations,
         });
-      const report =
-        run?.situation === "migration-lifetime" && run.phase === "active"
-          ? transferReport(lifetimeReport.parse((await runtime(run)).proof))
-          : "";
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(
         res,
         run
-          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p>${report}<form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
+          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p><form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
           : "<h1>Активного прогона нет</h1>" + link,
       );
       return;
@@ -360,13 +279,6 @@ async function manage(
     if (!run || ("id" in action && action.id && action.id !== run.id)) {
       res.writeHead(404).end();
       return;
-    }
-    if (action.action === "report") {
-      if (run.phase !== "active" || run.situation !== "migration-lifetime") {
-        res.writeHead(404).end();
-        return;
-      }
-      return json(res, lifetimeReport.parse((await runtime(run)).proof));
     }
     if (action.action === "finish") {
       await clean(run);
@@ -376,9 +288,7 @@ async function manage(
     }
     if (
       run.phase === "cleaning" ||
-      (action.action === "start" &&
-        (action.situation !== run.situation ||
-          (action.cutover ?? null) !== run.cutover))
+      (action.action === "start" && action.situation !== run.situation)
     ) {
       if (api)
         return json(res, { error: "run_conflict", run: summary(run) }, 409);
@@ -515,19 +425,6 @@ async function view(
       access.ownerOrigin + scenarioMenu,
       "Вернуться к выбору ситуаций",
     );
-    return;
-  }
-  if (
-    run.situation.startsWith("migration") &&
-    req.method === "GET" &&
-    path.startsWith("/materials/")
-  ) {
-    const destination = target.aliases?.[path.split("?")[0]!];
-    if (destination)
-      res
-        .writeHead(302, { location: destination, "cache-control": "no-store" })
-        .end();
-    else res.writeHead(404).end();
     return;
   }
   if (req.method === "GET" && path === "/__scenario/mail") {
