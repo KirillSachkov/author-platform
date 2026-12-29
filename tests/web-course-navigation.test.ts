@@ -33,7 +33,7 @@ await test("a lesson in a course links back to its published programme", async (
   assert.ok(html.includes('href="/courses/' + course + '?published=1"'));
 });
 
-await test("the buyer can return to the offered course from checkout", async (t) => {
+await test("checkout leads back to a course only when the buyer can open it", async (t) => {
   const course = "00000000-0000-4000-8000-000000000045";
   const offer = "00000000-0000-4000-8000-000000000047";
   const web = await startWebFixture((_req, res) =>
@@ -54,10 +54,9 @@ await test("the buyer can return to the offered course from checkout", async (t)
   t.after(web.close);
   const response = await fetch(web.url + "/offers/" + offer);
   assert.equal(response.status, 200);
-  assert.match(
-    await response.text(),
-    new RegExp('href="/courses/' + course + '\\?published=1"'),
-  );
+  const html = await response.text();
+  assert.match(html, /class="cbar">[^]*?href="\/offers"/);
+  assert.ok(!html.includes(`href="/courses/${course}`));
 });
 
 await test("offer and order link once to each programme before and after issue", async (t) => {

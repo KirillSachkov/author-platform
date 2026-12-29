@@ -327,7 +327,9 @@ export function subscriptionPage(view: SubscriptionPage) {
     );
   };
   const all = view.offers.filter((o) => clubPart(o.parts));
-  const tariffs = closed ? [] : all.filter((o) => !current(o));
+  const tariffs = closed
+    ? []
+    : all.filter((o) => !current(o) && o.id !== begun?.offer);
   const notice =
     enrollment && (closed || enrollment.waiting)
       ? enrollmentNotice(enrollment, data ? undefined : "/club")
@@ -339,12 +341,11 @@ export function subscriptionPage(view: SubscriptionPage) {
     (begun.state === "unknown" ||
       recurringClub(begun.parts) ||
       clubPart(begun.parts)?.months === null);
-  const caption = data?.expires
-    ? "Другие тарифы"
-    : opened
-      ? "Продлить"
-      : begun
-        ? "Другие тарифы"
+  const caption =
+    begun || (data?.expires && sub?.state === "active")
+      ? "Другие тарифы"
+      : opened
+        ? "Продлить"
         : "";
   const sales =
     notice +
@@ -369,7 +370,7 @@ export function subscriptionPage(view: SubscriptionPage) {
       cabinet && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
         : homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${membership(data, plan, tariffs)}${unpaidOrder(begun)}${renewal(sub, discount, view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${unpaidOrder(begun)}${membership(data, plan, tariffs)}${renewal(sub, discount, view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

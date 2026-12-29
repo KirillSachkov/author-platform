@@ -124,13 +124,14 @@ def check_saved_mark(desktop, buyer, lesson):
 def open_studied_lesson(desktop, course, lesson, evidence, via, *, order, buyer):
     desktop("wait", "--url", order)
     assert desktop("get", "url") == order
-    reveal(desktop, ".pstat p.fine", "Чек готов")
-    reveal(desktop, ".pstat p.fine", "Заказ " + order.rsplit("/", 1)[-1])
+    desktop("click", ".order-details > summary")
+    reveal(desktop, ".order-details p.fine", "Чек готов")
+    reveal(desktop, ".order-details p.fine", "Заказ " + order.rsplit("/", 1)[-1])
     check_saved_mark(desktop, buyer, lesson)
 
     # The receipt already shows the lesson title. Verify the programme itself.
     path = f"/courses/{course}?published=1"
-    follow(desktop, f'.pstat a.navt[href="{path}"]', path)
+    follow(desktop, f'.order-details a.row[href="{path}"]', path)
     link = programme_lesson_link(lesson)
     reveal(desktop, link + " .sti.done")
     reveal(desktop, link + " .ltt", "Как устроен курс")

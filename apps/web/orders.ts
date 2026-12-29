@@ -134,9 +134,12 @@ export const begunClub = (orders: OrderView[]) =>
   );
 const unfinished = new Set(["awaiting", "unknown", "failed", "paid"]);
 const stripDays = 3;
-// Home reminds about the latest purchase that has not reached its result.
-export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
-  const order = orders?.find(
+/** The latest purchase that has not reached its result: home reminds about it. */
+export const unfinishedPurchase = (
+  orders: OrderView[] | null,
+  now = Date.now(),
+) =>
+  orders?.find(
     (o) =>
       unfinished.has(o.state) &&
       !o.openCourse &&
@@ -152,6 +155,17 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
           (later.paidAt ?? "") > (o.placed ?? ""),
       ),
   );
+/** What home knows of the purchases. A club order on its way takes the place of the offer. */
+export function homePurchases(orders: OrderView[] | null) {
+  const order = unfinishedPurchase(orders);
+  return {
+    payment: paymentStrip(orders),
+    clubOrder: !!order && !!clubPart(order.parts) && order.state !== "failed",
+    purchased: !!orders?.some((o) => o.paid),
+  };
+}
+export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
+  const order = unfinishedPurchase(orders, now);
   if (!order) return "";
   const ok = order.state === "paid";
   const bad = order.state === "failed";

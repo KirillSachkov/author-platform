@@ -40,6 +40,7 @@ import {
   hasSite,
   homeBar,
   isMember,
+  longDate,
   pagePolicy,
   profileMenu,
   progressOf,
@@ -443,7 +444,7 @@ export function offerPage(
     cabinet,
     back: club
       ? { label: "Подписка", route: "/club" }
-      : courses.length === 1 && course && (!cabinet || hasSite(cabinet))
+      : course && cabinet?.courses.some((c) => c.id === course.id)
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },
     grid: guest ? "two st guest" : "two",
@@ -501,7 +502,7 @@ function orderNotes(o: OrderView, short: boolean) {
   return [
     ...(o.acceptedTerms ?? []).map(
       (q) =>
-        `<details class="purchase-terms"><summary>Принятие оферты · редакция ${q.edition}</summary><p>${h(q.acceptedAt)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
+        `<details class="purchase-terms"><summary>Принятие оферты · редакция ${q.edition}</summary><p>${longDate(q.acceptedAt, true)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
     ),
     coursesIn(o).length && !o.acceptedTerms?.length
       ? '<p class="fine">Сведения о принятии оферты не сохранены.</p>'
@@ -772,7 +773,7 @@ function unfinishedOrder(
 }
 // Everything about a paid order itself stays closed for the day it is needed.
 const orderDetails = (o: OrderView, actions: string) =>
-  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${orderNotes(o, false)}${actions}</div></details>`;
+  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${coursesIn(o).length === 1 ? contents(coursesIn(o)) : ""}${orderNotes(o, false)}${actions}</div></details>`;
 // A new member sees one next step.
 export function welcomePage(
   o: OrderView,
@@ -1190,6 +1191,7 @@ async function serveOrders(
           reply.status === 401
             ? `<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть покупки</div><a class="btn btn-acc" href="${signIn}" style="margin-top: 6px">Войти в кабинет</a></div>`
             : '<p class="empty">Заказы временно недоступны.</p>',
+          true,
         ),
       );
     return;

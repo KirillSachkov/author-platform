@@ -79,7 +79,7 @@ export function homePage(data: HomeData) {
     title: "Главная",
     cabinet,
     section: "home",
-    body: `<div class="hm" data-home="dashboard" data-home-role="${homeRole(cabinet)}"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${renewal(cabinet)}${body}</div>`,
+    body: `<div class="hm" data-home="dashboard" data-home-role="${homeRole(cabinet)}"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${data.clubOrder ? "" : renewal(cabinet)}${body}</div>`,
     scripts: ["/home.js", "/community.js"],
   });
 }

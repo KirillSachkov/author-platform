@@ -140,7 +140,7 @@ export function resourcesPage(
           ? "а"
           : "ов";
   const empty = !resources.length
-    ? "Ресурсов пока нет"
+    ? "Здесь появятся ресурсы: шаблоны, файлы и ссылки."
     : saved && !resources.some((r) => r.saved)
       ? "В закладках пока пусто"
       : "Нет ресурсов с такими фильтрами";

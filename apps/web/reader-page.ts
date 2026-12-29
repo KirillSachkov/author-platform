@@ -8,7 +8,10 @@ import { type BotFile, fileCard, receivedCard } from "./knowledge-page.js";
 // The only page of a signed-in reader without a subscription or a course: what the bot
 // has given, what was bought apart from the site, and the way to the subscription.
 export function readerPage(
-  data: Pick<HomeData, "cards" | "community" | "payment"> & {
+  data: Pick<
+    HomeData,
+    "cards" | "community" | "payment" | "clubOrder" | "purchased"
+  > & {
     cabinet: Cabinet;
     files: BotFile[] | null;
   },
@@ -26,8 +29,8 @@ export function readerPage(
     : errors
       ? ""
       : '<p class="empty">Здесь появятся материалы из бота.</p>';
-  // A purchase already begun comes first, and nothing is offered beside it.
-  const club = data.payment
+  // A club purchase already begun comes first, and the club is not offered beside it.
+  const club = data.clubOrder
     ? ""
     : renewal(cabinet) ||
       '<a class="lapse" href="/club"><b>Курсы, эфиры и все материалы – по подписке</b><span class="btn sm btn-acc">О подписке</span></a>';
@@ -35,7 +38,7 @@ export function readerPage(
     title: "Твои материалы",
     cabinet,
     screen: "solo",
-    body: `<div class="lwrap"><div class="lpad alone reader-home" data-reader-home><div class="reader-top">${wordmark}<button type="button" class="link" data-sign-out>Выйти</button></div>${data.payment ?? ""}<h1 class="h1">Твои материалы</h1>${list}${errors}${club}${communityLinks(data.community)}<p class="fine">Не видишь прежний доступ? Выйди и войди так же, как раньше: через Telegram или по почте. ${buyerSupportLink()}</p></div></div>`,
+    body: `<div class="lwrap"><div class="lpad alone reader-home" data-reader-home><div class="reader-top">${wordmark}<button type="button" class="link" data-sign-out>Выйти</button></div>${data.payment ?? ""}<h1 class="h1">Твои материалы</h1>${list}${errors}${club}${communityLinks(data.community)}${data.purchased ? '<a class="link" href="/orders">Мои покупки</a>' : ""}<p class="fine">Не видишь прежний доступ? Выйди и войди так же, как раньше: через Telegram или по почте. ${buyerSupportLink()}</p></div></div>`,
     scripts: ["/reader.js"],
   });
 }

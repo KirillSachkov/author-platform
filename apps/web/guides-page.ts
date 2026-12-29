@@ -193,7 +193,7 @@ export function navigatorPage(
       cabinet,
       section: "knowledge",
       menu: knowledgeMenu(cabinet, "navigator"),
-      body: `<div class="page kp">${hero("Маршруты", cabinet, "navigation")}${tasks || plan ? `<div class="kf-routes">${tasks}</div>${plan}` : '<p class="empty">Маршрутов пока нет.</p><a class="link" href="/courses/library">Все материалы</a>'}</div>`,
+      body: `<div class="page kp">${hero("Маршруты", cabinet, "navigation")}${tasks || plan ? `<div class="kf-routes">${tasks}</div>${plan}` : '<p class="empty">Здесь появятся маршруты по материалам.</p><a class="link" href="/courses/library">Все материалы</a>'}</div>`,
     });
   }
   const back = course ? courseRoute(course.id) : "/courses/library";

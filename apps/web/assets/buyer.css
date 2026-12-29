@@ -568,7 +568,9 @@ select.inp {
 .pform ul.fine {
   padding-left: 18px;
 }
-.pform .purchase-terms > summary {
+.order-details .rows { margin-block: 4px 8px; }
+.order-details .purchase-terms { color: var(--mfg); font-size: 14px; line-height: 1.45; }
+:is(.pform, .order-details) .purchase-terms > summary {
   color: var(--mfg);
   font-size: 14px;
 }
