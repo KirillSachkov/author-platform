@@ -110,6 +110,10 @@ await test("the calendar counts the current payment and clips each renewal indep
     "2031-02-28",
   );
   assert.equal(
+    renewalCalendar({ ...plan, months: 3 }, 54000, "2028-05-31")?.regularFrom,
+    "2029-02-28",
+  );
+  assert.equal(
     renewalCalendar({ ...club, recurring: false }, 54000, date),
     null,
   );

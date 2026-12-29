@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import {
+  clubPlansFor,
   offerInput,
   purchaseTerms,
 } from "../../../../packages/contracts/commerce.js";
@@ -177,8 +178,17 @@ function parsed<T>(schema: z.ZodType<T>, body: unknown) {
   return command.data;
 }
 
-export async function listLinks() {
-  return Response.json({ links: await view() });
+/** Without three months for a client that has not said it can read them. Links came after the
+ *  other terms, so every client knows those. */
+export async function listLinks(plansKnown: number) {
+  const links = await view();
+  return Response.json({
+    links: links.filter(
+      ({ product }) =>
+        product.kind !== "club" ||
+        clubPlansFor(product.months) <= Math.max(2, plansKnown),
+    ),
+  });
 }
 export function createLink(
   author: string,

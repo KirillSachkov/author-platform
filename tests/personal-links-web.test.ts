@@ -42,6 +42,19 @@ await test("a lifetime in the club needs only a price", () => {
   );
 });
 
+await test("three months are sold by a link once or with renewal", () => {
+  const club = { product: "club", months: "3", price: "300" };
+  for (const [payment, recurring] of [
+    ["once", false],
+    ["auto", true],
+  ] as const)
+    assert.deepEqual(sent({ ...club, payment, span: "all" }).product, {
+      kind: "club",
+      months: 3,
+      recurring,
+    });
+});
+
 await test("a subscription keeps the price of the link for every payment or for the first ones", () => {
   const club = {
     product: "club",

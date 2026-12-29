@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { tariffEditor } from "../apps/web/tariff-form.js";
 import { crmReply, uuid } from "./crm.fixture.js";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
@@ -387,6 +388,26 @@ await test("the author can configure a club price schedule and optionally notify
   ])
     assert.ok(page.includes(`name="${field}"`), field);
   assert.match(page, /До прерывания подписки/);
+  assert.match(page, /<option value="3">3 месяца<\/option>/);
+});
+
+await test("every term has a switch of its own that shows whether it is on sale", () => {
+  const sales = { revision: 4, month: true, halfYear: false, year: true };
+  const switches = (quarter?: boolean) =>
+    [
+      ...tariffEditor({ ...sales, lifetime: false, quarter }).matchAll(
+        /name="(\w+)" (checked)?>([^<]+)<\/label>/g,
+      ),
+    ].map(([, name, on, title]) => [name, title, !!on]);
+  assert.deepEqual(switches(true), [
+    ["month", "1 месяц", true],
+    ["quarter", "3 месяца", true],
+    ["halfYear", "6 месяцев", false],
+    ["year", "12 месяцев", true],
+    ["lifetime", "Бессрочно", false],
+  ]);
+  for (const off of [false, undefined])
+    assert.deepEqual(switches(off)[1], ["quarter", "3 месяца", false]);
 });
 
 await test("the author can open the tariff editor from both club and sales", async (t) => {

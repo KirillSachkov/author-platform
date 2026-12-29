@@ -1,4 +1,5 @@
 import {
+  type ClubMonths,
   recurringClub,
   type Part,
 } from "../../../../packages/contracts/commerce.js";
@@ -6,7 +7,7 @@ import {
 export type DeclinedRenewal = {
   parent: string;
   due: Date;
-  months: 1 | 6 | 12;
+  months: ClubMonths;
   amount: number;
   regular: number | null;
   remaining: number | null;

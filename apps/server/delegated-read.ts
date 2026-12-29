@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { authorCall } from "../../packages/contracts/author-api.js";
+import { extendedClubPlans } from "../../packages/contracts/commerce.js";
 import { localInvokePath } from "../../packages/contracts/author-connections.js";
 import { authorCallTimeout } from "../../packages/contracts/author-reply.js";
 
@@ -31,6 +32,7 @@ try {
     body: JSON.stringify({ call }),
     redirect: "error",
     headers: {
+      ...extendedClubPlans,
       "content-type": "application/json",
       authorization: "Bearer " + token,
     },

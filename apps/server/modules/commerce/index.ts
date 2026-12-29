@@ -39,7 +39,11 @@ import {
   pendingClubForm,
 } from "./adapters/offer-sale.js";
 import {
+  clubPlansFor,
+  clubPlansHeader,
+  clubPlansKnown,
   clubSales,
+  type ClubSales,
   tariffCommand,
 } from "../../../../packages/contracts/commerce.js";
 import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
@@ -209,6 +213,11 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  const query = new URL(req.url).searchParams;
+  const plansKnown = clubPlansKnown(
+    query.get("plans"),
+    req.headers.get(clubPlansHeader),
+  );
   if (route === "club-terms") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
@@ -237,14 +246,18 @@ export async function handleCommerce(
   if (route === "club-sales") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
-    if (req.method === "GET") return Response.json(await saleSettings(db.db));
+    // A client decodes the switches strictly.
+    const readable = ({ quarter, ...settings }: ClubSales) =>
+      plansKnown >= clubPlansFor(3) ? { ...settings, quarter } : settings;
+    if (req.method === "GET")
+      return Response.json(readable((await saleSettings(db.db))!));
     if (req.method !== "POST") return fail(405);
     const parsed = clubSales.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
     const result = await db.transaction((c) =>
       saleSettings(c, { author: actor.accountId, plan: parsed.data }),
     );
-    return result ? Response.json(result) : fail(409);
+    return result ? Response.json(readable(result)) : fail(409);
   }
   if (route === "club-enrollment") {
     const actor = await authorizeAuthor(req.headers);
@@ -293,7 +306,8 @@ export async function handleCommerce(
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
     const disabling = route !== "personal-links";
-    if (req.method === "GET" && !disabling) return personalLinks.listLinks();
+    if (req.method === "GET" && !disabling)
+      return personalLinks.listLinks(plansKnown);
     if (req.method !== "POST") return fail(405);
     const body: unknown = await readJson(req, commerceBodyBytes(route));
     return disabling
@@ -325,18 +339,17 @@ export async function handleCommerce(
   const account = await accountForAuthorRoute(req.headers);
   // Existing v1 clients strictly decode individual offers and orders.
   // Entry restrictions apply regardless of the requested representation.
-  const query = new URL(req.url).searchParams;
   const includeEnrollment = query.get("enrollment") === "1";
   const notices = req.headers.get("X-Club-Notices") === "1";
   const agreements =
     query.get("agreements") === "1" ||
     req.headers.get("X-Club-Agreements") === "1";
-  const extendedPlans =
-    query.get("plans") === "2" || req.headers.get("X-Club-Plans") === "2";
+  const extendedPlans = plansKnown >= 2;
   const compatible = ({ parts }: { parts: Part[] }) =>
     req.method !== "GET" ||
-    extendedPlans ||
-    !parts.some((p) => p.kind === "club" && p.months === null);
+    parts.every(
+      (p) => p.kind !== "club" || clubPlansFor(p.months) <= plansKnown,
+    );
   const checkoutTerms = async () => {
     const [access, renewal, pending] = account
       ? await Promise.all([
@@ -389,12 +402,7 @@ export async function handleCommerce(
           : undefined;
       const expiry =
         club && club.months !== null && rights && renewalBlocked !== "lifetime"
-          ? (club.months === 1
-              ? rights.month
-              : club.months === 6
-                ? rights.halfYear
-                : rights.year
-            ).toISOString()
+          ? new Date(rights.endings[club.months]).toISOString()
           : undefined;
       const paymentOrder =
         renewalBlocked === "reconciling"

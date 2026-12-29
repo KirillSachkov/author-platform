@@ -124,8 +124,10 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(clubSales.parse(view));
         case "setClubSales": {
           const actual = clubSales.parse(view);
+          const { quarter = actual.quarter } = cmd.plan;
           const expected = clubSales.parse({
             ...cmd.plan,
+            ...(quarter === undefined ? {} : { quarter }),
             revision: cmd.plan.revision + 1,
           });
           if (JSON.stringify(actual) !== JSON.stringify(expected))

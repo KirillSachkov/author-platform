@@ -383,6 +383,7 @@ await test("public commerce reads forward only an explicit agreement opt-in", as
       plans: "2",
       agreements: "1",
     });
+    assert.deepEqual(await read("?plans=3"), { plans: "3", agreements: null });
     assert.deepEqual(await read("?agreements=1"), {
       plans: null,
       agreements: "1",

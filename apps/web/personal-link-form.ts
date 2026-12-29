@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import {
+  type ClubMonths,
   isDiscount,
   termsMismatch,
 } from "../../packages/contracts/commerce.js";
@@ -37,7 +38,7 @@ export function linkCommand(
     const months = text("months");
     const product = {
       kind: "club" as const,
-      months: months === "lifetime" ? null : (Number(months) as 1 | 6 | 12),
+      months: months === "lifetime" ? null : (Number(months) as ClubMonths),
       recurring: text("payment") === "auto",
     };
     if (!product.recurring || text("span") !== "first") return product;

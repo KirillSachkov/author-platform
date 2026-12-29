@@ -20,7 +20,7 @@ export function clubOfferInput(
         ? "Бессрочное членство в клубе"
         : months === 1
           ? "Клуб на месяц"
-          : `Клуб на ${months} месяцев`),
+          : `Клуб на ${months} ${months < 5 ? "месяца" : "месяцев"}`),
     amount,
     parts: [
       {

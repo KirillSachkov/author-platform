@@ -108,7 +108,7 @@ def creation():
     assert expect(422, path, command(expiresAt=past), author)[1] == {"error": "expiry_in_past"}
     for wrong in (
         command(club(None, True)),
-        command(club(3)),
+        command(club(4)),
         command(amount=0),
         command(limit=0),
         command(kind="club"),

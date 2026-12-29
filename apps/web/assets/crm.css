@@ -688,6 +688,9 @@ body:has(.cr-over) {
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
+.work [data-new-link] textarea.inp {
+  padding-block: 12px;
+}
 .pl-card .fine:empty {
   display: none;
 }

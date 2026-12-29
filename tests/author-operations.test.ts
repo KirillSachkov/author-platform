@@ -313,7 +313,7 @@ await test("a personal link needs the right to sell, and its reply must be about
   // No silent loss of a field the author has set.
   for (const wrong of [
     { ...link, limit: 0 },
-    { ...link, product: { ...link.product, months: 3 } },
+    { ...link, product: { ...link.product, months: 4 } },
     { ...link, expiresAt: "2030-01-02T10:00" },
   ])
     assert.equal(

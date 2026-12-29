@@ -16,7 +16,7 @@ type Connection = Pick<PoolClient, "query">;
 // still be admitted at reservation, attempt creation and contact with the bank.
 function selling(source: "commerce_offers" | "o") {
   const id = source === "commerce_offers" ? "id" : "offer_id";
-  return `commerce_selling(${source}.parts) AND commerce_tariff_available(${source}.${id},${source}.parts)`;
+  return `commerce_selling(${source}.parts) AND commerce_term_on_sale(${source}.${id},${source}.parts)`;
 }
 export const sellingOffer = selling("commerce_offers");
 export const sellingOrder = `o.restore_parent IS NULL AND ${selling("o")}`;
@@ -28,7 +28,7 @@ export async function saleSettings(
   if (edit) {
     const { plan, author } = edit;
     const result = await c.query(
-      `UPDATE commerce_club_sales SET revision=revision+1,month=$2,half_year=$3,year=$4,lifetime=$5,author_id=$6,changed_at=clock_timestamp()
+      `UPDATE commerce_club_sales SET revision=revision+1,month=$2,half_year=$3,year=$4,lifetime=$5,author_id=$6,quarter=coalesce($7,quarter),changed_at=clock_timestamp()
       WHERE singleton AND revision=$1`,
       [
         plan.revision,
@@ -37,12 +37,13 @@ export async function saleSettings(
         plan.year,
         plan.lifetime,
         author,
+        plan.quarter ?? null,
       ],
     );
     if (!result.rowCount) return null;
   }
   const result = await c.query(
-    'SELECT revision,month,half_year AS "halfYear",year,lifetime FROM commerce_club_sales WHERE singleton',
+    'SELECT revision,month,half_year AS "halfYear",year,lifetime,quarter FROM commerce_club_sales WHERE singleton',
   );
   return clubSales.parse(result.rows[0]);
 }
