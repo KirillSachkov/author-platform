@@ -756,6 +756,19 @@ await test("an unpaid club order goes on from the order, the club and another pl
     choice,
     /Продолжить оплату[\s\S]*data-close-form=[\s\S]*Оформить с автопродлением/,
   );
+  const asked = await fetch(
+    web.url + `/api/v1/commerce/orders/${id}/close-form?plans=3`,
+    {
+      method: "POST",
+      headers: {
+        ...asBuyer.headers,
+        origin: web.url,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  assert.equal(asked.status, 409, "the request reaches the API");
   change = { ...closable, formState: "stale" };
   const changed = await page();
   assert.match(changed, /Условия изменились[\s\S]*data-close-form=/);

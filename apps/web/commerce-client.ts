@@ -255,7 +255,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   const close = async () => {
     const order = "/orders/" + encodeURIComponent(form.dataset.closeForm!);
     const reply = await fetch(
-      "/api/v1/commerce" + order + "/close-form?plans=3&enrollment=1",
+      "/api/v1/commerce" + order + "/close-form?plans=3",
       {
         method: "POST",
         headers: { "content-type": "application/json" },

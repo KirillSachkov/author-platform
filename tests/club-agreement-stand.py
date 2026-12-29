@@ -527,7 +527,7 @@ def given_up():
         return next(o for o in call("orders?plans=3&enrollment=1", who) if o["id"] == key)
 
     def close(who, key, code=200):
-        return call(f"orders/{key}/close-form?plans=3&enrollment=1", who, {}, code)
+        return call(f"orders/{key}/close-form?plans=3", who, {}, code)
 
     def flag(name, aid, text=""):
         output("docker", "exec", container, "sh", "-c", f"echo {text} > /tmp/{name}-{aid}")
@@ -559,7 +559,7 @@ def given_up():
     assert facts(key) == "1|1" and row(who, key)["formState"] == "once"
     output("docker", "exec", container, "rm", "/tmp/keep-" + aid)
     # Two tabs, two presses. The order is free once the bank has closed the form.
-    path = f"commerce/orders/{key}/close-form?plans=3&enrollment=1"
+    path = f"commerce/orders/{key}/close-form?plans=3"
     with ThreadPoolExecutor(max_workers=2) as pool:
         codes = list(pool.map(lambda _: api(path, {}, who)[0], range(2)))
     assert 200 in codes and set(codes) <= {200, 409}, codes
