@@ -457,7 +457,7 @@ await test("only a club order on its way takes the place of the club on Home", a
     parts: [
       {
         kind: "club" as const,
-        id: randomUUID(),
+        id: "00000000-0000-4000-8000-000000000040" as const,
         title: "Клуб",
         days: null,
         months: 1 as const,
