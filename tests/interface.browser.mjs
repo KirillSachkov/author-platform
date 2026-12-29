@@ -3199,6 +3199,92 @@ test("studio standalone text lessons keep one centered status mark", async t => 
   await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });
 
+test("a member outside the community meets one small window a day in the middle of the screen", async t => {
+  const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
+  const community = {linked:false,introduction:null,rows:[chat]};
+  const {page,go,path} = await openCourse(t,{lessonCards: true,membership:true,community,clubWindow:true});
+  page.setDefaultTimeout(3000);
+  const dialog = page.getByRole("dialog",{name:"Вступи в сообщество клуба"});
+  const forget = () => page.evaluate(() => localStorage.removeItem("club-window"));
+  await go("/");
+  await dialog.waitFor();
+  // No button is outlined before the reader has pressed a key.
+  await page.waitForFunction(() => document.activeElement?.matches(".club-window"));
+  await page.keyboard.press("Tab");
+  assert.ok(await dialog.getByRole("link",{name:"Подключить Telegram"}).evaluate((link) => link === document.activeElement));
+  assert.equal(await dialog.getByRole("link",{name:"Подключить Telegram"}).getAttribute("href"),"/account?connect=telegram#connect-telegram");
+  for(const width of [320,390,1280]) {
+    await page.setViewportSize({width,height:800});
+    const box = await dialog.boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 1 && Math.abs(box.y + box.height / 2 - 400) <= 1);
+    assert.ok(box.width <= 400 && box.x >= 16 && box.height < 500);
+    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    assert.equal(await dialog.evaluate((element) => getComputedStyle(element).opacity),"1");
+    await page.screenshot({path:join(args.out,`club-window-${width}.png`)});
+  }
+  // A press on the window's own edge is not a press beside it.
+  const box = await dialog.boundingBox();
+  await page.mouse.click(box.x + 6,box.y + box.height / 2);
+  assert.ok(await dialog.isVisible());
+  await dialog.getByRole("button",{name:"Позже"}).click();
+  await dialog.waitFor({state:"detached"});
+  let asked = 0;
+  page.on("request",(request) => { if(request.url().endsWith("/community/club/window")) asked++; });
+  await go("/");
+  await page.locator(".clubPanel").waitFor();
+  assert.equal(asked,0);
+  // A lesson is never interrupted.
+  await forget();
+  await go(path(1));
+  await page.waitForLoadState("networkidle");
+  assert.equal(asked,0);
+  // Telegram is linked: the window asks for the invitation itself.
+  community.linked = true;
+  chat.state = "outside";
+  await go("/");
+  await dialog.waitFor();
+  await page.route("**/api/v1/community/club/"+chat.id,(route) => route.fulfill({status:503}),{times:1});
+  await dialog.getByRole("button",{name:"Вступить"}).click();
+  await dialog.getByText("Не удалось получить приглашение").waitFor();
+  // An answer that comes after the window is closed leads nowhere.
+  let answered;
+  const late = new Promise((resolve) => { answered = resolve; });
+  await page.route("**/api/v1/community/club/"+chat.id,async (route) => { await late; await route.fulfill({json:{state:"outside",url:"https://t.me/+LateInvite"}}); },{times:1});
+  await dialog.getByRole("button",{name:"Вступить"}).click();
+  await dialog.getByRole("button",{name:"Позже"}).click();
+  await dialog.waitFor({state:"detached"});
+  const closed = page.waitForResponse((response) => response.url().endsWith(chat.id));
+  answered();
+  await closed;
+  assert.equal(new URL(page.url()).pathname,"/");
+  // The way back inside the site takes the window away: the document stays the same.
+  await go("/courses");
+  await page.evaluate(() => { window.sameDocument = true; });
+  await forget();
+  await page.locator('a[href="/"]:visible').first().click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await dialog.waitFor();
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/courses");
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await page.evaluate(() => window.sameDocument),true);
+  await forget();
+  await go("/");
+  await dialog.waitFor();
+  await page.route("https://t.me/**",(route) => route.fulfill({contentType:"text/html",body:"<p>Telegram"}));
+  await page.route("**/api/v1/community/club/"+chat.id,(route) => route.fulfill({json:{state:"outside",url:"https://t.me/+PersonalInvite"}}));
+  await dialog.getByRole("button",{name:"Вступить"}).click();
+  await page.waitForURL("https://t.me/+PersonalInvite");
+  chat.state = "member";
+  await go("/");
+  await forget();
+  const answer = page.waitForResponse((response) => response.url().endsWith("/community/club/window"));
+  await go("/");
+  assert.equal((await answer).status(),204);
+  await page.waitForLoadState("networkidle");
+  assert.equal(await dialog.count(),0);
+});
+
 test("studio club shows only available steps and checks membership again on return", async t => {
   const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
   const community = {linked:false,introduction:null,rows:[chat]};

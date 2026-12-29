@@ -202,6 +202,7 @@ function materialPage(view: LessonView) {
   return cabinetPage({
     title: view.title,
     cabinet,
+    reading: true,
     section: courseContext ? "courses" : atHome ? "home" : "knowledge",
     ...(courseContext
       ? { panelCourse: coursePanel(courseContext.programme) }

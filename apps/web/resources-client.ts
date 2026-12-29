@@ -1,3 +1,4 @@
+import { bindDialog } from "./dialog-client.js";
 import { copyText } from "./copy-text.js";
 
 const toast = (text: string) =>
@@ -79,29 +80,6 @@ function bindTip(button: HTMLButtonElement, tip: HTMLElement) {
   };
 }
 
-function bindDialog(dialog: HTMLDialogElement) {
-  let outside = false;
-  function backdrop(event: MouseEvent) {
-    const box = dialog.getBoundingClientRect();
-    return (
-      event.target === dialog &&
-      (event.clientX < box.left ||
-        event.clientX > box.right ||
-        event.clientY < box.top ||
-        event.clientY > box.bottom)
-    );
-  }
-  dialog.onpointerdown = (e) => {
-    outside = backdrop(e);
-  };
-  dialog.onclick = (e) => {
-    if (outside && backdrop(e)) dialog.close();
-    outside = false;
-  };
-  dialog.onclose = () => {
-    outside = false;
-  };
-}
 async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
   const controls = card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]');
   if (button.disabled) return;

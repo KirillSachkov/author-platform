@@ -188,7 +188,7 @@ export const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, engine = chromium, ...options } = {}) {
+export async function openCourse(t, { funnel = false, localRoles = false, authorChat, membership = false, community, clubWindow = false, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, engine = chromium, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -397,6 +397,11 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
     ...options,
   });
   await context.addCookies([{ name: "learner", value: "1", url: web.url }]);
+  // The window about the community covers the page a scenario works on.
+  if (!clubWindow)
+    await context.addInitScript(() =>
+      localStorage.setItem("club-window", new Date().toLocaleDateString("sv")),
+    );
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));

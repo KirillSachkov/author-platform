@@ -5,6 +5,17 @@ import { normalizedEmail } from "./identity.js";
 // the cabinet, the fragment starts the linking.
 export const connectTelegramRoute =
   "/account?connect=telegram#connect-telegram";
+/** The public address of the bot. A stand without a real bot shows one that opens nothing. */
+export function telegramBotUrl(start: string) {
+  const name = process.env.TELEGRAM_BOT_USERNAME;
+  const url = new URL(
+    name
+      ? "https://t.me/" + encodeURIComponent(name)
+      : "https://telegram.invalid/author_platform_bot",
+  );
+  url.searchParams.set("start", start);
+  return url.href;
+}
 export const telegramBegin = z.discriminatedUnion("purpose", [
   z.strictObject({ purpose: z.literal("link") }),
   z.strictObject({

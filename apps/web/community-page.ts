@@ -14,6 +14,8 @@ import {
 } from "./cabinet-shell.js";
 import { editorPage } from "./club-guides-page.js";
 import { clubPage } from "./club-page.js";
+import { clubWindow, clubWindowPath } from "./club-window.js";
+import { communityView } from "../../packages/contracts/community.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
 import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
@@ -122,6 +124,27 @@ async function servePage(
     }),
   );
 }
+async function serveClubWindow(cookie: string, res: ServerResponse) {
+  const reply = await fetch(
+    new URL("/api/v1/community/club", process.env.API_URL),
+    {
+      headers: { cookie },
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  if (!reply.ok) {
+    res.writeHead(reply.status).end();
+    return;
+  }
+  const view = clubWindow(communityView.parse(await reply.json()));
+  if (view === undefined) res.writeHead(503).end();
+  else if (view === null) res.writeHead(204).end();
+  else {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(view);
+  }
+}
 async function stepsNavigation(scope: string, cookie: string) {
   if (scope.startsWith("target-")) return null;
   const course = scope === "club" ? undefined : scope;
@@ -162,7 +185,7 @@ export async function serveCommunity(
     return;
   }
   const route =
-    /^\/api\/v1\/community\/(club|(?:target-)?[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.exec(
+    /^\/api\/v1\/community\/(club|(?:target-)?[a-f0-9-]{36})(?:\/(?:steps|window|[a-f0-9-]{36}))?$/.exec(
       req.url ?? "",
     );
   const scope = route?.[1];
@@ -177,6 +200,10 @@ export async function serveCommunity(
     if (body === undefined) return;
   } else if (req.method !== "GET") {
     res.writeHead(405).end();
+    return;
+  }
+  if (path === clubWindowPath && req.method === "GET") {
+    await serveClubWindow(req.headers.cookie ?? "", res);
     return;
   }
   const response = await fetch(

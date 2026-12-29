@@ -28,7 +28,13 @@ import {
   knownSource,
   peopleNamed,
 } from "./modules/funnels/index.js";
-import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
+import {
+  handleCommerce,
+  handleCommunityInvitation,
+  handleSupport,
+} from "./modules/commerce/index.js";
+import { communityInvitationPath } from "../../packages/contracts/community.js";
+const communityInvitation = toNodeHandler(handleCommunityInvitation);
 import {
   handleCourses,
   coursesReady,
@@ -161,6 +167,11 @@ const serve: RequestListener = (req, res) => {
   ) {
     res.setHeader("Cache-Control", "no-store");
     communities(req, res).catch(() => unavailable(res));
+    return;
+  }
+  if (req.url === communityInvitationPath) {
+    res.setHeader("Cache-Control", "no-store");
+    communityInvitation(req, res).catch(() => unavailable(res));
     return;
   }
   if (req.url === diagnosticsPath) {

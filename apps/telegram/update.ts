@@ -4,6 +4,7 @@ import {
   type FunnelEvent,
 } from "../../packages/contracts/funnels.js";
 import { z } from "zod";
+import { communityStart } from "../../packages/contracts/community.js";
 import {
   transferStart,
   transferEntry,
@@ -156,6 +157,11 @@ export function oldBotRedirect(raw: unknown, username: string) {
       ],
     },
   };
+}
+/** The link of a letter, `t.me/<bot>?start=community`. */
+export function communityChat(raw: unknown) {
+  const incoming = privateTrigger(raw);
+  return incoming?.text === "/start " + communityStart ? incoming.chat : null;
 }
 export function transferChat(raw: unknown) {
   const incoming = privateTrigger(raw);

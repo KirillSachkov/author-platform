@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { createHash } from "node:crypto";
+import { confirmedTelegramAccount } from "../../identity/index.js";
 // An observation holds its connection while Telegram answers, up to twelve seconds.
 const db = guarded(
   new Pool({ ...poolSettings(5), connectionTimeoutMillis: 15000 }),
@@ -45,7 +46,7 @@ export async function observeMembership<T extends { state: string }>(
     }
     if (result.state === "member") {
       await client.query(
-        `UPDATE community_join_requests r SET finished=true,settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
+        `UPDATE community_join_requests r SET finished=true,entered_at=coalesce(r.entered_at,clock_timestamp()),settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.chat=$5
            AND ((i.account_id=$3 AND i.target=$4 AND NOT r.finished AND (r.managed_by IS NOT NULL OR r.approved)) OR (r.managed_by=$3 AND r.managed_target=$4 AND NOT r.released AND r.settle_after IS NOT NULL))`,
         [bot, person, account, target, chat],
@@ -180,7 +181,8 @@ export async function applyMembershipSource(
     confirmed: boolean;
   }>(
     `WITH facts AS (UPDATE community_join_requests r SET
-    approved=($4 AND r.digest IS NOT DISTINCT FROM $5),released=NOT ($4 AND r.digest IS NOT DISTINCT FROM $5),settle_after=NULL,finished=true
+    approved=($4 AND r.digest IS NOT DISTINCT FROM $5),released=NOT ($4 AND r.digest IS NOT DISTINCT FROM $5),settle_after=NULL,finished=true,
+    entered_at=CASE WHEN $4 AND r.digest IS NOT DISTINCT FROM $5 THEN coalesce(r.entered_at,clock_timestamp()) ELSE r.entered_at END
     FROM community_invitations i WHERE i.digest=r.digest AND r.bot=$1 AND i.chat=$2 AND r.person=$3 AND r.managed_by IS NOT NULL AND NOT r.released
     RETURNING r.managed_by,r.managed_target,r.approved AS confirmed) SELECT managed_by,managed_target,bool_or(confirmed) AS confirmed FROM facts GROUP BY managed_by,managed_target`,
     [bot, chat, person, member, key],
@@ -367,4 +369,74 @@ export async function confirmedMembers() {
     "SELECT DISTINCT account_id AS account FROM community_membership_observations WHERE member",
   );
   return rows.map((r) => r.account);
+}
+
+/** The cabinet a person of the bot has linked. */
+export function accountOf(bot: string, person: string) {
+  return confirmedTelegramAccount(
+    (statement, parameters) => db.query(statement, parameters),
+    bot,
+    person,
+  );
+}
+
+// After two cabinets are joined, the person still names the entry through the other one.
+export async function enteredTargets(
+  account: string,
+  person: string | null,
+  targets: string[],
+  since: Date,
+) {
+  const { rows } = await db.query<{ target: string }>(
+    `SELECT DISTINCT i.target FROM community_join_requests r JOIN community_invitations i USING(digest,person)
+     WHERE r.entered_at>=$4 AND (i.account_id=$1 OR r.person=$2) AND i.target=ANY($3::uuid[])`,
+    [account, person, targets, since],
+  );
+  return new Set(rows.map((row) => row.target));
+}
+// Late is counted from the admission in Telegram, however long the worker was away.
+export async function queueGreetings(bot: string, targets: string[]) {
+  await db.query(
+    `INSERT INTO community_greetings(bot,chat,person,created_at)
+     SELECT DISTINCT r.bot,i.chat,r.person,coalesce(to_timestamp(nullif(e.occurred_at,0)),now())
+     FROM community_managed_reviews r JOIN community_invitations i USING(digest,person)
+     LEFT JOIN community_source_cursor e ON e.bot=r.bot AND e.chat=i.chat AND e.person=r.person
+     WHERE r.bot=$1 AND r.managed_target=ANY($2::uuid[])
+       AND NOT EXISTS(SELECT FROM community_greetings g WHERE g.bot=r.bot AND g.chat=i.chat AND g.person=r.person)
+     ON CONFLICT DO NOTHING`,
+    [bot, targets],
+  );
+}
+export async function nextGreeting(bot: string) {
+  const { rows } = await db.query<{
+    chat: string;
+    person: string;
+    attempts: number;
+    late: boolean;
+  }>(
+    `UPDATE community_greetings SET retry_after=now()+(attempts+1)*interval '30 seconds'
+     WHERE (bot,chat,person)=(SELECT bot,chat,person FROM community_greetings
+       WHERE bot=$1 AND state='pending' AND retry_after<=now() ORDER BY retry_after LIMIT 1 FOR UPDATE SKIP LOCKED)
+     RETURNING chat,person,attempts,created_at<now()-interval '1 day' AS late`,
+    [bot],
+  );
+  return rows[0];
+}
+export async function claimGreeting(bot: string, chat: string, person: string) {
+  const { rowCount } = await db.query(
+    "UPDATE community_greetings SET state='sending',attempts=attempts+1 WHERE bot=$1 AND chat=$2 AND person=$3 AND state='pending'",
+    [bot, chat, person],
+  );
+  return rowCount === 1;
+}
+export async function settleGreeting(
+  bot: string,
+  chat: string,
+  person: string,
+  state: "pending" | "delivered" | "rejected" | "unknown" | "skipped",
+) {
+  await db.query(
+    "UPDATE community_greetings SET state=$4 WHERE bot=$1 AND chat=$2 AND person=$3 AND state IN ('pending','sending')",
+    [bot, chat, person, state],
+  );
 }

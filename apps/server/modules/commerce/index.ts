@@ -74,6 +74,13 @@ import {
 import { offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
 import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
+import { greetNext, remindNext } from "./adapters/welcome.js";
+import { clubLetter, communityAnswer } from "./welcome.js";
+import { clubInvitationsFor } from "../community/index.js";
+import {
+  communityVisitor,
+  type CommunityInvitation,
+} from "../../../../packages/contracts/community.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -130,6 +137,25 @@ export async function processRenewal() {
 export function processRenewalNotice() {
   return remindBeforeCharge();
 }
+// Telegram and the mail may answer slowly: the payments never wait for these messages.
+export function processClubWelcome() {
+  return greetNext();
+}
+export function processClubReminder() {
+  return remindNext();
+}
+/** The bot asks what to answer to the link of a letter. */
+export async function handleCommunityInvitation(request: Request) {
+  const secret = process.env.TELEGRAM_INTERNAL_SECRET;
+  if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
+    return new Response(null, { status: 403 });
+  if (request.method !== "POST") return new Response(null, { status: 405 });
+  const { person } = communityVisitor.parse(await readJson(request));
+  const answer: CommunityInvitation = communityAnswer(
+    await clubInvitationsFor(person),
+  );
+  return Response.json(answer);
+}
 export async function processPurchases(checkCourses: db.CheckCourses) {
   await Promise.allSettled([
     processSupportMessage(),
@@ -145,6 +171,15 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
       else await submitRefund(payment);
     })(),
     db.mailNext(async (o) => {
+      if (o.club) {
+        const letter = clubLetter({
+          order: o.id,
+          ...o.club,
+          community: clubCommunityIds().size > 0,
+        });
+        await sendTransactionalMail(o.email, letter.subject, letter.text);
+        return;
+      }
       const url = new URL(
         "/orders/" + o.id,
         process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,

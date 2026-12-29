@@ -1,5 +1,6 @@
 import { lessonHref, lessonSource } from "./lesson-source.js";
 import { linkDirection, startReaderNavigation } from "./cabinet-navigation.js";
+import { startClubWindow } from "./club-window-client.js";
 import { learningDestination, commerceDestination } from "./entry-route.js";
 
 // The shell can survive navigation between different materials.
@@ -60,6 +61,7 @@ function markThemes() {
 markThemes();
 document.addEventListener("cabinet:visit", markThemes);
 startReaderNavigation(enter);
+startClubWindow();
 
 // Page steps. A tab click has no direction; a deeper step and a return do.
 function remember(direction: "fwd" | "bwd" | "") {
