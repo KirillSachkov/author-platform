@@ -167,7 +167,9 @@ export function homePurchases(orders: OrderView[] | null) {
     begunClub(clubs) ??
     clubs.find((o) => o.state === "paid") ??
     // A plan that has left the sale cannot be paid any more, so the club is offered again.
-    (latest?.state === "awaiting" && !latest.saleClosed && !latest.link
+    ((latest?.state === "awaiting" || latest?.formEnd) &&
+    !latest.saleClosed &&
+    !latest.link
       ? clubs.find((o) => o === latest)
       : undefined);
   return {

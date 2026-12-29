@@ -474,6 +474,13 @@ await test("only a club order on its way takes the place of the club on Home", a
   };
   assert.match(homePurchases([declined]).payment, /Оплата не прошла/);
   assert.equal(homePurchases([declined]).clubOrder, false);
+  const closed = {
+    ...declined,
+    formOpen: undefined,
+    formEnd: "closed" as const,
+  };
+  assert.match(homePurchases([closed]).payment, /Заказ не оплачен/);
+  assert.equal(homePurchases([closed]).clubOrder, true);
   assert.equal(homePurchases([club]).purchased, false);
   assert.equal(homePurchases([{ ...order, paid: true }]).purchased, true);
   assert.equal(homePurchases(null).clubOrder, false);
