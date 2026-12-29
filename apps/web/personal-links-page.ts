@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { extendedClubPlans } from "../../packages/contracts/commerce.js";
 import {
   linkSources,
   personalLinks,
@@ -13,6 +14,7 @@ import { refuse } from "./crm-api.js";
 import { number, when } from "./crm-parts.js";
 import { escapeHtml as h } from "./html.js";
 import { cadence, discountTerms, partTerm, price } from "./orders.js";
+import { monthChoices } from "./tariff-form.js";
 
 export const linksRoute = "/author/payments?links=1";
 type Course = z.infer<typeof courseSummary>;
@@ -20,7 +22,7 @@ type Course = z.infer<typeof courseSummary>;
 async function read<T>(path: string, cookie: string, schema: z.ZodType<T>) {
   try {
     const reply = await fetch(new URL(path, process.env.API_URL), {
-      headers: { cookie },
+      headers: { cookie, ...extendedClubPlans },
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
@@ -132,15 +134,10 @@ const only = (choice: string, body: string, cls = "adm-stack") =>
 const months = `<fieldset class="pl-set" data-when="product=club">${select(
   "months",
   "Срок",
-  [
-    ["lifetime", "Навсегда"],
-    ["12", "12 месяцев"],
-    ["6", "6 месяцев"],
-    ["1", "1 месяц"],
-  ],
+  [["lifetime", "Навсегда"], ...monthChoices.toReversed()],
 )}</fieldset>`;
 const payment = only(
-  "months=12|6|1",
+  "months=" + monthChoices.map(([value]) => value).join("|"),
   `<div class="g2">${select("payment", "Оплата", [
     ["once", "Один раз"],
     ["auto", "С автопродлением"],

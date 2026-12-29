@@ -1,6 +1,7 @@
 import { request } from "node:https";
 import type { RemoteConnection } from "./connection.js";
 import type { AuthorCall } from "../../packages/contracts/author-api.js";
+import { extendedClubPlans } from "../../packages/contracts/commerce.js";
 import {
   authorCallTimeout,
   parseAuthorReply,
@@ -29,6 +30,7 @@ function exchange(
         signal: AbortSignal.timeout(operation?.timeout ?? 5000),
         headers: operation
           ? {
+              ...extendedClubPlans,
               "content-type": "application/json",
               authorization: "Bearer remote-" + operation.token,
               "content-length": Buffer.byteLength(operation.body),

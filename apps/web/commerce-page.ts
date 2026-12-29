@@ -886,8 +886,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         "restore",
         url.searchParams.get("restore") ?? "",
       );
-    if (api && req.method === "GET" && url.searchParams.get("plans") === "2")
-      endpoint.searchParams.set("plans", "2");
+    const plans = url.searchParams.get("plans");
+    if (api && plans !== null) endpoint.searchParams.set("plans", plans);
     if (
       api &&
       req.method === "GET" &&

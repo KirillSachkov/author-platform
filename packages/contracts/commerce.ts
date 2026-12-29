@@ -27,7 +27,11 @@ export const isDiscount = (
   amount: number,
   { regularAmount }: Pick<z.infer<typeof discount>, "regularAmount">,
 ) => regularAmount > amount;
-const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
+/** The terms the club is sold for, in months. Every one has its own switch in `clubSales`, its
+ *  name in the interface and its place in an edition of the conditions. */
+export const clubMonths = [1, 3, 6, 12] as const;
+export type ClubMonths = (typeof clubMonths)[number];
+export const months = z.literal(clubMonths);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
   regularPart
@@ -112,6 +116,12 @@ export const clubSales = z.strictObject({
   halfYear: z.boolean(),
   year: z.boolean(),
   lifetime: z.boolean(),
+  /** Three months. Absent for a client that does not know the term, and a command without it
+   *  leaves the switch as it is. */
+  quarter: z
+    .boolean()
+    .optional()
+    .describe("Три месяца. Без поля переключатель не меняется"),
 });
 export type ClubSales = z.infer<typeof clubSales>;
 export const tariffCommand = z
@@ -171,9 +181,25 @@ export const purchaseQuote = purchaseTerms.extend({
   token: z.hash("sha256"),
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
-// Previous web processes strictly decode the original three fixed terms.
+/** Clients decode the terms strictly, so each one says which it can read: 1 – a month, six and
+ *  twelve, 2 – for life as well, 3 – three months and their switch. */
+export const clubPlansHeader = "X-Club-Plans";
+const clubPlans: Record<ClubMonths, number> = { 1: 1, 3: 3, 6: 1, 12: 1 };
+export const clubPlansFor = (months: ClubMonths | null) =>
+  months === null ? 2 : clubPlans[months];
+export const currentClubPlans = Math.max(
+  ...[...clubMonths, null].map(clubPlansFor),
+);
+/** `least` is what a client that says nothing can read: those of agents and of personal links
+ *  came after the term for life. */
+export function clubPlansKnown(least: number, ...said: (string | null)[]) {
+  return Math.max(
+    least,
+    ...said.map((s) => (/^\d{1,4}$/.test(s ?? "") ? Number(s) : 1)),
+  );
+}
 export const extendedClubPlans = {
-  "X-Club-Plans": "2",
+  [clubPlansHeader]: String(currentClubPlans),
   "X-Club-Agreements": "1",
   "X-Club-Notices": "1",
 } as const;

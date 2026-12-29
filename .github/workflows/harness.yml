@@ -409,6 +409,7 @@ jobs:
             python3 tests/receipt-stand.py
             python3 tests/club-sale-stand.py
             "$RUNNER_TEMP/enrollment/bin/python" tests/personal-links-stand.py
+            "$RUNNER_TEMP/enrollment/bin/python" tests/club-three-months-stand.py
           '
       - uses: actions/upload-artifact@v4
         if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
@@ -436,6 +437,8 @@ jobs:
             .evidence/feature-checks/294.json
             .evidence/stand-*/personal-links-recipient.json
             .evidence/feature-checks/295.json
+            .evidence/stand-*/club-three-months.json
+            .evidence/feature-checks/272.json
             .evidence/feature-checks/117.json
           include-hidden-files: true
       - run: ./stand clean --light

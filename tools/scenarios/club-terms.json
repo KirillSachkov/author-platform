@@ -11,6 +11,14 @@
       "recurring": true
     },
     {
+      "months": 3,
+      "recurring": false
+    },
+    {
+      "months": 3,
+      "recurring": true
+    },
+    {
       "months": 6,
       "recurring": false
     },

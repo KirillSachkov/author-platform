@@ -22,6 +22,7 @@ async function close(server: Server) {
 }
 await test("client proxy forwards only remote credentials to two fixed routes and never creates an owner session", async () => {
   const seen: string[] = [];
+  const plans: unknown[] = [];
   const bearer = "Bearer remote-" + "X".repeat(43);
   const api = await listen((req, res) => {
     assert.equal(req.headers["x-custom"], undefined);
@@ -30,6 +31,7 @@ await test("client proxy forwards only remote credentials to two fixed routes an
       req.headers.authorization,
       req.method === "GET" ? undefined : bearer,
     );
+    plans.push(req.headers["x-club-plans"]);
     seen.push(req.url ?? "");
     res
       .writeHead(200, {
@@ -75,6 +77,9 @@ await test("client proxy forwards only remote credentials to two fixed routes an
     assert.equal(reply.status, 200);
     assert.equal(reply.headers.get("set-cookie"), null);
     assert.deepEqual(seen, [endpointPath, invokePath]);
+    // What the client can read is told to the API as the client said it.
+    await post({ authorization: bearer, "x-club-plans": "3" });
+    assert.deepEqual(plans, [undefined, undefined, "3"]);
   } finally {
     if (prior === undefined) delete process.env.API_URL;
     else process.env.API_URL = prior;

@@ -1,11 +1,29 @@
-import type { ClubSales } from "../../packages/contracts/commerce.js";
+import {
+  type ClubMonths,
+  clubMonths,
+  type ClubSales,
+} from "../../packages/contracts/commerce.js";
 
+const names: Record<ClubMonths, string> = {
+  1: "1 месяц",
+  3: "3 месяца",
+  6: "6 месяцев",
+  12: "12 месяцев",
+};
+/** The terms in months the author chooses from: the value of the field and its name. */
+export const monthChoices = clubMonths.map(
+  (months) => [String(months), names[months]] as const,
+);
+const switches: Record<ClubMonths, keyof ClubSales> = {
+  1: "month",
+  3: "quarter",
+  6: "halfYear",
+  12: "year",
+};
 const terms = [
-  ["month", "1 месяц"],
-  ["halfYear", "6 месяцев"],
-  ["year", "12 месяцев"],
-  ["lifetime", "Бессрочно"],
-] as const;
+  ...clubMonths.map((months) => [switches[months], names[months]] as const),
+  ["lifetime", "Бессрочно"] as const,
+];
 
 export function tariffEditor(sales: ClubSales | null) {
   return `<section class="adm-stack" id="tariff">${tariffForm}${sellingTerms(sales)}</section>`;
@@ -22,7 +40,7 @@ function sellingTerms(sales: ClubSales | null) {
 
 const tariffForm = `<form class="card adm-form" data-club-tariff>
 <h3 class="h2">Тариф клуба</h3>
-<label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option><option value="lifetime">Бессрочно</option></select></label>
+<label class="field"><span class="flab">Срок</span><select class="inp" name="months">${monthChoices.map(([value, name]) => `<option value="${value}">${name}</option>`).join("")}<option value="lifetime">Бессрочно</option></select></label>
 <label class="field"><span class="flab">Оплата</span><select class="inp" name="recurring"><option value="once">Разовая</option><option value="auto">С автопродлением</option><option value="both">На выбор – автопродление или разовая оплата</option></select></label>
 <label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label>
 <label class="field"><span class="flab">Цена со скидкой, ₽ (необязательно)</span><input class="inp" name="discountPrice" type="number" min="0.01" step="0.01" max="21474836.46"></label>

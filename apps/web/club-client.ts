@@ -109,6 +109,7 @@ salesForm?.addEventListener("submit", (event) => {
     {
       revision: Number(salesForm.dataset.clubSales),
       month: fields.has("month"),
+      quarter: fields.has("quarter"),
       halfYear: fields.has("halfYear"),
       year: fields.has("year"),
       lifetime: fields.has("lifetime"),

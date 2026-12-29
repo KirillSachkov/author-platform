@@ -19,7 +19,7 @@ checks = []
 
 
 def links():
-    return expect(200, path, session=author)[1]["links"]
+    return expect(200, path + "?plans=3", session=author)[1]["links"]
 
 
 def prepare():
@@ -82,7 +82,7 @@ def copied(browser, card, address):
 
 
 def subscription(browser):
-    browser("select", '[name="months"]', "6")
+    browser("select", '[name="months"]', "3")
     browser("select", '[name="payment"]', "auto")
     assert not shown(browser, '[name="regular"]')
     browser("select", '[name="span"]', "first")
@@ -99,7 +99,7 @@ def subscription(browser):
     browser("wait", "--fn", f"document.querySelectorAll('[data-link]').length === {len(known) + 1}")
     link = next(link for link in links() if link["id"] not in known)
     discount = dict(regularAmount=65000, periods=2)
-    assert link["product"] == dict(kind="club", months=6, recurring=True, discount=discount)
+    assert link["product"] == dict(kind="club", months=3, recurring=True, discount=discount)
     assert (link["amount"], link["limit"]) == (47000, 3)
     assert "<b>Для друзей</b>" in browser("get", "text", f'[data-link="{link["id"]}"]')
     return link
@@ -160,6 +160,8 @@ def the_list(browser, capture, sold, open_link):
         assert expected in text, (expected, text)
     assert shown(browser, f'{card} a[href="/author/support/{order}"]')
     browser("click", card + ' a[href^="/author/support/students/"]')
+    # The list of links names the buyer too: wait for the page of the person.
+    browser("wait", "--fn", "location.pathname.startsWith('/author/support/students/')")
     browser("wait", "--text", address)
     browser("open", web + page)
 
