@@ -66,5 +66,14 @@ export type RosterCommand = z.infer<typeof rosterCommand>;
 // "granted" is this very request. "open" repeats an earlier grant.
 export const rosterPlace = z.enum(["granted", "open"]).nullable();
 export type RosterPlace = z.infer<typeof rosterPlace>;
+// What a cabinet without the lifetime club has to know before it pays for the club.
+// "place": the list already gives this person the club for free. "ask": the cabinet has no
+// Telegram, or Telegram did not answer, so nobody has compared it with the list.
+export const freeClub = z.object({
+  state: z.enum(["place", "ask"]),
+  linked: z.boolean(),
+  bot: z.url({ protocol: /^https$/ }),
+});
+export type FreeClub = z.infer<typeof freeClub>;
 export const rosterWelcome =
   "Доступ к клубу открыт навсегда. Открой платформу и войди через Telegram – материалы уже там. Если ты в группе, вступать заново не нужно.";

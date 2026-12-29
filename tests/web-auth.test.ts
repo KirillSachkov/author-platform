@@ -576,6 +576,7 @@ await test("a restricted lesson keeps its return address on the sign-in link", a
 });
 
 await test("account exposes its tabs and appearance settings, and old personal addresses lead to Courses and Knowledge", async (t) => {
+  let previous: string | null = null;
   const web = await startWebFixture((req, res) => {
     switch (req.url) {
       case "/api/v1/account":
@@ -587,7 +588,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
       case "/api/v1/courses/cabinet":
         return json(res, 200, {
           ...cabinet,
-          club: { ...cabinet.club, lifetime: true },
+          club: { ...cabinet.club, previous, lifetime: true },
         });
       case "/api/v1/commerce/orders":
         return json(res, 200, []);
@@ -628,6 +629,18 @@ await test("account exposes its tabs and appearance settings, and old personal a
     assert.ok(html.includes(title + "</h1>"), path);
     assert.ok(html.includes(content), path);
   }
+  // The paid term of a member who got the lifetime place later is not over yet.
+  for (const [date, line] of [
+    ["2999-03-29T12:00:00Z", "До 29 марта 2999"],
+    ["2020-03-29T12:00:00Z", "Закончилась 29 марта 2020"],
+  ] as const) {
+    previous = date;
+    const reply = await fetch(web.url + "/account?tab=purchases", {
+      headers: { cookie: "session=reader" },
+    });
+    assert.ok((await reply.text()).includes(line), line);
+  }
+  previous = null;
   for (const [tab, target] of [
     ["courses", "/courses"],
     ["materials", "/courses/library?filter=mine"],

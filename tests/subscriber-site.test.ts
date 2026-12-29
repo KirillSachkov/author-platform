@@ -117,7 +117,12 @@ async function site(
             })
           : json(res, 401, {});
       default:
-        return json(res, req.url?.includes("/lessons/") ? 403 : 503, {});
+        return req.url?.includes("/lessons/")
+          ? json(res, 403, {
+              error: "course_required",
+              club: req.url.endsWith(closed),
+            })
+          : json(res, 503, {});
     }
   });
   t.after(web.close);
@@ -170,6 +175,10 @@ await test("addresses of the site lead a reader without a subscription to the ow
   const page = await refused.text();
   assert.match(page, /Материал открыт по подписке.*href="\/club"/s);
   assert.doesNotMatch(page, navigation);
+  // The subscription would not open this one, so it is not offered.
+  const apart = await (await open("/lessons/" + expired)).text();
+  assert.match(apart, /Нужен доступ к курсу/);
+  assert.doesNotMatch(apart, /подписк/i);
 });
 
 await test("a received material opens alone from the reader's page", async (t) => {

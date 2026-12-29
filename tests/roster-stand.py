@@ -57,6 +57,11 @@ def sign_in(person):
     return cookie(expect(200, prefix + "complete", proof)[0])
 
 
+def free_club(session):
+    """What the page of a club offer says before the payment."""
+    return expect(200, f"commerce/offers/{offer}?enrollment=1&plans=3", session=session)[1].get("freeClub")
+
+
 def text(person, command="/start"):
     return update(person, command)["text"]
 
@@ -76,6 +81,10 @@ roster = dict(
     monthly=[str(monthly), str(both)],
     refused=[dict(telegram=str(refunded), reason="refund")],
 )
+offer = str(uuid4())
+sql("""INSERT INTO commerce_offers(id,title,amount,currency,parts) VALUES(:'o','Клуб',19500,'RUB',
+       jsonb_build_array(jsonb_build_object('kind','club','id',:'club'::text,'title','Клуб','months',3,'days',NULL)))""",
+    o=offer, club=club)
 # Nothing changes for a visitor until the owner applies the list.
 assert welcome not in text(stranger)
 
@@ -193,12 +202,18 @@ sign_in(direct)
 assert rights(direct) == "1|1|1"
 # A person with an e-mail cabinet keeps that cabinet when they link Telegram.
 address, mail_session = account()
+hint = free_club(mail_session)
+assert (hint["state"], hint["linked"]) == ("ask", False) and hint["bot"].endswith("?start=transfer")
 proof, token = begin("link", mail_session)
 start(mailed, token)
 decide(mailed, proof)
 expect(200, prefix + "complete", proof, mail_session)
 assert rights(mailed) == "1|1|1"
 assert expect(200, "account", session=mail_session)[1]["email"] == address
+assert free_club(mail_session) is None
+# One title for the club and its chat is one line of the cabinet.
+terms = expect(200, "courses/cabinet", session=mail_session)[1]["transfer"]
+assert [term["title"] for term in terms] == ["Клуб участнику на дату переезда"]
 
 # A stranger links the victim's Telegram by deceit. «Это не я» returns the place to its owner.
 _, thief = account()
@@ -242,7 +257,8 @@ assert welcome not in text(lapsed) and rights(lapsed) == "1|0|0"
 for person in (monthly, both, refunded, stranger, late, joined, queued, expelled, revoked):
     assert welcome not in text(person), person
     assert rights(person) == ("1|0|0" if person in (revoked, queued) else "0|0|0")
-sign_in(late)
+late_session = sign_in(late)
+assert free_club(late_session) is None
 assert rights(late) == "1|0|0"
 
 
@@ -271,6 +287,9 @@ sql("""INSERT INTO commerce_orders (id,account_id,receipt_contact,offer_id,title
     oid=order, ref=uuid4().hex, id=sign_in_payer, club=club)
 assert welcome not in text(payer) and rights(payer) == "1|0|0"
 assert reviewed()[str(payer)] == "active-billing"
+# The list knows the person, the place still waits: the page of an offer says so.
+payer_session = sign_in(payer)
+assert free_club(payer_session)["state"] == "place" and rights(payer) == "1|0|0"
 sql("DELETE FROM commerce_attempts WHERE order_id=:'o'; DELETE FROM commerce_orders WHERE id=:'o'", o=order)
 assert text(payer).startswith(welcome) and rights(payer) == "1|1|1"
 assert str(payer) not in reviewed()
@@ -309,6 +328,7 @@ report_passed(
         "Участника вне списка бот узнал в самой группе. Вступивший после даты переезда доступа не получил, даже если его команда обогнала запись о вступлении.",
         "Незавершённая оплата клуба остановила выдачу до сверки.",
         "Кнопка «Это не я» вернула место владельцу Telegram. Повторная команда открыла доступ снова.",
+        "До оплаты клуба кабинет без Telegram видит, как проверить бесплатное место, а человек из списка – что клуб уже положен.",
         "Исправление списка не сдвинуло дату переезда и не отняло полученный доступ.",
     ],
 )

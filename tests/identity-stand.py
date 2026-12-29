@@ -136,6 +136,10 @@ try:
     for _ in range(6):
         expect(503, "auth/request-code", {"email": failing_email})
     expect(429, "auth/request-code", {"email": failing_email})
+    log = subprocess.run(["docker", "logs", "--since", "2m", api], text=True, stderr=subprocess.STDOUT, stdout=subprocess.PIPE, check=True).stdout
+    # The mail server repeats the address in its answer, the log must not.
+    assert re.search(r"Code not delivered \(sign-in\): Error code=EENVELOPE responseCode=451 command=RCPT TO", log)
+    assert second not in log and failing_email not in log and second_code not in log
 finally:
     configure_mail(prior_mail_config)
 headers, _ = expect(200, "auth/sign-in", {"email": second, "code": second_code})

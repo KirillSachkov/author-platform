@@ -1,3 +1,5 @@
+import type { FreeClub } from "../../../../packages/contracts/transfer-roster.js";
+import { failureReason } from "../../../../packages/runtime/failure-reason.js";
 import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
 import { randomUUID } from "node:crypto";
 import { refuseCharges } from "./adapters/card-refusals.js";
@@ -180,6 +182,7 @@ export async function handleCommerce(
   resolveSource: (tag: string) => Promise<string | null>,
   checkCourses: db.CheckCourses,
   peopleNamed: personalLinks.PeopleNamed,
+  freeClubFor: (account: string) => Promise<FreeClub | null>,
 ) {
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
@@ -491,6 +494,17 @@ export async function handleCommerce(
       { personal: true },
     ),
   });
+  // A warning before the payment. Without an answer the purchase goes on as before.
+  const freeClub = async (parts: Part[]) => {
+    if (!account || !parts.some((p) => p.kind === "club")) return {};
+    try {
+      const found = await freeClubFor(account.accountId);
+      return found ? { freeClub: found } : {};
+    } catch (error) {
+      console.error("Free club unknown:", failureReason(error));
+      return {};
+    }
+  };
   const followed = z.uuid().safeParse(query.get("notice"));
   if (req.method === "GET" && followed.success)
     await recordOpened(db.db, followed.data);
@@ -530,6 +544,7 @@ export async function handleCommerce(
           },
         ],
         methods: enabledMethods(),
+        ...(await freeClub(quote.parts)),
       });
     }
     const personal = z.uuid().safeParse(offerId).success
@@ -578,6 +593,7 @@ export async function handleCommerce(
       methods: enabledMethods(),
       openCourse,
       ...(link ? { link } : {}),
+      ...(await freeClub(offer.parts)),
     });
   }
   if (!account) return fail(401);

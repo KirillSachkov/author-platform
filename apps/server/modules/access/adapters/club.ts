@@ -118,6 +118,15 @@ export async function clubSelections() {
     )
   ).rows;
 }
+export async function clubIncludes(courses: string[], material: string | null) {
+  const { rows } = await db.query<{ included: boolean }>(
+    `SELECT EXISTS(SELECT FROM access_club_selection WHERE archived_at IS NULL
+        AND (kind='course' AND target_id=ANY($1::uuid[]) OR kind='material' AND target_id=$2::uuid))
+      OR EXISTS(SELECT FROM access_session_materials WHERE course_id IS NULL AND material_id=$2::uuid) AS included`,
+    [courses, material],
+  );
+  return rows[0]!.included;
+}
 export async function changeSelection(
   kind: "course" | "material",
   id: string,

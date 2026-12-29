@@ -118,7 +118,7 @@ store(
   "/cabinet-theme.js",
   script,
   Buffer.from(
-    ["cabinet-theme.js", "early-press.js"]
+    ["cabinet-theme.js", "early-press.js", "page-transition.js"]
       .map(
         (file) =>
           transformSync(readFileSync(here(file), "utf8"), {

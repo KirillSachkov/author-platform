@@ -3,11 +3,13 @@ import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type {
+  FreeClub,
   RosterCommand,
   RosterPlace,
   TransferRoster,
 } from "../../../../../packages/contracts/transfer-roster.js";
 import {
+  confirmedTelegram,
   confirmedTelegramAccount,
   ensureTelegramBuyer,
   lockTelegram,
@@ -379,6 +381,35 @@ async function readPlace(query: TransactionQuery, telegram: string, lock = "") {
   return rows[0];
 }
 const direct: TransactionQuery = (sql, args) => database.query(sql, args);
+
+// Reads what is known and changes nothing: the place itself is still given only to the person
+// who came from Telegram.
+export async function freeClubFor(account: string): Promise<FreeClub | null> {
+  const applied = await direct(
+    "SELECT FROM transfer_roster_state WHERE revision>0",
+  );
+  if (!applied.rows.length || (await clubRights(account)).lifetime) return null;
+  const { id: bot, name } = transferBot();
+  const telegram = await confirmedTelegram(account);
+  const answer = {
+    linked: Boolean(telegram),
+    // The command that gives the place and says so.
+    bot: `https://${bot === "controlled" ? "telegram.invalid" : "t.me"}/${name}?start=transfer`,
+  };
+  if (!telegram) return { state: "ask", ...answer };
+  const place = await readPlace(direct, telegram);
+  if (place)
+    return place.state === "eligible" &&
+      !place.basis &&
+      !(await clubRevoked(direct, account))
+      ? { state: "place", ...answer }
+      : null;
+  const unchecked = await direct(
+    "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
+    [bot, telegram],
+  );
+  return unchecked.rows.length ? { state: "ask", ...answer } : null;
+}
 
 // The sender of a private message or a completed sign-in proves the Telegram ID.
 export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {

@@ -926,3 +926,81 @@ await test("a link for one person tells the others neither what it sells nor to 
   const payer = await page({ state: "other_account", order: own });
   assert.ok(payer.includes("/orders/" + own));
 });
+
+await test("a buyer hears before paying for the club that it may already be free", async (t) => {
+  const id = randomUUID();
+  const bot = "https://t.me/synthetic_example_bot?start=transfer";
+  let free: object | undefined;
+  let courses: object[] = [];
+  const web = await startWebFixture((req, res) =>
+    req.url === "/api/v1/courses/cabinet"
+      ? json(res, 200, {
+          email: "buyer@example.test",
+          author: false,
+          club: { expires: null, previous: null },
+          mine: 0,
+          lives: false,
+          navigator: false,
+          courses,
+        })
+      : json(res, 200, {
+          offers: [
+            {
+              id,
+              title: "Клуб",
+              amount: 21000,
+              currency: "RUB",
+              parts: [
+                {
+                  kind: "club",
+                  id: "00000000-0000-4000-8000-000000000040",
+                  title: "Клуб",
+                  days: null,
+                  months: 3,
+                },
+              ],
+              methods: ["test"],
+            },
+          ],
+          methods: ["test"],
+          freeClub: free,
+        }),
+  );
+  t.after(web.close);
+  const page = async () =>
+    (
+      await fetch(web.url + "/offers/" + id, {
+        headers: { cookie: "session=buyer" },
+      })
+    ).text();
+  assert.doesNotMatch(await page(), /data-free-club/);
+
+  free = { state: "place", linked: true, bot };
+  const known = await page();
+  assert.match(known, /Клуб уже твой, платить не нужно/);
+  assert.ok(known.includes(`href="${bot}"`));
+  // The warning comes before the payment and does not take it away.
+  assert.ok(known.indexOf("data-free-club") < known.indexOf("receiptContact"));
+  assert.match(known, /<form class="pform" data-offer=/);
+
+  // Without the site there is no profile to link Telegram in: the bot does it.
+  free = { state: "ask", linked: false, bot };
+  const reader = await page();
+  assert.match(reader, /Проверь до оплаты/);
+  assert.ok(reader.includes(`href="${bot}"`));
+  courses = [
+    {
+      id: randomUUID(),
+      title: "Курс",
+      cover: "first",
+      modules: 1,
+      lessons: 1,
+      club: false,
+      updated: false,
+      stopped: null,
+    },
+  ];
+  const owner = await page();
+  assert.match(owner, /href="\/account">Подключить Telegram/);
+  assert.ok(!owner.includes(bot));
+});

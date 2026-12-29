@@ -10,6 +10,10 @@ import {
   membershipDate,
   type ClubPresentation,
 } from "../../packages/contracts/club-agreement.js";
+import {
+  freeClub,
+  type FreeClub,
+} from "../../packages/contracts/transfer-roster.js";
 import { sourceTag } from "../../packages/contracts/funnels.js";
 import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -342,6 +346,23 @@ function receiptField(email: string | null) {
   const receiptLabel = "Почта или телефон для чека";
   return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
 }
+// Rights and prices stay as they are: the page only says it before the money.
+function freeClubNotice(free: FreeClub, cabinet: Cabinet, paying: boolean) {
+  const known = free.state === "place";
+  // Without the site there is no profile: the bot gives the club to the Telegram itself.
+  const profile = !free.linked && hasSite(cabinet);
+  const way = profile
+    ? "Подключи Telegram в кабинете"
+    : "Открой бота и нажми «Начать»";
+  const steps = known
+    ? `Участникам на дату переезда он положен бесплатно и навсегда. ${paying ? "Сначала заверши или отключи начатую оплату клуба, затем открой" : "Открой"} бота и нажми «Начать»: доступ откроется сам.`
+    : `Участникам закрытых групп клуба и курса на дату переезда он положен бесплатно и навсегда. ${way}${profile || free.linked ? ": если ты в списке, доступ откроется сам" : ", затем войди на сайт через Telegram: если ты в списке, доступ уже будет открыт"}.`;
+  return `<section class="card enrollment-card" data-free-club="${free.state}"><h2 class="h2">${known ? "Клуб уже твой, платить не нужно" : "Проверь до оплаты: клуб может быть уже твоим"}</h2><p class="lead">${steps}</p>${
+    profile
+      ? '<a class="btn btn-sec" href="/account">Подключить Telegram</a>'
+      : `<a class="btn ${known ? "btn-acc" : "btn-sec"}" href="${h(free.bot)}" target="_blank" rel="noopener">${known ? "Получить клуб в боте" : "Проверить в боте"}</a>`
+  }</section>`;
+}
 export function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -349,6 +370,7 @@ export function offerPage(
   source: string | null,
   signIn: string,
   view?: ClubPresentation,
+  free?: FreeClub,
 ) {
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
@@ -381,6 +403,10 @@ export function offerPage(
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
+  const warning =
+    free && cabinet && club
+      ? freeClubNotice(free, cabinet, Boolean(o.renewalBlocked))
+      : "";
   const contact = cabinet
     ? receiptField(cabinet.email)
     : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
@@ -401,8 +427,8 @@ export function offerPage(
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
     main: o.renewalBlocked
-      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${periods}${contact}${
+      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${warning}${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
+      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${contact}${
           o.methods.length
             ? club && cabinet && !view
               ? noDocument
@@ -961,6 +987,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         methods: z.array(methods),
         openClub: z.literal(true).optional(),
         link: linkStatus.optional(),
+        freeClub: freeClub.optional(),
         openCourse: z.uuid().optional(),
       })
       .parse(await response.json());
@@ -1029,6 +1056,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       url.searchParams.get("source"),
       signIn,
       cabinet ? await forCheckout(cookie, item) : undefined,
+      catalog?.freeClub,
     ),
   );
 }
