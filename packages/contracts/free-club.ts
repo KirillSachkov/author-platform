@@ -6,7 +6,8 @@ import { z } from "zod";
 export const freeClub = z.object({
   state: z.enum(["place", "ask"]),
   linked: z.boolean(),
-  // What of this cabinet holds the place back.
+  // What of this cabinet holds a known place back. With "ask" it stays unsaid: nobody should end a
+  // renewal for a place that may not exist.
   waits: z.enum(["renewal", "payment"]).nullable(),
   bot: z.url({ protocol: /^https$/ }),
 });

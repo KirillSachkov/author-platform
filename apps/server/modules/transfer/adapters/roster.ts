@@ -403,7 +403,10 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
   const found = async (state: FreeClub["state"]): Promise<FreeClub> => ({
     state,
     linked: Boolean(telegram),
-    waits: (await inspectTransferBilling(direct, account)).blocking,
+    waits:
+      state === "place"
+        ? (await inspectTransferBilling(direct, account)).blocking
+        : null,
     // The command that gives the place and says so.
     bot:
       bot === "controlled"
@@ -414,8 +417,8 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
   const place = await readPlace(direct, telegram);
   if (place)
     return place.state === "eligible" && !place.basis ? found("place") : null;
-  // Everybody the transfer knew was compared when the owner made the list. Of the others a linked Telegram was
-  // checked when it came here, unless Telegram did not answer then.
+  // Everybody the transfer knew was compared when the owner made the list. Of the others a
+  // linked Telegram was checked when it came here, unless Telegram did not answer then.
   const unchecked = await direct(
     "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
     [bot, telegram],

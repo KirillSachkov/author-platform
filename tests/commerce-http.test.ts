@@ -1004,13 +1004,11 @@ await test("a buyer hears before paying for the club that it may already be free
   assert.doesNotMatch(paying, /автопродление/);
 
   // The place is known only by a linked Telegram, and every cabinet can link one, with the site or without.
-  free = { state: "ask", linked: false, waits: "renewal", bot };
+  free = { state: "ask", linked: false, waits: null, bot };
   const reader = await page();
   assert.match(reader, /Проверь до оплаты/);
   assert.ok(reader.includes(`href="${connectTelegramRoute}"`));
   assert.ok(!reader.includes(bot));
-  // Once it is linked, the payment of this cabinet holds the place back.
-  assert.match(reader, /автопродление\. Потом подключи Telegram/);
   // An order placed earlier says the same above its payment.
   const order = await (
     await fetch(web.url + "/orders/" + id, {

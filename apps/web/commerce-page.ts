@@ -355,10 +355,11 @@ function freeClubNotice(free: FreeClub) {
     free.waits === "payment"
       ? "Начатую оплату клуба не завершай: место ждёт, пока она закроется."
       : "",
-    (free.waits ? "Потом " : "") +
-      (free.linked
-        ? `${free.waits ? "открой" : "Открой"} бота и нажми «Начать»:`
-        : `${free.waits ? "подключи" : "Подключи"} Telegram:`),
+    free.waits
+      ? "Потом открой бота и нажми «Начать»:"
+      : free.linked
+        ? "Открой бота и нажми «Начать»:"
+        : "Подключи Telegram:",
     known ? "доступ откроется сам." : "если ты в списке, доступ откроется сам.",
   ];
   const action = free.linked
