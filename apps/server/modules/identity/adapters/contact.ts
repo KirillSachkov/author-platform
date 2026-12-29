@@ -19,7 +19,7 @@ import {
   emailLock,
   withDeliveryReservation,
 } from "./database.js";
-import { sendContactMail } from "./mail.js";
+import { codeNote, sendContactMail } from "./mail.js";
 import {
   beginTelegram,
   botIdentity,
@@ -93,14 +93,14 @@ async function challenge(
                   : "Привязка Telegram",
                 unlink: "Отвязка Telegram",
               }[row.kind];
-        await sendContactMail(
-          address,
-          purpose,
-          purpose +
-            ". Код подтверждения: " +
-            otp +
-            ". Срок действия — пять минут.",
-        );
+        await sendContactMail(address, {
+          subject: purpose,
+          parts: [
+            { code: otp },
+            "Введи этот код в кабинете, чтобы подтвердить изменение.",
+            { note: codeNote },
+          ],
+        });
       },
     );
     if (result !== "delivered")
@@ -415,11 +415,12 @@ export function deliverContactNotification(changeId?: string) {
     );
     if (!notice) return;
     try {
-      await sendContactMail(
-        notice.recipient,
-        "Почта кабинета изменена",
-        "Для входа в твой кабинет теперь используется новый подтверждённый адрес.",
-      );
+      await sendContactMail(notice.recipient, {
+        subject: "Почта кабинета изменена",
+        parts: [
+          "Для входа в твой кабинет теперь используется новый подтверждённый адрес.",
+        ],
+      });
     } catch {
       await db.query(
         "UPDATE identity.contact_notification SET retry_after=now()+interval '1 minute' WHERE change_id=$1",

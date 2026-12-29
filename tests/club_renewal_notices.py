@@ -110,7 +110,7 @@ def reminders(author, checks):
     subscription = commerce("subscription", chat)
     notice = subscription["notice"]
     assert (
-        notice["message"] == sent[0]["text"]
+        notice["message"] in sent[0]["text"]
         and notice["outcome"] == "delivered"
         and notice["channel"] == "telegram"
     )

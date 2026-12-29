@@ -3,7 +3,10 @@ import type {
   EnrollmentMode,
 } from "../../../../packages/contracts/club-enrollment.js";
 import type { WindowMessage } from "../../../../packages/contracts/club-windows.js";
-import { telegramLink } from "../../../../packages/contracts/telegram-format.js";
+import {
+  escapeTelegram,
+  telegramLink,
+} from "../../../../packages/contracts/telegram-format.js";
 
 export interface SalesWindow {
   id: string;
@@ -202,8 +205,6 @@ export function siteLink(path: string, query: Record<string, string> = {}) {
     url.searchParams.set(name, value);
   return url.href;
 }
-const escaped = (text: string) =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 /** Telegram takes only https in a button. A local stand has none, so there the link is text. */
 export function linkedMessage(
   text: string,
@@ -213,7 +214,7 @@ export function linkedMessage(
   const usable = link && telegramLink(link.url);
   const line = link && !usable ? link.label + ": " + link.url : "";
   return {
-    text: line ? text + "\n\n" + (format ? escaped(line) : line) : text,
+    text: line ? text + "\n\n" + (format ? escapeTelegram(line) : line) : text,
     ...(format ? { format } : {}),
     ...(usable ? { buttons: [link] } : {}),
   };

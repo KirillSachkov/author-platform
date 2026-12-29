@@ -4,7 +4,12 @@ import {
   connectTelegramRoute,
   telegramBotUrl,
 } from "../../../../packages/contracts/telegram.js";
-import { telegramLink } from "../../../../packages/contracts/telegram-format.js";
+import { maxButtons } from "../../../../packages/contracts/communications.js";
+import {
+  botMessage,
+  rich,
+} from "../../../../packages/contracts/telegram-format.js";
+import type { Letter } from "../identity/index.js";
 
 export interface ClubTermView {
   lifetime: boolean;
@@ -34,14 +39,22 @@ const termText = ({ lifetime, expires }: ClubTermView) =>
 const site = (path: string) =>
   new URL(path, process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN)
     .href;
+const platform = () => ({ label: "Открыть платформу", url: site("/") });
 export const maxReminders = 7;
-const howToJoin =
-  "Нажми кнопку ниже и отправь заявку. Я проверю доступ и сразу её одобрю. Приглашение личное, другим не подойдёт. Действует 7 дней.";
+const howToJoin = [
+  rich`Нажми кнопку ниже и отправь заявку. Я проверю доступ и сразу её одобрю.`,
+  rich`Приглашение личное, другим не подойдёт. Действует 7 дней.`,
+];
 
-// The buttons and the closing lines that every message about the community shares.
-function message(paragraphs: (string | undefined)[], { chats }: ClubChats) {
+// The buttons that every message about the community shares.
+function message(
+  title: string,
+  paragraphs: Parameters<typeof botMessage>[1],
+  { chats }: ClubChats,
+  extra: { label: string; url: string }[] = [],
+) {
   const several = chats.length > 1;
-  const buttons = chats.flatMap(({ title, invite, open }) =>
+  const joining = chats.flatMap(({ title, invite, open }) =>
     invite
       ? {
           label: several
@@ -58,17 +71,11 @@ function message(paragraphs: (string | undefined)[], { chats }: ClubChats) {
           }
         : [],
   );
-  buttons.splice(7);
-  const home = site("/");
-  // Telegram refuses a button with a local address.
-  const secure = telegramLink(home);
-  if (secure) buttons.push({ label: "Открыть платформу", url: home });
-  return {
-    text: [...paragraphs, secure ? "" : "Платформа: " + home]
-      .filter(Boolean)
-      .join("\n\n"),
-    buttons,
-  };
+  const common = [...extra, platform()];
+  return botMessage(title, paragraphs, [
+    ...joining.slice(0, maxButtons - common.length),
+    ...common,
+  ]);
 }
 const invited = ({ chats }: ClubChats) => chats.some((chat) => chat.invite);
 
@@ -81,30 +88,29 @@ export function clubWelcome(
   },
 ) {
   const { renewed, term, introduction } = input;
-  if (renewed) return message([`Клуб оплачен. ${termText(term)}`], input);
+  const paid = rich`${termText(term)}`;
+  if (renewed) return message("Клуб оплачен", [paid], input);
+  // The rest of the message must still fit into one Telegram message.
+  const words = introduction?.text
+    ?.slice(0, 3000)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trim();
   return message(
+    "Добро пожаловать в клуб!",
     [
-      `Добро пожаловать в клуб! ${termText(term)}`,
-      // The rest of the message must still fit into one Telegram message.
-      introduction?.text?.slice(0, 3000).replace(/[\uD800-\uDBFF]$/, ""),
-      introduction?.video && "Приветствие: " + introduction.video,
-      invited(input) ? howToJoin : "",
-      input.complete
-        ? ""
-        : `Вступить в ${invited(input) ? "остальные чаты" : "сообщество"} можно на главной странице платформы.`,
+      paid,
+      words && rich`<blockquote>${words}</blockquote>`,
+      ...(invited(input) ? howToJoin : []),
+      !input.complete &&
+        rich`Вступить в ${invited(input) ? "остальные чаты" : "сообщество"} можно на главной странице платформы.`,
     ],
     input,
+    introduction?.video
+      ? [{ label: "Посмотреть приветствие", url: introduction.video }]
+      : [],
   );
 }
 
-// Telegram refuses a button with a local address.
-function steps(text: string, links: { label: string; url: string }[]) {
-  const secure = links.every(({ url }) => telegramLink(url));
-  return {
-    text: [text, ...(secure ? [] : links.map(({ url }) => url))].join("\n\n"),
-    buttons: secure ? links : [],
-  };
-}
 /** The answer to the link of a letter. */
 export function communityAnswer(input: ClubChats | "unlinked" | "no-club") {
   const connect = {
@@ -113,25 +119,37 @@ export function communityAnswer(input: ClubChats | "unlinked" | "no-club") {
   };
   // Signing in through Telegram would make another cabinet, without the purchase.
   if (input === "unlinked")
-    return steps(
-      "Этот Telegram ещё не подключён к кабинету. Войди на сайт по почте, на которую пришло письмо, и подключи Telegram: после этого я пришлю приглашение в сообщество.",
+    return botMessage(
+      "Этот Telegram ещё не подключён к кабинету",
+      [
+        rich`Войди на сайт по почте, на которую пришло письмо, и подключи Telegram. После этого я пришлю приглашение в сообщество.`,
+      ],
       [connect],
     );
   // The club has ended, or it was bought in another cabinet of this person.
   if (input === "no-club")
-    return steps(
-      "У кабинета с этим Telegram сейчас нет доступа в сообщество клуба. Если покупал по почте, войди на сайт по ней и подключи Telegram. Срок и продление – на странице клуба.",
+    return botMessage(
+      "У кабинета с этим Telegram сейчас нет доступа в сообщество клуба",
+      [
+        rich`Если покупал по почте, войди на сайт по ней и подключи Telegram.`,
+        rich`Срок и продление – на странице клуба.`,
+      ],
       [connect, { label: "Открыть страницу клуба", url: site("/club") }],
     );
+  if (invited(input))
+    return message("Приглашение в сообщество клуба", howToJoin, input);
+  if (input.complete && input.chats.some((chat) => chat.open))
+    return message("Ты уже в сообществе клуба", [], input);
+  if (input.chats.some((chat) => chat.requested))
+    return message(
+      "Заявка уже у меня",
+      [rich`Проверяю доступ и сразу её одобрю.`],
+      input,
+    );
   return message(
+    "Пока не получилось подготовить приглашение",
     [
-      invited(input)
-        ? "Приглашение в сообщество клуба. " + howToJoin
-        : input.complete && input.chats.some((chat) => chat.open)
-          ? "Ты уже в сообществе клуба."
-          : input.chats.some((chat) => chat.requested)
-            ? "Заявка уже у меня: проверяю доступ и сразу её одобрю."
-            : "Пока не получилось подготовить приглашение. Попробуй ещё раз через минуту или вступи на главной странице платформы.",
+      rich`Попробуй ещё раз через минуту или вступи на главной странице платформы.`,
     ],
     input,
   );
@@ -139,22 +157,28 @@ export function communityAnswer(input: ClubChats | "unlinked" | "no-club") {
 
 export function communityReminder(input: ClubChats) {
   return message(
-    [
-      "Не забудь вступить в сообщество клуба: там вопросы, разборы и анонсы.",
-      howToJoin,
-    ],
+    "Не забудь вступить в сообщество клуба",
+    [rich`Там вопросы, разборы и анонсы.`, ...howToJoin],
     input,
   );
 }
 
-const joinByLetter = () =>
-  [
-    "Вступи в сообщество клуба:",
-    "1. Войди по почте, на которую пришло это письмо, и подключи Telegram: " +
-      site(connectTelegramRoute),
-    "2. Бот пришлёт личное приглашение и сразу одобрит заявку. Открыть бота: " +
-      telegramBotUrl(communityStart),
-  ].join("\n");
+const joinByLetter = (main = false): Letter["parts"] => [
+  "Чтобы вступить в сообщество клуба:",
+  {
+    steps: [
+      {
+        text: "Войди по почте, на которую пришло это письмо, и подключи Telegram.",
+        link: { label: "Подключить Telegram", url: site(connectTelegramRoute) },
+        main,
+      },
+      {
+        text: "Бот пришлёт личное приглашение и сразу одобрит заявку.",
+        link: { label: "Открыть бота", url: telegramBotUrl(communityStart) },
+      },
+    ],
+  },
+];
 
 export function clubLetter(input: {
   order: string;
@@ -163,41 +187,66 @@ export function clubLetter(input: {
   // The club has a community, and the bot knows how to write to this buyer.
   community: boolean;
   linked: boolean;
-}) {
+}): Letter {
   const { order, renewed, term, community, linked } = input;
+  const joining: Letter["parts"] =
+    renewed || !community
+      ? []
+      : linked
+        ? [
+            "Приглашение в сообщество клуба бот присылает в Telegram.",
+            {
+              links: [
+                { label: "Открыть бота", url: telegramBotUrl(communityStart) },
+              ],
+            },
+          ]
+        : joinByLetter();
   return {
     subject: renewed ? "Клуб оплачен" : "Добро пожаловать в клуб",
-    text: [
-      renewed
-        ? `Оплата прошла. ${termText(term)}`
-        : `Добро пожаловать в клуб! Оплата прошла, все материалы уже открыты. ${termText(term)}`,
-      "Открыть платформу: " + site("/"),
-      renewed || !community
-        ? ""
-        : linked
-          ? "Приглашение в сообщество клуба бот присылает в Telegram: " +
-            telegramBotUrl(communityStart)
-          : joinByLetter(),
-      ...(term.lifetime ? [] : ["Срок и автопродление: " + site("/club")]),
-      "Заказ: " + site("/orders/" + order),
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
+    parts: [
+      [
+        "Оплата прошла",
+        renewed ? ". " : ", все материалы уже открыты. ",
+        termText(term),
+      ]
+        .join("")
+        .trim(),
+      { button: platform() },
+      ...joining,
+      {
+        links: [
+          ...(term.lifetime
+            ? []
+            : [{ label: "Срок и автопродление", url: site("/club") }]),
+          { label: "Заказ", url: site("/orders/" + order) },
+        ],
+      },
+    ],
   };
 }
 
 /** With Telegram linked the letter goes only when the bot has been refused. */
-export function reminderLetter(linked: boolean) {
+export function reminderLetter(linked: boolean): Letter {
   return {
     subject: "Не забудь вступить в сообщество клуба",
-    text: [
+    parts: [
       "Клуб открыт, а в сообществе тебя ещё нет. Там вопросы, разборы и анонсы.",
-      linked
-        ? "Бот не смог написать тебе в Telegram. Открой его и нажми «Запустить», приглашение придёт сразу: " +
-          telegramBotUrl(communityStart)
-        : joinByLetter(),
-      "Открыть платформу: " + site("/"),
-      `Это письмо приходит раз в день, пока ты не вступишь, но не больше ${maxReminders} раз.`,
-    ].join("\n\n"),
+      ...(linked
+        ? [
+            "Бот не смог написать тебе в Telegram. Открой его и нажми «Запустить», приглашение придёт сразу.",
+            {
+              button: {
+                label: "Открыть бота",
+                url: telegramBotUrl(communityStart),
+              },
+            },
+          ]
+        : joinByLetter(true)),
+      { links: [platform()] },
+      {
+        note: `Это письмо приходит раз в день, пока ты не вступишь, но не больше ${maxReminders} раз.`,
+      },
+    ],
   };
 }

@@ -1,6 +1,10 @@
 import { activity } from "../learning/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
 import type { SupportCommand } from "../../../../packages/contracts/support.js";
+import {
+  botMessage,
+  rich,
+} from "../../../../packages/contracts/telegram-format.js";
 import { connectTelegramRoute } from "../../../../packages/contracts/telegram.js";
 import { accountAccessBases } from "../access/index.js";
 import { accountHistory } from "../activity/index.js";
@@ -98,12 +102,15 @@ export async function processSupportMessage(id?: string) {
             return "skipped";
           else {
             const link = new URL(connectTelegramRoute, url);
-            await sendTransactionalMail(
-              contacts.email,
-              "Подключи Telegram в кабинете",
-              "Чтобы открыть свои группы, подключи Telegram в кабинете: " +
-                link.href,
-            );
+            await sendTransactionalMail(contacts.email, {
+              subject: "Подключи Telegram в кабинете",
+              parts: [
+                "После этого откроются твои группы.",
+                {
+                  button: { label: "Подключить Telegram", url: link.href },
+                },
+              ],
+            });
             return "delivered";
           }
         } else if (job.kind === "group_reminder") {
@@ -118,7 +125,16 @@ export async function processSupportMessage(id?: string) {
             ? await sendSupportTelegram(
                 job.id,
                 contacts.telegram,
-                `Тебе доступно сообщество «${group.title}». Открой приглашение в кабинете: ${new URL("/communities/" + group.id, url).href}`,
+                botMessage(
+                  `Тебе доступно сообщество «${group.title}»`,
+                  [rich`Приглашение ждёт в кабинете.`],
+                  [
+                    {
+                      label: "Открыть приглашение",
+                      url: new URL("/communities/" + group.id, url).href,
+                    },
+                  ],
+                ),
               )
             : "skipped";
         } else {
@@ -129,13 +145,28 @@ export async function processSupportMessage(id?: string) {
             delivery_failure: "Не удалось доставить напоминание ученику",
             refund_failure: "Банк отклонил возврат. Проверь платёж в поддержке",
           };
-          const label = labels[job.kind];
+          const label = labels[job.kind] ?? job.kind;
           return withOwnerRecipient(async (recipient) =>
             recipient
               ? await sendSupportTelegram(
                   job.id,
                   recipient,
-                  `${label}: ${job.title}\nКарточка ученика: ${new URL(job.order ? "/author/support/" + job.order : "/author/support/students/" + encodeURIComponent(job.account), url).href}`,
+                  botMessage(
+                    label,
+                    [rich`${job.title}`],
+                    [
+                      {
+                        label: "Карточка ученика",
+                        url: new URL(
+                          job.order
+                            ? "/author/support/" + job.order
+                            : "/author/support/students/" +
+                                encodeURIComponent(job.account),
+                          url,
+                        ).href,
+                      },
+                    ],
+                  ),
                   contacts.telegram ?? undefined,
                 )
               : "skipped",

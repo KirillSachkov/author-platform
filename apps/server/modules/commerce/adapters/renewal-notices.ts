@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { chargeReminder } from "../../../../../packages/contracts/club-agreement.js";
+import {
+  botMessage,
+  rich,
+} from "../../../../../packages/contracts/telegram-format.js";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
 import { tryLockClub, clubRights } from "../../access/index.js";
 import {
@@ -69,16 +73,27 @@ export async function processRenewalNotice() {
         [id, parent, sale.due, sale.amount, channel, message],
       );
       if (!claimed.rowCount) return;
+      const title = "Скоро продление клуба";
+      const cabinet = {
+        label: "Открыть клуб",
+        url: new URL(
+          "/club",
+          process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,
+        ).href,
+      };
       let outcome = "rejected";
       if (channel === "email" && contacts.email) {
-        await sendTransactionalMail(
-          contacts.email,
-          "Скоро продление клуба",
-          message,
-        );
+        await sendTransactionalMail(contacts.email, {
+          subject: title,
+          parts: [message, { button: cabinet }],
+        });
         outcome = "delivered";
       } else if (channel === "telegram" && contacts.telegram) {
-        outcome = await sendSupportTelegram(id, contacts.telegram, message);
+        outcome = await sendSupportTelegram(
+          id,
+          contacts.telegram,
+          botMessage(title, [rich`${message}`], [cabinet]),
+        );
       }
       await db.query(
         "UPDATE commerce_renewal_notices SET outcome=$2 WHERE id=$1",

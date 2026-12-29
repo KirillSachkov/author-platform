@@ -1,6 +1,7 @@
 """On a controlled stand, check what a buyer of the club hears after the payment, up to the community."""
 
 import json
+import re
 import time
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -38,7 +39,12 @@ def provider():
 
 
 def messages(person, outcome="delivered"):
-    return [m for m in provider().get("messages", []) if m["chat"] == str(person) and m["outcome"] == outcome]
+    return [plain(m) for m in provider().get("messages", []) if m["chat"] == str(person) and m["outcome"] == outcome]
+
+
+def plain(message):
+    """The words that Telegram shows without the tags of the platform."""
+    return {**message, "text": re.sub(r"</?[a-z]+>", "", message["text"])}
 
 
 def greetings(person):
@@ -135,7 +141,7 @@ try:
     wait(lambda: welcome(first["order"]) == "delivered:2")
     assert notify(first) == (200, "OK")
     [greeting] = messages(user)
-    assert greeting["text"].startswith(hello + "! Доступ до ") and invited in greeting["text"]
+    assert greeting["text"].startswith(hello + "!\n\nДоступ до ") and invited in greeting["text"]
     assert "data-window-join" in window(telegram_only)[1]
     # The invitation admits its owner at once and nobody else. The group greets the newcomer once.
     personal = invitation(greeting)
@@ -144,7 +150,7 @@ try:
     wait(lambda: provider()["members"].get(chat + ":" + str(user)) == "member")
     assert chat + ":" + str(user + 41) not in provider()["members"]
     [newcomer] = wait(lambda: greetings(user))
-    assert newcomer["chat_id"] == chat and newcomer["text"] == "Привет, Мария! Добро пожаловать в клуб."
+    assert newcomer["chat_id"] == chat and newcomer["text"] == "Привет, Мария!\nДобро пожаловать в клуб."
     assert window(telegram_only) == (204, "")
     # A person who has joined hears no reminder, even after leaving the group.
     patch(members={chat + ":" + str(user): "left"})
@@ -161,7 +167,7 @@ try:
     again = buy(telegram_only)
     wait(lambda: welcome(again["order"]) == "delivered:1")
     renewal = messages(user)[-1]
-    assert renewal["text"].startswith("Клуб оплачен. Доступ до ")
+    assert renewal["text"].startswith("Клуб оплачен\n\nДоступ до ")
     assert invited not in renewal["text"] and "t.me/+" not in json.dumps(renewal)
     assert len(messages(user)) == 2 and reminders(again["order"]) == "0:false"
 
@@ -192,16 +198,16 @@ try:
     wait(lambda: letters(address, "Клуб оплачен"))
 
     # The link of the letter gives nothing to a stranger. The owner gets the invitation from it.
-    assert "ещё не подключён" in update(user + 42, "/start community")["text"]
+    assert "ещё не подключён" in plain(update(user + 42, "/start community"))["text"]
     link(user + 42, by_email)
     wait(lambda: sorted(welcome(p["order"]) for p in (second, prolonged)) == ["delivered:1", "skipped:0"])
     [only] = messages(user + 42)
     assert only["text"].startswith(hello) and invited in only["text"]
-    answer = update(user + 42, "/start community")
-    assert answer["text"].startswith("Приглашение в сообщество клуба.")
+    answer = plain(update(user + 42, "/start community"))
+    assert answer["text"].startswith("Приглашение в сообщество клуба\n")
     assert submit_join(invitation(answer), user + 42, next(updates), chat)
     wait(lambda: greetings(user + 42))
-    assert update(user + 42, "/start community")["text"].startswith("Ты уже в сообществе клуба.")
+    assert plain(update(user + 42, "/start community"))["text"].startswith("Ты уже в сообществе клуба")
 
     # Linked but outside: the bot reminds. When the bot is refused, the letter does.
     mixed_address, mixed = account()

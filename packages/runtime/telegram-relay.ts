@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { BotMessage } from "../contracts/telegram-format.js";
 import {
   funnelOutcome,
   funnelRelayStarted,
@@ -58,17 +60,35 @@ export async function relayDelivery(
   return { outcome: Promise.resolve("unknown") };
 }
 
+/** Null: this process has no bot to send through. */
+export async function relayMessage(
+  chat: string,
+  { buttons, ...message }: BotMessage,
+  { id = randomUUID(), student }: { id?: string; student?: string } = {},
+) {
+  const secret = process.env.TELEGRAM_INTERNAL_SECRET;
+  if (!secret) return null;
+  return relayDelivery(
+    {
+      id,
+      chat,
+      ...message,
+      ...(buttons.length ? { buttons } : {}),
+      ...(student ? { student } : {}),
+    },
+    secret,
+  );
+}
+
 export async function sendSupportTelegram(
   id: string,
   chat: string,
-  text: string,
+  message: BotMessage,
   student?: string,
 ) {
-  const secret = process.env.TELEGRAM_INTERNAL_SECRET;
-  if (!secret) return "rejected";
-  const { outcome } = await relayDelivery(
-    { id, chat, text, ...(student ? { student } : {}) },
-    secret,
-  );
-  return outcome;
+  const sent = await relayMessage(chat, message, {
+    id,
+    ...(student ? { student } : {}),
+  });
+  return sent ? sent.outcome : "rejected";
 }

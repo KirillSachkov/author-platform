@@ -1,8 +1,12 @@
 import { configuredCommunityIds } from "../../community/index.js";
 import { reconcileAttempt } from "./reconciliation.js";
 import { membershipDate } from "../../../../../packages/contracts/club-agreement.js";
+import {
+  botMessage,
+  rich,
+} from "../../../../../packages/contracts/telegram-format.js";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
-import { withSupportContacts } from "../../identity/index.js";
+import { withSupportContacts, type Letter } from "../../identity/index.js";
 import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
@@ -316,7 +320,7 @@ const alerts = `SELECT parent_attempt AS id,account_id,'decline' AS kind,stopped
  WHERE r.retry_after<=now() AND r.expires_at<=now()+interval '3 days'`;
 
 export async function mailClub(
-  send: (email: string, subject: string, text: string) => Promise<unknown>,
+  send: (email: string, letter: Letter) => Promise<unknown>,
 ) {
   await transaction(async (c) => {
     const historical = (
@@ -363,14 +367,18 @@ export async function mailClub(
             ];
       const origin =
         process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
-      const message = origin
-        ? text + "\n" + new URL("/club", origin).href
-        : text;
+      const button = origin && {
+        label: "Открыть клуб",
+        url: new URL("/club", origin).href,
+      };
       let retry = false;
       if (!(await clubRights(account, c)).lifetime) {
         if (contacts.email) {
           try {
-            await send(contacts.email, subject, message);
+            await send(contacts.email, {
+              subject,
+              parts: [text, ...(button ? [{ button }] : [])],
+            });
           } catch {
             retry = true;
           }
@@ -380,7 +388,7 @@ export async function mailClub(
             (await sendSupportTelegram(
               randomUUID(),
               contacts.telegram,
-              subject + "\n" + message,
+              botMessage(subject, [rich`${text}`], button ? [button] : []),
             )) === "rejected";
         } else retry = true;
       }

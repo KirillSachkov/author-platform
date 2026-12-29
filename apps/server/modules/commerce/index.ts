@@ -172,23 +172,28 @@ export async function processPurchases(checkCourses: db.CheckCourses) {
     })(),
     db.mailNext(async (o) => {
       if (o.club) {
-        const letter = clubLetter({
-          order: o.id,
-          ...o.club,
-          community: clubCommunityIds().size > 0,
-        });
-        await sendTransactionalMail(o.email, letter.subject, letter.text);
+        await sendTransactionalMail(
+          o.email,
+          clubLetter({
+            order: o.id,
+            ...o.club,
+            community: clubCommunityIds().size > 0,
+          }),
+        );
         return;
       }
       const url = new URL(
         "/orders/" + o.id,
         process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,
       );
-      await sendTransactionalMail(
-        o.email,
-        "Покупка доступна",
-        o.title + "\nОткрыть программу в своём кабинете: " + url.href,
-      );
+      await sendTransactionalMail(o.email, {
+        subject: "Покупка доступна",
+        parts: [
+          o.title,
+          "Программа уже открыта в твоём кабинете.",
+          { button: { label: "Открыть программу", url: url.href } },
+        ],
+      });
     }),
     reconcileNext("active"),
     reconcileNext("history"),

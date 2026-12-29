@@ -61,6 +61,7 @@ export const joinRequest = z.object({
 });
 export const communityVisitor = z.strictObject({ person });
 export const communityInvitation = z.strictObject({
+  format: z.literal("rich"),
   text: z.string().min(1).max(4096),
   buttons: z
     .array(

@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { relayDelivery } from "../../../../../packages/runtime/telegram-relay.js";
+import type { BotMessage } from "../../../../../packages/contracts/telegram-format.js";
+import { relayMessage } from "../../../../../packages/runtime/telegram-relay.js";
 import { clubRights, tryLockClub } from "../../access/index.js";
 import {
   clubCommunityIds,
@@ -59,21 +59,10 @@ async function waitedEnough(order: string) {
   return !!rows[0]?.enough;
 }
 
-type Message = ReturnType<typeof clubWelcome>;
 // Telegram answers outside the locks, so a payment or the person never waits for it.
-async function deliver(chat: string, { text, buttons }: Message) {
-  const secret = process.env.TELEGRAM_INTERNAL_SECRET;
-  if (!secret) return "unsent";
-  const { outcome, unsent } = await relayDelivery(
-    {
-      id: randomUUID(),
-      chat,
-      text,
-      ...(buttons.length ? { buttons } : {}),
-    },
-    secret,
-  );
-  return unsent ? "unsent" : outcome;
+async function deliver(chat: string, message: BotMessage) {
+  const sent = await relayMessage(chat, message);
+  return !sent || sent.unsent ? "unsent" : sent.outcome;
 }
 
 export async function greetNext(): Promise<void> {
@@ -160,8 +149,10 @@ async function sendReminder(
     if (outcome !== "rejected") return;
   }
   if (!contacts.email) return;
-  const { subject, text } = reminderLetter(!!contacts.telegram);
-  await sendTransactionalMail(contacts.email, subject, text);
+  await sendTransactionalMail(
+    contacts.email,
+    reminderLetter(!!contacts.telegram),
+  );
 }
 
 /** Once a day: a member outside the community hears about it by the bot, without Telegram by mail. */

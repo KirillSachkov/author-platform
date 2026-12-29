@@ -7,7 +7,7 @@ import {
   identityTransaction,
   withDeliveryReservation,
 } from "./database.js";
-import { codeLifetimeMinutes, sendContactMail } from "./mail.js";
+import { codeLifetimeMinutes, codeNote, sendContactMail } from "./mail.js";
 
 const beginInput = z.strictObject({
   idempotencyKey: z.uuid(),
@@ -167,11 +167,20 @@ function deliverRecovery(id: string) {
       "recovery/",
       row.new_email,
       async () => {
-        await sendContactMail(
-          row.new_email,
-          "Подтверждение восстановления кабинета",
-          `Открой страницу ${recoveryLink(id)} и введи код ${deliveryCode(id)}. Код действует ${codeLifetimeMinutes} минут.`,
-        );
+        await sendContactMail(row.new_email, {
+          subject: "Подтверждение восстановления кабинета",
+          parts: [
+            { code: deliveryCode(id) },
+            "Открой страницу восстановления и введи этот код.",
+            {
+              button: {
+                label: "Восстановить кабинет",
+                url: recoveryLink(id),
+              },
+            },
+            { note: codeNote },
+          ],
+        });
       },
     );
     if (delivery === "limited") return error(429, "rate_limited");

@@ -87,8 +87,9 @@ await test("old commands and buttons lead to a neutral new chat entry without re
       assert.deepEqual(JSON.parse(body as string), {
         chat_id: String(peer.id),
         text: active
-          ? "Доступ к платформе открыт."
-          : "Войди на платформу через Telegram.",
+          ? "Доступ к платформе открыт"
+          : "Войди на платформу через Telegram",
+        entities: [{ type: "bold", offset: 0, length: active ? 25 : 33 }],
         reply_markup: {
           inline_keyboard: [
             [
