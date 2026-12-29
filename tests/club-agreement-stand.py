@@ -178,7 +178,7 @@ def check_documents():
     changed = order_page(key, buyer)
     assert 'data-order="' not in changed and 'data-payment-order="' in changed
     assert "/club-terms/" not in changed
-    assert "Заказ закрывается" in changed
+    assert "Условия изменились" in changed
     call("club-presentation", buyer, dict(order=key), 409)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
     payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
@@ -321,7 +321,7 @@ def one_time():
     )
     sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=old["url"].split("/")[-2])
     page = order_page(oid, stranger)
-    assert 'data-order="' not in page and "Заказ закрывается" in page
+    assert 'data-order="' not in page and "Условия изменились" in page
     assert "data-order-agreement" not in page
     original, ref = old["url"].split("/")[-2:]
     payment = dict(attempt=original, reference=ref, amount=41008, connection="tbank")
