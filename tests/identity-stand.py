@@ -64,8 +64,10 @@ def code_for(address, previous=None):
     while time.monotonic() < deadline:
         for message in inbox("messages")["messages"]:
             if message["ID"] != previous and any(person["Address"] == address for person in message["To"]):
-                content = inbox("message/" + message["ID"])["Text"]
-                return re.search(r"\b(\d{6})\b", content).group(1), message["ID"]
+                letter = inbox("message/" + message["ID"])
+                code = re.search(r"\b(\d{6})\b", letter["Text"]).group(1)
+                assert re.search(r"<strong[^>]*>" + code + "</strong>", letter["HTML"])
+                return code, message["ID"]
         time.sleep(0.1)
     raise AssertionError("Письмо не появилось в локальном ящике")
 

@@ -7,7 +7,12 @@ import {
   identityTransaction,
   withDeliveryReservation,
 } from "./database.js";
-import { codeLifetimeMinutes, sendContactMail } from "./mail.js";
+import {
+  cabinetLink,
+  codeLifetimeMinutes,
+  codeNote,
+  sendContactMail,
+} from "./mail.js";
 
 const beginInput = z.strictObject({
   idempotencyKey: z.uuid(),
@@ -65,15 +70,6 @@ async function telegramSnapshot(db: PoolClient, accountId: string) {
     [accountId],
   );
   return rows[0]?.links ?? "{}";
-}
-
-function recoveryLink(id: string) {
-  const path = `/account/recovery?id=${id}`;
-  const origin =
-    process.env.RECOVERY_PUBLIC_ORIGIN ||
-    process.env.BETTER_AUTH_URL ||
-    process.env.COMMERCE_ORIGIN;
-  return origin ? new URL(path, origin).href : path;
 }
 
 export async function beginRecovery(
@@ -167,11 +163,20 @@ function deliverRecovery(id: string) {
       "recovery/",
       row.new_email,
       async () => {
-        await sendContactMail(
-          row.new_email,
-          "Подтверждение восстановления кабинета",
-          `Открой страницу ${recoveryLink(id)} и введи код ${deliveryCode(id)}. Код действует ${codeLifetimeMinutes} минут.`,
-        );
+        await sendContactMail(row.new_email, {
+          subject: "Подтверждение восстановления кабинета",
+          parts: [
+            { code: deliveryCode(id) },
+            "Открой страницу восстановления и введи этот код.",
+            {
+              button: {
+                label: "Восстановить кабинет",
+                url: cabinetLink(`/account/recovery?id=${id}`),
+              },
+            },
+            { note: codeNote },
+          ],
+        });
       },
     );
     if (delivery === "limited") return error(429, "rate_limited");

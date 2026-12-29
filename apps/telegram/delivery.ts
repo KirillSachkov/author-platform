@@ -14,6 +14,11 @@ import {
   communityInvitation,
   communityInvitationPath,
 } from "../../packages/contracts/community.js";
+import {
+  botMessage,
+  rich,
+  type BotMessage,
+} from "../../packages/contracts/telegram-format.js";
 import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
 import {
   rosterPlace,
@@ -109,8 +114,9 @@ async function invitation(chat: string) {
   } catch {
     return {
       kind: "message" as const,
-      text: "Сейчас не получилось проверить доступ. Открой ссылку из письма ещё раз через минуту.",
-      buttons: [],
+      ...botMessage("Сейчас не получилось проверить доступ", [
+        rich`Открой ссылку из письма ещё раз через минуту.`,
+      ]),
     };
   }
 }
@@ -224,27 +230,43 @@ export function cabinetAddress(value: string | undefined) {
   return url;
 }
 
+const questions = {
+  login: "Подтвердить вход в кабинет?",
+  link: "Привязать этот Telegram к кабинету?",
+  "change-current": "Подтвердить смену почты кабинета?",
+  "change-next": "Подтвердить замену Telegram в кабинете этим аккаунтом?",
+};
+type Button = { text: string } & ({ url: string } | { callback_data: string });
+function sent(chat: string, message: BotMessage, decisions: Button[] = []) {
+  const content = formatTelegram(message.text);
+  if (!content) throw new Error("Invalid Telegram formatting");
+  const keyboard: Button[][] = message.buttons.map(({ label, url }) => [
+    { text: label, url },
+  ]);
+  if (decisions.length) keyboard.push(decisions);
+  return {
+    method: "sendMessage",
+    body: JSON.stringify({
+      chat_id: chat,
+      ...content,
+      ...(keyboard.length
+        ? { reply_markup: { inline_keyboard: keyboard } }
+        : {}),
+    }),
+  };
+}
+/** The first sentence of a short answer is its heading. */
+function headed(text: string): [string, string] {
+  const [, title = text, rest = ""] =
+    /^(.+?)(?:\.|(?<=[!?]))(?:\s+(.+))?$/s.exec(text) ?? [];
+  return [title, rest];
+}
+
 export function delivery(
   chat: string,
   reply: BotReply | Awaited<ReturnType<typeof greeting | typeof invitation>>,
 ) {
-  if ("buttons" in reply)
-    return {
-      method: "sendMessage",
-      body: JSON.stringify({
-        chat_id: chat,
-        text: reply.text,
-        ...(reply.buttons.length
-          ? {
-              reply_markup: {
-                inline_keyboard: reply.buttons.map(({ label, url }) => [
-                  { text: label, url },
-                ]),
-              },
-            }
-          : {}),
-      }),
-    };
+  if ("buttons" in reply) return sent(chat, reply);
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
     const form = new FormData();
@@ -261,75 +283,49 @@ export function delivery(
     );
     return { method: "sendDocument", body: form };
   }
-  const payload =
-    reply.kind === "prompt"
-      ? {
-          chat_id: chat,
-          text:
-            {
-              login: "Подтвердить вход в кабинет?",
-              link: "Привязать этот Telegram к кабинету?",
-              "change-current": "Подтвердить смену почты кабинета?",
-              "change-next":
-                "Подтвердить замену Telegram в кабинете этим аккаунтом?",
-            }[reply.purpose] +
-            (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
-            (reply.device ? " Запрос из браузера: " + reply.device + "." : "") +
-            (reply.purpose === "login"
-              ? " Этот браузер получит доступ к твоему кабинету."
-              : "") +
-            " Если это не ты, нажми «Отменить».",
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: "Подтвердить",
-                  callback_data: "approve:" + reply.attemptId,
-                },
-                { text: "Отменить", callback_data: "deny:" + reply.attemptId },
-              ],
-            ],
-          },
-        }
-      : {
-          chat_id: chat,
-          text:
-            reply.text +
-            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : "") +
-            ("revoke" in reply && reply.revoke
-              ? (reply.device ? " Браузер: " + reply.device + "." : "") +
-                " Если запрос начал не ты, нажми «Это не я»."
-              : ""),
-          ...("revoke" in reply && reply.revoke
-            ? {
-                reply_markup: {
-                  inline_keyboard: [
-                    [
-                      {
-                        text: "Это не я",
-                        callback_data: "revoke:" + reply.revoke,
-                      },
-                    ],
-                  ],
-                },
-              }
-            : {}),
-          ...("platform" in reply && cabinet
-            ? {
-                reply_markup: {
-                  inline_keyboard: [
-                    [
-                      {
-                        text: "Открыть платформу",
-                        url: cabinetAddress(cabinet).href,
-                      },
-                    ],
-                  ],
-                },
-              }
-            : {}),
-        };
-  return { method: "sendMessage", body: JSON.stringify(payload) };
+  const browser =
+    "device" in reply && reply.device && rich`Браузер: <b>${reply.device}</b>`;
+  if (reply.kind === "prompt")
+    return sent(
+      chat,
+      botMessage(questions[reply.purpose], [
+        [
+          cabinet && rich`Сайт: <b>${cabinetAddress(cabinet).host}</b>`,
+          browser,
+        ],
+        reply.purpose === "login" &&
+          rich`Этот браузер получит доступ к твоему кабинету.`,
+        rich`Если это не ты, нажми «Отменить».`,
+      ]),
+      [
+        { text: "Подтвердить", callback_data: "approve:" + reply.attemptId },
+        { text: "Отменить", callback_data: "deny:" + reply.attemptId },
+      ],
+    );
+  const [title, rest] = headed(reply.text);
+  const revoke = "revoke" in reply ? reply.revoke : undefined;
+  const address = cabinet ? cabinetAddress(cabinet).href : undefined;
+  const platform = "platform" in reply;
+  return sent(
+    chat,
+    botMessage(
+      title,
+      [
+        rich`${rest}`,
+        revoke && browser,
+        revoke && rich`Если запрос начал не ты, нажми «Это не я».`,
+      ],
+      address && !platform ? [{ label: "Открыть кабинет", url: address }] : [],
+    ),
+    [
+      ...(address && platform
+        ? [{ text: "Открыть платформу", url: address }]
+        : []),
+      ...(revoke
+        ? [{ text: "Это не я", callback_data: "revoke:" + revoke }]
+        : []),
+    ],
+  );
 }
 
 export async function claimFunnel(legacy = false, current = true) {

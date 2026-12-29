@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { chargeReminder } from "../../../../../packages/contracts/club-agreement.js";
+import {
+  botMessage,
+  rich,
+} from "../../../../../packages/contracts/telegram-format.js";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
 import { tryLockClub, clubRights } from "../../access/index.js";
 import {
@@ -8,6 +12,14 @@ import {
 } from "../../identity/index.js";
 import { db, transaction } from "./database.js";
 import { currentPresentation } from "./club-agreements.js";
+
+/** Without the address of the site a notice still goes out. */
+export function clubButton() {
+  const origin = process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
+  return origin
+    ? { label: "Открыть клуб", url: new URL("/club", origin).href }
+    : undefined;
+}
 
 const upcoming = `s.state='active' AND s.next_due>clock_timestamp() AND s.next_due<=clock_timestamp()+interval '3 days'
  AND commerce_refused_at(s) IS NULL AND NOT EXISTS
@@ -69,16 +81,21 @@ export async function processRenewalNotice() {
         [id, parent, sale.due, sale.amount, channel, message],
       );
       if (!claimed.rowCount) return;
+      const title = "Скоро продление клуба";
+      const button = clubButton();
       let outcome = "rejected";
       if (channel === "email" && contacts.email) {
-        await sendTransactionalMail(
-          contacts.email,
-          "Скоро продление клуба",
-          message,
-        );
+        await sendTransactionalMail(contacts.email, {
+          subject: title,
+          parts: [message, ...(button ? [{ button }] : [])],
+        });
         outcome = "delivered";
       } else if (channel === "telegram" && contacts.telegram) {
-        outcome = await sendSupportTelegram(id, contacts.telegram, message);
+        outcome = await sendSupportTelegram(
+          id,
+          contacts.telegram,
+          botMessage(title, [rich`${message}`], button ? [button] : []),
+        );
       }
       await db.query(
         "UPDATE commerce_renewal_notices SET outcome=$2 WHERE id=$1",

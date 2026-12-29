@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { createTransport } from "nodemailer";
 import { z } from "zod";
+import { letterHtml, letterText, type Letter } from "../letter.js";
 import { postboxRecipient, receives } from "./postbox.js";
 
 const smtpSettings = z.strictObject({
@@ -67,6 +68,14 @@ function createPostbox() {
 const postbox = createPostbox();
 const mail = createMailer();
 export const codeLifetimeMinutes = 5;
+export const codeNote = `Код действует ${codeLifetimeMinutes} минут. Никому его не сообщай.`;
+export function cabinetLink(path: string) {
+  const origin =
+    process.env.RECOVERY_PUBLIC_ORIGIN ||
+    process.env.BETTER_AUTH_URL ||
+    process.env.COMMERCE_ORIGIN;
+  return origin ? new URL(path, origin).href : path;
+}
 export async function deliverCode({
   email,
   otp,
@@ -74,27 +83,26 @@ export async function deliverCode({
   email: string;
   otp: string;
 }) {
-  await sendMail(
-    { name: "Авторская платформа", address: mail.from },
-    email,
-    "Код входа в кабинет",
-    `Код входа: ${otp}. Срок действия — ${codeLifetimeMinutes} мин.`,
-  );
+  await sendMail({ name: "Авторская платформа", address: mail.from }, email, {
+    subject: "Код входа в кабинет",
+    parts: [
+      { code: otp },
+      "Введи его на странице, где запрашивал вход.",
+      { note: codeNote + " Если запрашивал не ты, ничего не делай." },
+    ],
+  });
 }
 
-export async function sendContactMail(
-  email: string,
-  subject: string,
-  text: string,
-) {
-  return sendMail(mail.from, email, subject, text);
+export async function sendContactMail(email: string, letter: Letter) {
+  return sendMail(mail.from, email, letter);
 }
 async function sendMail(
   from: string | { name: string; address: string },
   email: string,
-  subject: string,
-  text: string,
+  letter: Letter,
 ) {
+  const { subject } = letter;
+  const text = letterText(letter);
   if (process.env.SCENARIO_CHILD && process.env.SCENARIO_INBOX) {
     const file = join(process.env.SCENARIO_INBOX, randomUUID());
     await writeFile(file, JSON.stringify({ email, subject, text }), {
@@ -103,6 +111,7 @@ async function sendMail(
     await rename(file, file + ".json");
     return;
   }
+  const html = letterHtml(letter);
   if (postbox && !email.toLowerCase().endsWith(".test")) {
     if (!receives(postbox.settings.POSTBOX_RECIPIENT, email)) {
       throw new Error("Адресат отсутствует в почтовом профиле стенда");
@@ -114,12 +123,15 @@ async function sendMail(
         Content: {
           Simple: {
             Subject: { Data: subject, Charset: "UTF-8" },
-            Body: { Text: { Data: text, Charset: "UTF-8" } },
+            Body: {
+              Text: { Data: text, Charset: "UTF-8" },
+              Html: { Data: html, Charset: "UTF-8" },
+            },
           },
         },
       }),
     );
     return;
   }
-  await mail.transport.sendMail({ from, to: email, subject, text });
+  await mail.transport.sendMail({ from, to: email, subject, text, html });
 }

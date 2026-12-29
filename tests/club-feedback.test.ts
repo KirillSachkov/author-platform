@@ -12,6 +12,7 @@ import {
   TelegramRefusal,
 } from "../apps/telegram/community.js";
 import { delivery, processUpdate } from "../apps/telegram/delivery.js";
+import { letterText } from "../apps/server/modules/identity/letter.js";
 import { clubWindow } from "../apps/web/club-window.js";
 import { communityInvitation } from "../packages/contracts/community.js";
 import { funnelDelivery } from "../packages/contracts/funnels.js";
@@ -53,7 +54,7 @@ await test("a new member gets the term, the author's greeting and a personal inv
   });
   assert.match(
     message.text,
-    /^Добро пожаловать в клуб! Доступ до 10 марта 2099\.\n\nРад видеть!/,
+    /^<b>Добро пожаловать в клуб!<\/b>\n\nДоступ до 10 марта 2099\.\n\n<blockquote>Рад видеть!<\/blockquote>/,
   );
   assert.deepEqual(message.buttons, [
     { label: "Вступить в сообщество", url: invite },
@@ -67,7 +68,7 @@ await test("a new member gets the term, the author's greeting and a personal inv
     complete: true,
     introduction: { text: "Рад видеть!" },
   });
-  assert.equal(renewal.text, "Клуб оплачен. Доступ до 10 марта 2099.");
+  assert.equal(renewal.text, "<b>Клуб оплачен</b>\n\nДоступ до 10 марта 2099.");
 });
 
 await test("a silent chat leaves the way through the platform, many chats fit the message", (t) => {
@@ -93,6 +94,21 @@ await test("a silent chat leaves the way through the platform, many chats fit th
     complete: true,
   });
   assert.equal(crowded.buttons.length, 8);
+  // The author's video never takes the place of an invitation.
+  const video = "https://video.example.test/hello";
+  const greeted = (count: number) =>
+    clubWelcome({
+      ...base,
+      chats: Array.from({ length: count }, () => long),
+      complete: true,
+      introduction: { video },
+    });
+  const roomy = greeted(6);
+  assert.ok(roomy.buttons.some(({ url }) => url === video));
+  assert.equal(roomy.buttons.filter(({ url }) => url === invite).length, 6);
+  const full = greeted(7);
+  assert.equal(full.buttons.filter(({ url }) => url === invite).length, 7);
+  assert.ok(full.text.includes(video));
   accepted(crowded);
 });
 
@@ -105,18 +121,20 @@ await test("the letter to a buyer without Telegram leads to the platform, to lin
   const first = clubLetter({ ...input, renewed: false, linked: false });
   assert.equal(first.subject, "Добро пожаловать в клуб");
   for (const link of ["https://study.example.test/", connect, bot])
-    assert.ok(first.text.includes(link), link);
-  const linked = clubLetter({ ...input, renewed: false, linked: true });
-  assert.ok(linked.text.includes(bot) && !linked.text.includes(connect));
+    assert.ok(letterText(first).includes(link), link);
+  const linked = letterText(
+    clubLetter({ ...input, renewed: false, linked: true }),
+  );
+  assert.ok(linked.includes(bot) && !linked.includes(connect));
   const renewal = clubLetter({ ...input, renewed: true, linked: false });
   assert.equal(renewal.subject, "Клуб оплачен");
-  assert.ok(!renewal.text.includes(bot));
+  assert.ok(!letterText(renewal).includes(bot));
   // The bot of a linked buyer has been stopped: linking again would not help.
-  const stopped = reminderLetter(true).text;
+  const stopped = letterText(reminderLetter(true));
   assert.ok(stopped.includes(bot) && !stopped.includes(connect));
-  const reminder = reminderLetter(false);
-  for (const link of [connect, bot]) assert.ok(reminder.text.includes(link));
-  assert.match(reminder.text, /не больше 7 раз/);
+  const reminder = letterText(reminderLetter(false));
+  for (const link of [connect, bot]) assert.ok(reminder.includes(link));
+  assert.match(reminder, /не больше 7 раз/);
 });
 
 await test("the link of a letter is answered with an invitation, a stranger is led to the cabinet", async (t) => {
@@ -156,7 +174,7 @@ await test("the link of a letter is answered with an invitation, a stranger is l
   const stranger = await reply();
   assert.match(
     stranger?.text ?? "",
-    /ещё не подключён.*по почте, на которую пришло письмо/,
+    /ещё не подключён[^]*по почте, на которую пришло письмо/,
   );
   assert.match(
     stranger?.reply_markup?.inline_keyboard[0]?.[0]?.url ?? "",
@@ -190,7 +208,7 @@ await test("the answer names a member and a chat that has not answered", (t) => 
     chats: [{ id, title: "Обсуждение", open }],
     complete: true,
   });
-  assert.match(member.text, /^Ты уже в сообществе клуба\./);
+  assert.match(member.text, /^<b>Ты уже в сообществе клуба<\/b>/);
   assert.equal(member.buttons[0]?.url, open);
   assert.match(
     communityAnswer({ chats: [], complete: false }).text,
@@ -223,11 +241,15 @@ await test("the bot greets by name only a person who is in the group", async () 
     text: string;
     entities: { offset: number; length: number }[];
   }[];
-  assert.equal(message?.text, "Привет, Мария 🌿! Добро пожаловать в клуб.");
-  const [mention] = message.entities;
+  assert.equal(message?.text, "Привет, Мария 🌿!\nДобро пожаловать в клуб.");
+  const [mention, bold] = message.entities;
   assert.equal(
     message.text.substr(mention!.offset, mention!.length),
     "Мария 🌿",
+  );
+  assert.equal(
+    message.text.substr(bold!.offset, bold!.length),
+    "Добро пожаловать в клуб.",
   );
   accepts = false;
   assert.deepEqual(await greet(), { state: "member", greeted: false });

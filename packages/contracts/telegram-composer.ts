@@ -1,5 +1,6 @@
 import { messageText } from "./communications.js";
 import {
+  escapeTelegram,
   formatTelegram,
   styles,
   telegramLink,
@@ -41,9 +42,6 @@ export function splitMessage(message: MessageText): TextRun[] {
   return runs;
 }
 
-const escape = (s: string) =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-
 export function compose(input: TextRun[]): MessageText | null {
   const runs: TextRun[] = [];
   for (const run of input) append(runs, run);
@@ -54,13 +52,13 @@ export function compose(input: TextRun[]): MessageText | null {
   let wire = "";
   for (const run of runs) {
     const { style, url } = run;
-    const content = escape(run.text);
+    const content = escapeTelegram(run.text);
     if (!style || !run.text.trim()) {
       wire += content;
       continue;
     }
     if ((style === "a") !== !!url || (url && !telegramLink(url))) return null;
-    const href = url ? ' href="' + escape(url) + '"' : "";
+    const href = url ? ' href="' + escapeTelegram(url) + '"' : "";
     wire += "<" + style + href + ">" + content + "</" + style + ">";
   }
   const normalized = messageText.safeParse(wire);

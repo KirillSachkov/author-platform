@@ -54,6 +54,55 @@ export function telegramLink(url: string) {
     return false;
   }
 }
+export const escapeTelegram = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+declare const markup: unique symbol;
+/** Text with the tags of `formatTelegram`. Only `rich` makes it, so nothing gets in unescaped. */
+export type Rich = string & { [markup]: true };
+/** rich`Срок: <b>${date}</b>`: the tags of the template work, the values stay text. */
+export function rich(
+  template: TemplateStringsArray,
+  ...values: (string | number)[]
+) {
+  return String.raw(
+    { raw: template },
+    ...values.map((value) => escapeTelegram(String(value))),
+  ) as Rich;
+}
+export interface BotMessage {
+  format: "rich";
+  text: string;
+  buttons: { label: string; url: string }[];
+}
+type Line = Rich | undefined | false | "";
+/** What the platform itself writes in the chat: a heading, short paragraphs (a list is one
+ *  paragraph of several lines), actions as buttons. */
+export function botMessage(
+  title: string,
+  paragraphs: (Line | Line[])[],
+  buttons: BotMessage["buttons"] = [],
+): BotMessage {
+  // Telegram refuses a button with a local address.
+  const secure = (button: { url: string }) => telegramLink(button.url);
+  return {
+    format: "rich",
+    text: [
+      rich`<b>${title}</b>`,
+      ...paragraphs.map((lines) =>
+        Array.isArray(lines) ? lines.filter(Boolean).join("\n") : lines,
+      ),
+      ...buttons
+        .filter((button) => !secure(button))
+        .map(({ label, url }) => rich`${label}: ${url}`),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    buttons: buttons.filter(secure),
+  };
+}
 export function formatTelegram(source: string) {
   // Reject a lone surrogate even when removing tags would join the two halves.
   if (!telegramText(source)) return null;

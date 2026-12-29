@@ -11,6 +11,8 @@ services:
   worker:
     environment:
       TELEGRAM_BOT_ID: ${TELEGRAM_ID:?}
+      # The letters lead to the bot.
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_USERNAME:?}
       COMMUNITY_SETTINGS: ${COMMUNITY_SETTINGS:?}
   telegram:
     user: "${TELEGRAM_FILE_OWNER:?}"

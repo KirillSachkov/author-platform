@@ -28,9 +28,11 @@ async function greet(call: Call, chat: string, person: string) {
     return { state: "outside" };
   const name = found.data.user.first_name;
   const hello = "Привет, ";
+  const welcome = "Добро пожаловать в клуб.";
+  const start = `${hello}${name}!\n`;
   const sent = await call("sendMessage", {
     chat_id: chat,
-    text: `${hello}${name}! Добро пожаловать в клуб.`,
+    text: start + welcome,
     entities: [
       {
         type: "text_mention",
@@ -38,6 +40,7 @@ async function greet(call: Call, chat: string, person: string) {
         length: name.length,
         user: { id: Number(person), is_bot: false, first_name: name },
       },
+      { type: "bold", offset: start.length, length: welcome.length },
     ],
   }).catch((error: unknown) => {
     // Too many messages in this group, for example.

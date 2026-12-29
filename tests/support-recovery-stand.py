@@ -57,7 +57,7 @@ def verification(email, challenge):
     assert path in text
     with urlopen(web + path, timeout=5) as response:
         assert response.status == 200 and "код" in response.read().decode().lower()
-    return {"id": challenge["id"], "code": re.search(r"введи код (\d{6})", text).group(1)}
+    return {"id": challenge["id"], "code": re.search(r"Код: (\d{6})", text).group(1)}
 
 
 def identity(session):
@@ -165,7 +165,7 @@ try:
         with urlopen(inbox + "message/" + item["ID"], timeout=4) as response:
             text = json.load(response)["Text"]
         assert "/account/recovery?id=" + proof["id"] in text
-        assert re.search(r"введи код (\d{6})", text).group(1) == proof["code"]
+        assert re.search(r"Код: (\d{6})", text).group(1) == proof["code"]
 
     wrong_code = str((int(proof["code"]) + 1) % 1_000_000).zfill(6)
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
