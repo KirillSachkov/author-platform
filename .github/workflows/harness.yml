@@ -29,7 +29,6 @@ jobs:
     outputs:
       route: ${{ steps.choice.outputs.route }}
       jobs: ${{ steps.choice.outputs.jobs }}
-      evidence: ${{ steps.choice.outputs.evidence }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,7 +140,7 @@ jobs:
               ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: stand-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand/
@@ -205,7 +204,7 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
           fi
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: commerce-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
@@ -253,7 +252,7 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
           fi
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
@@ -299,7 +298,7 @@ jobs:
       - name: Проверить команды, права клиентов и конфликт версий через HTTPS
         run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py --acceptance
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -362,7 +361,7 @@ jobs:
             python3 tests/personal-links-browser-stand.py
           '
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: course-release-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -423,7 +422,7 @@ jobs:
             "$RUNNER_TEMP/enrollment/bin/python" tests/club-three-months-stand.py
           '
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -478,7 +477,7 @@ jobs:
           export TEST_LIGHT_STAND=1
           ./stand heavy -- sh -ec './stand up --light && python3 tests/club-agreement-stand.py --browser'
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.evidence == 'true' }}
+        if: always()
         with:
           name: club-agreements-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
