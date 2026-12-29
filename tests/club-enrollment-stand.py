@@ -372,6 +372,12 @@ try:
     checks.append(
         "Будущее, действующее и завершённое окно, ручная отмена расписания, запрет устаревшей записи."
     )
+    # An open form leads back to its order. The bank closes it, and the plan is on sale again.
+    save("open")
+    assert not quote(student)["methods"] and f'href="/orders/{extension}"' in page(direct, student)
+    sql("UPDATE commerce_attempts SET status='failed' WHERE order_id=:'id'", id=extension)
+    assert quote(student)["methods"] and "data-offer=" in page(direct, student)
+    save("waitlist")
     if "--browser" in sys.argv:
         browser_check()
         checks.append(
