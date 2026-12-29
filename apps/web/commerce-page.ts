@@ -402,8 +402,11 @@ function freeClubNotice(free: FreeClub) {
   return `<section class="card enrollment-card" data-free-club="${free.state}"><h2 class="h2">${known ? "Клуб уже твой, платить не нужно" : "Проверь до оплаты: клуб может быть уже твоим"}</h2><p class="lead">${text.filter(Boolean).join(" ")}</p>${action}</section>`;
 }
 // A plan paid once can be bought beside the begun one: the buyer should know it is another purchase.
-const begunNotice = (begun: OrderView) =>
-  `<p class="lead">Уже начата оплата «${h(orderTitle(begun))}» за ${price(begun.amount)}. Здесь – отдельная покупка. <a class="link" href="/orders/${begun.id}">Вернуться к начатой</a></p>`;
+// Only a payment that can still be made there: the server may hold it because of this very order.
+const begunNotice = (begun?: OrderView) =>
+  begun && returnsToBank(begun)
+    ? `<p class="lead">Уже начата оплата «${h(orderTitle(begun))}» за ${price(begun.amount)}. Здесь – отдельная покупка. <a class="link" href="/orders/${begun.id}">Вернуться к начатой</a></p>`
+    : "";
 export function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -444,7 +447,7 @@ export function offerPage(
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
-  const other = begun && !o.renewalBlocked ? begunNotice(begun) : "";
+  const other = o.renewalBlocked ? "" : begunNotice(begun);
   const warning = other + (free && cabinet && club ? freeClubNotice(free) : "");
   const course = courses[0];
   // Only an account has a renewal that stands in the way.
@@ -615,9 +618,11 @@ function unfinishedOrder(
         ? "Начатая оплата закроется сама."
         : o.saleClosed && !o.link
           ? "Предложение снято с продажи, начатая оплата закроется сама."
-          : stale
-            ? "Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново."
-            : "";
+          : stale && o.link
+            ? "Условия изменились после начала оплаты, она закроется сама."
+            : stale
+              ? "Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново."
+              : "";
   // The first request to the bank got no address back. A second one waits for the answer.
   const unanswered =
     !!o.editLocked && !o.formOpen && recurringClub(o.parts) && !o.saleClosed;
@@ -659,7 +664,6 @@ function unfinishedOrder(
     (!clubPart(o.parts) || !!view) &&
     o.methods.length > 0;
   const other =
-    begun &&
     clubPart(o.parts) &&
     !o.automatic &&
     !o.renewalBlocked &&
