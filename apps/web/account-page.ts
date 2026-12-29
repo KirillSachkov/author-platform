@@ -257,7 +257,8 @@ function access({ orders, cabinet, known }: Profile) {
   return !orders || !known
     ? list +
         '<p class="empty">Доступ загрузился не полностью. Обнови страницу.</p>'
-    : list || '<p class="empty">Здесь появятся твоя подписка и курсы.</p>';
+    : list ||
+        `<p class="empty">${cabinet.club.lifetime ? "Клуб открыт бессрочно." : "Здесь появятся твоя подписка и курсы."}</p>`;
 }
 const preferences = [
   {

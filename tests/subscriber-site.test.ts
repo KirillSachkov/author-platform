@@ -359,4 +359,13 @@ await test("the profile lists a course that was given without a purchase", async
   );
   assert.doesNotMatch(access, /Здесь появятся|не полностью/);
   assert.match(await page(), /Свет[\s\S]*Доступ загрузился не полностью/);
+  // The club for good has nothing to manage, and it is still what this person has.
+  const lasting = await site(t, {
+    cabinet: { ...cabinet, club: { ...cabinet.club, lifetime: true } },
+    orders: [],
+  });
+  assert.match(
+    await (await lasting("/account")).text(),
+    /Мой доступ[\s\S]*Клуб открыт бессрочно/,
+  );
 });

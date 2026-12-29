@@ -806,7 +806,7 @@ function unfinishedOrder(
 }
 // Everything about a paid order itself stays closed for the day it is needed. Help stays in sight.
 const orderDetails = (o: OrderView, actions: string) =>
-  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${coursesIn(o).length === 1 ? contents(coursesIn(o)) : ""}${orderNotes(o, false)}${actions}</div></details>${help()}`;
+  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${o.state !== "refunded" && coursesIn(o).length === 1 ? contents(coursesIn(o)) : ""}${orderNotes(o, false)}${actions}</div></details>${help()}`;
 function help() {
   const support = buyerSupportLink();
   return support ? `<p class="order-help">${support}</p>` : "";

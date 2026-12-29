@@ -438,7 +438,7 @@ select.inp {
   width: 100%;
   text-align: left;
 }
-.pagain > :is(.field, .pcons, .club-conditions, p) {
+.pagain > :is(.field, .pcons, .club-conditions, .purchase-terms, p, ul) {
   width: 100%;
   max-width: 360px;
 }
@@ -570,12 +570,13 @@ select.inp {
   margin: 0;
   text-align: left;
 }
-.pform ul.fine {
+:is(.pform, .pagain) ul.fine {
+  margin: 0;
   padding-left: 18px;
 }
 .order-details .rows { margin-block: 4px 8px; }
 .order-details .purchase-terms { color: var(--mfg); font-size: 14px; line-height: 1.45; }
-:is(.pform, .order-details) .purchase-terms > summary {
+:is(.pform, .pagain, .order-details) .purchase-terms > summary {
   color: var(--mfg);
   font-size: 14px;
 }
