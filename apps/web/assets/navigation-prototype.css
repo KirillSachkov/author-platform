@@ -948,7 +948,6 @@ dialog.chapter-dialog {
   }
 }
 /* Telegram actions on the closed reader layout. */
-.entry-steps #entry-step .psub {display:none}
 .app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
 .app.solo > :is(.ghead,.nav,.side),
 .app.solo .main > .section-tabs,

@@ -1,5 +1,5 @@
 import { prepareAgreement } from "./club-agreement-client.js";
-import { receiptContact } from "../../packages/contracts/receipt-contact.js";
+import { normalizedEmail } from "../../packages/contracts/identity.js";
 import { commerceDestination } from "./entry-route.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
@@ -72,8 +72,6 @@ async function post(route: string, body: unknown, orderId?: string) {
     );
   return result as Record<string, unknown>;
 }
-const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-
 async function paymentState(order: string) {
   const response = await fetch(
     "/api/v1/commerce/orders/" + encodeURIComponent(order) + "/status",
@@ -101,37 +99,20 @@ function prepare(form: HTMLFormElement) {
   const label = button?.querySelector<HTMLElement>("[data-label]");
   const spinner = button?.querySelector<HTMLElement>(".pspin");
   const error = form.querySelector<HTMLElement>("[data-error]");
-  const email = form.querySelector<HTMLInputElement>('input[name="email"]');
   const receipt = form.querySelector<HTMLInputElement>(
     '[name="receiptContact"]',
   );
-  const explainReceipt = () => {
-    const caption = form.querySelector("[data-receipt-label]");
-    const note = form.querySelector<HTMLElement>("#receipt-note");
-    if (caption && receipt?.ariaLabel) caption.textContent = receipt.ariaLabel;
-    if (note) note.hidden = false;
-  };
-  receipt?.addEventListener("focus", explainReceipt, { once: true });
   const documentProof = prepareAgreement(form);
   const consent = documentProof?.consent;
   const acceptance = documentProof?.acceptance;
   const purchase = form.querySelector<HTMLInputElement>(
     'input[name="purchaseAcceptance"]',
   );
-  const signIn = form.querySelector<HTMLAnchorElement>("[data-sign-in]");
-  if (!signIn && (!button || !label || !spinner)) return;
+  if (!button || !label || !spinner) return;
   const editOrderId = () =>
     /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
-  if (signIn) {
-    const refreshSignIn = () => {
-      signIn.href = checkoutSignIn(editOrderId());
-    };
-    refreshSignIn();
-    window.addEventListener("hashchange", refreshSignIn);
-  }
-  const caption = label?.textContent ?? "";
+  const caption = label.textContent ?? "";
   const wait = (busy: boolean) => {
-    if (!button || !label || !spinner) return;
     button.classList.toggle("busy", busy);
     button.setAttribute("aria-busy", String(busy));
     spinner.hidden = !busy;
@@ -142,7 +123,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, receipt, acceptance, consent, purchase]) {
+    for (const input of [receipt, acceptance, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -151,11 +132,7 @@ function prepare(form: HTMLFormElement) {
     }
     if (message) field?.focus();
   };
-  email?.addEventListener("input", () => fail(""));
-  receipt?.addEventListener("input", () => {
-    explainReceipt();
-    fail("");
-  });
+  receipt?.addEventListener("input", () => fail(""));
   purchase?.addEventListener("change", () => fail(""));
   acceptance?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
@@ -190,12 +167,14 @@ function prepare(form: HTMLFormElement) {
       );
       if (editing) sessionStorage.setItem(key, order);
     }
+    const resume = "resume" in form.dataset;
     const r = await post(
       "attempts",
       {
         ...(form.elements.namedItem("lifetimePurchase")
           ? { lifetimePurchase: true }
           : {}),
+        ...(resume ? { resume: true } : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
         ...confirmation,
         order,
@@ -204,36 +183,20 @@ function prepare(form: HTMLFormElement) {
           '[name="method"]',
         )?.value,
       },
-      order,
+      // The page opened again shows what became of the bank form.
+      resume ? undefined : order,
     );
     if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
       throw new CheckoutError("Адрес банка недоступен.");
     if (id) sessionStorage.removeItem(key);
     location.assign(r.url);
   };
-  signIn?.addEventListener("click", (event) => {
-    if (!email?.value.trim()) return;
-    event.preventDefault();
-    form.requestSubmit();
-  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (button?.classList.contains("busy")) return;
-    const address = email?.value.trim() ?? "";
-    if (signIn && !address) {
-      location.assign(signIn.href);
-      return;
-    }
-    if (email && !email.readOnly && !validEmail(address)) {
-      fail("Проверь почту", email);
-      return;
-    }
-    const contact = receiptContact.optional().safeParse(receipt?.value);
+    if (button.classList.contains("busy")) return;
+    const contact = normalizedEmail.optional().safeParse(receipt?.value);
     if (!contact.success) {
-      fail(
-        "Укажи почту или номер телефона с кодом страны, начиная с +.",
-        receipt,
-      );
+      fail("Проверь почту", receipt);
       return;
     }
     if (purchase && !purchase.checked) {
@@ -249,17 +212,6 @@ function prepare(form: HTMLFormElement) {
       return;
     }
     fail("");
-    // A guest may prefill the optional email sign-in form.
-    if (signIn && email)
-      try {
-        sessionStorage.setItem("checkout-email", address);
-      } catch {
-        // Browser storage may be disabled.
-      }
-    if (signIn) {
-      location.assign(signIn.href);
-      return;
-    }
     if (form.dataset.preview) {
       location.assign(form.dataset.preview);
       return;

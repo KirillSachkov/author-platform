@@ -89,3 +89,23 @@ export async function readJson(req: IncomingMessage): Promise<unknown> {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
+
+const buyerCabinet = {
+  email: "buyer@example.test",
+  author: false,
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+};
+export const asBuyer = { headers: { cookie: "session=buyer" } };
+// Answers for a person who has signed in, together with `asBuyer`.
+export const startBuyerFixture: typeof startWebFixture = (handler, env) =>
+  startWebFixture(
+    (req, res) =>
+      req.url === "/api/v1/courses/cabinet"
+        ? json(res, 200, buyerCabinet)
+        : handler(req, res),
+    env,
+  );

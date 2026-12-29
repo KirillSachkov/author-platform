@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { offerInput } from "../packages/contracts/commerce.js";
 import test from "node:test";
-import { json, startWebFixture } from "./web-auth.fixture.js";
+import {
+  asBuyer,
+  json,
+  startBuyerFixture,
+  startWebFixture,
+} from "./web-auth.fixture.js";
 
 await test("a club member can open first or explicitly buy lifetime access from the list, link and old order", async (t) => {
   const course = randomUUID(),
@@ -271,11 +276,11 @@ await test("before paying for a partly owned bundle, the buyer sees which course
     methods: ["test"],
     existingCourses: [{ id: course, basis: "lifetime" }],
   };
-  const web = await startWebFixture((_req, res) =>
+  const web = await startBuyerFixture((_req, res) =>
     json(res, 200, { offers: [sale], methods: ["test"] }),
   );
   t.after(web.close);
-  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  const html = await (await fetch(web.url + "/offers/" + id, asBuyer)).text();
   assert.ok(html.includes("«Ритм» уже доступен навсегда."));
   assert.ok(html.includes('data-offer="' + id + '"'));
 });

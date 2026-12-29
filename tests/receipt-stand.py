@@ -168,8 +168,7 @@ def browser_checkout(
             browser("record", "start", str((proof / "receipt-phone.webm").resolve()), "--fps", "10")
         try:
             browser("click", field)
-            browser("wait", "--text", "Почта или телефон для чека")
-            fill_contact("+1 202 555-012X")
+            fill_contact("+12025550129")
             submit_checkout(browser)
             browser("wait", "input[name=receiptContact][aria-invalid=true]")
             assert browser("eval", "document.activeElement.name") == '"receiptContact"'
@@ -179,7 +178,6 @@ def browser_checkout(
             if consent=="consent":
                 browser("check", "[name=clubAcceptance]")
             browser("check", '[name="' + consent + '"]')
-            assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
             if consent == "purchaseAcceptance":
                 browser("select", '[name="method"]', "tbank")
             if member:
@@ -213,7 +211,6 @@ def browser_checkout(
             url = browser("get", "url")
             assert url.startswith("https://bank.example.test/form/")
             browser("open", status["url"] + "/account")
-            assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
             assert browser("eval", f"!sessionStorage.getItem('checkout-{offer}')") == "true"
             return url.split("/")[-2:]
         finally:
@@ -251,7 +248,7 @@ def member_course():
         paid = attempt(buyer, club, 17000, "test")
         assert notify(paid) == (200, "OK")
         expect(200, lesson, session=buyer)
-        destination = "+12025550168"
+        destination = f"member-{uuid4().hex}@example.test"
         aid, ref = browser_checkout(
             buyer,
             offer,
@@ -282,7 +279,7 @@ def member_course():
         )
         assert (expect(200, "account", session=buyer)[1]["email"] or "") == login_email
     checks.append(
-        "Участник клуба с почтой и без неё купил курс навсегда с выбранным телефоном для чека. У каждого сохранилось отдельное право на курс."
+        "Участник клуба с почтой и без неё купил курс навсегда с выбранной почтой для чека. У каждого сохранилось отдельное право на курс."
     )
 
 
@@ -323,21 +320,10 @@ def interrupted_edit(buyer, order, offer, contact):
             == expected
         )
         browser("open", status["url"] + path + "#order-" + order)
-        browser("wait", "[data-sign-in]")
-        destination = (
-            "new URL(document.querySelector('[data-sign-in]').href).searchParams.get('returnTo')"
-        )
-        browser("wait", "--fn", f"{destination} === '{expected}'")
-        browser("eval", "location.hash=''")
-        browser("wait", "--fn", f"{destination} === '{path}'")
-        browser("eval", f"location.hash='order-{order}'")
-        browser("wait", "--fn", f"{destination} === '{expected}'")
-        browser("click", "[data-sign-in]")
-        browser("wait", "--fn", "location.pathname === '/account'")
-        assert (
-            json.loads(browser("eval", "new URLSearchParams(location.search).get('returnTo')"))
-            == expected
-        )
+        # A guest signs in on the page itself, so the order in its address stays.
+        browser("wait", "#telegram-login:not([disabled])")
+        assert browser("get", "count", "form[data-offer]") == "0"
+        assert browser("get", "url").endswith(path + "#order-" + order)
         assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=order) == "1"
 
 
@@ -348,7 +334,7 @@ def bank_return():
     identity = expect(200, "account", session=buyer)[1]
     offer, lesson = create_offer(41024)
     order = str(uuid4())
-    first_contact, next_contact = "+12025550107", "+12025550108"
+    first_contact, next_contact = "+12025550107", f"retry-{uuid4().hex}@example.test"
     expect(200, "commerce/orders", dict(id=order, offer=offer, receiptContact=first_contact), buyer)
     first = attempt(buyer, order, 41024, "tbank")
     output("docker", "exec", container, "touch", "/tmp/expire-" + first["attempt"])
@@ -404,7 +390,7 @@ def bank_return():
     )
     expect(200, lesson, session=buyer)
     checks.append(
-        "После отказа исправили телефон в новом браузере. Два подтверждения дали один заказ и одно право."
+        "После отказа телефон для чека заменили почтой в новом браузере. Два подтверждения дали один заказ и одно право."
     )
 
 

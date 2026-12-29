@@ -9,7 +9,12 @@ import { once } from "node:events";
 import test from "node:test";
 import { serveCommerce } from "../apps/web/commerce-page.js";
 import { connectTelegramRoute } from "../packages/contracts/telegram.js";
-import { json, startWebFixture } from "./web-auth.fixture.js";
+import {
+  asBuyer,
+  json,
+  startBuyerFixture,
+  startWebFixture,
+} from "./web-auth.fixture.js";
 
 await test("the publication route forwards a full Unicode offer", async () => {
   const title = "界".repeat(200);
@@ -85,7 +90,7 @@ await test("an unpaid order opens a course already included in the buyer's club"
 
 await test("checkout shows only methods available for that offer", async (t) => {
   const id = randomUUID();
-  const web = await startWebFixture((_req, res) =>
+  const web = await startBuyerFixture((_req, res) =>
     json(res, 200, {
       offers: [
         {
@@ -103,7 +108,7 @@ await test("checkout shows only methods available for that offer", async (t) => 
     }),
   );
   t.after(web.close);
-  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  const html = await (await fetch(web.url + "/offers/" + id, asBuyer)).text();
   assert.match(html, /name="method" value="test"/);
   assert.doesNotMatch(html, /value="tbank"/);
 });
@@ -129,11 +134,7 @@ await test("an old offer with no payment methods still lets a guest sign in to c
   );
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
-  assert.ok(
-    html.includes(
-      'href="/account?returnTo=' + encodeURIComponent("/offers/" + id) + '"',
-    ),
-  );
+  assert.match(html, /data-telegram-login/);
   assert.doesNotMatch(html, /Оплатить ·/);
 });
 
@@ -511,8 +512,11 @@ await test("six month checkout distinguishes initial payment, next amount and ca
     html,
     /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
   );
-  assert.match(html, /Оплатить · 470\s₽/);
-  assert.match(html, /650\s₽/);
+  // A guest signs in here first: there is nothing to fill in or to pay before that.
+  assert.match(html, /Вступить в клуб[\s\S]*Сначала войди в аккаунт/);
+  assert.ok(html.indexOf("telegram-login") < html.indexOf("email-login"));
+  assert.match(html, /470\s₽/);
+  assert.doesNotMatch(html, /Оплатить|receiptContact|data-offer=/);
 });
 
 for (const periods of [null, 2])
@@ -724,13 +728,6 @@ await test("changing club term retains the placement through a direct visit", as
     await fetch(web.url + "/offers/" + id + "?source=partner_128&unexpected=1")
   ).text();
   assert.ok(html.includes('href="/offers/' + annual + '?source=partner_128"'));
-  const direct = await (
-    await fetch(web.url + "/offers/" + id + "?source=partner_128")
-  ).text();
-  const entry =
-    "/account?returnTo=" +
-    encodeURIComponent("/offers/" + id + "?source=partner_128");
-  assert.ok(direct.includes('href="' + entry + '"'));
 });
 
 await test("Prodamus webhook proxy preserves signed form data without sending browser credentials", async (t) => {
@@ -853,7 +850,7 @@ await test("a personal link to a course asks for the terms, and its closed order
     link: { state: "open" },
   };
   let editLocked = true;
-  const web = await startWebFixture((req, res) =>
+  const web = await startBuyerFixture((req, res) =>
     json(
       res,
       200,
@@ -878,7 +875,7 @@ await test("a personal link to a course asks for the terms, and its closed order
   );
   t.after(web.close);
   const page = async (path: string) =>
-    (await fetch(web.url + path, { redirect: "manual" })).text();
+    (await fetch(web.url + path, { ...asBuyer, redirect: "manual" })).text();
   const open = await page("/offers/" + id);
   assert.match(open, /Купить курс[\s\S]*Принимаю тестовую оферту/);
   assert.ok(open.includes(`value="${"b".repeat(64)}"`));
@@ -886,6 +883,7 @@ await test("a personal link to a course asks for the terms, and its closed order
   // A form opened at the bank before the author disabled the link can still be paid.
   const waiting = await page("/orders/" + order);
   assert.match(waiting, /Ждём ответ банка/);
+  assert.match(waiting, /data-payment-state="awaiting">Проверить статус/);
   assert.doesNotMatch(waiting, /Ссылка отключена/);
   editLocked = false;
   const closed = await page("/orders/" + order);
@@ -920,7 +918,7 @@ await test("a link for one person tells the others neither what it sells nor to 
   };
   const guest = await page({ state: "sign_in" });
   assert.match(guest, /<h1[^>]*>Войди, чтобы открыть предложение/);
-  assert.ok(guest.includes("/account?returnTo=%2Foffers%2F" + id));
+  assert.match(guest, /data-telegram-login/);
   const other = await page({ state: "other_account" });
   assert.match(other, /<h1[^>]*>Ссылка не для этого кабинета/);
   assert.ok(!other.includes("/orders/"));
@@ -1016,4 +1014,81 @@ await test("a buyer hears before paying for the club that it may already be free
     })
   ).text();
   assert.match(order, /data-free-club="ask"/);
+});
+
+await test("a payment already begun shows one way back to the bank and asks for nothing again", async (t) => {
+  const id = randomUUID();
+  const quote = {
+    url: "https://example.test/legal/purchase/v1",
+    text: "Синтетическая редакция",
+    label: "Принимаю тестовую оферту",
+    summary: "Доступ после оплаты",
+    baseAmount: 30000,
+    materialsAmount: 28300,
+    supportAmount: 0,
+    edition: 1,
+    digest: "a".repeat(64),
+    token: "b".repeat(64),
+  };
+  const order = {
+    id,
+    title: "Ритм",
+    amount: 28300,
+    currency: "RUB",
+    parts: [{ kind: "course", id: randomUUID(), title: "Ритм", days: null }],
+    methods: ["test"],
+    purchaseQuote: quote,
+    acceptedTerms: [{ ...quote, acceptedAt: "2026-03-01T10:00:00.000Z" }],
+    clubControls: {
+      bindings: [{ parent: randomUUID(), prohibited: false, last4: null }],
+    },
+    state: "awaiting",
+    paid: false,
+    issued: false,
+    payments: 0,
+  };
+  let begun = "test";
+  let offered = ["test"];
+  let closed = false;
+  const web = await startBuyerFixture(
+    (_req, res) =>
+      json(res, 200, [
+        {
+          ...order,
+          editLocked: true,
+          methods: offered,
+          ...(begun ? { formOpen: begun } : {}),
+          ...(closed ? { methods: [], saleClosed: true } : {}),
+        },
+      ]),
+    { BUYER_SUPPORT_URL: "https://support.example.test/personal" },
+  );
+  t.after(web.close);
+  const page = async () => (await fetch(web.url + "/orders/" + id)).text();
+  const waiting = await page();
+  assert.match(waiting, /Ждём оплату[\s\S]*data-resume[\s\S]*Перейти к оплате/);
+  assert.doesNotMatch(
+    waiting,
+    /type="checkbox"|Заказ [\da-f]{8}-|Принятие оферты|Отвязать|Изменить заказ|support\.example/,
+  );
+  // Nothing can be paid: the way out is support.
+  closed = true;
+  const over = await page();
+  assert.match(over, /снято с продажи[\s\S]*support\.example\.test/);
+  assert.doesNotMatch(over, /data-order=/);
+  closed = false;
+  // Another method on offer changes nothing: the button leads to the form already open.
+  offered = ["test", "tbank"];
+  begun = "tbank";
+  const chosen = await page();
+  assert.match(chosen, /data-resume[\s\S]*name="method" value="tbank"/);
+  assert.doesNotMatch(chosen, /type="(?:checkbox|radio)"|<select/);
+  // The form belongs to a method no longer offered: choose and accept again.
+  offered = ["test"];
+  assert.doesNotMatch(await page(), /data-resume/);
+  // There is no bank form to return to: the terms have to be accepted first.
+  begun = "";
+  const fresh = await page();
+  assert.match(fresh, /name="purchaseAcceptance"/);
+  assert.doesNotMatch(fresh, /data-resume/);
 });

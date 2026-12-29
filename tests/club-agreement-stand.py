@@ -124,23 +124,34 @@ def check_documents():
         assert attempt(buyer, stale, 409) == {"termsChanged": True}
     call("club-terms", author, edition(2))
     attempt(buyer, payload, 409)
+    # There is no bank form to come back to, and this request never opens one.
+    resume = dict(order=key, connection="tbank", resume=True)
+    assert attempt(buyer, resume, 409) == {"termsChanged": True}
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "0"
     newer = show(buyer, offer=offer)
     assert newer["statement"] == "Оплачивая, принимаю оферту клуба"
     payload["clubAgreement"] = agreement(newer)
     result = attempt(buyer, payload)
     assert attempt(buyer, payload) == result
+    assert attempt(buyer, resume) == result
+    attempt(other, resume, 409)
+    attempt(buyer, dict(resume, consent=consent), 400)
+    attempt(buyer, dict(resume, clubAgreement=payload["clubAgreement"]), 400)
     aid, ref = result["url"].split("/")[-2:]
     proof = call("orders/" + key + "/club-agreement", buyer)
     assert proof["shownAt"] <= proof["actedAt"] and proof["paidAt"] is None
     assert proof["presentation"] == newer and proof["consent"] == consent
     call("orders/" + key + "/club-agreement", other, code=404)
-    assert f'data-order="{key}"' in order_page(key, buyer)
+    waiting = order_page(key, buyer)
+    assert f'data-order="{key}" data-resume' in waiting and "Перейти к оплате" in waiting
+    for part in ('type="checkbox"', "Заказ " + key, "data-order-agreement", "data-refuse-charges"):
+        assert part not in waiting, part
     sql(
         "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'",
         a=aid,
     )
     call("club-presentation", buyer, dict(order=key), 409)
+    assert attempt(buyer, resume, 409) == {"termsChanged": True}
     assert 'data-order="' not in order_page(key, buyer)
     sql(
         "UPDATE commerce_club_consents SET agreed_date=agreed_date+1 WHERE parent_attempt=:'a'",
@@ -160,9 +171,10 @@ def check_documents():
     assert attempt(buyer, payload) == result
     call("club-terms", author, edition(3, offer="Новые условия."))
     attempt(buyer, payload, 409)
+    assert attempt(buyer, resume, 409) == {"termsChanged": True}
     changed = order_page(key, buyer)
     assert 'data-order="' not in changed and 'data-payment-order="' in changed
-    assert "/club-terms/2#offer" in changed and "/club-terms/3#offer" not in changed
+    assert "/club-terms/" not in changed
     assert "Ждём ответ банка" in changed
     call("club-presentation", buyer, dict(order=key), 409)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
@@ -312,6 +324,9 @@ def one_time():
     payment = dict(attempt=original, reference=ref, amount=41008, connection="tbank")
     assert notify(payment, "REJECTED") == (200, "OK")
     reconcile_attempt(original)
+    # The declined form is gone. A new payment needs a new consent.
+    attempt(stranger, dict(order=oid, connection="tbank", resume=True), 409)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=oid) == "1"
     retry = attempt(
         stranger,
         dict(order=oid, connection="tbank", clubAgreement=agreement(show(stranger, order=oid))),

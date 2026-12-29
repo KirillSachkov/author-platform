@@ -439,6 +439,7 @@ export async function orders(account: string, order?: string) {
         Edition & {
           selling: boolean;
           editable: boolean;
+          formOpen: Method | null;
           restore_parent: string | null;
           automatic: boolean;
           acceptedTerms: unknown;
@@ -455,7 +456,8 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
+      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,
+ (SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND a.payment_url IS NOT NULL AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "formOpen",o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
@@ -591,6 +593,24 @@ async function admitOrder(
   );
   return !!renewed && renewed.id === o.offer_id && renewed.amount === o.amount;
 }
+/** What the buyer accepted for the bank form that is still open. */
+async function acceptedForm(c: PoolClient, order: string, connection: Method) {
+  const form = (
+    await c.query<{
+      id: string;
+      token: string | null;
+      consent: RenewalConsent | null;
+    }>(
+      `SELECT t.id,s.token,g.consent FROM commerce_attempts t
+       LEFT JOIN commerce_purchase_acceptances s ON s.id=t.acceptance_id
+       LEFT JOIN commerce_club_agreements g ON g.attempt_id=t.id
+       WHERE t.order_id=$1 AND t.connection=$2 AND t.payment_url IS NOT NULL
+         AND commerce_needs_recheck(t.status,t.recheck_order) ORDER BY t.created_at DESC LIMIT 1`,
+      [order, connection],
+    )
+  ).rows[0];
+  return form && { ...form, agreement: await acceptedProof(c, form.id) };
+}
 export async function startAttempt(
   order: string,
   account: string,
@@ -601,6 +621,8 @@ export async function startAttempt(
   lifetimePurchase = false,
   expectedContact?: string,
   agreement?: ClubAgreement,
+  /** Return to the open bank form by what was accepted for it, never to a new one. */
+  resume = false,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -612,6 +634,13 @@ export async function startAttempt(
     if (!o) return null;
     if (await concealedOrder(c, account, order))
       return { enrollmentChanged: true } as const;
+    if (resume) {
+      const given = await acceptedForm(c, order, connection);
+      if (!given) return { termsChanged: true } as const;
+      consent = given.consent ?? undefined;
+      purchaseAcceptance = given.token ?? undefined;
+      agreement = given.agreement;
+    }
     if (
       expectedContact !== undefined &&
       expectedContact !== receiptDestination(o)
@@ -687,6 +716,8 @@ export async function startAttempt(
     const previous = attempts.find(
       (a) => a.connection === connection && a.payment_url,
     );
+    // The bank may have closed the form while this request waited for its locks.
+    if (resume && !previous) return { termsChanged: true } as const;
     if (
       term &&
       club &&

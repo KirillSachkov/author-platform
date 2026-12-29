@@ -118,7 +118,7 @@ export async function serveClubPreview(
   };
   const pages = {
     order: () =>
-      offerPage(offer, [], buyer, null, "/account", presentation).replace(
+      offerPage(offer, [], buyer, null, presentation).replace(
         `data-offer="${id}"`,
         `$& data-preview="${link("paid")}"`,
       ),
