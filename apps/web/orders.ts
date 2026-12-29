@@ -154,6 +154,7 @@ export const unfinishedPurchase = (
         (o.placed && now - Date.parse(o.placed) < stripDays * 86400000)) &&
       !orders.some(
         (later) =>
+          later.id !== o.id &&
           later.paid &&
           later.offer === o.offer &&
           (later.paidAt ?? "") > (o.placed ?? ""),
@@ -163,23 +164,25 @@ export const unfinishedPurchase = (
 export function homePurchases(orders: OrderView[] | null, now = Date.now()) {
   const latest = unfinishedPurchase(orders, now);
   const clubs = orders?.filter((o) => clubPart(o.parts) && !o.automatic) ?? [];
+  // While a payment is opening the club, another one cannot be made.
+  const opening = clubs.find((o) => o.state === "paid");
   const club =
+    opening ??
     begunClub(clubs) ??
-    clubs.find((o) => o.state === "paid") ??
     // A plan that has left the sale cannot be paid any more, so the club is offered again.
     ((latest?.state === "awaiting" || latest?.formEnd) &&
     !latest.saleClosed &&
     !latest.link
       ? clubs.find((o) => o === latest)
       : undefined);
+  const other = latest && !(opening && clubPart(latest.parts)) ? latest : null;
   return {
-    payment:
-      strip(latest) + (club && club.id !== latest?.id ? strip(club) : ""),
+    payment: [...new Set([other, club])].map(strip).join(""),
     clubOrder: !!club,
     purchased: !!orders?.some((o) => o.paid),
   };
 }
-function strip(order: OrderView | undefined) {
+function strip(order: OrderView | null | undefined) {
   if (!order) return "";
   const ok = order.state === "paid";
   const bad = order.state === "failed" && !order.formEnd;

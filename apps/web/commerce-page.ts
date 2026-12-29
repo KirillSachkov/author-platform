@@ -115,11 +115,12 @@ function sameTerm(parts: Part[]) {
       new Set(parts.map(partTerm)).size === 1)
   );
 }
-function saleCard(sale: Sale, cabinet: Cabinet | null, linked = true) {
+// A line leads to what the reader can open already. Before the payment the door is closed.
+function saleCard(sale: Sale, cabinet: Cabinet | null, open?: boolean) {
   const club = clubPart(sale.parts);
   const line = (p: Part) => {
     const text = `<span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>`;
-    return linked
+    return (open ?? cabinet?.courses.some((c) => c.id === p.id))
       ? `<a class="row" href="${partRoute(p)}">${text}${icon("chevron", 18, { cls: "mutc" })}</a>`
       : `<div class="row">${text}</div>`;
   };
@@ -828,7 +829,11 @@ function unfinishedOrder(
     steps: progress.steps,
     step: progress.label,
     main: displayed + offline + (o.state === "refunded" ? "" : actions),
-    aside: saleCard(o, cabinet, o.state !== "refunded"),
+    aside: saleCard(
+      o,
+      cabinet,
+      o.state === "refunded" ? false : o.issued || undefined,
+    ),
   });
 }
 // Everything about a paid order itself stays closed for the day it is needed. Help stays in sight.

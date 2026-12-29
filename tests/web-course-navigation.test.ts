@@ -59,7 +59,7 @@ await test("checkout leads back to a course only when the buyer can open it", as
   assert.ok(!html.includes(`href="/courses/${course}`));
 });
 
-await test("offer and order link once to each programme before and after issue", async (t) => {
+await test("offer and order name each programme once and link to it once it is open", async (t) => {
   const id = "00000000-0000-4000-8000-000000000047";
   const parts = ["Свет", "Цвет"].map((title, i) => ({
     kind: "course",
@@ -103,18 +103,14 @@ await test("offer and order link once to each programme before and after issue",
     assert.equal(response.status, 200);
     const html = await response.text();
     for (const part of parts) {
-      const links = [
-        ...html.matchAll(
-          new RegExp(
-            '<a class="row" href="/courses/' +
-              part.id +
-              '\\?published=1"><span class="rt"><span class="rtitle">([^<]*)</span>',
-            "g",
-          ),
-        ),
-      ];
-      assert.equal(links.length, 1, `${path} ${part.title} (issued=${issued})`);
-      assert.ok(links[0]?.[1]?.includes(part.title));
+      const where = `${path} ${part.title} (issued=${issued})`;
+      const names = html.split(`<span class="rtitle">${part.title}</span>`);
+      assert.equal(names.length - 1, 1, where);
+      // Before the purchase the page of the course is closed, so its name is only a name.
+      const links = html.split(
+        `<a class="row" href="/courses/${part.id}?published=1">`,
+      );
+      assert.equal(links.length - 1, issued || openCourse ? 1 : 0, where);
     }
   }
   for (const hasAccess of [false, true]) {

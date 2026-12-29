@@ -186,6 +186,29 @@ await test("addresses of the site lead a reader without a subscription to the ow
   const apart = await (await open("/lessons/" + expired)).text();
   assert.match(apart, /Нужен доступ к курсу/);
   assert.doesNotMatch(apart, /подписк/i);
+  assert.match(apart, /href="\/offers">Предложения/);
+  // The owner of a course has the site, and the club would open this material too.
+  const owner = await site(t, {
+    cabinet: {
+      ...cabinet,
+      courses: [
+        {
+          id: course,
+          title: "Свет",
+          cover: "first",
+          modules: 1,
+          lessons: 1,
+          club: false,
+          updated: false,
+          stopped: null,
+        },
+      ],
+    },
+  });
+  assert.match(
+    await (await owner("/lessons/" + closed)).text(),
+    /Материал открыт по подписке.*href="\/club">О подписке/s,
+  );
 });
 
 await test("a received material opens alone from the reader's page", async (t) => {
@@ -295,6 +318,16 @@ await test("home without the site shows what is begun and offers the club unless
     assert.doesNotMatch(both, invitation);
   }
   assert.doesNotMatch(await page([order("awaiting")]), invitation);
+  // A payment that is opening its purchase is the first thing to see.
+  const paidAt = "2026-12-29T12:00:00.000Z";
+  const bought = { paidAt, placed: "2026-12-29T11:00:00.000Z" };
+  const opening = await page([begun(), order("paid", bought)]);
+  assert.equal(opening.match(/class="pstrip/g)?.length, 1);
+  assert.match(opening, /class="pstrip ok"[\s\S]*Оплачено/);
+  assert.match(
+    await page([order("paid", { ...course1, ...bought })]),
+    /class="pstrip ok"[\s\S]*Свет/,
+  );
   // Nothing to finish here: the club is offered again.
   for (const over of [
     order("awaiting", { saleClosed: true, methods: [] }),

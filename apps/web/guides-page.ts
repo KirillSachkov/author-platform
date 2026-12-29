@@ -257,6 +257,6 @@ export function collectionPage(
     section: "knowledge",
     menu: knowledgeMenu(cabinet, "collections"),
     scripts: ["/knowledge.js"],
-    body: `<div class="page kp set-page"><div class="hero object-heading"><a data-back data-return href="/courses/library" aria-label="Ко всем материалам">${icon("arrow", 20)}</a><h1 class="h1">${h(guide.title)}</h1></div>${rows || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
+    body: `<div class="page kp set-page"><div class="hero object-heading"><a data-back data-return href="/courses/library" aria-label="К знаниям">${icon("arrow", 20)}</a><h1 class="h1">${h(guide.title)}</h1></div>${rows || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
   });
 }

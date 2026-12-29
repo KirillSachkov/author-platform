@@ -312,9 +312,12 @@ export function subscriptionPage(view: SubscriptionPage) {
   const { data, enrollment, cabinet } = view;
   const purchases = view.orders.filter((o) => clubPart(o.parts));
   const begun = begunClub(purchases);
-  // Until the first payment there is no subscription to speak of.
+  // Until the payment there is no subscription to speak of: the plan is only in its order.
   const sub =
-    purchases.length && !purchases.some((o) => o.paid) ? null : view.sub;
+    (begun && view.sub?.state === "pending") ||
+    (purchases.length && !purchases.some((o) => o.paid))
+      ? null
+      : view.sub;
   const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.

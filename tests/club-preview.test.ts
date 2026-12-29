@@ -3,6 +3,7 @@ import test from "node:test";
 import { clubId } from "../packages/contracts/club-id.js";
 import { advance } from "../packages/contracts/club-agreement.js";
 import { subscriptionPage } from "../apps/web/club-page.js";
+import type { OrderView } from "../packages/contracts/commerce.js";
 import type { Offer } from "../apps/web/orders.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
@@ -126,4 +127,52 @@ await test("a member is offered every plan except the one already renewing", () 
   assert.doesNotMatch(html, /href="\/offers\/[0-]+4000-8000-0+2"/);
   assert.match(html, /href="\/offers\/[0-]+4000-8000-0+3"/);
   assert.match(html, /href="\/offers\/[0-]+4000-8000-0+4"/);
+});
+
+await test("a plan that waits for its payment is not shown as the subscription", () => {
+  const order = (
+    state: "awaiting" | "issued",
+    recurring: boolean,
+  ): OrderView => ({
+    id: crypto.randomUUID(),
+    title: "Клуб",
+    amount: recurring ? 446000 : 139000,
+    currency: "RUB",
+    parts: [
+      {
+        kind: "club",
+        id: clubId,
+        title: "Клуб",
+        days: null,
+        months: recurring ? 12 : 3,
+        recurring,
+      },
+    ],
+    methods: ["tbank"],
+    paid: state === "issued",
+    issued: state === "issued",
+    payments: 0,
+    state,
+    ...(state === "awaiting" && { formOpen: "tbank" }),
+  });
+  const page = (orders: OrderView[]) =>
+    subscriptionPage({
+      data: { author: false, expires: "2028-07-14T21:00:00.000Z", items: [] },
+      sub: {
+        id: crypto.randomUUID(),
+        state: "pending",
+        amount: 446000,
+        months: 12,
+        prohibited: false,
+        reconciling: false,
+        next_due: "2028-07-14T21:00:00.000Z",
+      },
+      restore: null,
+      offers: [],
+      orders,
+      cabinet: null,
+    });
+  const html = page([order("awaiting", true), order("issued", false)]);
+  assert.match(html, /Оплата не завершена[\s\S]*До 1[45] июля 2028/);
+  assert.doesNotMatch(html, /каждый год|Автопродление/);
 });

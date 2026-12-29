@@ -47,6 +47,7 @@ import {
   cabinetOrNull,
   cabinetPage,
   hasSite,
+  isMember,
   hero,
   outsideSite,
   knowledgeMenu,
@@ -601,14 +602,17 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const library = url.pathname === "/courses/library";
     const bySubscription =
       r.status === 403 &&
-      !hasSite(cabinet) &&
+      !isMember(cabinet) &&
+      !cabinet?.unavailable &&
       closedReply.safeParse(await r.json().catch(() => null)).success;
     notice(
       r.status,
       r.status === 401
         ? library
           ? "Войди, чтобы открыть материалы"
-          : "Войди, чтобы открыть курс"
+          : url.pathname.startsWith("/lessons/")
+            ? "Войди, чтобы открыть материал"
+            : "Войди, чтобы открыть курс"
         : r.status === 403
           ? bySubscription
             ? "Материал открыт по подписке"
@@ -624,7 +628,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           ? '<a class="btn btn-pri" href="">Повторить</a>'
           : bySubscription
             ? '<p class="bx">Вместе с ним откроются курсы, эфиры и все материалы.</p><a class="btn btn-acc" href="/club">О подписке</a>'
-            : "",
+            : r.status === 403
+              ? '<a class="btn btn-acc" href="/offers">Предложения</a>'
+              : "",
       library ? "knowledge" : "courses",
     );
     return;

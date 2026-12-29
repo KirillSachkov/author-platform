@@ -121,6 +121,7 @@ async function servePage(
       cabinet,
       section: "home",
       bars: homeBar(cabinet),
+      scripts: ["/community.js"],
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),
   );

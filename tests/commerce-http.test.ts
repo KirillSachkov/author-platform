@@ -243,6 +243,11 @@ await test("payment return opens one issued course and keeps its order in purcha
   const bundle = await load();
   assert.equal(bundle.status, 200);
   assert.match(await bundle.text(), /Курсы твои/);
+  // Before the payment the courses are named, and their pages are still closed.
+  state = "failed";
+  const unpaid = await (await load()).text();
+  assert.match(unpaid, /rtitle">Свет<[\s\S]*rtitle">Цвет</);
+  assert.doesNotMatch(unpaid, /href="\/courses\/[0-9a-f-]{36}/);
   state = "refunded";
   const returnedMoney = await load();
   assert.equal(returnedMoney.status, 200);

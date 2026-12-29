@@ -572,6 +572,7 @@ select.inp {
 }
 :is(.pform, .pagain) ul.fine {
   margin: 0;
+  text-align: left;
   padding-left: 18px;
 }
 .order-details .rows { margin-block: 4px 8px; }
