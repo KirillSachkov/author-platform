@@ -414,7 +414,7 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
   const place = await readPlace(direct, telegram);
   if (place)
     return place.state === "eligible" && !place.basis ? found("place") : null;
-  // The owner's list names everybody the transfer knew. Of the others a linked Telegram was
+  // Everybody the transfer knew was compared when the owner made the list. Of the others a linked Telegram was
   // checked when it came here, unless Telegram did not answer then.
   const unchecked = await direct(
     "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",

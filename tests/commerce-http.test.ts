@@ -1000,7 +1000,7 @@ await test("a buyer hears before paying for the club that it may already be free
   );
   free = { ...free, waits: "payment" };
   const paying = await page();
-  assert.match(paying, /второй раз не плати\. Потом открой бота/);
+  assert.match(paying, /Начатую оплату клуба не завершай.* Потом открой бота/);
   assert.doesNotMatch(paying, /автопродление/);
 
   // The place is known only by a linked Telegram, and every cabinet can link one, with the site or without.
