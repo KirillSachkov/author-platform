@@ -13,6 +13,14 @@ import {
 import { db, transaction } from "./database.js";
 import { currentPresentation } from "./club-agreements.js";
 
+/** Without the address of the site a notice still goes out. */
+export function clubButton() {
+  const origin = process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
+  return origin
+    ? { label: "Открыть клуб", url: new URL("/club", origin).href }
+    : undefined;
+}
+
 const upcoming = `s.state='active' AND s.next_due>clock_timestamp() AND s.next_due<=clock_timestamp()+interval '3 days'
  AND commerce_refused_at(s) IS NULL AND NOT EXISTS
  (SELECT FROM commerce_renewal_notices n WHERE n.parent_attempt=s.parent_attempt AND n.due=s.next_due AND n.amount=s.amount)`;
@@ -74,25 +82,19 @@ export async function processRenewalNotice() {
       );
       if (!claimed.rowCount) return;
       const title = "Скоро продление клуба";
-      const cabinet = {
-        label: "Открыть клуб",
-        url: new URL(
-          "/club",
-          process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,
-        ).href,
-      };
+      const button = clubButton();
       let outcome = "rejected";
       if (channel === "email" && contacts.email) {
         await sendTransactionalMail(contacts.email, {
           subject: title,
-          parts: [message, { button: cabinet }],
+          parts: [message, ...(button ? [{ button }] : [])],
         });
         outcome = "delivered";
       } else if (channel === "telegram" && contacts.telegram) {
         outcome = await sendSupportTelegram(
           id,
           contacts.telegram,
-          botMessage(title, [rich`${message}`], [cabinet]),
+          botMessage(title, [rich`${message}`], button ? [button] : []),
         );
       }
       await db.query(

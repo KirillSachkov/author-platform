@@ -7,7 +7,7 @@ import {
 } from "../../../../../packages/contracts/telegram-format.js";
 import { sendSupportTelegram } from "../../../../../packages/runtime/telegram-relay.js";
 import { withSupportContacts, type Letter } from "../../identity/index.js";
-import { currentNotice } from "./renewal-notices.js";
+import { clubButton, currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
   displayedSubscriptionState,
@@ -365,12 +365,7 @@ export async function mailClub(
               "Скоро заканчивается доступ в клуб",
               `Клуб оплачен до ${membershipDate(alert.due.toISOString())} (мск). Следующий период можно оплатить в кабинете.`,
             ];
-      const origin =
-        process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
-      const button = origin && {
-        label: "Открыть клуб",
-        url: new URL("/club", origin).href,
-      };
+      const button = clubButton();
       let retry = false;
       if (!(await clubRights(account, c)).lifetime) {
         if (contacts.email) {

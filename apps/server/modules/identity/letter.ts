@@ -71,7 +71,14 @@ function block(part: LetterPart): string {
 export function letterHtml(letter: Letter) {
   const { subject, parts } = letter;
   // The line that the list of letters and a notification show after the subject.
-  const preview = parts.map(plain).join(" ").replace(/\s+/g, " ").slice(0, 140);
+  const preview = parts
+    .filter((part) => typeof part === "string" || "code" in part)
+    .map(plain)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .slice(0, 140)
+    // Half of an emoji cannot be sent.
+    .replace(/[\uD800-\uDBFF]$/, "");
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><meta name="format-detection" content="telephone=no"><title>${escape(subject)}</title><style>
 @media (prefers-color-scheme:dark){

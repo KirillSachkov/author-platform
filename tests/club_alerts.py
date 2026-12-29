@@ -49,8 +49,8 @@ def dispatch_club(reject=(), outcome="delivered"):
        return new Response(JSON.stringify(process.argv[3]),{headers:{"X-Telegram-Dispatch":"started"}});
     };
     for(let i=0;i<8;i++){
-        await mailClub(async (address,subject,text)=>{
-            messages.push([address,subject + " " + text]);
+        await mailClub(async (address,{subject,parts})=>{
+            messages.push([address,[subject,...parts.filter((part)=>typeof part==="string")].join(" ")]);
             if (reject.includes(address)) throw new Error("Recipient unavailable");
         });
     }

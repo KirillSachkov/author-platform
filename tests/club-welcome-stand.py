@@ -243,8 +243,8 @@ try:
     assert welcome(silent["order"]) == "pending:0" and not messages(user + 44)
     waited(silent["order"])
     wait(lambda: welcome(silent["order"]) == "delivered:1")
-    [plain] = messages(user + 44)
-    assert "можно на главной странице платформы" in plain["text"] and "t.me/+" not in json.dumps(plain)
+    [silent] = messages(user + 44)
+    assert "можно на главной странице платформы" in silent["text"] and "t.me/+" not in json.dumps(silent)
     patch(offlineChats=[])
 
     # A lost reply may be a delivered message: it is never repeated.

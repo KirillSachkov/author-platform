@@ -31,6 +31,9 @@ await test("a letter keeps the code whole and shows somebody's words as text", (
   assert.match(html, /<strong [^>]*font-weight:700[^>]*>048213<\/strong>/);
   assert.ok(!html.includes("<script>") && !html.includes("<программу>"));
   assert.ok(html.includes("Курс &lt;script&gt;alert(&quot;1&quot;)"));
+  // The preview in the list of letters never ends with half of an emoji.
+  const long = letterHtml({ subject: "Тема", parts: ["я" + "👋".repeat(99)] });
+  assert.doesNotThrow(() => encodeURIComponent(long));
   const links = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(links, Array(3).fill(url.replace("&", "&amp;")));
 });

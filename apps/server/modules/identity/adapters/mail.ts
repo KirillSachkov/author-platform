@@ -68,7 +68,14 @@ function createPostbox() {
 const postbox = createPostbox();
 const mail = createMailer();
 export const codeLifetimeMinutes = 5;
-export const codeNote = `Код действует ${codeLifetimeMinutes} минут. Никому его не сообщай. Если запрашивал не ты, ничего не делай.`;
+export const codeNote = `Код действует ${codeLifetimeMinutes} минут. Никому его не сообщай.`;
+export function cabinetLink(path: string) {
+  const origin =
+    process.env.RECOVERY_PUBLIC_ORIGIN ||
+    process.env.BETTER_AUTH_URL ||
+    process.env.COMMERCE_ORIGIN;
+  return origin ? new URL(path, origin).href : path;
+}
 export async function deliverCode({
   email,
   otp,
@@ -81,7 +88,7 @@ export async function deliverCode({
     parts: [
       { code: otp },
       "Введи его на странице, где запрашивал вход.",
-      { note: codeNote },
+      { note: codeNote + " Если запрашивал не ты, ничего не делай." },
     ],
   });
 }

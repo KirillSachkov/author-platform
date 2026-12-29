@@ -94,6 +94,21 @@ await test("a silent chat leaves the way through the platform, many chats fit th
     complete: true,
   });
   assert.equal(crowded.buttons.length, 8);
+  // The author's video never takes the place of an invitation.
+  const video = "https://video.example.test/hello";
+  const greeted = (count: number) =>
+    clubWelcome({
+      ...base,
+      chats: Array.from({ length: count }, () => long),
+      complete: true,
+      introduction: { video },
+    });
+  const roomy = greeted(6);
+  assert.ok(roomy.buttons.some(({ url }) => url === video));
+  assert.equal(roomy.buttons.filter(({ url }) => url === invite).length, 6);
+  const full = greeted(7);
+  assert.equal(full.buttons.filter(({ url }) => url === invite).length, 7);
+  assert.ok(full.text.includes(video));
   accepted(crowded);
 });
 

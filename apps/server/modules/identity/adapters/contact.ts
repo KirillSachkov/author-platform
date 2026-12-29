@@ -19,7 +19,7 @@ import {
   emailLock,
   withDeliveryReservation,
 } from "./database.js";
-import { codeNote, sendContactMail } from "./mail.js";
+import { cabinetLink, codeNote, sendContactMail } from "./mail.js";
 import {
   beginTelegram,
   botIdentity,
@@ -419,6 +419,9 @@ export function deliverContactNotification(changeId?: string) {
         subject: "Почта кабинета изменена",
         parts: [
           "Для входа в твой кабинет теперь используется новый подтверждённый адрес.",
+          {
+            button: { label: "Открыть кабинет", url: cabinetLink("/account") },
+          },
         ],
       });
     } catch {

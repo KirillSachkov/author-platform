@@ -95,19 +95,21 @@ export function clubWelcome(
     ?.slice(0, 3000)
     .replace(/[\uD800-\uDBFF]$/, "")
     .trim();
+  const video = introduction?.video;
+  // The invitations and the platform come first when the buttons run out.
+  const crowded = input.chats.length > maxButtons - 2;
   return message(
     "Добро пожаловать в клуб!",
     [
       paid,
       words && rich`<blockquote>${words}</blockquote>`,
+      video && crowded && rich`Приветствие: ${video}`,
       ...(invited(input) ? howToJoin : []),
       !input.complete &&
         rich`Вступить в ${invited(input) ? "остальные чаты" : "сообщество"} можно на главной странице платформы.`,
     ],
     input,
-    introduction?.video
-      ? [{ label: "Посмотреть приветствие", url: introduction.video }]
-      : [],
+    video && !crowded ? [{ label: "Посмотреть приветствие", url: video }] : [],
   );
 }
 

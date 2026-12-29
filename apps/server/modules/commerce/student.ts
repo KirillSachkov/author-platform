@@ -105,7 +105,7 @@ export async function processSupportMessage(id?: string) {
             await sendTransactionalMail(contacts.email, {
               subject: "Подключи Telegram в кабинете",
               parts: [
-                "После этого откроются твои группы.",
+                "Подключи Telegram, и откроются твои группы.",
                 {
                   button: { label: "Подключить Telegram", url: link.href },
                 },

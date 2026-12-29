@@ -7,7 +7,12 @@ import {
   identityTransaction,
   withDeliveryReservation,
 } from "./database.js";
-import { codeLifetimeMinutes, codeNote, sendContactMail } from "./mail.js";
+import {
+  cabinetLink,
+  codeLifetimeMinutes,
+  codeNote,
+  sendContactMail,
+} from "./mail.js";
 
 const beginInput = z.strictObject({
   idempotencyKey: z.uuid(),
@@ -65,15 +70,6 @@ async function telegramSnapshot(db: PoolClient, accountId: string) {
     [accountId],
   );
   return rows[0]?.links ?? "{}";
-}
-
-function recoveryLink(id: string) {
-  const path = `/account/recovery?id=${id}`;
-  const origin =
-    process.env.RECOVERY_PUBLIC_ORIGIN ||
-    process.env.BETTER_AUTH_URL ||
-    process.env.COMMERCE_ORIGIN;
-  return origin ? new URL(path, origin).href : path;
 }
 
 export async function beginRecovery(
@@ -175,7 +171,7 @@ function deliverRecovery(id: string) {
             {
               button: {
                 label: "Восстановить кабинет",
-                url: recoveryLink(id),
+                url: cabinetLink(`/account/recovery?id=${id}`),
               },
             },
             { note: codeNote },
