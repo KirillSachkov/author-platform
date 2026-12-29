@@ -740,8 +740,13 @@ await test("an unpaid club order goes on from the order, the club and another pl
   assert.doesNotMatch(paidOnce, /data-once|Следующее списание/);
   change = { state: "awaiting", formOpen: "tbank", formState: "stale" };
   const stale = await page();
-  assert.match(stale, /Заказ закрывается/);
+  assert.match(stale, /Заказ закрывается[\s\S]*можно будет оплатить заново/);
   assert.doesNotMatch(stale, /data-order=|data-close-form/);
+  // The new edition has no terms for this plan, so the form closes for good.
+  change = { ...change, methods: [] };
+  const ending = await page();
+  assert.match(ending, /Заказ закрывается[\s\S]*она закроется сама/);
+  assert.doesNotMatch(ending, /оплатить заново/);
   assert.doesNotMatch(once, /data-close-form/);
   // The bank can close the form: the same order is paid by a new agreement.
   const closable = { state: "awaiting", formOpen: "tbank", closable: true };

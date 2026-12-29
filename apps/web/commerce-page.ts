@@ -625,7 +625,7 @@ function unfinishedOrder(
           ? "Предложение снято с продажи, начатая оплата закроется сама."
           : stale && o.closable
             ? "Начатую оплату по прежним условиям не продолжить."
-            : stale && o.link
+            : stale && (o.link || !o.methods.length)
               ? "Условия изменились после начала оплаты, она закроется сама."
               : stale
                 ? "Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново."
@@ -708,7 +708,7 @@ function unfinishedOrder(
             (closing
               ? `<p class="psub">${closing} Если деньги уже списаны, доступ откроется сам.</p>${paused || startAnew(o, "btn-acc")}`
               : waitingForBank
-                ? '<p class="psub">Оплата уже начата. Проверь статус заказа перед новой попыткой.</p>'
+                ? `<p class="psub">Оплата уже начата. ${o.link ? "Если деньги списаны, доступ откроется сам." : "Проверь статус заказа перед новой попыткой."}</p>`
                 : paused ||
                   (o.automatic
                     ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
@@ -773,7 +773,7 @@ function unfinishedOrder(
       statusView({
         ring: o.closed ? "mutr" : "bad",
         mark: ringIcon(o.closed ? "card" : "cross"),
-        title: orderState(o),
+        title: o.closed ? "Заказ не оплачен" : orderState(o),
         text: o.closed
           ? "Прежняя форма банка закрыта, деньги не списаны."
           : o.expired
