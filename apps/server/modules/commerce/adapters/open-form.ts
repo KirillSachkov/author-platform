@@ -54,3 +54,15 @@ export async function endUnpaidRenewal(c: PoolClient, attempt: string) {
     [attempt],
   );
 }
+
+/**
+ * Written before the bank is asked to close the form. A card may still go through first: the bank
+ * then returns the money, and the refund counts as asked for, so a late confirmation opens nothing.
+ */
+export async function requestClose(c: PoolClient, attempt: string) {
+  await endUnpaidRenewal(c, attempt);
+  await c.query(
+    "UPDATE commerce_attempts SET close_requested_at=coalesce(close_requested_at,now()) WHERE id=$1",
+    [attempt],
+  );
+}

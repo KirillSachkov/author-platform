@@ -741,12 +741,46 @@ await test("an unpaid club order goes on from the order, the club and another pl
   change = { state: "awaiting", formOpen: "tbank", formState: "stale" };
   const stale = await page();
   assert.match(stale, /Заказ закрывается[\s\S]*можно будет оплатить заново/);
-  assert.doesNotMatch(stale, /data-order=/);
+  assert.doesNotMatch(stale, /data-order=|data-close-form/);
   // The new edition has no terms for this plan, so the form closes for good.
   change = { ...change, methods: [] };
   const ending = await page();
   assert.match(ending, /Заказ закрывается[\s\S]*она закроется сама/);
   assert.doesNotMatch(ending, /оплатить заново/);
+  assert.doesNotMatch(once, /data-close-form/);
+  // The bank can close the form: the same order is paid by a new agreement.
+  const closable = { state: "awaiting", formOpen: "tbank", closable: true };
+  change = { ...closable, formState: "once" };
+  const choice = await page();
+  assert.match(
+    choice,
+    /Продолжить оплату[\s\S]*data-close-form=[\s\S]*Оформить с автопродлением/,
+  );
+  const asked = await fetch(
+    web.url + `/api/v1/commerce/orders/${id}/close-form?plans=3`,
+    {
+      method: "POST",
+      headers: {
+        ...asBuyer.headers,
+        origin: web.url,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  assert.equal(asked.status, 200, "the request reaches the API");
+  change = { ...closable, formState: "stale" };
+  const changed = await page();
+  assert.match(changed, /Условия изменились[\s\S]*data-close-form=/);
+  assert.doesNotMatch(changed, /data-order=|закроется сама/);
+  change = { state: "failed", formEnd: "closed" };
+  const given = await page();
+  assert.match(given, /Заказ не оплачен[\s\S]*Прежняя форма банка закрыта/);
+  assert.doesNotMatch(given, /Банк отклонил|Время на оплату/);
+  change = { state: "failed", formEnd: "returned" };
+  const back = await page();
+  assert.match(back, /Заказ не оплачен[\s\S]*Прошлый платёж банк вернул/);
+  assert.doesNotMatch(back, /деньги не списаны/);
   // A sale or an enrollment closed meanwhile does not call to a payment that cannot go on.
   for (const closed of [
     { methods: [], saleClosed: true },

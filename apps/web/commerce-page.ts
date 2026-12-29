@@ -568,8 +568,13 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
-  return `${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  return `${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${once ? startAnew(o, "btn-line") : ""}${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
+// Two forms of one order could both be paid, so the old one is closed before the terms are shown.
+const startAnew = (o: OrderView, cls: string) =>
+  o.closable
+    ? `<p class="psub">${o.formState === "once" ? "Нужно автопродление? Закроем" : "Закроем"} начатую оплату без списания и покажем условия.</p><form data-close-form="${o.id}" class="pagain" novalidate><span class="ferr" role="alert" data-error hidden></span><button class="btn ${cls}" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${recurringClub(o.parts) ? "Оформить с автопродлением" : "Оформить заново"}</span></button></form>`
+    : "";
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
 function orderSteps(o: OrderView): { steps: Steps; label: string } {
@@ -577,7 +582,7 @@ function orderSteps(o: OrderView): { steps: Steps; label: string } {
   const access = "Шаг 3 из 3: доступ";
   switch (o.state) {
     case "failed":
-      return { steps: ["done", "bad", ""], label: payment };
+      return { steps: ["done", o.formEnd ? "cur" : "bad", ""], label: payment };
     case "paid":
       return { steps: ["good", "good", "cur run"], label: access };
     case "issued":
@@ -618,11 +623,13 @@ function unfinishedOrder(
         ? "Начатая оплата закроется сама."
         : o.saleClosed && !o.link
           ? "Предложение снято с продажи, начатая оплата закроется сама."
-          : stale && (o.link || !o.methods.length)
-            ? "Условия изменились после начала оплаты, она закроется сама."
-            : stale
-              ? "Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново."
-              : "";
+          : stale && o.closable
+            ? "Начатую оплату по прежним условиям не продолжить."
+            : stale && (o.link || !o.methods.length)
+              ? "Условия изменились после начала оплаты, она закроется сама."
+              : stale
+                ? "Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново."
+                : "";
   // The first request to the bank got no address back. A second one waits for the answer.
   const unanswered =
     !!o.editLocked && !o.formOpen && recurringClub(o.parts) && !o.saleClosed;
@@ -689,7 +696,9 @@ function unfinishedOrder(
           ring: "mutr",
           mark: ringIcon("card"),
           title: closing
-            ? "Заказ закрывается"
+            ? o.closable
+              ? "Условия изменились"
+              : "Заказ закрывается"
             : waitingForBank
               ? "Ждём ответ банка"
               : resumed
@@ -697,7 +706,7 @@ function unfinishedOrder(
                 : "Заказ не оплачен",
           actions:
             (closing
-              ? `<p class="psub">${closing} Если деньги уже списаны, доступ откроется сам.</p>${paused || ""}`
+              ? `<p class="psub">${closing} Если деньги уже списаны, доступ откроется сам.</p>${paused || startAnew(o, "btn-acc")}`
               : waitingForBank
                 ? `<p class="psub">Оплата уже начата. ${o.link ? "Если деньги списаны, доступ откроется сам." : "Проверь статус заказа перед новой попыткой."}</p>`
                 : paused ||
@@ -762,20 +771,28 @@ function unfinishedOrder(
       ),
     failed: () =>
       statusView({
-        ring: "bad",
-        mark: ringIcon("cross"),
-        title: orderState(o),
-        text: o.expired
-          ? "Деньги не списаны." +
-            (payableAnew ? " Оплату можно оформить заново." : "")
-          : "Банк отклонил платёж",
+        ring: o.formEnd ? "mutr" : "bad",
+        mark: ringIcon(o.formEnd ? "card" : "cross"),
+        title: o.formEnd ? "Заказ не оплачен" : orderState(o),
+        text: o.formEnd
+          ? o.formEnd === "closed"
+            ? "Прежняя форма банка закрыта, деньги не списаны."
+            : "Прошлый платёж банк вернул. Срок зачисления зависит от банка карты."
+          : o.expired
+            ? "Деньги не списаны." +
+              (payableAnew ? " Оплату можно оформить заново." : "")
+            : "Банк отклонил платёж",
         actions:
           (o.automatic
             ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
             : other +
               payAgain(
                 o,
-                o.expired ? "Оплатить заново" : "Попробовать ещё раз",
+                o.formEnd
+                  ? "Перейти к оплате"
+                  : o.expired
+                    ? "Оплатить заново"
+                    : "Попробовать ещё раз",
                 view,
               )) + notes,
       }),

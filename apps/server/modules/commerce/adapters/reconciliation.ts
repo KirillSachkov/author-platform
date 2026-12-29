@@ -1,7 +1,8 @@
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import type { Result, Review } from "./payment-event.js";
-import { reconcile, verifiedNotice } from "./bank.js";
+import { closeUnpaid, reconcile, verifiedNotice } from "./bank.js";
 import * as db from "./database.js";
+import { requestClose } from "./open-form.js";
 
 // Keep the same attempt lock until all observed payment IDs are persisted.
 // Only a renewal preparing its first Init may act on a missing order.
@@ -34,6 +35,30 @@ export async function reconcileAttempt(
   });
 }
 
+/**
+ * The buyer leaves this form for a new agreement. What was accepted for it starts no charges
+ * from now on, and only the bank's own word about the payment releases the order.
+ */
+export async function closeForm(id: string) {
+  await db.observeAttempt(
+    id,
+    async (a) => {
+      // Another tab or the bank was faster.
+      if (a.status !== "pending") return;
+      await closeUnpaid(a, () => db.transaction((c) => requestClose(c, a.id)));
+      const found = await reconcile(a, db.rememberReferences);
+      if (found && found !== "missing")
+        await db.recordReconciliation(
+          a,
+          found.states,
+          found.retry,
+          found.unavailable,
+        );
+    },
+    true,
+  );
+}
+
 export async function reconcileNext(queue: "active" | "history") {
   const next = await db.nextRecheck(queue);
   if (next) await reconcileAttempt(next.id);
@@ -47,6 +72,8 @@ export async function acceptNotice(method: Method, event: Result | Review) {
       if (!reference) return false;
       // Incomplete refunds and transient failures can only trigger a lookup.
       if (event.status === "review") return true;
+      // So can any word about a form that was asked to close: its money may be on the way back.
+      if (a.close_requested_at && event.status !== "refunded") return true;
       const observed =
         reference === "check" ? await verifiedNotice(event) : undefined;
       if (reference === "check" && !observed) return false;

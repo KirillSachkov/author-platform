@@ -456,6 +456,29 @@ createServer(async (req, res) => {
         : [...payments.values()].find(
             (p) => p.TerminalKey && p.PaymentId === reference,
           );
+    // Nobody has paid this form, so the bank closes it. A test may hold the answer,
+    // or let the card through a moment before it: then the money goes back.
+    if (
+      method === "tbank" &&
+      amount === undefined &&
+      ["NEW", "FORM_SHOWED", "AUTH_FAIL"].includes(payment?.Status)
+    ) {
+      observe(payment.OrderId, { action: "cancel" });
+      if (existsSync("/tmp/keep-" + payment.OrderId)) {
+        res.writeHead(503).end();
+        return;
+      }
+      payment.Status = existsSync("/tmp/late-" + payment.OrderId)
+        ? readFileSync("/tmp/late-" + payment.OrderId, "utf8").trim()
+        : "CANCELED";
+      reply({
+        ...payment,
+        ErrorCode: "0",
+        OriginalAmount: payment.Amount,
+        NewAmount: 0,
+      });
+      return;
+    }
     const previous = requests.get(payment?.OrderId);
     if (
       !payment ||

@@ -122,6 +122,7 @@ export interface Attempt {
   acceptance_id?: string | null;
   terminal?: string | null;
   recheck_order?: boolean;
+  close_requested_at?: Date | null;
   id: string;
   order_id: string;
   connection: Method;
@@ -333,7 +334,7 @@ export async function publishStandaloneOffer(
 const editableContact = (
   id: "$1" | "o.id",
 ) => `NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=${id})
- AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=${id} AND (status<>'failed' OR recheck_order))`;
+ AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=${id} AND (status NOT IN ('failed','refunded') OR recheck_order))`;
 export async function reserve(
   id: string,
   account: string,
@@ -448,6 +449,7 @@ export async function orders(account: string, order?: string) {
           editable: boolean;
           form: OpenForm | null;
           expired: boolean;
+          formEnd: "closed" | "returned" | null;
           restore_parent: string | null;
           automatic: boolean;
           acceptedTerms: unknown;
@@ -465,7 +467,9 @@ export async function orders(account: string, order?: string) {
         }
     >(
       `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,
- ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
+ ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,
+ (SELECT CASE WHEN a.status='refunded' THEN 'returned' WHEN a.status='failed' AND NOT a.expired AND a.close_requested_at IS NOT NULL THEN 'closed' END
+  FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1) AS "formEnd",o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
@@ -479,7 +483,7 @@ export async function orders(account: string, order?: string) {
  WHERE a.order_id=o.id AND r.kind=CASE WHEN p.revoked_at IS NULL THEN 'payment' ELSE 'refund' END) AS receipt,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
  CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (recheck_order OR status=ANY($2::text[]) OR (status='pending' AND acceptance_id IS NULL
- AND o.parts @> '[{"kind":"course"}]'::jsonb))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
+ AND o.parts @> '[{"kind":"course"}]'::jsonb))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' WHEN 'refunded' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
  FROM commerce_orders o ${editionJoin("o.offer_id")} LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
       [account, blockingStates, order ?? null],
     )
@@ -489,6 +493,18 @@ export async function orders(account: string, order?: string) {
       ? undefined
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
+}
+/** The payment whose form this person can still open for the order. */
+export async function formAttempt(account: string, order: string) {
+  return (
+    await db.query<{ id: string }>(
+      `SELECT a.id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
+       WHERE o.id=$1 AND o.account_id=$2 AND a.payment_url IS NOT NULL
+         AND commerce_needs_recheck(a.status,a.recheck_order)
+       ORDER BY a.created_at DESC LIMIT 1`,
+      [order, account],
+    )
+  ).rows[0]?.id;
 }
 export type CheckCourses = (
   query: TransactionQuery,
@@ -1191,9 +1207,26 @@ export async function registerNotice(
     if (supplemental && connection !== "tbank") return undefined;
     if (!(await availableReference(c, connection, external, a.id)))
       return undefined;
+    const returned =
+      !!current.close_requested_at &&
+      !!(
+        await c.query(
+          "SELECT FROM commerce_refunds WHERE connection=$1 AND external_id=$2 AND attempt_id=$3 AND status='confirmed'",
+          [connection, external, a.id],
+        )
+      ).rowCount;
+    // The money of a closed form is back. What the bank said about it earlier changes nothing.
+    if (returned && status !== "refunded") return "original";
     if (
       (connection !== "prodamus" && external !== current.external_id) ||
-      (connection === "tbank" && (status === "failed" || status === "review"))
+      (connection === "tbank" &&
+        (status === "review" ||
+          (current.close_requested_at &&
+            status !== "refunded" &&
+            status !== "failed") ||
+          // The bank reports the form that it has already told us to be closed.
+          (status === "failed" &&
+            !(current.status === "failed" && current.close_requested_at))))
     )
       await c.query(
         "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true,checked_at='epoch' WHERE id=$1",
@@ -1320,8 +1353,9 @@ async function recordPayment(
     await activateParent(c, a, external);
   if (status === "refunded") {
     await c.query(
-      `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at)
- VALUES($1,$2,$3,'confirmed',now()) ON CONFLICT(connection,external_id) DO UPDATE SET status='confirmed',confirmed_at=now()
+      `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at,requested_at)
+ SELECT $1,$2,$3,'confirmed',now(),CASE WHEN close_requested_at>now()-interval '1 day' THEN close_requested_at END FROM commerce_attempts WHERE id=$3
+ ON CONFLICT(connection,external_id) DO UPDATE SET status='confirmed',confirmed_at=now(),requested_at=coalesce(commerce_refunds.requested_at,excluded.requested_at)
  WHERE commerce_refunds.status<>'confirmed'`,
       [connection, external, aid],
     );
