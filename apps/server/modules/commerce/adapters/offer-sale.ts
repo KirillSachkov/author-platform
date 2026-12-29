@@ -95,6 +95,7 @@ export async function pendingClubForms(
 
 // A perpetual term cannot be extended by a second payment, even on a different offer or
 // connection. The same offer goes on through the form it has: a second one is never meant.
+// Two forms of one offer opened before this rule both stay good, so they do not hold each other.
 export function conflictingForm(
   lifetime: boolean,
   forms: Awaited<ReturnType<typeof pendingClubForms>>,
@@ -108,7 +109,9 @@ export function conflictingForm(
     (lifetime || first.permanent || first.connection === "prodamus")
   )
     return first;
-  return others.find((form) => form.offer_id === offer);
+  return others.length < forms.length
+    ? undefined
+    : others.find((form) => form.offer_id === offer);
 }
 
 export async function admitClubCheckout(

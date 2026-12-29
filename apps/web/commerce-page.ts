@@ -198,6 +198,9 @@ const memberMark = (o: Pick<Payable, "lifetimePurchase">) =>
     : "";
 const lifetimeNote =
   '<p class="fine">Разовая оплата. Доступ без ограничения срока и без автоматических списаний.</p>';
+// Said before the bank: its page does not tell a single payment from the first of many.
+const onceNote = (amount: number) =>
+  `Спишем ${price(amount)} один раз, автопродление не включится.`;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable, view?: ClubPresentation) {
   const club = clubPart(o.parts);
@@ -213,7 +216,7 @@ function terms(o: Payable, view?: ClubPresentation) {
     club?.months === null
       ? lifetimeNote
       : club && !recurring
-        ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
+        ? `<p>${onceNote(o.amount)}</p><p class="fine">Если автопродление клуба уже включено, после подтверждения оплаты оно отключится. Уже отправленный платёж будет учтён по результату банка.</p>`
         : "";
   const q = o.purchaseQuote;
   const purchase = q
@@ -398,6 +401,9 @@ function freeClubNotice(free: FreeClub) {
     : `<a class="btn btn-sec" href="${connectTelegramRoute}">Подключить Telegram</a>`;
   return `<section class="card enrollment-card" data-free-club="${free.state}"><h2 class="h2">${known ? "Клуб уже твой, платить не нужно" : "Проверь до оплаты: клуб может быть уже твоим"}</h2><p class="lead">${text.filter(Boolean).join(" ")}</p>${action}</section>`;
 }
+// A plan paid once can be bought beside the begun one: the buyer should know it is another purchase.
+const begunNotice = (begun: OrderView) =>
+  `<p class="lead">Уже начата оплата «${h(orderTitle(begun))}» за ${price(begun.amount)}. Здесь – отдельная покупка. <a class="link" href="/orders/${begun.id}">Вернуться к начатой</a></p>`;
 export function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -438,10 +444,7 @@ export function offerPage(
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
-  const other =
-    begun && !o.renewalBlocked
-      ? `<p class="lead">Уже начата оплата «${h(orderTitle(begun))}». <a class="link" href="/orders/${begun.id}">Вернуться к ней</a></p>`
-      : "";
+  const other = begun && !o.renewalBlocked ? begunNotice(begun) : "";
   const warning = other + (free && cabinet && club ? freeClubNotice(free) : "");
   const course = courses[0];
   // Only an account has a renewal that stands in the way.
@@ -545,16 +548,24 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   const resumed = returnsToBank(o);
-  if (clubPart(o.parts) && !view && !resumed) return noDocument;
   const once = resumed && o.formState === "once";
+  const club = clubPart(o.parts);
+  if (club && !view && !resumed) return noDocument;
+  const single =
+    once ||
+    (resumed && club && club.months !== null && !recurringClub(o.parts));
   const charge =
-    once || !resumed || !recurringClub(o.parts) || !o.nextAmount || !o.nextDate
+    single ||
+    !resumed ||
+    !recurringClub(o.parts) ||
+    !o.nextAmount ||
+    !o.nextDate
       ? ""
       : `<p class="psub">Следующее списание ${price(o.nextAmount)} – ${membershipDate(o.nextDate)}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
-  return `${once ? `<p class="psub">Спишем ${price(o.amount)} один раз, автопродление не включится.</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  return `${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -583,6 +594,8 @@ function unfinishedOrder(
   actions: string,
   termsChanged = false,
   view?: ClubPresentation,
+  /** Another club payment that the buyer has begun. */
+  begun?: OrderView,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
   const paused =
@@ -638,6 +651,16 @@ function unfinishedOrder(
       ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
       : "") +
     (o.paid ? orderNotes(o, returning) : payable ? "" : buyerSupportLink());
+  const payableAnew =
+    !o.saleClosed &&
+    !o.link &&
+    !o.renewalBlocked &&
+    !pausedEnrollment(o) &&
+    o.methods.length > 0;
+  const other =
+    begun && clubPart(o.parts) && payableAnew && !resumed && !o.automatic
+      ? begunNotice(begun)
+      : "";
   // The confirmation comes a moment after the bank brings the buyer back.
   const arriving = returning && resumed && !paused;
   const views = {
@@ -671,7 +694,8 @@ function unfinishedOrder(
                 : paused ||
                   (o.automatic
                     ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-                    : payAgain(
+                    : other +
+                      payAgain(
                         o,
                         resumed ? "Продолжить оплату" : "Перейти к оплате",
                         view,
@@ -733,12 +757,14 @@ function unfinishedOrder(
         mark: ringIcon("cross"),
         title: orderState(o),
         text: o.expired
-          ? "Деньги не списаны. Оплату можно оформить заново."
+          ? "Деньги не списаны." +
+            (payableAnew ? " Оплату можно оформить заново." : "")
           : "Банк отклонил платёж",
         actions:
           (o.automatic
             ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-            : payAgain(
+            : other +
+              payAgain(
                 o,
                 o.expired ? "Оплатить заново" : "Попробовать ещё раз",
                 view,
@@ -1261,6 +1287,7 @@ async function serveOrders(
         order.state === "failed" || order.state === "awaiting"
           ? await forCheckout(cookie, order)
           : undefined,
+        begunClub(orders.filter((o) => o.id !== order.id)),
       ),
     );
 }

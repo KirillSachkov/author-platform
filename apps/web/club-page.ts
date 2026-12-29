@@ -117,7 +117,7 @@ function renewal(
       "Оплата получена. Готовим доступ в клуб. Повторно платить не нужно",
     active: "",
     cancelled: "Отключено",
-    declined: sub.reconciling ? "" : "Банк отклонил оплату",
+    declined: sub.reconciling ? "" : "Оплата не прошла",
     prepaid: "Клуб оплачен разово",
     refunded: "Отключено после возврата",
   }[sub.state];
@@ -258,8 +258,9 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
+  // The charges of an order that restores the club can be turned off before it is paid.
   const recovery =
-    sub?.state === "declined" && !sub.reconciling
+    sub && ["declined", "cancelled"].includes(sub.state) && !sub.reconciling
       ? await get("commerce/club-restoration")
       : null;
   const restore = recovery?.ok
