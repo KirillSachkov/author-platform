@@ -349,6 +349,17 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
     form, ref = session["url"].split("/")[-2:]
     assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]
     assert call("attempts", buyer, attempt)["url"] == session["url"]
+    # The charges turned off before the payment leave the same form for one payment.
+    call("subscription/cancel", buyer, dict(id=form))
+    once = dict(order=purchase["id"], connection="tbank", resume=True, payOnce=True)
+    left = check_locked(buyer, purchase["id"])
+    assert left["methods"] == ["tbank"] and left["formState"] == "once"
+    for _ in range(2):
+        assert call("attempts", buyer, once)["url"] == session["url"]
+    sql(
+        "UPDATE commerce_club_consents SET state='pending',stopped_at=NULL WHERE parent_attempt=:'a'",
+        a=form,
+    )
     payment = dict(attempt=form, reference=ref, amount=amount, connection="tbank")
     assert not expect(200, "courses/club", session=buyer)[1]["expires"]
     for _ in range(2):

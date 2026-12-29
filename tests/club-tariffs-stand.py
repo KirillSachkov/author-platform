@@ -125,7 +125,7 @@ def checkout(buyer, tariff, next_amount, alternative=None):
     payment = dict(attempt=attempt, reference=ref, amount=tariff["amount"], connection="tbank")
     if alternative:
         assert call("subscription", buyer)["state"] == "pending"
-        blocked_checkout(buyer, alternative, "Ждём подтверждения оплаты")
+        blocked_checkout(buyer, alternative, "У тебя уже есть неоплаченный заказ клуба")
         assert call("attempts", buyer, body)["url"].endswith(attempt + "/" + ref)
         with urlopen(Request(web + "/orders/" + order, headers={"Cookie": buyer})) as page:
             assert 'data-order="' + order + '"' in page.read().decode()

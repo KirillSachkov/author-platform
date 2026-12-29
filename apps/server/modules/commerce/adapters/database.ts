@@ -694,15 +694,14 @@ export async function startAttempt(
     if (club && !o.restore_parent) await lockPlaces(c, o.offer_id);
     if (club && term && !(await admitOrder(c, o, term, club)))
       return { enrollmentChanged: true } as const;
-    let once = false;
     if (form && club && term) {
       const way = continuation(
         form,
         await applicable(c, club, o.restore_parent),
         term.next_date,
       );
-      once = way === "once";
-      if (!way || (once && !payOnce)) return { termsChanged: true } as const;
+      if (!way || (way === "once" && !payOnce))
+        return { termsChanged: true } as const;
     } else if (recurring && club && schedule && term) {
       if (
         !consent ||
@@ -784,7 +783,7 @@ export async function startAttempt(
     const sale: FiscalOrder = { amount, email, receipt_contact, title };
     if (previous?.terminal && previous.terminal !== terminalFor(connection))
       return null;
-    if (previous && once) await endUnpaidRenewal(c, previous.id);
+    if (previous && payOnce) await endUnpaidRenewal(c, previous.id);
     if (previous) return { attempt: { ...previous, ...sale }, fresh: false };
     if (course && (!quote || quote.token !== purchaseAcceptance))
       return { termsChanged: true } as const;
@@ -1223,7 +1222,8 @@ async function recordPayment(
   event: Result,
   { url, additionalConfirmed = false, adoptReference = true }: Recording = {},
 ) {
-  const { id: aid, external, status, rebill, card, expired = false } = event;
+  const { id: aid, external, status, rebill, card } = event;
+  const { expired = false, declined = false } = event;
   const a = (
     await c.query<
       Attempt & { account_id: string; offer_id: string; parts: Part[] }
@@ -1262,8 +1262,8 @@ async function recordPayment(
   if (status === "paid" || status === "refunded")
     await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
   await c.query(
-    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>$3 AND $3 IN ('paid','refunded')), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),expired=CASE WHEN $5 THEN $6 ELSE expired END,checked_at=now() WHERE id=$1`,
-    [aid, external, status, url ?? null, primary, expired],
+    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>$3 AND $3 IN ('paid','refunded')), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND (status='failed' OR (status='authorized' AND NOT $7)) THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),expired=CASE WHEN $5 AND $3='failed' THEN $6 ELSE expired END,checked_at=now() WHERE id=$1`,
+    [aid, external, status, url ?? null, primary, expired, declined],
   );
   const club = a.parts.find((p) => p.kind === "club");
   if (club) await clubTerm(c, a.account_id);

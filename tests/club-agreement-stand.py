@@ -364,7 +364,7 @@ def one_time():
     call("orders/" + oid + "/club-agreement", stranger, code=404)
     assert "data-order-agreement" not in order_page(oid, stranger)
     checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
-    checks.append("Три разовые покупки не сохранили карту.")
+    checks.append("Разовые покупки – без карты.")
 
 
 def abandoned():
@@ -416,6 +416,9 @@ def abandoned():
     attempt(who, dict(order=second, connection="tbank"), 409)
     assert tries(second) == "0"
     # A declined card leaves the same form open.
+    # It does so after the bank began to check that card too.
+    sql("UPDATE commerce_attempts SET status='authorized' WHERE id=:'a'", a=aid)
+    assert row(who, key)["state"] == "unknown"
     bank_says(aid, "AUTH_FAIL")
     assert row(who, key)["state"] == "awaiting"
     assert attempt(who, dict(resume, payOnce=True))["url"] == url
@@ -453,7 +456,7 @@ def abandoned():
     payment = dict(attempt=aid, reference=ref, amount=47100, connection="tbank")
     assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (200, "OK")
     assert call("subscription", who)["state"] == "active"
-    checks.append("Начатая оплата идёт в той же форме, платёж один.")
+    checks.append("Начатая оплата: одна форма, один платёж.")
 
 
 output(*role, "grant", data=email)

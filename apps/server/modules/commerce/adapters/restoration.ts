@@ -7,7 +7,8 @@ import { chargePending, unsettledRecheck } from "./renewal-state.js";
 type Offer = DeclinedRenewal & { offer: string; title: string; now: Date };
 type Membership = { active: boolean; hasLifetimeGrant: boolean };
 
-// Use the exact failed renewal. A declined first purchase, a voluntary
+// Use the exact failed renewal. The order that restores it keeps its place after its own
+// charges were turned off before the payment. A declined first purchase, a voluntary
 // cancellation, a refunded parent or a charge still under review cannot qualify.
 export async function restoreOffer(
   c: Pick<PoolClient, "query">,
@@ -38,7 +39,8 @@ export async function restoreOffer(
    AND NOT EXISTS(SELECT FROM commerce_club_consents later JOIN commerce_attempts parent ON parent.id=later.parent_attempt
       WHERE later.account_id=$1 AND NOT later.checkout_aborted AND later.agreed_on>s.agreed_on
       AND (later.state<>'declined' OR later.next_due IS NOT NULL)
-      AND NOT (later.state='pending' AND parent.order_id IS NOT DISTINCT FROM $3::uuid))
+      AND NOT (parent.order_id IS NOT DISTINCT FROM $3::uuid AND (later.state='pending'
+        OR (later.state='cancelled' AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=parent.id)))))
    AND NOT EXISTS(SELECT FROM commerce_orders other JOIN commerce_attempts attempt ON attempt.order_id=other.id
       WHERE other.account_id=$1 AND other.parts @> '[{"kind":"club"}]'::jsonb
       AND other.id IS DISTINCT FROM $3::uuid AND (${unsettledRecheck("attempt")} OR attempt.status IN ('authorized','unknown','pending'))

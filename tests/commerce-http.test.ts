@@ -408,9 +408,10 @@ await test("Home reminds only about a recent purchase without a result", async (
     placed: "2026-12-01T11:00:00.000Z",
   };
   // Nobody is working on a payment left at the bank, so nothing turns.
-  const left = paymentStrip([order], now);
+  const left = paymentStrip([{ ...order, formOpen: "tbank" }], now);
   assert.match(left, /Оплата не завершена/);
   assert.doesNotMatch(left, /pspin|return=payment/);
+  assert.match(paymentStrip([order], now), /Заказ не оплачен/);
   assert.match(
     paymentStrip([{ ...order, state: "failed", expired: true }], now),
     /Время на оплату вышло/,

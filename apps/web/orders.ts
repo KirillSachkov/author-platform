@@ -158,7 +158,9 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
   const text = ok
     ? "Оплачено"
     : begun
-      ? "Оплата не завершена"
+      ? order.formOpen
+        ? "Оплата не завершена"
+        : "Заказ не оплачен"
       : orderState(order);
   return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(clubPart(order.parts) ? "Клуб" : order.title)}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
 }

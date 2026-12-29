@@ -261,7 +261,7 @@ function renewalChange(
   paymentOrder?: string,
 ) {
   if (reason === "pending" && paymentOrder)
-    return `<p class="lead">У тебя уже есть неоплаченный заказ клуба. Продолжи его, второй не нужен.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">К неоплаченному заказу</a>`;
+    return `<p class="lead">У тебя уже есть неоплаченный заказ клуба. Открой его, второй не нужен.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">К неоплаченному заказу</a>`;
   if (reason === "reconciling" && paymentOrder)
     return `<p class="lead">${renewalMessages.reconciling}. Дождись результата, прежде чем оплачивать клуб ещё раз.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">Проверить статус заказа</a>`;
   if (reason === "lifetime")
@@ -579,16 +579,21 @@ function unfinishedOrder(
     // A form already opened at the bank can still be paid.
     (o.link && !o.editLocked ? linkNotice(o.link, "h2") : pausedEnrollment(o));
   const resumed = returnsToBank(o);
-  const stale = o.formState === "stale";
+  // The form cannot be paid by its terms any more: another edition, or the plan left the sale.
+  const stale =
+    o.formState === "stale" || (!!o.formOpen && !!o.saleClosed && !o.link);
+  // The first request to the bank got no address back. A second one waits for the answer.
+  const unanswered =
+    !!o.editLocked && !o.formOpen && recurringClub(o.parts) && !o.saleClosed;
   const waitingForBank =
     o.state === "awaiting" &&
     !paused &&
-    !resumed &&
+    (!resumed || stale) &&
     o.editLocked &&
     !o.renewalBlocked &&
     !o.automatic &&
     // Neither can be paid again here: the link is closed or the club has no terms to show.
-    (!!o.link || (!!clubPart(o.parts) && !view));
+    (!!o.link || stale || unanswered || (!!clubPart(o.parts) && !view));
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
@@ -637,9 +642,11 @@ function unfinishedOrder(
               : "Заказ не оплачен",
           actions:
             (waitingForBank
-              ? stale
-                ? '<p class="psub">Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново. Если деньги уже списаны, доступ откроется сам.</p>'
-                : '<p class="psub">Оплата уже начата. Проверь статус заказа перед новой попыткой.</p>'
+              ? o.saleClosed
+                ? '<p class="psub">Предложение снято с продажи. Начатая оплата закроется сама. Если деньги уже списаны, доступ откроется.</p>'
+                : stale
+                  ? '<p class="psub">Условия изменились после начала оплаты. Когда банк закроет прежнюю форму, здесь можно будет оплатить заново. Если деньги уже списаны, доступ откроется сам.</p>'
+                  : '<p class="psub">Оплата уже начата. Проверь статус заказа перед новой попыткой.</p>'
               : paused ||
                 (o.automatic
                   ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'

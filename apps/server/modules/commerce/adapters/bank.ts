@@ -166,6 +166,7 @@ function declinedTry(a: Attempt, value: unknown): Result | undefined {
     external: PaymentId,
     amount: Amount,
     status: "pending",
+    declined: true,
   };
 }
 function token(fields: Record<string, unknown>, password: string) {
@@ -365,7 +366,7 @@ export async function initialize(a: Attempt & FiscalOrder) {
                 "/orders/" + a.order_id + "?return=payment",
                 origin,
               ).href,
-              // Nothing to wait for: the order says at once how to go on.
+              // No payment is on its way: the order opens in its own state and says how to go on.
               FailURL: new URL("/orders/" + a.order_id, origin).href,
               NotificationURL: new URL("/billing/tbank/notification", origin)
                 .href,

@@ -78,7 +78,7 @@ export async function pendingClubForm(
       order_id: string;
       permanent: boolean;
       connection: Method;
-      /** The bank says that the buyer has not paid. */
+      /** As far as is known, the buyer has not paid. */
       unpaid: boolean;
     }>(
       `
