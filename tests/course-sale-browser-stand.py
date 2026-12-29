@@ -323,6 +323,7 @@ try:
     confirmed_marked_order(author, buyer_id, source, offer, order)
     complete_on_phone(browser, lesson, evidence)
     browser("open", web + "/orders/" + order)
+    reveal(browser, ".order-details > summary")
     browser("click", ".order-details > summary")
     browser("wait", "--text", "Чек формируется")
     assert notify(
@@ -336,6 +337,7 @@ try:
         },
     ) == (200, "OK")
     browser("reload")
+    reveal(browser, ".order-details > summary")
     browser("click", ".order-details > summary")
     browser("wait", "--text", "Чек готов")
     records = current_orders()

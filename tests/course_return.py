@@ -124,6 +124,8 @@ def check_saved_mark(desktop, buyer, lesson):
 def open_studied_lesson(desktop, course, lesson, evidence, via, *, order, buyer):
     desktop("wait", "--url", order)
     assert desktop("get", "url") == order
+    # A press while the page is still settling misses the line.
+    reveal(desktop, ".order-details > summary")
     desktop("click", ".order-details > summary")
     reveal(desktop, ".order-details p.fine", "Чек готов")
     reveal(desktop, ".order-details p.fine", "Заказ " + order.rsplit("/", 1)[-1])
