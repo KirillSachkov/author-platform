@@ -9,6 +9,8 @@
   color: var(--fg);
   text-align: center;
   overflow: auto;
+  /* The window itself takes the focus: a ring on a button nobody has pressed only distracts. */
+  outline: none;
 }
 .club-window[open] {
   display: grid;

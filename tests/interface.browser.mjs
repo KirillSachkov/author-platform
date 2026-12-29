@@ -3214,6 +3214,8 @@ test("a member outside the community meets one small window a day in the middle 
     const box = await dialog.boundingBox();
     assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 1 && Math.abs(box.y + box.height / 2 - 400) <= 1);
     assert.ok(box.width <= 400 && box.x >= 16 && box.height < 500);
+    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    assert.equal(await dialog.evaluate((element) => getComputedStyle(element).opacity),"1");
     await page.screenshot({path:join(args.out,`club-window-${width}.png`)});
   }
   await dialog.getByRole("button",{name:"Позже"}).click();
@@ -3241,11 +3243,10 @@ test("a member outside the community meets one small window a day in the middle 
   await dialog.getByRole("button",{name:"Вступить"}).click();
   await page.waitForURL("https://t.me/+PersonalInvite");
   chat.state = "member";
-  asked = 0;
+  const answer = page.waitForResponse((response) => response.url().endsWith("/community/club/window"));
   await go("/");
-  await page.locator(".clubPanel").waitFor();
+  assert.equal((await answer).status(),204);
   await page.waitForLoadState("networkidle");
-  assert.equal(asked,1);
   assert.equal(await dialog.count(),0);
 });
 

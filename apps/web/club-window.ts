@@ -25,5 +25,5 @@ export function clubWindow({ linked, rows }: Community) {
         "Подключи Telegram – бот пришлёт приглашение и сразу одобрит заявку.",
         `<a class="btn tgbtn" href="${connectTelegramRoute}">${icon("tg", 18)}Подключить Telegram</a>`,
       ];
-  return `<dialog class="club-window" aria-labelledby="club-window-title" aria-describedby="club-window-text"><span class="club-window-mark">${icon("chat", 24)}</span><h2 id="club-window-title">Вступи в сообщество клуба</h2><p id="club-window-text">${why} ${text}</p>${action}<button class="btn btn-line" type="button" data-window-later>Позже</button><p class="ferr" role="status"></p></dialog>`;
+  return `<dialog class="club-window" autofocus aria-labelledby="club-window-title" aria-describedby="club-window-text"><span class="club-window-mark">${icon("chat", 24)}</span><h2 id="club-window-title">Вступи в сообщество клуба</h2><p id="club-window-text">${why} ${text}</p>${action}<button class="btn btn-line" type="button" data-window-later>Позже</button><p class="ferr" role="status"></p></dialog>`;
 }
