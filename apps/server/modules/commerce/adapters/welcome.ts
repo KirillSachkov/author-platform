@@ -61,11 +61,16 @@ async function waitedEnough(order: string) {
 
 type Message = ReturnType<typeof clubWelcome>;
 // Telegram answers outside the locks, so a payment or the person never waits for it.
-async function deliver(chat: string, message: Message) {
+async function deliver(chat: string, { text, buttons }: Message) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret) return "unsent";
   const { outcome, unsent } = await relayDelivery(
-    { id: randomUUID(), chat, ...message },
+    {
+      id: randomUUID(),
+      chat,
+      text,
+      ...(buttons.length ? { buttons } : {}),
+    },
     secret,
   );
   return unsent ? "unsent" : outcome;

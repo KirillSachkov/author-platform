@@ -3247,6 +3247,8 @@ test("a member outside the community meets one small window a day in the middle 
   await dialog.getByRole("button",{name:"Вступить"}).click();
   await page.waitForURL("https://t.me/+PersonalInvite");
   chat.state = "member";
+  await go("/");
+  await forget();
   const answer = page.waitForResponse((response) => response.url().endsWith("/community/club/window"));
   await go("/");
   assert.equal((await answer).status(),204);
