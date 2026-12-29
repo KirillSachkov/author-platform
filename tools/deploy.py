@@ -237,8 +237,8 @@ def show_migrations(sha, pending, allowed):
         if lines:
             dangerous.append(name)
         if lines and name not in allowed:
-            refusals.append(f"Опасная миграция {name}, строки: {', '.join(lines)}. Продолжить можно только с ключом "
-                            f"--allow-migration {name}, его даёт владелец")
+            refusals.append(f"Опасная миграция {name}, строки: {', '.join(lines)}. Прочитай файл целиком. Данные людей "
+                            f"целы во всех строках – добавь --allow-migration {name}, иначе спроси владельца")
     if dangerous:
         print("После rollback база останется изменённой. Проверь, что прежняя версия с ней работает и нужные данные не пропадут")
     return refusals, dangerous
@@ -446,7 +446,7 @@ if __name__ == "__main__":
     data.add_argument("--restore-data", dest="data", action="store_const", const="restore",
                       help="rollback прерванного выпуска: вернуть базу из копии, новые записи пропадут с сайта")
     parser.add_argument("--allow-migration", dest="allowed", action="append", default=[], metavar="МИГРАЦИЯ",
-                        help="plan и apply: разрешить одну опасную миграцию, название как в plan. Ключ даёт только владелец")
+                        help="plan и apply: разрешить одну опасную миграцию, название как в plan. Только если данные людей целы или владелец согласился")
     args = parser.parse_args()
     if args.data and args.action != "rollback":
         parser.error("флаги о базе относятся только к rollback")

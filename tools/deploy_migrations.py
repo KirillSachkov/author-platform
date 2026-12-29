@@ -27,11 +27,20 @@ COMMAND = re.compile(r"""
   | \b(?P<type>ALTER\s+(?:(?:COLUMN|ATTRIBUTE)\s+)?(?!(?:TABLE|COLUMN)\b)[\w$]+\s+(?:SET\s+DATA\s+)?TYPE)\b
   | \b(?P<required>(?:ALTER\s+(?:COLUMN\s+)?[\w$]+\s+)?SET\s+NOT\s+NULL)\b
   | \b(?P<update>UPDATE\s+(?:ONLY\s+)?[\w$.]+\s+(?:(?:AS\s+)?[\w$]+\s+)?SET)\b
+  | \b(?P<column>ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?
+      (?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE|GENERATED|VALUE|ATTRIBUTE)\b)[\w$]+\s+[\w$"])
+  | \b(?P<constraint>ADD\s+(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY\s+KEY|FOREIGN\s+KEY|EXCLUDE)|CREATE\s+UNIQUE\s+INDEX)\b
   | (?P<psql>\\\S+)""", re.IGNORECASE | re.VERBOSE)
 MEANING = dict(drop="удаляет", delete="стирает строки", truncate="очищает таблицу", rename="переименовывает или переносит",
-               type="меняет тип", required="запрещает пустое значение", update="меняет строки",
+               type="меняет тип", required="запрещает пустое значение", update="меняет строки", rewrite="меняет все строки: нет WHERE",
+               column="новый обязательный столбец без значения по умолчанию", constraint="новое ограничение на готовой таблице",
                psql="команда psql, её действие здесь не видно", hidden="команда собирается при выполнении, её текст здесь не виден",
                broken="файл не удалось разобрать с этого места")
+# Shown for the reader, and the release goes on. A constraint the data breaks fails on the fresh copy, before the
+# working site is touched. The rest stops the release: it loses data, or the previous version cannot write any more.
+SHOWN = {"update", "constraint"}
+CREATED = re.compile(r"\bCREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w$.]+)", re.IGNORECASE)
+INDEXED = re.compile(r"[^;(]*?\bON\s+(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE)
 TABLE = re.compile(r"\bALTER\s+(?:FOREIGN\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE)
 # A string right after these words is code: a function, a DO block or a command that a block runs.
 FUNCTION = re.compile(r"\bAS\s*$", re.IGNORECASE)
@@ -53,7 +62,7 @@ def findings(text):
     """Everything worth the owner's look, in the order of the file."""
     found = sorted(scan(text), key=lambda item: item[0])
     return [Finding(text.count("\n", 0, position) + 1, ("" if live else "в функции: ") + MEANING[kind],
-                    " ".join(command.split())[:100], kind != "update") for position, kind, command, live in found]
+                    " ".join(command.split())[:100], kind not in SHOWN) for position, kind, command, live in found]
 
 
 def blank(text):
@@ -114,18 +123,48 @@ def code(token, start):
     return token[0][1:-1].replace("''", "' "), start + 1
 
 
+def own(masked, start, stop=";"):
+    """The words of one command or action outside brackets, up to its end."""
+    depth, words = 0, []
+    for mark in masked[start:]:
+        depth += (mark == "(") - (mark == ")")
+        if depth < 0 or not depth and mark in stop:
+            break
+        words.append(mark if not depth else " ")
+    return "".join(words)
+
+
+def judged(kind, shown, masked, match, table):
+    """What the command does to the rows that exist, or None when it cannot touch them."""
+    if kind == "update":
+        return kind if re.search(r"\bWHERE\b", own(masked, match.start()), re.IGNORECASE) else "rewrite"
+    if kind == "column":
+        rule = own(masked, match.start(), ",;")
+        filled = re.search(r"\b(?:DEFAULT|GENERATED|(?:small|big)?serial)\b", rule, re.IGNORECASE)
+        if filled or not re.search(r"\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b", rule, re.IGNORECASE):
+            return None
+    if kind in ("column", "constraint"):
+        index = INDEXED.match(masked, match.end())
+        table = table or index and shown[slice(*index.span(1))]
+        created = {shown[slice(*item.span(1))] for item in CREATED.finditer(masked, 0, match.start())}
+        return None if table in created else kind
+    return kind
+
+
 def commands(shown, masked, offset, nested, runs):
     for match in COMMAND.finditer(masked):
         kind = match.lastgroup
-        if not kind or kind == "update" and not runs:
+        if not kind or kind in ("update", "column", "constraint") and not runs:
             continue
         opening = masked.rfind(";", 0, match.start()) + 1
         tables = list(TABLE.finditer(masked, opening, match.start()))
         start = match.start() + (len(match[0]) - len("DELETE") if match[0].upper().startswith("THEN") else 0)
         # One ALTER TABLE carries several actions: show this one and the name of its table.
         end = re.compile(r"(?:\([^()]*\)|[^,;])*" if tables else r"[^;]*").match(masked, start).end()
-        table = shown[slice(*tables[-1].span(1))] + " " if tables else ""
-        yield offset + start, kind, table + shown[start:end], runs
+        table = shown[slice(*tables[-1].span(1))] if tables else ""
+        kind = judged(kind, shown, masked, match, table)
+        if kind:
+            yield offset + start, kind, (table and table + " ") + shown[start:end], runs
     for match in re.finditer(EXECUTE, masked, re.IGNORECASE) if nested else ():
         rest = masked[match.end():].split(";")[0]
         literal = READABLE.match(rest)
