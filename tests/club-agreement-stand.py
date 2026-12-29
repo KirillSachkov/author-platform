@@ -481,8 +481,24 @@ def abandoned():
         o=third,
         f=first,
     )
+    sql(
+        """WITH shown AS (
+          INSERT INTO commerce_club_presentations(id,account_id,order_id,edition,snapshot,basis,shown_at)
+          SELECT n.id,p.account_id,:'o',p.edition,p.snapshot||jsonb_build_object('id',n.id),p.basis,p.shown_at
+          FROM commerce_club_presentations p JOIN commerce_club_agreements g ON g.presentation_id=p.id
+          JOIN commerce_attempts a ON a.id=g.attempt_id CROSS JOIN (SELECT gen_random_uuid() AS id) n
+          WHERE a.order_id=:'f' RETURNING id)
+        INSERT INTO commerce_club_agreements(presentation_id,attempt_id,action)
+        SELECT shown.id,a.id,'accept' FROM shown CROSS JOIN commerce_attempts a WHERE a.order_id=:'o'""",
+        o=third,
+        f=first,
+    )
+    urls = []
     for key in (first, third):
         assert "renewalBlocked" not in row(who, key), row(who, key)
+        urls.append(attempt(who, dict(order=key, connection="tbank", resume=True))["url"])
+        assert urls[-1] == sql("SELECT payment_url FROM commerce_attempts WHERE order_id=:'o'", o=key)
+    assert len(set(urls)) == 2
     checks.append("Начатая оплата: одна форма, один платёж.")
 
 

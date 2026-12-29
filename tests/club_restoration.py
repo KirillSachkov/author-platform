@@ -303,6 +303,18 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
         dict(offer=newer),
         dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"]),
     )
+    # An ordinary order left unpaid does not take the old terms away either.
+    plain = order(buyer, newer)
+    agreed = dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"])
+    left = agree(buyer, dict(order=plain, connection="tbank", consent=agreed))
+    left = call("attempts", buyer, left)["url"].split("/")[-2]
+    call("subscription/cancel", buyer, dict(id=left))
+    assert not restorable(buyer)
+    output("docker", "exec", container, "sh", "-c", f"echo DEADLINE_EXPIRED > /tmp/state-{left}")
+    settled(left)
+    assert restorable(buyer)["amount"] == amount
+    # The rest of the scenario belongs to the first agreement alone.
+    sql("UPDATE commerce_club_consents SET checkout_aborted=true WHERE parent_attempt=:'a'", a=left)
     # The current public edition drops six-month payments. The customer's
     # individual restoration window still belongs to the original agreement.
     call("club-terms", author, edition(2, plans=[dict(months=1, recurring=True)]))

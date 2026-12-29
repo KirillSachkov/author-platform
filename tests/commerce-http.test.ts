@@ -762,7 +762,9 @@ await test("an unpaid club order goes on from the order, the club and another pl
   change = { state: "failed", expired: true };
   const over = await page();
   assert.match(over, /Время на оплату вышло[\s\S]*Деньги не списаны/);
-  assert.match(over, /можно оформить заново/);
+  // Without the terms of the club there is nothing to pay by, so nothing is promised.
+  assert.match(over, /Условия оплаты пока недоступны/);
+  assert.doesNotMatch(over, /можно оформить заново/);
   assert.doesNotMatch(over, /Банк отклонил|Уже начата оплата/);
   change = { state: "failed", expired: true, saleClosed: true, methods: [] };
   assert.doesNotMatch(await page(), /можно оформить заново/);
@@ -779,7 +781,12 @@ await test("an unpaid club order goes on from the order, the club and another pl
       formState: "agreed",
     },
   ];
-  change = { state: "failed", expired: true };
+  change = {
+    state: "awaiting",
+    formOpen: "tbank",
+    formState: "agreed",
+    parts: single,
+  };
   const second = await page();
   assert.match(
     second,
