@@ -428,6 +428,7 @@ await test("a payment offered anew has its terms, and a plan paid once says so b
     permission: null,
     reminder: null,
   };
+  let held = false;
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
     if (req.url?.startsWith("/api/v1/commerce/orders"))
@@ -442,6 +443,7 @@ await test("a payment offered anew has its terms, and a plan paid once says so b
           state: "awaiting",
           formOpen: "tbank",
           formState: "agreed",
+          ...(held ? { methods: [], renewalBlocked: "pending" } : {}),
         },
       ]);
     if (req.url?.startsWith("/api/v1/commerce/offers"))
@@ -464,4 +466,8 @@ await test("a payment offered anew has its terms, and a plan paid once says so b
   assert.match(offered, once);
   assert.match(offered, other);
   assert.ok(offered.indexOf("Спишем") < offered.indexOf("Оплатить ·"));
+  // The server holds the begun payment, so nobody is sent back to it.
+  held = true;
+  assert.doesNotMatch(await page("/orders/" + order), /Вернуться к начатой/);
+  assert.doesNotMatch(await page("/offers/" + id), /Вернуться к начатой/);
 });
