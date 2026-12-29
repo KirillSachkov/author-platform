@@ -321,7 +321,7 @@ def interrupted_edit(buyer, order, offer, contact):
         )
         browser("open", status["url"] + path + "#order-" + order)
         # A guest signs in on the page itself, so the order in its address stays.
-        browser("wait", "#email-form")
+        browser("wait", "#telegram-login:not([disabled])")
         assert browser("get", "count", "form[data-offer]") == "0"
         assert browser("get", "url").endswith(path + "#order-" + order)
         assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=order) == "1"
