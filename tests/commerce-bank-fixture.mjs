@@ -469,7 +469,7 @@ createServer(async (req, res) => {
         return;
       }
       payment.Status = existsSync("/tmp/late-" + payment.OrderId)
-        ? "REFUNDED"
+        ? readFileSync("/tmp/late-" + payment.OrderId, "utf8").trim()
         : "CANCELED";
       reply({
         ...payment,

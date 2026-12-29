@@ -72,6 +72,8 @@ export async function acceptNotice(method: Method, event: Result | Review) {
       if (!reference) return false;
       // Incomplete refunds and transient failures can only trigger a lookup.
       if (event.status === "review") return true;
+      // So can any word about a form that was asked to close: its money may be on the way back.
+      if (a.close_requested_at && event.status !== "refunded") return true;
       const observed =
         reference === "check" ? await verifiedNotice(event) : undefined;
       if (reference === "check" && !observed) return false;

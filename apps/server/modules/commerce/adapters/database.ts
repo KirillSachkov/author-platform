@@ -334,7 +334,7 @@ export async function publishStandaloneOffer(
 const editableContact = (
   id: "$1" | "o.id",
 ) => `NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=${id})
- AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=${id} AND (status<>'failed' OR recheck_order))`;
+ AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=${id} AND (status NOT IN ('failed','refunded') OR recheck_order))`;
 export async function reserve(
   id: string,
   account: string,
@@ -1207,10 +1207,23 @@ export async function registerNotice(
     if (supplemental && connection !== "tbank") return undefined;
     if (!(await availableReference(c, connection, external, a.id)))
       return undefined;
+    const returned =
+      !!current.close_requested_at &&
+      !!(
+        await c.query(
+          "SELECT FROM commerce_refunds WHERE connection=$1 AND external_id=$2 AND attempt_id=$3 AND status='confirmed'",
+          [connection, external, a.id],
+        )
+      ).rowCount;
+    // The money of a closed form is back. What the bank said about it earlier changes nothing.
+    if (returned && status !== "refunded") return "original";
     if (
       (connection !== "prodamus" && external !== current.external_id) ||
       (connection === "tbank" &&
         (status === "review" ||
+          (current.close_requested_at &&
+            status !== "refunded" &&
+            status !== "failed") ||
           // The bank reports the form that it has already told us to be closed.
           (status === "failed" &&
             !(current.status === "failed" && current.close_requested_at))))
@@ -1341,7 +1354,7 @@ async function recordPayment(
   if (status === "refunded") {
     await c.query(
       `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at,requested_at)
- SELECT $1,$2,$3,'confirmed',now(),close_requested_at FROM commerce_attempts WHERE id=$3
+ SELECT $1,$2,$3,'confirmed',now(),CASE WHEN close_requested_at>now()-interval '1 day' THEN close_requested_at END FROM commerce_attempts WHERE id=$3
  ON CONFLICT(connection,external_id) DO UPDATE SET status='confirmed',confirmed_at=now(),requested_at=coalesce(commerce_refunds.requested_at,excluded.requested_at)
  WHERE commerce_refunds.status<>'confirmed'`,
       [connection, external, aid],

@@ -592,25 +592,38 @@ def given_up():
         assert close(who, key) == {"state": shown}, (state, row(who, key))
         assert cancels(aid) == "0" and facts(key).startswith("1|")
         assert call("subscription", who)["state"] == "cancelled"
-    # The card went through a moment before the request: the bank returns the money.
-    # The confirmation may come after that and must not open the club.
-    for confirmed in (False, True):
+    # The card went through a moment before the request: the bank returns the money, at once or
+    # after a while. The confirmation comes in any order and opens nothing.
+    for state in ("REFUNDED", "REFUNDING"):
         who, key, url, aid, ref = begin()
-        flag("late", aid)
-        assert close(who, key) == {"state": "failed"}
+        flag("late", aid, state)
+        late = dict(attempt=aid, reference=ref, amount=47300, connection="tbank")
+        assert close(who, key) == {"state": "failed" if state == "REFUNDED" else "unknown"}
+        assert notify(late, RebillId=ref) == (200, "OK")
+        if state == "REFUNDING":
+            reconcile_attempt(aid)
+            assert row(who, key)["state"] == "unknown" and not row(who, key)["paid"]
+            flag("state", aid, "REFUNDED")
+            reconcile_attempt(aid)
         back = row(who, key)
-        assert (back["formEnd"], facts(key)) == ("returned", "1|0"), back
+        assert (back["state"], back["formEnd"], facts(key)) == ("failed", "returned", "1|0"), back
         page = order_page(key, who)
         assert "Прошлый платёж банк вернул" in page and "Перейти к оплате" in page
-        if confirmed:
-            late = dict(attempt=aid, reference=ref, amount=47300, connection="tbank")
-            assert notify(late, RebillId=ref) == (200, "OK")
-            reconcile_attempt(aid)
-            assert row(who, key)["state"] == "refunded", row(who, key)
-        else:
-            assert agree(who, key) != url
-        assert not row(who, key)["issued"] and call("subscription", who)["state"] != "active"
-        assert not call("orders?plans=3&enrollment=1", who)[0]["club"]
+        fresh = agree(who, key)
+        assert notify(late, RebillId=ref) == (200, "OK")
+        assert row(who, key)["formState"] == "agreed" and not row(who, key)["paid"]
+        again, reference = fresh.split("/")[-2:]
+        payment = dict(attempt=again, reference=reference, amount=47300, connection="tbank")
+        assert notify(payment, RebillId=reference, CardId="12345678", Pan="400000******4321") == (200, "OK")
+        assert row(who, key)["issued"] and call("subscription", who)["state"] == "active"
+    # The bank did not close the form, and it was paid: the club opens once the bank repeats it.
+    who, key, url, aid, ref = begin()
+    flag("keep", aid)
+    assert close(who, key) == {"state": "awaiting"}
+    flag("state", aid, "CONFIRMED")
+    assert notify(dict(attempt=aid, reference=ref, amount=47300, connection="tbank"), RebillId=ref) == (200, "OK")
+    reconcile_attempt(aid)
+    assert row(who, key)["issued"] and call("subscription", who)["state"] == "cancelled"
     # A card was refused on the form, and nothing else is on its way: it is closed as well.
     who, key, url, aid, ref = begin()
     flag("state", aid, "AUTH_FAIL")
