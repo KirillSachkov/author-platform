@@ -184,10 +184,12 @@ export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 /** Clients decode the terms strictly, so each one says which it can read: 1 – a month, six and
  *  twelve, 2 – for life as well, 3 – three months and their switch. */
 export const clubPlansHeader = "X-Club-Plans";
-export const currentClubPlans = 3;
 const clubPlans: Record<ClubMonths, number> = { 1: 1, 3: 3, 6: 1, 12: 1 };
 export const clubPlansFor = (months: ClubMonths | null) =>
   months === null ? 2 : clubPlans[months];
+export const currentClubPlans = Math.max(
+  ...[...clubMonths, null].map(clubPlansFor),
+);
 /** `least` is what a client that says nothing can read: those of agents and of personal links
  *  came after the term for life. */
 export function clubPlansKnown(least: number, ...said: (string | null)[]) {

@@ -2,6 +2,7 @@ import { copyText } from "./copy-text.js";
 import { linkRefusal } from "./link-refusals.js";
 import { chosen, linkCommand } from "./personal-link-form.js";
 import { price } from "../../packages/contracts/club-agreement.js";
+import { currentClubPlans } from "../../packages/contracts/commerce.js";
 
 const path = "/api/v1/commerce/personal-links";
 const failed = "Что-то пошло не так. Обнови страницу и проверь список.";
@@ -187,7 +188,9 @@ async function disable(button: HTMLButtonElement) {
     return;
   const card = button.closest<HTMLElement>("[data-link]")!;
   button.disabled = true;
-  const answer = await send(path + "/disable", { link: card.dataset.link });
+  const answer = await send(`${path}/disable?plans=${currentClubPlans}`, {
+    link: card.dataset.link,
+  });
   if (answer && "id" in answer) {
     // The address of a link that is over is not offered for copying again.
     const url = new URL(location.href);
