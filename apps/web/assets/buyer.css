@@ -438,9 +438,14 @@ select.inp {
   width: 100%;
   text-align: left;
 }
-.pagain > :is(.field, .pcons) {
+.pagain > :is(.field, .pcons, .club-conditions, p) {
   width: 100%;
   max-width: 360px;
+}
+/* What the payment is stands on one line with the consents under it. */
+.pagain > p {
+  margin: 0;
+  text-align: left;
 }
 .pagain .btn {
   margin-top: 8px;
