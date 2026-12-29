@@ -45,6 +45,11 @@ export function configuredCommunityIds() {
   return settings().targets.map((t) => t.id);
 }
 
+/** The groups an author can sell. The bot's address of a chat stays inside. */
+export function configuredGroups() {
+  return settings().targets.map(({ id, title }) => ({ id, title }));
+}
+
 export function clubCommunityParts() {
   return settings()
     .targets.filter((t) => t.scope === "club")

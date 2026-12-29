@@ -22,6 +22,15 @@ import {
 } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
 import {
+  admitsLink,
+  concealed,
+  concealedOrder,
+  linkEditions,
+  linkStatus,
+  lockPlaces,
+  readLink,
+} from "./personal-links.js";
+import {
   sellingOffer,
   sellingOrder,
   pendingClubForm,
@@ -35,7 +44,11 @@ import {
 } from "./renewal-state.js";
 import { endPlace } from "./enrollment.js";
 import { quotePurchase } from "../purchase-terms.js";
-import { courseDestination, lifetimeCourse } from "../overlap.js";
+import {
+  courseDestination,
+  lifetimeCourse,
+  type LifetimeSale,
+} from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
@@ -162,10 +175,31 @@ async function lockPurchaseChange(
   );
 }
 const editionJoin = (offer: string) => `LEFT JOIN LATERAL
-  (SELECT edition,terms FROM commerce_offer_editions WHERE offer_id=${offer} ORDER BY edition DESC LIMIT 1) e ON true`;
+  (SELECT edition,terms FROM (SELECT offer_id,edition,terms FROM commerce_offer_editions UNION ALL ${linkEditions}) all_editions
+   WHERE offer_id=${offer} ORDER BY edition DESC LIMIT 1) e ON true`;
 interface Edition {
   edition: number | null;
   terms: unknown;
+}
+/** The terms an ordinary offer is sold on now. */
+export async function latestTerms(c: PoolClient, offer: string) {
+  return (
+    await c.query<{ terms: Record<string, unknown> }>(
+      "SELECT terms FROM commerce_offer_editions WHERE offer_id=$1 ORDER BY edition DESC LIMIT 1",
+      [offer],
+    )
+  ).rows[0]?.terms;
+}
+/** The offers of courses with their latest terms, whatever is on sale now. */
+export async function courseOffers() {
+  const { rows } = await db.query<
+    Pick<Order, "id" | "title" | "amount" | "parts"> & { terms: unknown }
+  >(`
+    SELECT o.id,o.title,o.amount,o.parts,e.terms-'text' AS terms
+    FROM commerce_offers o JOIN LATERAL (SELECT terms FROM commerce_offer_editions
+      WHERE offer_id=o.id ORDER BY edition DESC LIMIT 1) e ON true
+    WHERE o.parts @> '[{"kind":"course"}]' ORDER BY o.title,o.id`);
+  return rows;
 }
 export async function memberOffers() {
   return new Set(
@@ -338,12 +372,18 @@ export async function reserve(
         ],
       );
     } else {
-      const definition = (
-        await c.query<{ parts: Part[] }>(
-          "SELECT parts FROM commerce_offers WHERE id=$1",
-          [offer],
-        )
-      ).rows[0];
+      const link = await readLink(c, offer);
+      // Any later refusal would tell a stranger something about the product.
+      if (link && concealed(await linkStatus(c, offer, account, id)))
+        return "closed" as const;
+      const definition =
+        link ??
+        (
+          await c.query<{ parts: Part[] }>(
+            "SELECT parts FROM commerce_offers WHERE id=$1",
+            [offer],
+          )
+        ).rows[0];
       if (!definition) return;
       const club = definition.parts.find((p) => p.kind === "club");
       if (club && !(await applicable(c, club))) return "termsChanged" as const;
@@ -359,9 +399,14 @@ export async function reserve(
         ))
       )
         return "closed" as const;
+      if (!club && (await admitsLink(c, offer, account, id)) === false)
+        return "closed" as const;
       await c.query(
         `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
- SELECT $1,$2,$3,id,title,amount,currency,parts,$5 FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,sale.id,title,amount,currency,parts,$5 FROM (
+   SELECT id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer}
+   UNION ALL SELECT offer_id,title,amount,currency,parts FROM commerce_personal_links WHERE offer_id=$4) sale
+ ON CONFLICT DO NOTHING`,
         [id, account, email, offer, receiptContact],
       );
     }
@@ -393,6 +438,7 @@ export async function orders(account: string, order?: string) {
           selling: boolean;
           editable: boolean;
           restore_parent: string | null;
+          automatic: boolean;
           acceptedTerms: unknown;
           clubControls: unknown;
           pendingQuote: PurchaseQuote | null;
@@ -437,7 +483,7 @@ export type CheckCourses = (
   ids: string[],
 ) => Promise<boolean>;
 
-function groupsAvailable(parts: Part[]) {
+export function groupsAvailable(parts: Part[]) {
   const targets = new Set(configuredCommunityIds());
   return parts.every(
     (p) => p.kind !== "community" || targets.has(p.id.toLowerCase()),
@@ -466,9 +512,11 @@ async function coursesIfDeliverable(
 // under the same locks as the bank request. A bundle must be deliverable in full.
 async function checkoutAccess(
   client: PoolClient,
-  order: Order,
+  order: CheckoutOrder,
   lifetimePurchase: boolean,
   checkCourses: CheckCourses,
+  /** The attempt is written in this transaction, so its place is counted alone. */
+  reserving = false,
 ) {
   const courses = await coursesIfDeliverable(client, order, checkCourses);
   if (!courses) return "closed";
@@ -476,14 +524,25 @@ async function checkoutAccess(
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
-  const sale = (
-    await client.query<{ members: boolean }>(
-      `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+  if (reserving) await lockPlaces(client, order.offer_id);
+  // A personal link sells whatever the course sales are, to members too: the author has given it.
+  const personal = await admitsLink(
+    client,
+    order.offer_id,
+    order.account_id,
+    order.id,
+  );
+  if (personal === false) return "linkClosed";
+  const sale = personal
+    ? { lifetime: "link" as const }
+    : (
+        await client.query<{ lifetime: LifetimeSale }>(
+          `SELECT CASE WHEN m.offer_id IS NOT NULL THEN 'members' END AS lifetime FROM commerce_orders o
     LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
     WHERE o.id=$1 AND ${sellingOrder}`,
-      [order.id],
-    )
-  ).rows[0];
+          [order.id],
+        )
+      ).rows[0];
   if (!sale) return "closed";
   // Check in-flight money first: a worker may issue its rights between the two reads.
   const pending = await client.query<{ id: string }>(
@@ -496,12 +555,8 @@ async function checkoutAccess(
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  const destination = courseDestination(
-    order.parts,
-    rights,
-    sale.members && lifetimePurchase,
-  );
-  if (destination?.lifetimePurchase)
+  const destination = courseDestination(order.parts, rights, sale.lifetime);
+  if (destination?.lifetimePurchase && lifetimePurchase)
     return pending.rows.length ? "pending" : "pay";
   if (destination?.openCourse) return "owned";
   const covered = new Set([
@@ -553,13 +608,22 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
+    if (await concealedOrder(c, account, order))
+      return { enrollmentChanged: true } as const;
     if (
       expectedContact !== undefined &&
       expectedContact !== receiptDestination(o)
     )
       return { receiptChanged: true } as const;
-    const checkout = await checkoutAccess(c, o, lifetimePurchase, checkCourses);
+    const checkout = await checkoutAccess(
+      c,
+      o,
+      lifetimePurchase,
+      checkCourses,
+      true,
+    );
     if (checkout === "owned") return { existingAccess: true } as const;
+    if (checkout === "linkClosed") return { enrollmentChanged: true } as const;
     if (checkout !== "pay") return null;
     if (
       (
@@ -590,6 +654,8 @@ export async function startAttempt(
     const term = club
       ? await clubTerm(c, account, club.months ?? undefined)
       : null;
+    // A purchase with a course has taken this lock in checkoutAccess. It never holds the club.
+    if (club && !o.restore_parent) await lockPlaces(c, o.offer_id);
     if (club && term && !(await admitOrder(c, o, term, club)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {
@@ -786,6 +852,8 @@ export async function initializeCheckout(
       ).rowCount
     ) {
       await failUnsent(c, attempt.id);
+      if (checkout === "linkClosed")
+        return { enrollmentChanged: true } as const;
       return checkout === "owned"
         ? ({ existingAccess: true } as const)
         : undefined;

@@ -1,4 +1,5 @@
 import { readOnce } from "../../../../packages/runtime/request-reads.js";
+import type { ClubMonths } from "../../../../packages/contracts/commerce.js";
 import * as club from "./adapters/club.js";
 export function clubRights(
   account: string,
@@ -167,7 +168,7 @@ export function tryLockClub(
 export function clubTerm(
   client: Parameters<typeof club.clubTerm>[0],
   account: string,
-  months = 1,
+  months: ClubMonths = 1,
 ) {
   return club.clubTerm(client, account, months);
 }

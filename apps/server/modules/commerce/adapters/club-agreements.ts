@@ -25,6 +25,7 @@ import { supportContacts } from "../../identity/index.js";
 import { clubTerm } from "../../access/index.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer } from "./offer-sale.js";
+import { concealedOrder, linkStatus, readLink } from "./personal-links.js";
 
 type Connection = Pick<PoolClient, "query">;
 type Sale = {
@@ -98,6 +99,7 @@ async function displayedSale(
   target: PresentationRequest,
 ): Promise<Sale | undefined> {
   if ("order" in target) {
+    if (await concealedOrder(c, account, target.order)) return;
     return (
       await c.query<Sale>(
         "SELECT offer_id,title,amount,currency,parts,restore_parent FROM commerce_orders WHERE id=$1 AND account_id=$2 FOR SHARE",
@@ -124,6 +126,11 @@ async function displayedSale(
     );
     if (!row.rowCount) return;
   }
+  const link = await readLink(c, target.offer);
+  if (link)
+    return (await linkStatus(c, link.id, account))?.state === "open"
+      ? { ...link, offer_id: link.id, restore_parent: null }
+      : undefined;
   return (
     await c.query<Sale>(
       `SELECT id AS offer_id,title,amount,currency,parts,NULL AS restore_parent

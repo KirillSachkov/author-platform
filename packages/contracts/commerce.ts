@@ -6,10 +6,13 @@ export function commerceBodyBytes(route: string) {
   if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
   if (route.split("/").at(-1) === "club-windows") return 256 * 1024;
   if (route.endsWith("/purchase-terms")) return 640 * 1024;
+  // The parts of an offer with the full text of its terms.
+  if (route.split("/").at(-1) === "personal-links")
+    return offerBodyBytes + 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }
 import { clubId } from "./club-id.js";
-const regularPart = z.strictObject({
+export const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
   id: z.uuid(),
   title: z.string().trim().min(1).max(200),
@@ -19,7 +22,16 @@ const discount = z.strictObject({
   regularAmount: z.int().positive().max(2147483647),
   periods: z.int().positive().max(2147483647).nullable(),
 });
-const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
+/** A discounted price is below the one that follows it. */
+export const isDiscount = (
+  amount: number,
+  { regularAmount }: Pick<z.infer<typeof discount>, "regularAmount">,
+) => regularAmount > amount;
+/** The terms the club is sold for, in months. Every one has its own switch in `clubSales`, its
+ *  name in the interface and its place in an edition of the conditions. */
+export const clubMonths = [1, 3, 6, 12] as const;
+export type ClubMonths = (typeof clubMonths)[number];
+export const months = z.literal(clubMonths);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
   regularPart
@@ -93,7 +105,7 @@ export const offerInput = offerSnapshot
       (p) =>
         p.kind !== "club" ||
         !p.discount ||
-        (p.discount.regularAmount > amount &&
+        (isDiscount(amount, p.discount) &&
           (recurringClub(parts) || p.discount.periods === 1) &&
           discountFits(p, new Date())),
     ),
@@ -104,6 +116,12 @@ export const clubSales = z.strictObject({
   halfYear: z.boolean(),
   year: z.boolean(),
   lifetime: z.boolean(),
+  /** Three months. Absent for a client that does not know the term, and a command without it
+   *  leaves the switch as it is. */
+  quarter: z
+    .boolean()
+    .optional()
+    .describe("Три месяца. Без поля переключатель не меняется"),
 });
 export type ClubSales = z.infer<typeof clubSales>;
 export const tariffCommand = z
@@ -143,15 +161,45 @@ export const purchaseTerms = z.strictObject({
   materialsAmount: z.int().nonnegative(),
   supportAmount: z.int().nonnegative(),
 });
+/** What in the terms contradicts the price: the shares do not make it up, or it was lower before
+ *  the discount. */
+export function termsMismatch(
+  amount: number,
+  terms: Pick<
+    z.infer<typeof purchaseTerms>,
+    "baseAmount" | "materialsAmount" | "supportAmount"
+  >,
+) {
+  const { baseAmount, materialsAmount, supportAmount } = terms;
+  if (materialsAmount < 0 || materialsAmount + supportAmount !== amount)
+    return "shares";
+  return baseAmount < amount ? "base" : undefined;
+}
 export const purchaseQuote = purchaseTerms.extend({
   edition: z.int().positive().max(2147483647),
   digest: z.hash("sha256"),
   token: z.hash("sha256"),
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
-// Previous web processes strictly decode the original three fixed terms.
+/** Clients decode the terms strictly, so each one says which it can read: 1 – a month, six and
+ *  twelve, 2 – for life as well, 3 – three months and their switch. */
+export const clubPlansHeader = "X-Club-Plans";
+const clubPlans: Record<ClubMonths, number> = { 1: 1, 3: 3, 6: 1, 12: 1 };
+export const clubPlansFor = (months: ClubMonths | null) =>
+  months === null ? 2 : clubPlans[months];
+export const currentClubPlans = Math.max(
+  ...[...clubMonths, null].map(clubPlansFor),
+);
+/** `least` is what a client that says nothing can read: those of agents and of personal links
+ *  came after the term for life. */
+export function clubPlansKnown(least: number, ...said: (string | null)[]) {
+  return Math.max(
+    least,
+    ...said.map((s) => (/^\d{1,4}$/.test(s ?? "") ? Number(s) : 1)),
+  );
+}
 export const extendedClubPlans = {
-  "X-Club-Plans": "2",
+  [clubPlansHeader]: String(currentClubPlans),
   "X-Club-Agreements": "1",
   "X-Club-Notices": "1",
 } as const;
@@ -210,7 +258,23 @@ export const cardBinding = z.strictObject({
 export const clubControls = z.strictObject({
   bindings: z.array(cardBinding),
 });
+export const linkState = z.enum([
+  "open",
+  "busy",
+  "used",
+  "expired",
+  "disabled",
+]);
+/** What a personal link answers to this person. `order` is their own one that took a place.
+ *  A link for one recipient asks a guest to sign in and answers the others other_account. */
+export const linkStatus = z.strictObject({
+  state: z.enum([...linkState.options, "sign_in", "other_account"]),
+  order: z.uuid().optional(),
+});
+export type LinkStatus = z.infer<typeof linkStatus>;
 export const orderView = offer.extend({
+  // Only while the personal link of an unpaid order takes no payment.
+  link: linkStatus.optional(),
   clubControls: clubControls.optional(),
   saleClosed: z.literal(true).optional(),
   editLocked: z.literal(true).optional(),

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
+  type ClubMonths,
+  clubMonths,
   discountFits,
+  months,
   renewsAutomatically,
   renewalConsent,
   type Part,
@@ -9,15 +12,18 @@ import {
 
 const required = (max = 4000) => z.string().max(max).regex(/\S/u);
 const integer = z.int().positive().max(2147483647);
-const months = z.union([z.literal(1), z.literal(6), z.literal(12)]).nullable();
 const plan = z
-  .strictObject({ months, recurring: z.boolean() })
+  .strictObject({ months: months.nullable(), recurring: z.boolean() })
   .refine((p) => !p.recurring || p.months !== null);
 export const clubEdition = z
   .strictObject({
     edition: integer,
     acceptance: z.enum(["separate", "payment"]),
-    plans: z.array(plan).min(1).max(7),
+    // Every term once and renewed, and one payment for life.
+    plans: z
+      .array(plan)
+      .min(1)
+      .max(clubMonths.length * 2 + 1),
     offer: required(100000),
     renewal: required(30000).optional(),
     seller: required(),
@@ -245,6 +251,11 @@ export function price(amount: number) {
     minimumFractionDigits: amount % 100 ? 2 : 0,
   }).format(amount / 100);
 }
-export function cadence(months: 1 | 6 | 12) {
-  return { 1: "каждый месяц", 6: "каждые 6 месяцев", 12: "каждый год" }[months];
+export function cadence(months: ClubMonths) {
+  return {
+    1: "каждый месяц",
+    3: "каждые 3 месяца",
+    6: "каждые 6 месяцев",
+    12: "каждый год",
+  }[months];
 }

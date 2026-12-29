@@ -378,11 +378,15 @@ export function linkedRecipients(
 import {
   searchStudents as lookupStudents,
   supportContacts as readContacts,
+  contactsOf as readManyContacts,
   withSupportContacts as withContacts,
   withOwnerRecipient as withOwner,
 } from "./adapters/database.js";
 export function supportContacts(account: string) {
   return readContacts(account);
+}
+export function contactsOf(...args: Parameters<typeof readManyContacts>) {
+  return readManyContacts(...args);
 }
 export function withSupportContacts<T>(
   account: string,

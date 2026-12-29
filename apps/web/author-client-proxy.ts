@@ -4,6 +4,7 @@ import {
   invokePath,
   invocationBytes,
 } from "../../packages/contracts/author-connections.js";
+import { clubPlansHeader } from "../../packages/contracts/commerce.js";
 import { readJsonBody } from "./auth-proxy.js";
 export function isAuthorClient(url: string | undefined) {
   return url === endpointPath || url === invokePath;
@@ -29,6 +30,7 @@ export async function proxyAuthorClient(
   if (!isAuthorClient(req.url) || req.method !== (read ? "GET" : "POST"))
     return fail(404);
   const auth = req.headers.authorization;
+  const plans = req.headers[clubPlansHeader.toLowerCase()];
   if (
     req.headers.cookie !== undefined ||
     req.headers.origin !== undefined ||
@@ -49,7 +51,13 @@ export async function proxyAuthorClient(
       {
         method: req.method,
         headers: auth
-          ? { "content-type": "application/json", authorization: auth }
+          ? {
+              "content-type": "application/json",
+              authorization: auth,
+              ...(typeof plans === "string"
+                ? { [clubPlansHeader]: plans }
+                : {}),
+            }
           : {},
         ...(body !== undefined ? { body } : {}),
         redirect: "error",

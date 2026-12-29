@@ -16,6 +16,11 @@ import {
   invokePath,
   type Installation,
 } from "../../../../packages/contracts/author-connections.js";
+import {
+  clubPlansFor,
+  clubPlansHeader,
+  clubPlansKnown,
+} from "../../../../packages/contracts/commerce.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { remoteFingerprint } from "../../../../packages/contracts/author-fingerprint.js";
 import { isAuthor } from "../identity/index.js";
@@ -49,6 +54,8 @@ export const assignedAgent = (headers: Headers) => agents.get(headers);
 export type Dispatch = (
   call: AuthorCall,
   authorize: (request: Request) => Request,
+  /** The terms of the club the client can read, by `clubPlansFor`. */
+  plansKnown: number,
 ) => Promise<Response>;
 const remoteBody = installation.extend({ call: authorCall });
 function failure(status: number, error: string) {
@@ -91,7 +98,12 @@ export async function localAgent(auth: string): Promise<Agent | undefined> {
     grants: permission.options,
   };
 }
-async function execute(agent: Agent, call: AuthorCall, dispatch: Dispatch) {
+async function execute(
+  agent: Agent,
+  call: AuthorCall,
+  dispatch: Dispatch,
+  plansKnown: number,
+) {
   const { accountId, connectionId, service } = agent;
   if (!(await isAuthor(accountId))) return failure(403, "author_required");
   if (!requiredPermissions(call).every((p) => agent.grants.includes(p)))
@@ -126,10 +138,14 @@ async function execute(agent: Agent, call: AuthorCall, dispatch: Dispatch) {
     call.command.action !== "diagnostics"
   )
     return unavailable();
-  return dispatch(call, (request) => {
-    agents.set(request.headers, agent);
-    return request;
-  });
+  return dispatch(
+    call,
+    (request) => {
+      agents.set(request.headers, agent);
+      return request;
+    },
+    plansKnown,
+  );
 }
 function name(call: AuthorCall) {
   if (call.tool === "author_context") return "read";
@@ -169,7 +185,11 @@ export async function invoke(request: Request, dispatch: Dispatch) {
   );
   let status = 503;
   try {
-    const reply = await execute(agent, call, dispatch);
+    const plansKnown = clubPlansKnown(
+      clubPlansFor(null),
+      request.headers.get(clubPlansHeader),
+    );
+    const reply = await execute(agent, call, dispatch, plansKnown);
     status = reply.status;
     return reply;
   } finally {

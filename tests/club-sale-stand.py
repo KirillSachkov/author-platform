@@ -15,7 +15,7 @@ setup()
 email, author = account()
 _, student = account()
 role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
-path = "commerce/club-sales"
+path = "commerce/club-sales?plans=3"
 enrollment = "commerce/club-enrollment"
 checks = []
 
@@ -88,7 +88,7 @@ try:
     expect(401, path)
     expect(403, path, session=student)
     old = settings()
-    assert old == dict(revision=0, month=True, halfYear=True, year=True, lifetime=False)
+    assert old == dict(revision=0, month=True, halfYear=True, year=True, lifetime=False, quarter=False)
     expect(403, path, old, student)
     expect(400, path, dict(old, monthly=False), author)
     enrollment_mode("open")
@@ -111,7 +111,7 @@ try:
     change(halfYear=False, year=False)
     assert available() & all_plans == {lifetime}
     checks.append(
-        "Четыре независимых переключателя. По умолчанию бессрочная продажа выключена. Старый экран и сохранённый заказ не обходят выключение."
+        "Четыре независимых переключателя. По умолчанию три месяца и бессрочная продажа выключены. Старый экран и сохранённый заказ не обходят выключение."
     )
     quote = expect(200, "commerce/offers/" + lifetime + "?plans=2", session=student)[1]["offers"][0]
     assert quote["methods"] and not {"nextDate", "nextAmount", "clubExpiry"}.intersection(quote)

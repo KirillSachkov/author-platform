@@ -14,6 +14,7 @@ import { resourceWorkspace, resourceRecord } from "./resources.js";
 import { parseGuideReply } from "./club-guides.js";
 import { parseFunnelReply } from "./funnels.js";
 import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
+import { personalLink, personalLinks } from "./personal-links.js";
 import { clubEdition } from "./club-agreement.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
@@ -123,8 +124,10 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(clubSales.parse(view));
         case "setClubSales": {
           const actual = clubSales.parse(view);
+          const { quarter = actual.quarter } = cmd.plan;
           const expected = clubSales.parse({
             ...cmd.plan,
+            ...(quarter === undefined ? {} : { quarter }),
             revision: cmd.plan.revision + 1,
           });
           if (JSON.stringify(actual) !== JSON.stringify(expected))
@@ -155,6 +158,26 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
         case "tariff":
           return ok(
             z.strictObject({ id: z.literal(cmd.tariff.id) }).parse(view),
+          );
+        case "personalLinks":
+          return ok(personalLinks.parse(view));
+        case "createPersonalLink":
+          return ok(
+            personalLink
+              .extend({
+                request: z.literal(cmd.link.id),
+                amount: z.literal(cmd.link.amount),
+              })
+              .parse(view),
+          );
+        case "disablePersonalLink":
+          return ok(
+            personalLink
+              .extend({
+                id: z.literal(cmd.link),
+                disabledAt: z.iso.datetime(),
+              })
+              .parse(view),
           );
         case "setTerms":
         case "setCourseSales":

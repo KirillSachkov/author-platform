@@ -825,8 +825,17 @@ await test("a material from the bot reports that it was shown and hands over its
   await see("Скопировано");
   const text = "# Рецепт\n\n## Шаг\n\nСмешай";
   assert.equal(await page.evaluate(() => window.copied), text);
-  // Without the clipboard the same text stands selected for copying by hand.
-  await page.evaluate(() => { window.refused = true; });
+  // A refused clipboard still leaves the copy command of the browser.
+  await page.evaluate(() => {
+    window.refused = true;
+    document.addEventListener("copy", () => { window.selected = document.activeElement.value; });
+  });
+  await press("Скопировать для агента");
+  await page.waitForFunction(() => window.selected);
+  assert.equal(await page.evaluate(() => window.selected), text);
+  assert.ok(await page.locator("[data-delivery-text]").isHidden());
+  // Without both the same text stands selected for copying by hand.
+  await page.evaluate(() => { document.execCommand = () => false; });
   await press("Скопировать для агента");
   await see("Выделенный текст можно скопировать вручную");
   assert.equal(await page.evaluate(() => getSelection().toString() || document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)), text);

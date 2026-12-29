@@ -3,6 +3,7 @@ import {
   reportPath,
   contactPath,
 } from "../../packages/contracts/event-feed.js";
+import { clubPlansFor, months } from "../../packages/contracts/commerce.js";
 import { materialPath } from "../../packages/contracts/materials.js";
 import { reportsPath } from "../../packages/contracts/check-reports.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
@@ -23,7 +24,11 @@ import { activeClubAccounts } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
 import { handleCrm } from "./modules/crm/index.js";
 import { crmPath } from "../../packages/contracts/crm.js";
-import { handleFunnels, knownSource } from "./modules/funnels/index.js";
+import {
+  handleFunnels,
+  knownSource,
+  peopleNamed,
+} from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -38,7 +43,11 @@ import { handleDiagnostics, handleReports } from "./modules/stand/index.js";
 
 // A client selects a typed operation, never an HTTP path, session or target host.
 // Invoke the same application handlers as the cabinet, without another network hop.
-export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
+export const dispatchAuthorCall: Dispatch = async (
+  call,
+  authorize,
+  plansKnown,
+) => {
   function request(path: string, body?: unknown, operation?: string) {
     const headers = new Headers();
     if (body !== undefined) headers.set("content-type", "application/json");
@@ -56,7 +65,25 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
       request("/api/v1/commerce/" + path, body),
       knownSource,
       coursesReady,
+      peopleNamed,
     );
+  /** The client reads the reply strictly. A document or an order cannot be shown in part, so one
+   *  with a term it does not know is refused by name. */
+  async function readable(reply: Promise<Response>) {
+    const response = await reply;
+    if (!response.ok) return response;
+    const view = await response.text();
+    let needed = 1;
+    JSON.parse(view, (key, value: unknown) => {
+      const term = months.nullable().safeParse(value);
+      if (key === "months" && term.success)
+        needed = Math.max(needed, clubPlansFor(term.data));
+      return value;
+    });
+    return needed > plansKnown
+      ? Response.json({ error: "client_update_required" }, { status: 409 })
+      : new Response(view, response);
+  }
   const report = (path: string) =>
     handleReport(request(path), activeClubAccounts);
   async function catalogue(path: string, shape: z.ZodType) {
@@ -126,27 +153,28 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
         publicationCourses,
       );
     case "support":
-      return handleSupport(
+      const reply = handleSupport(
         request(supportPath, call.command),
         supportMaterials,
       );
+      return call.command.action === "read" ? readable(reply) : reply;
     case "sales": {
       const cmd = call.command;
       switch (cmd.action) {
         case "clubTerms":
-          return commerce("club-terms");
+          return readable(commerce("club-terms"));
         case "setClubTerms":
           return commerce("club-terms", cmd.document);
         case "clubSales":
-          return commerce("club-sales");
+          return commerce("club-sales?plans=" + plansKnown);
         case "setClubSales":
-          return commerce("club-sales", cmd.plan);
+          return commerce("club-sales?plans=" + plansKnown, cmd.plan);
         case "enrollment":
           return commerce("club-enrollment");
         case "setEnrollment":
           return commerce("club-enrollment", cmd.plan);
         case "offers":
-          return commerce("offers?enrollment=1&plans=2");
+          return commerce("offers?enrollment=1&plans=" + plansKnown);
         case "publishOffer":
           return commerce("offers", cmd.offer);
         case "tariff":
@@ -169,6 +197,14 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
           return commerce("course-sales", {
             offer: cmd.offer,
             members: cmd.members,
+          });
+        case "personalLinks":
+          return commerce("personal-links?plans=" + plansKnown);
+        case "createPersonalLink":
+          return commerce("personal-links", cmd.link);
+        case "disablePersonalLink":
+          return commerce("personal-links/disable?plans=" + plansKnown, {
+            link: cmd.link,
           });
       }
     }

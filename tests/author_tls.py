@@ -74,10 +74,11 @@ class Endpoint(BaseHTTPRequestHandler):
         if self.server.mode == "redirect_command":
             return self.send(307, b"{}", ENDPOINT)
         body = self.rfile.read(int(self.headers["content-length"]))
-        result = self.upstream(
-            body,
-            {"Content-Type": "application/json", "Authorization": self.headers["authorization"]},
-        )
+        headers = {"Content-Type": "application/json", "Authorization": self.headers["authorization"]}
+        # A client of an earlier release says nothing about the terms of the club it can read.
+        if plans := self.server.mode != "earlier" and self.headers.get("x-club-plans"):
+            headers["X-Club-Plans"] = plans
+        result = self.upstream(body, headers)
         if self.server.mode == "lost":
             return self.send(200, b"{")
         if self.server.mode == "other_reply":

@@ -71,6 +71,7 @@
   min-width: 0;
 }
 .work textarea.inp {
+  padding-block: 12px;
   resize: vertical;
 }
 .work .inp.file {
