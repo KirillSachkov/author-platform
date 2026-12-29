@@ -144,9 +144,12 @@ try:
     [newcomer] = wait(lambda: greetings(user))
     assert newcomer["chat_id"] == chat and newcomer["text"] == "Привет, Мария! Добро пожаловать в клуб."
     assert window(telegram_only) == (204, "")
-    # A person who has joined hears no reminder.
+    # A person who has joined hears no reminder, even after leaving the group.
+    patch(members={chat + ":" + str(user): "left"})
     next_day(first["order"])
     wait(lambda: reminders(first["order"]) == "0:false")
+    assert len(messages(user)) == 1
+    patch(members={chat + ":" + str(user): "member"})
 
     # A member who pays again hears about the new term only.
     again = buy(telegram_only)
@@ -177,11 +180,17 @@ try:
     wait(lambda: reminders(second["order"]) == "7:false")
     assert len(letters(address, forgotten)) == 2
 
+    # A renewal before Telegram is linked adds no second message to the welcome.
+    prolonged = buy(by_email)
+    assert sql("SELECT renewed FROM commerce_club_welcomes WHERE order_id=:'id'", id=prolonged["order"]) == "t"
+    wait(lambda: letters(address, "Клуб оплачен"))
+
     # The link of the letter gives nothing to a stranger. The owner gets the invitation from it.
     assert "не вижу клуба" in update(user + 42, "/start community")["text"]
     link(user + 42, by_email)
-    wait(lambda: welcome(second["order"]) == "delivered:1")
-    assert invited in messages(user + 42)[0]["text"]
+    wait(lambda: sorted(welcome(p["order"]) for p in (second, prolonged)) == ["delivered:1", "skipped:0"])
+    [only] = messages(user + 42)
+    assert only["text"].startswith(hello) and invited in only["text"]
     answer = update(user + 42, "/start community")
     assert answer["text"].startswith("Приглашение в сообщество клуба.")
     assert submit_join(invitation(answer), user + 42, next(updates), chat)
@@ -198,7 +207,8 @@ try:
     assert invitation(reminder) and not letters(mixed_address, forgotten)
     patch(relay="rejected")
     next_day(fourth["order"])
-    wait(lambda: letters(mixed_address, forgotten))
+    [stopped] = wait(lambda: letters(mixed_address, forgotten))
+    assert community in stopped and connect not in stopped
     assert reminders(fourth["order"]) == "2:true"
     patch(relay="delivered")
 

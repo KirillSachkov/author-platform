@@ -18,6 +18,7 @@ import {
   funnelMessage,
 } from "./delivery.js";
 
+import { TelegramRefusal } from "./community.js";
 import { publishAbout, publishCommands, publishNotice } from "./notice.js";
 import {
   blockOf,
@@ -103,7 +104,7 @@ async function run(file: string) {
           (reply.error_code === 403 || reply.error_code === 400))
       )
         return rejected;
-      throw new Error("Telegram request unsuccessful");
+      throw new TelegramRefusal("Telegram request unsuccessful");
     }
     if (method === "sendMediaGroup")
       return z.array(sentMessage).min(2).max(10).parse(reply.result);

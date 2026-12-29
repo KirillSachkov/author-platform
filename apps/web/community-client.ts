@@ -1,3 +1,5 @@
+import { invitationFailed, requestInvitation } from "./community-invite.js";
+
 let mounted: HTMLElement | null = null;
 let listeners: AbortController | undefined;
 
@@ -128,27 +130,12 @@ function watchCommunity(
     }
     button.disabled = true;
     try {
-      const res = await fetch(endpoint + "/" + button.dataset.invite, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-        signal,
-      });
-      if (!res.ok) throw new Error();
-      const reply: unknown = await res.json();
+      const url = await requestInvitation(scope, button.dataset.invite, signal);
       if (signal.aborted) return;
-      if (
-        typeof reply === "object" &&
-        reply !== null &&
-        "url" in reply &&
-        typeof reply.url === "string" &&
-        /^https:\/\/t\.me\/\+[\w-]+$/.test(reply.url)
-      )
-        location.assign(reply.url);
+      if (url) location.assign(url);
       else await refresh();
     } catch {
-      message.textContent =
-        "Не удалось получить приглашение. Попробуй ещё раз.";
+      message.textContent = invitationFailed;
     } finally {
       button.disabled = false;
     }
@@ -185,4 +172,3 @@ function watchCommunity(
 }
 visit();
 document.addEventListener("cabinet:visit", visit);
-export {};

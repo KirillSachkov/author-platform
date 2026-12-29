@@ -7,7 +7,10 @@ import {
   communityReminder,
   reminderLetter,
 } from "../apps/server/modules/commerce/welcome.js";
-import { communityOperation } from "../apps/telegram/community.js";
+import {
+  communityOperation,
+  TelegramRefusal,
+} from "../apps/telegram/community.js";
 import { delivery, processUpdate } from "../apps/telegram/delivery.js";
 import { clubWindow } from "../apps/web/club-window.js";
 import { communityInvitation } from "../packages/contracts/community.js";
@@ -30,7 +33,8 @@ const site = (t: TestContext) =>
   });
 const term = { lifetime: false, expires: new Date("2099-03-10T12:00:00Z") };
 const invite = "https://t.me/+PersonalInvite";
-const chat = { title: "Обсуждение", invite };
+const id = "00000000-0000-4000-8000-000000000040";
+const chat = { id, title: "Обсуждение", invite };
 const accepted = (message: ReturnType<typeof clubWelcome>) =>
   funnelDelivery.parse({
     id: "00000000-0000-4000-8000-000000000068",
@@ -59,7 +63,7 @@ await test("a new member gets the term, the author's greeting and a personal inv
   const renewal = clubWelcome({
     renewed: true,
     term,
-    chats: [{ title: "Обсуждение" }],
+    chats: [{ id, title: "Обсуждение" }],
     complete: true,
     introduction: { text: "Рад видеть!" },
   });
@@ -82,7 +86,7 @@ await test("a silent chat leaves the way through the platform, many chats fit th
   // Half of an emoji cannot be sent.
   assert.doesNotThrow(() => encodeURIComponent(greeting.text));
   accepted(greeting);
-  const long = { invite, title: "Обсуждение ".repeat(18) };
+  const long = { id, invite, title: "Обсуждение ".repeat(18) };
   const crowded = clubWelcome({
     ...base,
     chats: Array.from({ length: 9 }, () => long),
@@ -107,7 +111,10 @@ await test("the letter to a buyer without Telegram leads to the platform, to lin
   const renewal = clubLetter({ ...input, renewed: true, linked: false });
   assert.equal(renewal.subject, "Клуб оплачен");
   assert.ok(!renewal.text.includes(bot));
-  const reminder = reminderLetter();
+  // The bot of a linked buyer has been stopped: linking again would not help.
+  const stopped = reminderLetter(true).text;
+  assert.ok(stopped.includes(bot) && !stopped.includes(connect));
+  const reminder = reminderLetter(false);
   for (const link of [connect, bot]) assert.ok(reminder.text.includes(link));
   assert.match(reminder.text, /не больше 7 раз/);
 });
@@ -164,7 +171,7 @@ await test("the answer names a member and a chat that has not answered", (t) => 
   site(t);
   const open = "https://t.me/c/3802/1";
   const member = communityAnswer({
-    chats: [{ title: "Обсуждение", open }],
+    chats: [{ id, title: "Обсуждение", open }],
     complete: true,
   });
   assert.match(member.text, /^Ты уже в сообществе клуба\./);
@@ -180,10 +187,12 @@ await test("the bot greets by name only a person who is in the group", async () 
   const sent: Record<string, unknown>[] = [];
   let status = "member";
   let accepts = true;
+  let failure: Error | undefined;
   const call = (method: string, body: Record<string, unknown>) => {
     if (method === "getChatMember")
       return Promise.resolve({ status, user: { first_name: "Мария 🌿" } });
     assert.equal(method, "sendMessage");
+    if (failure) return Promise.reject(failure);
     sent.push(body);
     return Promise.resolve(accepts ? { message_id: 5 } : Symbol("rejected"));
   };
@@ -206,6 +215,12 @@ await test("the bot greets by name only a person who is in the group", async () 
   );
   accepts = false;
   assert.deepEqual(await greet(), { state: "member", greeted: false });
+  // Too many messages: Telegram refused, so the greeting may be repeated.
+  failure = new TelegramRefusal();
+  assert.deepEqual(await greet(), { state: "member", greeted: false });
+  failure = new Error("lost");
+  await assert.rejects(greet());
+  failure = undefined;
   status = "left";
   assert.deepEqual(await greet(), { state: "outside" });
   assert.equal(sent.length, 2);
@@ -213,7 +228,7 @@ await test("the bot greets by name only a person who is in the group", async () 
 
 await test("the window offers the one step that is left and disappears after it", () => {
   const row = {
-    id: "00000000-0000-4000-8000-000000000040",
+    id,
     kind: "group" as const,
     title: "Клубная группа",
   };

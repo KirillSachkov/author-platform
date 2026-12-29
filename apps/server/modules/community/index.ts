@@ -37,6 +37,7 @@ import {
   requestOpen,
   accountOf,
   claimGreeting,
+  enteredTargets,
   nextGreeting,
   queueGreetings,
   settleGreeting,
@@ -94,12 +95,42 @@ function checkMembership(
   account: string,
   target: string,
   command: Exclude<z.infer<typeof communityCommand>, { action: "ready" }>,
+  timeout?: number,
 ) {
   return observeMembership(
     { account, target, bot: bot(), person: command.person, chat: command.chat },
-    () => telegram(command),
+    () => telegram(command, timeout),
   );
 }
+/** The link reaches a person only after it is saved: an unknown one is never approved. */
+async function personalInvitation(
+  account: string,
+  { id, chat }: { id: string; chat: string },
+  person: string,
+  expires: number,
+) {
+  const result = await checkMembership(account, id, {
+    action: "invite",
+    chat,
+    person,
+    expires,
+  });
+  if (result.invite)
+    await saveInvitation(
+      result.invite,
+      bot(),
+      chat,
+      person,
+      account,
+      id,
+      expires,
+    );
+  return result;
+}
+const chatUrl = (chat: string) =>
+  chat.startsWith("-100")
+    ? "https://t.me/c/" + chat.slice(4) + "/1"
+    : undefined;
 export type GroupChange = {
   chat: string;
   date: Date;
@@ -337,28 +368,18 @@ export async function handleCommunity(
   if (id) {
     const target = targets.find((t) => t.id === id);
     if (!target || !person) return fail(403);
-    const chat = target.chat;
     const expires = Math.min(
       Math.floor(Date.now() / 1000) + 600,
       rights.get(id) ?? Infinity,
     );
     if (expires <= Date.now() / 1000) return fail(403);
-    const result = await checkMembership(account.accountId, id, {
-      action: "invite",
-      chat,
-      person,
-      expires,
-    });
-    if (!result.invite) return Response.json({ state: result.state });
-    await saveInvitation(
-      result.invite,
-      bot(),
-      chat,
-      person,
+    const result = await personalInvitation(
       account.accountId,
-      id,
+      target,
+      person,
       expires,
     );
+    if (!result.invite) return Response.json({ state: result.state });
     return Response.json({ state: "outside", url: result.invite });
   }
   const rows = await Promise.all(
@@ -375,9 +396,7 @@ export async function handleCommunity(
           return {
             ...row,
             state,
-            ...(t.chat.startsWith("-100")
-              ? { url: "https://t.me/c/" + t.chat.slice(4) + "/1" }
-              : {}),
+            url: chatUrl(t.chat),
           };
         }
         const waiting =
@@ -407,10 +426,6 @@ export async function handleCommunity(
 }
 
 const welcomeInviteSeconds = 7 * 24 * 3600;
-const chatUrl = (chat: string) =>
-  chat.startsWith("-100")
-    ? "https://t.me/c/" + chat.slice(4) + "/1"
-    : undefined;
 // Personal invitations for a message from the bot. They live longer than the ones
 // opened on the site: approval checks the person and the current right again.
 // Nothing is created until every chat has answered or the wait is over, and an
@@ -418,6 +433,7 @@ const chatUrl = (chat: string) =>
 export async function clubInvitations(
   account: string,
   waitIsOver: () => Promise<boolean>,
+  timeout?: number,
 ) {
   const person = await confirmedTelegram(account);
   if (!person) return null;
@@ -425,29 +441,37 @@ export async function clubInvitations(
   const rights = await communityRights(account);
   const own = targets.filter((t) => t.scope === "club" && rights.has(t.id));
   let reachable = !own.length;
-  const observed = [];
-  for (const target of own) {
-    let state: z.infer<typeof communityResult>["state"] = "unavailable";
-    try {
-      ({ state } = await checkMembership(account, target.id, {
-        action: "observe",
-        chat: target.chat,
-        person,
-      }));
-      reachable = true;
-    } catch (error) {
-      if (error instanceof CommunityRefusal) reachable = true;
-    }
-    observed.push({ ...target, state });
-  }
+  const observed = await Promise.all(
+    own.map(async (target) => {
+      const { id, chat } = target;
+      try {
+        const { state } = await checkMembership(
+          account,
+          id,
+          { action: "observe", chat, person },
+          timeout,
+        );
+        reachable = true;
+        const requested =
+          state === "outside" && (await pending(bot(), chat, person, account));
+        return { ...target, state, requested };
+      } catch (error) {
+        if (error instanceof CommunityRefusal) reachable = true;
+        return { ...target, state: "unavailable" as const, requested: false };
+      }
+    }),
+  );
   let complete = observed.every((t) => t.state !== "unavailable");
   if (!complete && (!(await waitIsOver()) || !reachable)) return null;
   const chats = [];
-  for (const { id, chat, title, state } of observed) {
-    if (state !== "outside") {
+  for (const target of observed) {
+    const { id, chat, title, state, requested } = target;
+    if (state !== "outside" || requested) {
       chats.push({
+        id,
         title,
         open: state === "member" ? chatUrl(chat) : undefined,
+        requested,
       });
       continue;
     }
@@ -457,32 +481,39 @@ export async function clubInvitations(
         rights.get(id) ?? Infinity,
       ),
     );
-    let invite: string | undefined;
     try {
-      ({ invite } = await checkMembership(account, id, {
-        action: "invite",
-        chat,
+      const { invite } = await personalInvitation(
+        account,
+        target,
         person,
         expires,
-      }));
-      if (invite)
-        await saveInvitation(invite, bot(), chat, person, account, id, expires);
+      );
+      chats.push({ id, title, invite });
     } catch {
       if (!(await waitIsOver())) return null;
       complete = false;
+      chats.push({ id, title });
     }
-    chats.push({ title, invite });
   }
   return { person, chats, complete, introduction: introductions.club };
 }
 export type ClubInvitations = NonNullable<
   Awaited<ReturnType<typeof clubInvitations>>
 >;
+/** The club communities a person has entered since that moment, even if they have left them. */
+export function enteredSince(account: string, since: Date) {
+  return enteredTargets(account, [...clubCommunityIds()], since);
+}
 /** For a person who has come to the bot. Null: this Telegram has no club with a community. */
 export async function clubInvitationsFor(person: string) {
   const account = await accountOf(bot(), person);
   if (!account) return null;
-  const found = await clubInvitations(account, () => Promise.resolve(true));
+  // The bot answers others only after this person.
+  const found = await clubInvitations(
+    account,
+    () => Promise.resolve(true),
+    3000,
+  );
   // The bot asks this itself, so it is running: only Telegram may be silent.
   if (!found) return { chats: [], complete: false };
   return found.chats.length ? found : null;
@@ -508,18 +539,25 @@ export async function processGreeting() {
   if (state === "unavailable") return;
   if (state !== "member") return settleGreeting(bot(), chat, person, "skipped");
   if (!(await claimGreeting(bot(), chat, person))) return;
-  const greeted = await telegram({ action: "greet", chat, person }).then(
-    (result) => result.greeted,
+  const result = await telegram({ action: "greet", chat, person }).catch(
     () => null,
   );
+  if (result && result.greeted === undefined)
+    // Nothing was written to the group.
+    return settleGreeting(
+      bot(),
+      chat,
+      person,
+      result.state === "unavailable" ? "pending" : "skipped",
+    );
   // A lost answer may be a greeting everyone has read.
   await settleGreeting(
     bot(),
     chat,
     person,
-    greeted === null
+    !result
       ? "unknown"
-      : greeted
+      : result.greeted
         ? "delivered"
         : attempts + 1 < greetingAttempts
           ? "pending"

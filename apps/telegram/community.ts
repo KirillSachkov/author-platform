@@ -9,11 +9,18 @@ const present = z.object({
   is_member: z.literal(true).optional(),
   user: z.object({ first_name: z.string() }),
 });
+/** Telegram read the request and refused it: nothing has been done. */
+export class TelegramRefusal extends Error {}
 /** Names the newcomer, so that Telegram tells them about the message. */
 async function greet(call: Call, chat: string, person: string) {
-  const found = present.safeParse(
-    await call("getChatMember", { chat_id: chat, user_id: person }),
-  );
+  let member: unknown;
+  try {
+    member = await call("getChatMember", { chat_id: chat, user_id: person });
+  } catch {
+    // Nothing is written yet, so the greeting may be repeated.
+    return { state: "unavailable" };
+  }
+  const found = present.safeParse(member);
   if (
     !found.success ||
     (found.data.status === "restricted" && !found.data.is_member)
@@ -32,6 +39,10 @@ async function greet(call: Call, chat: string, person: string) {
         user: { id: Number(person), is_bot: false, first_name: name },
       },
     ],
+  }).catch((error: unknown) => {
+    // Too many messages in this group, for example.
+    if (error instanceof TelegramRefusal) return null;
+    throw error;
   });
   return {
     state: "member",

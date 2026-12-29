@@ -3218,6 +3218,10 @@ test("a member outside the community meets one small window a day in the middle 
     assert.equal(await dialog.evaluate((element) => getComputedStyle(element).opacity),"1");
     await page.screenshot({path:join(args.out,`club-window-${width}.png`)});
   }
+  // A press on the window's own edge is not a press beside it.
+  const box = await dialog.boundingBox();
+  await page.mouse.click(box.x + 6,box.y + box.height / 2);
+  assert.ok(await dialog.isVisible());
   await dialog.getByRole("button",{name:"Позже"}).click();
   await dialog.waitFor({state:"detached"});
   let asked = 0;

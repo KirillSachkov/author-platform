@@ -379,11 +379,27 @@ export function accountOf(bot: string, person: string) {
   );
 }
 
+export async function enteredTargets(
+  account: string,
+  targets: string[],
+  since: Date,
+) {
+  const { rows } = await db.query<{ target: string }>(
+    `SELECT DISTINCT i.target FROM community_join_requests r JOIN community_invitations i USING(digest,person)
+     JOIN community_source_cursor e ON e.bot=r.bot AND e.chat=i.chat AND e.person=r.person
+     WHERE r.approved AND i.account_id=$1 AND i.target=ANY($2::uuid[]) AND to_timestamp(e.occurred_at)>=date_trunc('second',$3::timestamptz)`,
+    [account, targets, since],
+  );
+  return new Set(rows.map((row) => row.target));
+}
+// Late is counted from the admission in Telegram, however long the worker was away.
 export async function queueGreetings(bot: string, targets: string[]) {
   await db.query(
-    `INSERT INTO community_greetings(bot,chat,person)
-     SELECT DISTINCT r.bot,i.chat,r.person FROM community_managed_reviews r JOIN community_invitations i USING(digest,person)
-     WHERE r.bot=$1 AND r.managed_target=ANY($2::text[])
+    `INSERT INTO community_greetings(bot,chat,person,created_at)
+     SELECT DISTINCT r.bot,i.chat,r.person,coalesce(to_timestamp(nullif(e.occurred_at,0)),now())
+     FROM community_managed_reviews r JOIN community_invitations i USING(digest,person)
+     LEFT JOIN community_source_cursor e ON e.bot=r.bot AND e.chat=i.chat AND e.person=r.person
+     WHERE r.bot=$1 AND r.managed_target=ANY($2::uuid[])
        AND NOT EXISTS(SELECT FROM community_greetings g WHERE g.bot=r.bot AND g.chat=i.chat AND g.person=r.person)
      ON CONFLICT DO NOTHING`,
     [bot, targets],

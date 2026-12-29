@@ -4,7 +4,7 @@
   margin: auto;
   padding: 28px 24px 24px;
   border: 1px solid var(--bd);
-  border-radius: 24px;
+  border-radius: var(--round);
   background: var(--card);
   color: var(--fg);
   text-align: center;
@@ -33,7 +33,7 @@
 .club-window h2 {
   margin: 0;
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.2;
 }
 .club-window p {
@@ -44,6 +44,7 @@
 .club-window p:first-of-type {
   margin-bottom: 8px;
 }
+/* Without a message the line takes no room, but a screen reader already follows it. */
 .club-window .ferr:empty {
-  display: none;
+  margin-top: -12px;
 }

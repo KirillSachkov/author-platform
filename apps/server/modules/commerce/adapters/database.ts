@@ -1583,11 +1583,10 @@ export async function mailNext(
         await c.query<{
           id: string;
           title: string;
-          club: boolean;
-          renewed: boolean;
+          renewed: boolean | null;
         }>(
-          `SELECT o.id,o.title,o.parts @> '[{"kind":"club"}]'::jsonb AS club,
-            coalesce((SELECT w.renewed FROM commerce_club_welcomes w WHERE w.order_id=o.id),false) AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
+          // A club purchase issued before the welcomes has no row and gets the usual letter.
+          `SELECT o.id,o.title,(SELECT w.renewed FROM commerce_club_welcomes w WHERE w.order_id=o.id) AS renewed ${pendingMail} AND o.id=$1 AND o.account_id=$2 FOR UPDATE OF p SKIP LOCKED`,
           [candidate.id, candidate.account_id],
         )
       ).rows[0];
@@ -1598,13 +1597,14 @@ export async function mailNext(
             id: o.id,
             title: o.title,
             email,
-            club: o.club
-              ? {
-                  renewed: o.renewed,
-                  term: await clubRights(candidate.account_id, c),
-                  linked: !!telegram,
-                }
-              : null,
+            club:
+              o.renewed === null
+                ? null
+                : {
+                    renewed: o.renewed,
+                    term: await clubRights(candidate.account_id, c),
+                    linked: !!telegram,
+                  },
           });
       } catch {
         await c.query(

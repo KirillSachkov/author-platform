@@ -11,11 +11,14 @@ export interface ClubTermView {
   expires: Date | null;
 }
 export interface ClubChat {
+  id: string;
   title: string;
   /** A personal invitation for a person outside the chat. */
   invite?: string | undefined;
   /** The chat itself for its member. */
   open?: string | undefined;
+  /** An application is with the bot already. */
+  requested?: boolean | undefined;
 }
 export interface ClubChats {
   chats: ClubChat[];
@@ -112,7 +115,9 @@ export function communityAnswer(input: ClubChats | null) {
         ? "Приглашение в сообщество клуба. " + howToJoin
         : input.complete && input.chats.some((chat) => chat.open)
           ? "Ты уже в сообществе клуба."
-          : "Пока не получилось подготовить приглашение. Попробуй ещё раз через минуту или вступи на главной странице платформы.",
+          : input.chats.some((chat) => chat.requested)
+            ? "Заявка уже у меня: проверяю доступ и сразу её одобрю."
+            : "Пока не получилось подготовить приглашение. Попробуй ещё раз через минуту или вступи на главной странице платформы.",
     ],
     input,
   );
@@ -166,12 +171,16 @@ export function clubLetter(input: {
   };
 }
 
-export function reminderLetter() {
+/** With Telegram linked the letter goes only when the bot has been refused. */
+export function reminderLetter(linked: boolean) {
   return {
     subject: "Не забудь вступить в сообщество клуба",
     text: [
       "Клуб открыт, а в сообществе тебя ещё нет. Там вопросы, разборы и анонсы.",
-      joinByLetter(),
+      linked
+        ? "Бот не смог написать тебе в Telegram. Открой его и нажми «Запустить», приглашение придёт сразу: " +
+          telegramBotUrl(communityStart)
+        : joinByLetter(),
       "Открыть платформу: " + site("/"),
       `Это письмо приходит раз в день, пока ты не вступишь, но не больше ${maxReminders} раз.`,
     ].join("\n\n"),

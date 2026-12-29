@@ -99,7 +99,8 @@ async function invitation(chat: string) {
     const response = await internal(
       communityInvitationPath,
       { person: chat },
-      25000,
+      // Everyone else waits for this answer.
+      8000,
     );
     return {
       kind: "message" as const,
