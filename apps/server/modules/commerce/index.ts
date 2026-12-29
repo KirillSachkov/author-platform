@@ -717,6 +717,7 @@ export async function handleCommerce(
           ({
             selling: available,
             editable,
+            formOpen,
             restore_parent,
             clubControls,
             pendingMethods,
@@ -742,6 +743,9 @@ export async function handleCommerce(
               ...(agreements && clubControls ? { clubControls } : {}),
               ...(extendedPlans && !editable && !order.paid
                 ? { editLocked: true }
+                : {}),
+              ...(extendedPlans && formOpen && !order.paid
+                ? { formOpen: true }
                 : {}),
               ...(extendedPlans && restoring
                 ? { restoration: prior.restoration }

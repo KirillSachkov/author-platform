@@ -9,27 +9,12 @@ import { once } from "node:events";
 import test from "node:test";
 import { serveCommerce } from "../apps/web/commerce-page.js";
 import { connectTelegramRoute } from "../packages/contracts/telegram.js";
-import { json, startWebFixture } from "./web-auth.fixture.js";
-
-const readerCabinet = {
-  email: "buyer@example.test",
-  author: false,
-  club: { expires: null, previous: null },
-  mine: 0,
-  lives: false,
-  navigator: false,
-  courses: [],
-};
-const asBuyer = { headers: { cookie: "session=buyer" } };
-// Answers for a person who has signed in, together with `asBuyer`.
-const startBuyerFixture: typeof startWebFixture = (handler, env) =>
-  startWebFixture(
-    (req, res) =>
-      req.url === "/api/v1/courses/cabinet"
-        ? json(res, 200, readerCabinet)
-        : handler(req, res),
-    env,
-  );
+import {
+  asBuyer,
+  json,
+  startBuyerFixture,
+  startWebFixture,
+} from "./web-auth.fixture.js";
 
 await test("the publication route forwards a full Unicode offer", async () => {
   const title = "界".repeat(200);
@@ -1062,8 +1047,18 @@ await test("a payment already begun shows one way back to the bank and asks for 
     payments: 0,
   };
   let begun = true;
-  const web = await startBuyerFixture((_req, res) =>
-    json(res, 200, [{ ...order, ...(begun ? { editLocked: true } : {}) }]),
+  let closed = false;
+  const web = await startBuyerFixture(
+    (_req, res) =>
+      json(res, 200, [
+        {
+          ...order,
+          editLocked: true,
+          ...(begun ? { formOpen: true } : {}),
+          ...(closed ? { methods: [], saleClosed: true } : {}),
+        },
+      ]),
+    { BUYER_SUPPORT_URL: "https://support.example.test/personal" },
   );
   t.after(web.close);
   const page = async () => (await fetch(web.url + "/orders/" + id)).text();
@@ -1071,9 +1066,15 @@ await test("a payment already begun shows one way back to the bank and asks for 
   assert.match(waiting, /Ждём оплату[\s\S]*data-resume[\s\S]*Перейти к оплате/);
   assert.doesNotMatch(
     waiting,
-    /type="checkbox"|Заказ [\da-f]{8}-|Принятие оферты|Отвязать|Изменить заказ/,
+    /type="checkbox"|Заказ [\da-f]{8}-|Принятие оферты|Отвязать|Изменить заказ|support\.example/,
   );
-  // Nothing was sent to the bank yet: the terms have to be accepted first.
+  // Nothing can be paid: the way out is support.
+  closed = true;
+  const over = await page();
+  assert.match(over, /снято с продажи[\s\S]*support\.example\.test/);
+  assert.doesNotMatch(over, /data-order=/);
+  closed = false;
+  // There is no bank form to return to: the terms have to be accepted first.
   begun = false;
   const fresh = await page();
   assert.match(fresh, /name="purchaseAcceptance"/);

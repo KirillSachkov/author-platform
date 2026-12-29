@@ -447,7 +447,14 @@ export function offerPage(
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
     main: guest
-      ? entryHere(title, "Сначала войди в аккаунт", periods, guestDetails(o))
+      ? entryHere(
+          title,
+          o.methods.length
+            ? "Сначала войди в аккаунт"
+            : "Способы оплаты пока недоступны. Войди, чтобы проверить доступ",
+          periods,
+          guestDetails(o),
+        )
       : o.renewalBlocked
         ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${warning}${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
         : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${receiptField(cabinet?.email ?? null)}${
@@ -480,9 +487,11 @@ const receiptNames = {
   issued: "Чек готов",
   unavailable: "Чек пока недоступен",
 };
+// The bank form is open, so the consent given for it still holds. Its terms are compared again
+// by the server, and for the club the page shows no form at all once they differ.
+const returnsToBank = (o: OrderView) =>
+  o.state === "awaiting" && !!o.formOpen && o.methods.length === 1;
 function orderNotes(o: OrderView, short: boolean) {
-  // Until the money has come there is one thing to do, and it stands above.
-  if (!o.paid) return o.state === "awaiting" ? "" : buyerSupportLink();
   return [
     ...(o.acceptedTerms ?? []).map(
       (q) =>
@@ -522,9 +531,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   if (clubPart(o.parts) && !view) return noDocument;
-  // The bank form is open and its terms are the same: the consent given for it still holds.
-  const resumed =
-    o.state === "awaiting" && o.editLocked && o.methods.length === 1;
+  const resumed = returnsToBank(o);
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.methods[0]}">${memberMark(o)}`
     : terms(o, view);
@@ -575,10 +582,21 @@ function unfinishedOrder(
     watched
       ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
       : "";
+  // One thing to do needs no more words. Where it is missing or can fail, support helps.
+  const payable =
+    o.state === "awaiting" &&
+    !paused &&
+    !waitingForBank &&
+    !o.automatic &&
+    !o.renewalBlocked &&
+    !o.link &&
+    o.methods.length > 0 &&
+    !o.methods.includes("prodamus");
   const notes =
     (termsChanged && !waitingForBank
       ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
-      : "") + orderNotes(o, returning);
+      : "") +
+    (o.paid ? orderNotes(o, returning) : payable ? "" : buyerSupportLink());
   const views = {
     awaiting: () =>
       statusView(

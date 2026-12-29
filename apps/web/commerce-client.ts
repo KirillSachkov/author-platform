@@ -167,13 +167,14 @@ function prepare(form: HTMLFormElement) {
       );
       if (editing) sessionStorage.setItem(key, order);
     }
+    const resume = "resume" in form.dataset;
     const r = await post(
       "attempts",
       {
         ...(form.elements.namedItem("lifetimePurchase")
           ? { lifetimePurchase: true }
           : {}),
-        ...("resume" in form.dataset ? { resume: true } : {}),
+        ...(resume ? { resume: true } : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
         ...confirmation,
         order,
@@ -182,7 +183,8 @@ function prepare(form: HTMLFormElement) {
           '[name="method"]',
         )?.value,
       },
-      order,
+      // The page opened again shows what became of the bank form.
+      resume ? undefined : order,
     );
     if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
       throw new CheckoutError("Адрес банка недоступен.");
