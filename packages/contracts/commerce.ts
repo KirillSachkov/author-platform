@@ -281,8 +281,8 @@ export const orderView = offer.extend({
   clubControls: clubControls.optional(),
   saleClosed: z.literal(true).optional(),
   editLocked: z.literal(true).optional(),
-  // The bank form opened for this order can still be returned to.
-  formOpen: z.literal(true).optional(),
+  // The method whose bank form for this order can still be returned to.
+  formOpen: methods.optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),

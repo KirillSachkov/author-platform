@@ -744,9 +744,7 @@ export async function handleCommerce(
               ...(extendedPlans && !editable && !order.paid
                 ? { editLocked: true }
                 : {}),
-              ...(extendedPlans && formOpen && !order.paid
-                ? { formOpen: true }
-                : {}),
+              ...(extendedPlans && formOpen && !order.paid ? { formOpen } : {}),
               ...(extendedPlans && restoring
                 ? { restoration: prior.restoration }
                 : {}),

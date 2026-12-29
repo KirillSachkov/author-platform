@@ -490,7 +490,10 @@ const receiptNames = {
 // The bank form is open, so the consent given for it still holds. Its terms are compared again
 // by the server, and for the club the page shows no form at all once they differ.
 const returnsToBank = (o: OrderView) =>
-  o.state === "awaiting" && !!o.formOpen && o.methods.length === 1;
+  o.state === "awaiting" &&
+  !!o.formOpen &&
+  o.methods.length === 1 &&
+  o.methods[0] === o.formOpen;
 function orderNotes(o: OrderView, short: boolean) {
   return [
     ...(o.acceptedTerms ?? []).map(
@@ -580,7 +583,7 @@ function unfinishedOrder(
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
-      ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
+      ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}"${waitingForBank ? "" : " hidden"}>Проверить статус</a>`
       : "";
   // One thing to do needs no more words. Where it is missing or can fail, support helps.
   const payable =
@@ -590,6 +593,7 @@ function unfinishedOrder(
     !o.automatic &&
     !o.renewalBlocked &&
     !o.link &&
+    (!clubPart(o.parts) || !!view) &&
     o.methods.length > 0 &&
     !o.methods.includes("prodamus");
   const notes =

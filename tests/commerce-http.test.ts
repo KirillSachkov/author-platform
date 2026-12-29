@@ -883,6 +883,7 @@ await test("a personal link to a course asks for the terms, and its closed order
   // A form opened at the bank before the author disabled the link can still be paid.
   const waiting = await page("/orders/" + order);
   assert.match(waiting, /Ждём ответ банка/);
+  assert.match(waiting, /data-payment-state="awaiting">Проверить статус/);
   assert.doesNotMatch(waiting, /Ссылка отключена/);
   editLocked = false;
   const closed = await page("/orders/" + order);
@@ -1054,7 +1055,7 @@ await test("a payment already begun shows one way back to the bank and asks for 
         {
           ...order,
           editLocked: true,
-          ...(begun ? { formOpen: true } : {}),
+          ...(begun ? { formOpen: "test" } : {}),
           ...(closed ? { methods: [], saleClosed: true } : {}),
         },
       ]),
