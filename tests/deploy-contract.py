@@ -373,9 +373,13 @@ class DeployContract(unittest.TestCase):
                  "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I ADD COLUMN %2$I text NOT NULL', t, c); END $$;": "%1$I ADD COLUMN %2$I text NOT NULL",
                  "ALTER TABLE stand.a ADD COLUMN value text NOT NULL;": "stand.a ADD COLUMN value text NOT NULL",
                  "ALTER TABLE stand.a ADD serial int NOT NULL REFERENCES stand.b ON DELETE SET DEFAULT;": "stand.a ADD serial int NOT NULL",
-                 "ALTER TABLE stand.a ADD COLUMN b int NOT NULL DEFAULT NULL;": "новый обязательный столбец",
+                 "ALTER TABLE stand.a ADD COLUMN b int NOT NULL DEFAULT  NULL;": "новый обязательный столбец",
                  "CREATE TABLE IF NOT EXISTS stand.a (id int); ALTER TABLE stand.a ADD COLUMN b int NOT NULL;": "новый обязательный столбец",
+                 "DO $$ BEGIN IF true THEN CREATE TABLE stand.a (b int); END IF; UPDATE stand.a SET b = 1; END $$;": "меняет все строки: нет WHERE",
                  "UPDATE stand . a * SET b = 2 WHERE true;": "меняет все строки: нет WHERE",
+                 "UPDATE stand.a SET b = 2 WHERE 1 = 1 RETURNING b;": "меняет все строки: нет WHERE",
+                 "ALTER TABLE stand.a ADD NOT NULL b;": "запрещает пустое значение – stand.a ADD NOT NULL b",
+                 "ALTER TABLE stand.a ADD CONSTRAINT filled NOT NULL b;": "stand.a ADD CONSTRAINT filled NOT NULL b",
                  "SELECT 'DROP TABLE stand.a' \\gexec": "\\gexec",
                  "SELECT 'it''s'; /* a /* nested */ note */ DROP VIEW stand.v;": "DROP VIEW stand.v",
                  "SELECT E'it\\'s'; DROP VIEW stand.w;": "DROP VIEW stand.w",
@@ -400,7 +404,7 @@ CREATE TABLE stand.new (id int PRIMARY KEY, type text NOT NULL, b int, a int REF
 ALTER TABLE stand.new ADD COLUMN c int NOT NULL, ADD CHECK (c > 0);
 CREATE UNIQUE INDEX one_b ON stand.new (b);
 UPDATE stand.new SET b = 1;
-ALTER TABLE stand.a ADD COLUMN ready bool NOT NULL DEFAULT false, ADD COLUMN n bigserial NOT NULL, ADD COLUMN note text
+ALTER TABLE stand.a ADD COLUMN ready bool NOT NULL DEFAULT false, ADD COLUMN n bigserial NOT NULL, ADD IF NOT EXISTS m serial8 NOT NULL, ADD COLUMN note text
   CHECK (note IS NOT NULL OR ready);
 CREATE TYPE stand.mood AS ENUM ('drop', 'DELETE FROM stand.a');
 ALTER TYPE stand.mood ADD VALUE 'RENAME';

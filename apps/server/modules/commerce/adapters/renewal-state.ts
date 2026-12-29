@@ -124,8 +124,14 @@ export async function inspectTransferBilling(
   query: TransactionQuery,
   account: string,
 ) {
-  const blocking =
-    (await renewalBlock({ query }, account)) ??
-    (await pendingClubForm({ query }, account));
-  return { blocking: Boolean(blocking) };
+  const block = await renewalBlock({ query }, account);
+  // The person can end a renewal; a payment closes only with its result.
+  if (block && block.reason !== "reconciling")
+    return { blocking: "renewal" as const };
+  return {
+    blocking:
+      block || (await pendingClubForm({ query }, account))
+        ? ("payment" as const)
+        : null,
+  };
 }

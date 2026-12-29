@@ -16,7 +16,6 @@ import {
   confirmedTelegram,
   confirmedTelegramAccount,
   ensureTelegramBuyer,
-  importedAccounts,
   lockTelegram,
   transferBot,
 } from "../../identity/index.js";
@@ -415,15 +414,13 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
   const place = await readPlace(direct, telegram);
   if (place)
     return place.state === "eligible" && !place.basis ? found("place") : null;
-  // Telegram did not answer, or the transfer linked it and nobody has come from it since.
+  // The owner's list names everybody the transfer knew. Of the others a linked Telegram was
+  // checked when it came here, unless Telegram did not answer then.
   const unchecked = await direct(
     "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
     [bot, telegram],
   );
-  return unchecked.rows.length ||
-    (await importedAccounts(direct, [account])).has(account)
-    ? found("ask")
-    : null;
+  return unchecked.rows.length ? found("ask") : null;
 }
 
 // The sender of a private message or a completed sign-in proves the Telegram ID.

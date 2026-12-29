@@ -6,8 +6,8 @@ import { z } from "zod";
 export const freeClub = z.object({
   state: z.enum(["place", "ask"]),
   linked: z.boolean(),
-  // A renewal or an unfinished payment of this cabinet holds the place back.
-  waits: z.boolean(),
+  // What of this cabinet holds the place back.
+  waits: z.enum(["renewal", "payment"]).nullable(),
   bot: z.url({ protocol: /^https$/ }),
 });
 export type FreeClub = z.infer<typeof freeClub>;

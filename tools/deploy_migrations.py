@@ -25,7 +25,7 @@ COMMAND = re.compile(r"""
   | \b(?P<truncate>TRUNCATE)\b
   | \b(?P<rename>RENAME|SET\s+SCHEMA)\b
   | \b(?P<type>ALTER\s+(?:(?:COLUMN|ATTRIBUTE)\s+)?(?!(?:TABLE|COLUMN)\b)[\w$]+\s+(?:SET\s+DATA\s+)?TYPE)\b
-  | \b(?P<required>(?:ALTER\s+(?:COLUMN\s+)?[\w$]+\s+)?SET\s+NOT\s+NULL)\b
+  | \b(?P<required>(?:ALTER\s+(?:COLUMN\s+)?[\w$]+\s+)?SET\s+NOT\s+NULL|ADD\s+(?:CONSTRAINT\s+[\w$]+\s+)?NOT\s+NULL)\b
   | \b(?P<update>UPDATE\s+(?:ONLY\s+)?[\w$]+(?:\s*\.\s*[\w$]+)*(?:\s*\*)?\s+(?:(?:AS\s+)?[\w$]+\s+)?SET)\b
   | \b(?P<merge>THEN\s+UPDATE\s+SET)\b
   | \b(?P<column>ADD\s+(?:COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?|(?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b))
@@ -136,18 +136,19 @@ def own(masked, start, stop=";"):
     return "".join(words)
 
 
-def judged(kind, shown, masked, match, table):
+def judged(kind, shown, masked, match, table, nested):
     """What the command does to the rows that exist, or None when it cannot touch them."""
-    created = {shown[slice(*item.span(1))] for item in CREATED.finditer(masked, 0, match.start())}
+    # A block may create the table only under a condition.
+    created = set() if nested else {shown[slice(*item.span(1))] for item in CREATED.finditer(masked, 0, match.start())}
     if kind == "update":
         target = re.compile(r"UPDATE\s+(?:ONLY\s+)?([\w$.]+)", re.IGNORECASE).match(masked, match.start())
         if shown[slice(*target.span(1))] in created:
             return None
-        return kind if re.search(r"\bWHERE\b(?!\s+true\s*$)", own(masked, match.start()), re.IGNORECASE) else "rewrite"
+        return kind if re.search(r"\bWHERE\b(?!\s+(?:true|(\d+)\s*=\s*\1)\s*(?:$|\bRETURNING\b))", own(masked, match.start()), re.IGNORECASE) else "rewrite"
     if kind == "column":
         # The match ends on the first letter of the type. SET DEFAULT is what a foreign key does later.
         rule = re.sub(r"\bSET\s+DEFAULT\b", "", own(masked, match.end() - 1, ",;"), flags=re.IGNORECASE)
-        filled = re.search(r"\bDEFAULT\s+(?!NULL\b)|\bGENERATED\b|^(?:small|big)?serial\b", rule, re.IGNORECASE)
+        filled = re.search(r"\bDEFAULT\b(?!\s+NULL\b)|\bGENERATED\b|^(?:NOT\s+EXISTS\s+[\w$]+\s+)?(?:small|big)?serial[248]?\b", rule, re.IGNORECASE)
         if filled or not re.search(r"\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b", rule, re.IGNORECASE):
             return None
     if kind in ("column", "constraint"):
@@ -168,7 +169,7 @@ def commands(shown, masked, offset, nested, runs):
         # One ALTER TABLE carries several actions: show this one and the name of its table.
         end = re.compile(r"(?:\([^()]*\)|[^,;])*" if tables else r"[^;]*").match(masked, start).end()
         table = shown[slice(*tables[-1].span(1))] if tables else ""
-        kind = judged(kind, shown, masked, match, table)
+        kind = judged(kind, shown, masked, match, table, nested)
         if kind:
             yield offset + start, kind, (table and table + " ") + shown[start:end], runs
     for match in re.finditer(EXECUTE, masked, re.IGNORECASE) if nested else ():

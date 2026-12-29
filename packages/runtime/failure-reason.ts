@@ -10,6 +10,10 @@ const parts: Record<string, RegExp> = {
   command:
     /^(?:CONN|EHLO|HELO|STARTTLS|AUTH(?: (?:PLAIN|LOGIN|CRAM-MD5|XOAUTH2))?|MAIL FROM|RCPT TO|DATA|QUIT)(?![^\s:])/,
   syscall: /^[a-z]{1,20}$/,
+  // The mail library puts its own code over the one of the socket. The number stays.
+  errno: /^-\d{1,5}$/,
+  // The answer of a cloud service.
+  httpStatusCode: /^[1-5]\d\d$/,
   schema: name,
   table: name,
   column: name,
@@ -22,8 +26,9 @@ const frame =
 
 function describe(error: Error) {
   const fields = error as Error & Record<string, unknown>;
+  const answer = fields.$metadata as Record<string, unknown> | undefined;
   const known = Object.entries(parts).flatMap(([part, form]) => {
-    const value = fields[part];
+    const value = fields[part] ?? answer?.[part];
     const text =
       typeof value === "string" || typeof value === "number"
         ? form.exec(String(value))?.[0]

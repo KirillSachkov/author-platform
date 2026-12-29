@@ -56,12 +56,14 @@ await test("the log names the cause of a refused code without the address or the
         command: `AUTH PLAIN ${address}`,
         column: address,
         syscall: "connect",
+        errno: -61,
+        $metadata: { httpStatusCode: 429, requestId: address },
       }),
     ]),
   );
   assert.match(
     refused,
-    /^AggregateError at .*caused by Error command=AUTH PLAIN syscall=connect at /,
+    /^AggregateError at .*caused by Error command=AUTH PLAIN syscall=connect errno=-61 httpStatusCode=429 at /,
   );
   for (const line of [rejected, broken, duplicate, refused]) {
     assert.ok(!line.includes(address), line);
