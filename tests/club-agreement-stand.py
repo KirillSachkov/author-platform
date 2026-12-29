@@ -364,7 +364,7 @@ def one_time():
     call("orders/" + oid + "/club-agreement", stranger, code=404)
     assert "data-order-agreement" not in order_page(oid, stranger)
     checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
-    checks.append("Три разовые покупки получили отдельные договоры без сохранения карты.")
+    checks.append("Три разовые покупки не сохранили карту.")
 
 
 def abandoned():
@@ -453,10 +453,7 @@ def abandoned():
     payment = dict(attempt=aid, reference=ref, amount=47100, connection="tbank")
     assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (200, "OK")
     assert call("subscription", who)["state"] == "active"
-    checks.append(
-        "Начатую оплату можно продолжить после отключения списаний и на другой день: форма одна, платёж один, "
-        "списания не включились. Закрытая по времени форма не названа отказом."
-    )
+    checks.append("Начатая оплата идёт в той же форме, платёж один.")
 
 
 output(*role, "grant", data=email)
