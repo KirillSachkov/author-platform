@@ -578,3 +578,8 @@ select.inp {
 .clubp > .lead {
   margin: 8px 0 18px;
 }
+/* The switch that is on is light in the dark theme, so its knob is dark. */
+:root[data-scheme="dark"] .app.app.app .clubp .sw.on::after,
+:root[data-scheme="dark"] .app .sw.on > span {
+  background: var(--card);
+}
