@@ -932,39 +932,49 @@ await test("a buyer hears before paying for the club that it may already be free
   const bot = "https://t.me/synthetic_example_bot?start=transfer";
   let free: object | undefined;
   let courses: object[] = [];
+  const club = {
+    id,
+    title: "Клуб",
+    amount: 21000,
+    currency: "RUB",
+    parts: [
+      {
+        kind: "club",
+        id: "00000000-0000-4000-8000-000000000040",
+        title: "Клуб",
+        days: null,
+        months: 3,
+      },
+    ],
+    methods: ["test"],
+  };
   const web = await startWebFixture((req, res) =>
-    req.url === "/api/v1/courses/cabinet"
-      ? json(res, 200, {
-          email: "buyer@example.test",
-          author: false,
-          club: { expires: null, previous: null },
-          mine: 0,
-          lives: false,
-          navigator: false,
-          courses,
-        })
-      : json(res, 200, {
-          offers: [
-            {
-              id,
-              title: "Клуб",
-              amount: 21000,
-              currency: "RUB",
-              parts: [
-                {
-                  kind: "club",
-                  id: "00000000-0000-4000-8000-000000000040",
-                  title: "Клуб",
-                  days: null,
-                  months: 3,
-                },
-              ],
-              methods: ["test"],
-            },
-          ],
-          methods: ["test"],
-          freeClub: free,
-        }),
+    req.url === "/api/v1/commerce/orders?enrollment=1"
+      ? json(res, 200, [
+          {
+            ...club,
+            freeClub: free,
+            issued: false,
+            paid: false,
+            payments: 0,
+            state: "awaiting",
+          },
+        ])
+      : req.url === "/api/v1/courses/cabinet"
+        ? json(res, 200, {
+            email: "buyer@example.test",
+            author: false,
+            club: { expires: null, previous: null },
+            mine: 0,
+            lives: false,
+            navigator: false,
+            courses,
+          })
+        : json(res, 200, {
+            offers: [club],
+            methods: ["test"],
+            freeClub: free,
+          }),
   );
   t.after(web.close);
   const page = async () =>
@@ -975,19 +985,25 @@ await test("a buyer hears before paying for the club that it may already be free
     ).text();
   assert.doesNotMatch(await page(), /data-free-club/);
 
-  free = { state: "place", linked: true, bot };
+  free = { state: "place", linked: true, waits: false, bot };
   const known = await page();
   assert.match(known, /Клуб уже твой, платить не нужно/);
   assert.ok(known.includes(`href="${bot}"`));
   // The warning comes before the payment and does not take it away.
   assert.ok(known.indexOf("data-free-club") < known.indexOf("receiptContact"));
   assert.match(known, /<form class="pform" data-offer=/);
+  assert.doesNotMatch(known, /автопродление/);
+  free = { ...free, waits: true };
+  assert.match(await page(), /Сначала отключи автопродление/);
 
   // Without the site there is no profile to link Telegram in: the bot does it.
-  free = { state: "ask", linked: false, bot };
+  free = { state: "ask", linked: false, waits: true, bot };
   const reader = await page();
   assert.match(reader, /Проверь до оплаты/);
   assert.ok(reader.includes(`href="${bot}"`));
+  // The bot opens another cabinet, which no payment of this one holds back.
+  assert.match(reader, /выйди из этого кабинета и войди через Telegram/);
+  assert.doesNotMatch(reader, /автопродление/);
   courses = [
     {
       id: randomUUID(),
@@ -1003,4 +1019,11 @@ await test("a buyer hears before paying for the club that it may already be free
   const owner = await page();
   assert.match(owner, /href="\/account">Подключить Telegram/);
   assert.ok(!owner.includes(bot));
+  // An order placed earlier says the same above its payment.
+  const order = await (
+    await fetch(web.url + "/orders/" + id, {
+      headers: { cookie: "session=buyer" },
+    })
+  ).text();
+  assert.match(order, /data-free-club="ask"/);
 });

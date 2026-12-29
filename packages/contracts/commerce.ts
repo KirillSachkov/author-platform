@@ -1,3 +1,4 @@
+import { freeClub } from "./free-club.js";
 import { z } from "zod";
 import { enrollmentView } from "./club-enrollment.js";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
@@ -273,6 +274,8 @@ export const linkStatus = z.strictObject({
 });
 export type LinkStatus = z.infer<typeof linkStatus>;
 export const orderView = offer.extend({
+  // Only on an unpaid order for the club, for a client that asks for the enrollment.
+  freeClub: freeClub.optional(),
   // Only while the personal link of an unpaid order takes no payment.
   link: linkStatus.optional(),
   clubControls: clubControls.optional(),

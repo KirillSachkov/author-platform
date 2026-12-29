@@ -289,8 +289,12 @@ assert welcome not in text(payer) and rights(payer) == "1|0|0"
 assert reviewed()[str(payer)] == "active-billing"
 # The list knows the person, the place still waits: the page of an offer says so.
 payer_session = sign_in(payer)
-assert free_club(payer_session)["state"] == "place" and rights(payer) == "1|0|0"
+held = free_club(payer_session)
+assert (held["state"], held["waits"]) == ("place", True) and rights(payer) == "1|0|0"
+unpaid = next(o for o in expect(200, "commerce/orders?enrollment=1&plans=3", session=payer_session)[1] if o["id"] == order)
+assert unpaid["freeClub"] == held
 sql("DELETE FROM commerce_attempts WHERE order_id=:'o'; DELETE FROM commerce_orders WHERE id=:'o'", o=order)
+assert free_club(payer_session)["waits"] is False
 assert text(payer).startswith(welcome) and rights(payer) == "1|1|1"
 assert str(payer) not in reviewed()
 
@@ -308,6 +312,9 @@ operate("roster", dict(action="preview", roster=roster, snapshot=snapshot), "sta
 
 # A moved cabinet without a right of its own receives the place as everybody else.
 assert text(guest).startswith(welcome) and rights(guest) == "1|1|1"
+# The transfer linked this Telegram, and no list names it: the page asks to check.
+moved_buyer(user + 25)
+assert free_club(sign_in(user + 25))["state"] == "ask"
 # After a change of the bot's rights a group proves nothing. The person is not lost.
 changes(-1003802, 100, "member", "administrator", user + 8, own=True)
 assert welcome not in text(missed) and rights(missed) == "0|0|0"

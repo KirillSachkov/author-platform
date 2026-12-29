@@ -1,4 +1,4 @@
-import type { FreeClub } from "../../../../packages/contracts/transfer-roster.js";
+import type { FreeClub } from "../../../../packages/contracts/free-club.js";
 import { failureReason } from "../../../../packages/runtime/failure-reason.js";
 import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
 import { randomUUID } from "node:crypto";
@@ -667,6 +667,9 @@ export async function handleCommerce(
       unpaid.map((o) => ({ offer: o.offer, order: o.id })),
     );
     const personal = new Map(unpaid.map((o, i) => [o.id, statuses[i]]));
+    const warning = includeEnrollment
+      ? await freeClub(orders.filter((o) => !o.paid).flatMap((o) => o.parts))
+      : {};
     return Response.json(
       orders
         .filter((o) => compatible(o) && !links.concealed(personal.get(o.id)))
@@ -717,6 +720,9 @@ export async function handleCommerce(
                       personal: !!link,
                     },
                   )
+                : {}),
+              ...(!order.paid && order.parts.some((p) => p.kind === "club")
+                ? warning
                 : {}),
               ...(extendedPlans && link && !selling ? { link } : {}),
               ...(!selling && !order.paid

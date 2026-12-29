@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import type { FreeClub } from "../../../../../packages/contracts/free-club.js";
 import type {
-  FreeClub,
   RosterCommand,
   RosterPlace,
   TransferRoster,
@@ -12,6 +12,7 @@ import {
   confirmedTelegram,
   confirmedTelegramAccount,
   ensureTelegramBuyer,
+  importedAccounts,
   lockTelegram,
   transferBot,
 } from "../../identity/index.js";
@@ -388,27 +389,34 @@ export async function freeClubFor(account: string): Promise<FreeClub | null> {
   const applied = await direct(
     "SELECT FROM transfer_roster_state WHERE revision>0",
   );
-  if (!applied.rows.length || (await clubRights(account)).lifetime) return null;
+  if (
+    !applied.rows.length ||
+    (await clubRights(account)).lifetime ||
+    (await clubRevoked(direct, account))
+  )
+    return null;
   const { id: bot, name } = transferBot();
   const telegram = await confirmedTelegram(account);
-  const answer = {
+  const found = async (state: FreeClub["state"]): Promise<FreeClub> => ({
+    state,
     linked: Boolean(telegram),
+    waits: (await inspectTransferBilling(direct, account)).blocking,
     // The command that gives the place and says so.
     bot: `https://${bot === "controlled" ? "telegram.invalid" : "t.me"}/${name}?start=transfer`,
-  };
-  if (!telegram) return { state: "ask", ...answer };
+  });
+  if (!telegram) return found("ask");
   const place = await readPlace(direct, telegram);
   if (place)
-    return place.state === "eligible" &&
-      !place.basis &&
-      !(await clubRevoked(direct, account))
-      ? { state: "place", ...answer }
-      : null;
+    return place.state === "eligible" && !place.basis ? found("place") : null;
+  // Telegram did not answer, or the transfer linked it and nobody has come from it since.
   const unchecked = await direct(
     "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
     [bot, telegram],
   );
-  return unchecked.rows.length ? { state: "ask", ...answer } : null;
+  return unchecked.rows.length ||
+    (await importedAccounts(direct, [account])).has(account)
+    ? found("ask")
+    : null;
 }
 
 // The sender of a private message or a completed sign-in proves the Telegram ID.
