@@ -410,6 +410,14 @@ async def opening(planner, reader, buyer, newcomer):
     assert chats(drain("lost")) == [first, silent], "The buyer is a member, another has sent /stop"
     elapse(minutes=30)
     assert drain() == [], "A lost answer is never sent again"
+    # A personal link sells without the window, so its purchase is not a result of the window.
+    product = dict(kind="club", months=1, recurring=False)
+    link = expect(
+        200, "commerce/personal-links", dict(id=str(uuid4()), product=product, amount=price), author
+    )[1]["id"]
+    guest, key = account()[1], str(uuid4())
+    expect(200, "commerce/orders", dict(id=key, offer=link), guest)
+    assert notify(attempt(guest, key, price, "test")) == (200, "OK")
     pending = order(newcomer)
     payment = attempt(newcomer, pending, price, "test")
     unpaid = account()[1]

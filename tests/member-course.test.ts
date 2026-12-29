@@ -62,6 +62,100 @@ await test("a club member can open first or explicitly buy lifetime access from 
   }
 });
 
+await test("a personal link for good says how the courses are open now, and a closed one stops the sale", async (t) => {
+  const [first, second, id, order] = [1, 2, 3, 4].map(() => randomUUID()) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const part = (course: string, title: string) => ({
+    kind: "course",
+    title,
+    id: course,
+    days: null,
+  });
+  const basis = (course: string, kind: string) => ({ id: course, basis: kind });
+  const sale = {
+    id,
+    title: "Ритм",
+    amount: 15000,
+    currency: "RUB",
+    parts: [part(first, "Ритм")],
+    methods: ["test"],
+    openCourse: first,
+    lifetimePurchase: true,
+    existingCourses: [basis(first, "direct")],
+  };
+  const pair = {
+    ...sale,
+    parts: [part(first, "Ритм"), part(second, "Тон")],
+    existingCourses: [basis(first, "club"), basis(second, "lifetime")],
+  };
+  let item: object = sale;
+  let answer: object = {};
+  let row: object = {};
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url === "/api/v1/commerce/orders?enrollment=1"
+        ? [
+            {
+              ...item,
+              id: order,
+              offer: id,
+              state: "awaiting",
+              paid: false,
+              issued: false,
+              payments: 0,
+              ...row,
+            },
+          ]
+        : {
+            offers: [item],
+            methods: ["test"],
+            link: { state: "open" },
+            ...answer,
+          },
+    ),
+  );
+  t.after(web.close);
+  const page = async (path: string) =>
+    (await fetch(web.url + path, { redirect: "manual" })).text();
+  for (const path of ["/offers/" + id, "/orders/" + order]) {
+    item = sale;
+    const one = await page(path);
+    assert.match(one, /Курс уже открыт тебе на срок/);
+    assert.doesNotMatch(one, /клуб|членств|по отдельному праву/);
+    assert.match(one, /Купить навсегда/);
+    item = pair;
+    const several = await page(path);
+    assert.match(several, /Ритм<[\s\S]*открыт по клубу/);
+    assert.match(several, /Тон<[\s\S]*открыт навсегда/);
+    assert.match(several, /name="lifetimePurchase" value="true"/);
+  }
+
+  item = sale;
+  row = { link: { state: "disabled" }, saleClosed: true, methods: [] };
+  const closed = await page("/orders/" + order);
+  assert.match(closed, /Ссылка отключена/);
+  assert.doesNotMatch(closed, /Курс уже твой|Купить навсегда/);
+  row = { state: "unknown" };
+  assert.match(await page("/orders/" + order), /Проверяем оплату/);
+  // The buyer is back from the bank before its answer: the page waits for it.
+  row = { editLocked: true };
+  const begun = await page("/orders/" + order + "?return=payment");
+  assert.match(begun, /Ждём оплату[\s\S]*Проверить статус/);
+  assert.match(begun, /name="lifetimePurchase" value="true"/);
+  assert.doesNotMatch(begun, /Купить навсегда/);
+
+  // The server names the course of an owner, whether the offer is still sold or not.
+  answer = { openCourse: first };
+  const reply = await fetch(web.url + "/offers/" + id, { redirect: "manual" });
+  assert.equal(reply.headers.get("location"), `/courses/${first}?published=1`);
+});
+
 await test("the author can resume a course sale and choose lifetime purchase per eligible offer", async (t) => {
   const course = randomUUID(),
     id = randomUUID(),

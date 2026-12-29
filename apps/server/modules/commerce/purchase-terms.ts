@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   purchaseTerms,
+  termsMismatch,
   type Part,
 } from "../../../../packages/contracts/commerce.js";
 
@@ -19,12 +20,7 @@ export function quotePurchase(
   settings: unknown,
 ) {
   const terms = purchaseTerms.safeParse(settings);
-  if (
-    !edition ||
-    !terms.success ||
-    terms.data.baseAmount < sale.amount ||
-    terms.data.materialsAmount + terms.data.supportAmount !== sale.amount
-  )
+  if (!edition || !terms.success || termsMismatch(sale.amount, terms.data))
     return;
   const snapshot = { ...terms.data, edition, digest: digest(terms.data.text) };
   // Name each field: DB rows and catalogue projections may order their keys differently.

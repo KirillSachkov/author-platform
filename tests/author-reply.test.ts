@@ -26,6 +26,24 @@ await test("client accepts only the confirmed sales revision and the response to
   ]) {
     assert.throws(() => check(wrong));
   }
+  // A plan that says nothing about three months cannot promise what the switch is.
+  for (const quarter of [true, false])
+    assert.deepEqual(check({ ...changed, quarter }).view, {
+      ...changed,
+      quarter,
+    });
+  const complete = {
+    tool: "sales",
+    command: { action: "setClubSales", plan: { ...plan, quarter: true } },
+  } as const;
+  const reply = (view: unknown) =>
+    parseAuthorReply(complete, { status: 200, view });
+  assert.deepEqual(reply({ ...changed, quarter: true }).view, {
+    ...changed,
+    quarter: true,
+  });
+  assert.throws(() => reply({ ...changed, quarter: false }));
+  assert.throws(() => reply(changed));
   const conflict = { status: 409, view: { error: "request_rejected" } };
   assert.deepEqual(parseAuthorReply(call, conflict), conflict);
   const forbidden = { status: 403, view: { error: "permission_required" } };

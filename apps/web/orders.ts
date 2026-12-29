@@ -2,6 +2,7 @@ import { price, cadence } from "../../packages/contracts/club-agreement.js";
 export { price, cadence };
 import {
   orderView,
+  type ClubMonths,
   extendedClubPlans,
   renewsAutomatically,
   type offer,
@@ -55,15 +56,15 @@ export const clubPart = (parts: Part[]) =>
   parts.find((part) => part.kind === "club");
 export const coursesIn = (item: { parts: Part[] }) =>
   item.parts.filter((part) => part.kind === "course");
-export function clubTerm(months: 1 | 6 | 12 | null) {
+export function clubTerm(months: ClubMonths | null) {
   if (months === null) return "Бессрочно";
-  return { 1: "Месяц", 6: "6 месяцев", 12: "Год" }[months];
+  return { 1: "Месяц", 3: "3 месяца", 6: "6 месяцев", 12: "Год" }[months];
 }
 export function limitedPayments(
   periods: number,
   amount: number,
   regularAmount: number,
-  months: 1 | 6 | 12,
+  months: ClubMonths,
   stage: "new" | "remaining",
 ) {
   const count = plural(periods, ["платёж", "платежа", "платежей"]);

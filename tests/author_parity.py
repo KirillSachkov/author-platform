@@ -467,7 +467,7 @@ async def sales(writer, editor, cabinet, srv, course):
     async def call(action, **fields):
         return await request(editor, "sales", action, **fields)
 
-    for action, route in [("clubSales", "club-sales"), ("enrollment", "club-enrollment")]:
+    for action, route in [("clubSales", "club-sales?plans=3"), ("enrollment", "club-enrollment")]:
         assert await call(action) == cabinet("commerce/" + route)
     plan = await call("clubSales")
     changed = {**plan, "year": not plan["year"]}
@@ -484,10 +484,10 @@ async def sales(writer, editor, cabinet, srv, course):
     stale = cabinet("commerce/club-sales", changed, 409)
     await call("setClubSales", plan=changed, error=stale["error"])
     updated = await call("clubSales")
-    assert updated == cabinet("commerce/club-sales")
+    assert updated == cabinet("commerce/club-sales?plans=3")
     restored = await call("setClubSales", plan={**plan, "revision": updated["revision"]})
     assert restored == {**plan, "revision": updated["revision"] + 1}
-    assert restored == await call("clubSales") == cabinet("commerce/club-sales")
+    assert restored == await call("clubSales") == cabinet("commerce/club-sales?plans=3")
     plan = await call("enrollment")
     edit = dict(mode="waitlist", window=None, revision=plan["revision"])
     assert await call("setEnrollment", plan=edit) == cabinet("commerce/club-enrollment")
@@ -535,7 +535,7 @@ async def sales(writer, editor, cabinet, srv, course):
     assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
     cabinet("commerce/offers/" + replacement["id"], None, 404)
     # A new term starts at the read time for a buyer without a current membership.
-    route = "commerce/offers?enrollment=1&plans=2"
+    route = "commerce/offers?enrollment=1&plans=3"
     earlier = cabinet(route)
     catalog = await call("offers")
     later = cabinet(route)

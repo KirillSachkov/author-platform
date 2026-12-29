@@ -1,4 +1,8 @@
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
+import {
+  type ClubMonths,
+  clubMonths,
+} from "../../../../../packages/contracts/commerce.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool, type PoolClient } from "pg";
 const db = guarded(new Pool(poolSettings(4)));
@@ -58,6 +62,7 @@ export async function registerPeriod(
 }
 // Project both today's uninterrupted term (0) and each purchase option.
 // Stop at the first gap. Scheduled gifts alone never activate membership.
+const projected = [0, ...clubMonths].map((months) => `(${months})`).join();
 const membership = `WITH RECURSIVE membership AS (
   SELECT count(*) FILTER(WHERE expires_at IS NULL AND starts_at<=access_term_now())>0 AS lifetime,
     count(*) FILTER(WHERE expires_at IS NULL)>0 AS "hasLifetimeGrant",
@@ -71,15 +76,16 @@ const membership = `WITH RECURSIVE membership AS (
   WHERE p.account_id=$1 AND p.gift_days>0 AND r.revoked_at IS NULL AND r.starts_at>access_term_now()
 ), forecast(n,months,ending) AS (
   SELECT 0::bigint,m,CASE WHEN m=0 THEN expires ELSE base+make_interval(months=>m) END
-  FROM terms CROSS JOIN (VALUES (0),(1),(6),(12)) AS plans(m)
+  FROM terms CROSS JOIN (VALUES ${projected}) AS plans(m)
   UNION ALL
   SELECT g.n,f.months,greatest(f.ending,g.included_until)+g.gift_days*interval '24 hours'
   FROM forecast f JOIN gifts g ON g.n=f.n+1 AND g.paid_at<=f.ending
+), endings AS (
+  SELECT months,max(ending) AS ending FROM forecast GROUP BY months
 ), calendar AS (
-  SELECT max(ending) FILTER(WHERE months=0) AS expires,max(ending) FILTER(WHERE months=1) AS month,
-    max(ending) FILTER(WHERE months=6) AS "halfYear",max(ending) FILTER(WHERE months=12) AS year FROM forecast
+  SELECT max(ending) FILTER(WHERE months=0) AS expires,jsonb_object_agg(months,ending) AS endings FROM endings
 ), quote AS (
-  SELECT lifetime,"hasLifetimeGrant",lifetime OR coalesce(calendar.expires>(SELECT access_term_now()),false) AS active,calendar.*,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar CROSS JOIN membership
+  SELECT lifetime,"hasLifetimeGrant",lifetime OR coalesce(calendar.expires>(SELECT access_term_now()),false) AS active,calendar.* FROM calendar CROSS JOIN membership
 )`;
 export async function clubRights(account: string, client: Transaction = db) {
   const { rows } = await client.query<{
@@ -88,14 +94,12 @@ export async function clubRights(account: string, client: Transaction = db) {
     active: boolean;
     lifetime: boolean;
     hasLifetimeGrant: boolean;
-    month: Date;
-    next_date: string;
-    halfYear: Date;
-    year: Date;
+    /** When the club would end if this term were paid for now. */
+    endings: Record<ClubMonths, string>;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
     `${membership} SELECT lifetime,"hasLifetimeGrant",active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
-    month,next_date,"halfYear",year,
+    endings,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
     FROM access_club_selection WHERE (lifetime OR expires>(SELECT access_term_now())) AND (archived_at IS NULL OR
     (kind='course' AND activity.course_started_before($1,target_id,archived_at)))),'[]') AS entries FROM quote`,
@@ -125,7 +129,7 @@ export async function changeSelection(
 export async function clubTerm(
   client: { query: TransactionQuery },
   account: string,
-  months = 1,
+  months: ClubMonths = 1,
 ) {
   await lockClub(client, account);
   const { rows } = await client.query<{
@@ -137,7 +141,7 @@ export async function clubTerm(
     hasLifetimeGrant: boolean;
   }>(
     `${membership} SELECT lifetime,"hasLifetimeGrant",active,expires::text,projected,(projected AT TIME ZONE 'UTC')::date::text AS next_date FROM quote
-      CROSS JOIN LATERAL (SELECT CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END AS projected) AS prediction`,
+      CROSS JOIN LATERAL (SELECT (endings->>$2::text)::timestamptz AS projected) AS prediction`,
     [account, months],
   );
   return rows[0]!;

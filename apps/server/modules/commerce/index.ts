@@ -15,7 +15,6 @@ import {
   appliesTo,
   renewalSchedule,
 } from "../../../../packages/contracts/club-agreement.js";
-import { clubId } from "../../../../packages/contracts/club-id.js";
 import {
   clubEnrollmentPlan,
   waitlistChange,
@@ -28,6 +27,9 @@ import {
   updateWaitlist,
 } from "./adapters/enrollment.js";
 import * as windows from "./club-windows.js";
+import { clubOfferInput } from "./club-offer.js";
+import * as personalLinks from "./personal-links.js";
+import * as links from "./adapters/personal-links.js";
 import { recordOpened } from "./adapters/window-notices.js";
 import { clubWindowsCommand } from "../../../../packages/contracts/club-windows.js";
 import {
@@ -37,16 +39,20 @@ import {
   pendingClubForm,
 } from "./adapters/offer-sale.js";
 import {
+  clubPlansFor,
+  clubPlansHeader,
+  clubPlansKnown,
   clubSales,
+  type ClubSales,
   tariffCommand,
 } from "../../../../packages/contracts/commerce.js";
 import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
-import { courseDestination } from "./overlap.js";
+import { courseDestination, ownedCourse } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { processSupportMessage } from "./student.js";
 import { supportRequest } from "./support.js";
-import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
+import { clubCommunityIds } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
@@ -161,29 +167,8 @@ async function publishClubOffer(
   command: z.infer<typeof tariffCommand>,
   names?: { title: string; membership: string },
 ) {
-  const { id, months, amount, recurring, discount } = command;
-  const input = offerInput.safeParse({
-    title:
-      names?.title ??
-      (months === null
-        ? "Бессрочное членство в клубе"
-        : months === 1
-          ? "Клуб на месяц"
-          : `Клуб на ${months} месяцев`),
-    amount,
-    parts: [
-      {
-        kind: "club",
-        id: clubId,
-        title: names?.membership ?? "Членство в клубе",
-        days: null,
-        months,
-        recurring,
-        discount,
-      },
-      ...clubCommunityParts(),
-    ],
-  });
+  const { id, amount } = command;
+  const input = offerInput.safeParse(clubOfferInput(command, amount, names));
   if (!input.success) return fail(400);
   return (await publishTariff(author, command, input.data))
     ? Response.json({ id })
@@ -194,6 +179,7 @@ export async function handleCommerce(
   req: Request,
   resolveSource: (tag: string) => Promise<string | null>,
   checkCourses: db.CheckCourses,
+  peopleNamed: personalLinks.PeopleNamed,
 ) {
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
@@ -227,6 +213,12 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  const query = new URL(req.url).searchParams;
+  const plansKnown = clubPlansKnown(
+    route.startsWith("personal-links") ? clubPlansFor(null) : clubPlansFor(1),
+    query.get("plans"),
+    req.headers.get(clubPlansHeader),
+  );
   if (route === "club-terms") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
@@ -255,14 +247,18 @@ export async function handleCommerce(
   if (route === "club-sales") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
-    if (req.method === "GET") return Response.json(await saleSettings(db.db));
+    // A client decodes the switches strictly.
+    const settingsFor = ({ quarter, ...settings }: ClubSales) =>
+      plansKnown >= clubPlansFor(3) ? { ...settings, quarter } : settings;
+    if (req.method === "GET")
+      return Response.json(settingsFor((await saleSettings(db.db))!));
     if (req.method !== "POST") return fail(405);
     const parsed = clubSales.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
     const result = await db.transaction((c) =>
       saleSettings(c, { author: actor.accountId, plan: parsed.data }),
     );
-    return result ? Response.json(result) : fail(409);
+    return result ? Response.json(settingsFor(result)) : fail(409);
   }
   if (route === "club-enrollment") {
     const actor = await authorizeAuthor(req.headers);
@@ -300,6 +296,30 @@ export async function handleCommerce(
     if (!parsed.success) return fail(400);
     return publishClubOffer(actor.accountId, parsed.data);
   }
+  if (route === "personal-links/sources") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    return req.method === "GET"
+      ? Response.json(await personalLinks.readSources())
+      : fail(405);
+  }
+  if (route === "personal-links" || route === "personal-links/disable") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    const disabling = route !== "personal-links";
+    if (req.method === "GET" && !disabling)
+      return personalLinks.listLinks(plansKnown);
+    if (req.method !== "POST") return fail(405);
+    const body: unknown = await readJson(req, commerceBodyBytes(route));
+    return disabling
+      ? personalLinks.disableLink(body, plansKnown)
+      : personalLinks.createLink(
+          actor.accountId,
+          body,
+          checkCourses,
+          peopleNamed,
+        );
+  }
   if (route === "course-sales") {
     const auth = await authorizeAuthor(req.headers);
     if (auth instanceof Response) return auth;
@@ -320,18 +340,17 @@ export async function handleCommerce(
   const account = await accountForAuthorRoute(req.headers);
   // Existing v1 clients strictly decode individual offers and orders.
   // Entry restrictions apply regardless of the requested representation.
-  const query = new URL(req.url).searchParams;
   const includeEnrollment = query.get("enrollment") === "1";
   const notices = req.headers.get("X-Club-Notices") === "1";
   const agreements =
     query.get("agreements") === "1" ||
     req.headers.get("X-Club-Agreements") === "1";
-  const extendedPlans =
-    query.get("plans") === "2" || req.headers.get("X-Club-Plans") === "2";
+  const extendedPlans = plansKnown >= clubPlansFor(null);
   const compatible = ({ parts }: { parts: Part[] }) =>
     req.method !== "GET" ||
-    extendedPlans ||
-    !parts.some((p) => p.kind === "club" && p.months === null);
+    parts.every(
+      (p) => p.kind !== "club" || clubPlansFor(p.months) <= plansKnown,
+    );
   const checkoutTerms = async () => {
     const [access, renewal, pending] = account
       ? await Promise.all([
@@ -357,9 +376,18 @@ export async function handleCommerce(
       configured: boolean,
       offer: string,
       amount: number,
-      order?: string,
-      restoration?: typeof edition,
-      pendingMethods: Method[] = [],
+      {
+        order,
+        restoration,
+        pendingMethods = [],
+        personal = false,
+      }: {
+        order?: string;
+        restoration?: typeof edition;
+        pendingMethods?: Method[];
+        /** Sold by a personal link, whatever the enrollment is. */
+        personal?: boolean;
+      } = {},
     ) => {
       const restoring = restoration !== undefined;
       const document = restoring ? restoration : edition;
@@ -375,12 +403,7 @@ export async function handleCommerce(
           : undefined;
       const expiry =
         club && club.months !== null && rights && renewalBlocked !== "lifetime"
-          ? (club.months === 1
-              ? rights.month
-              : club.months === 6
-                ? rights.halfYear
-                : rights.year
-            ).toISOString()
+          ? new Date(rights.endings[club.months]).toISOString()
           : undefined;
       const paymentOrder =
         renewalBlocked === "reconciling"
@@ -394,10 +417,14 @@ export async function handleCommerce(
       return {
         renewalBlocked: checking ? undefined : renewalBlocked,
         paymentOrder: checking ? undefined : paymentOrder,
-        ...(club && includeEnrollment && !restoring ? { enrollment } : {}),
+        ...(club && includeEnrollment && !restoring && !personal
+          ? { enrollment }
+          : {}),
         methods:
           (club && (!document || !appliesTo(document, club))) ||
-          (club && !restoring && enrollment.mode !== "open") ||
+          (club &&
+            !restoring &&
+            (personal ? !salesAuthorized() : enrollment.mode !== "open")) ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
@@ -419,9 +446,13 @@ export async function handleCommerce(
         ...courseDestination(
           parts,
           access,
-          configured &&
-            memberOffers.has(offer) &&
-            enabledMethods(parts, amount).length > 0,
+          !enabledMethods(parts, amount).length
+            ? null
+            : personal
+              ? "link"
+              : configured && memberOffers.has(offer)
+                ? "members"
+                : null,
         ),
         ...(club && expiry
           ? {
@@ -450,6 +481,16 @@ export async function handleCommerce(
       methods: enabledMethods(),
     };
   };
+  const soldByLink = async (link: links.LinkOffer) => ({
+    ...link,
+    ...(await checkoutTerms()).terms(
+      link.parts,
+      Boolean(link.purchaseQuote),
+      link.id,
+      link.amount,
+      { personal: true },
+    ),
+  });
   const followed = z.uuid().safeParse(query.get("notice"));
   if (req.method === "GET" && followed.success)
     await recordOpened(db.db, followed.data);
@@ -473,26 +514,36 @@ export async function handleCommerce(
               restore,
             )
           : null;
+      if (quote && !compatible(quote)) return fail(404);
       if (!quote || quote.id !== offerId)
         return Response.json({ offers: [], methods: [], openClub: true });
       return Response.json({
         offers: [
           {
             ...quote,
-            ...current.terms(
-              quote.parts,
-              true,
-              quote.id,
-              quote.amount,
-              undefined,
-              await documents.saleEdition(db.db, quote.restoration.parent),
-            ),
+            ...current.terms(quote.parts, true, quote.id, quote.amount, {
+              restoration: await documents.saleEdition(
+                db.db,
+                quote.restoration.parent,
+              ),
+            }),
           },
         ],
         methods: enabledMethods(),
       });
     }
-    const offer = (await catalog()).offers.find((o) => o.id === offerId);
+    const personal = z.uuid().safeParse(offerId).success
+      ? await links.readLink(db.db, offerId)
+      : undefined;
+    const link =
+      personal && (await links.linkStatus(db.db, offerId, account?.accountId));
+    // Before anything about the product: a refusal would tell a stranger what it is.
+    if (link && (link.state === "sign_in" || link.state === "other_account"))
+      return Response.json({ offers: [], methods: [], link });
+    if (personal && !compatible(personal)) return fail(404);
+    const offer = personal
+      ? await soldByLink(personal)
+      : (await catalog()).offers.find((o) => o.id === offerId);
     // A previous or disabled tariff link still has a destination for
     // an existing lifetime member. No price is exposed for a hidden plan.
     if (
@@ -507,6 +558,11 @@ export async function handleCommerce(
     )
       return Response.json({ offers: [], methods: [], openClub: true });
     if (!offer) return fail(404);
+    // Who has the course already goes to it by any link, as a lifetime member goes to the club.
+    const openCourse = ownedCourse(offer.parts, offer);
+    // No price and no product: it is not for this person any more.
+    if (link && link.state !== "open")
+      return Response.json({ offers: [], methods: [], link, openCourse });
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
     if (
@@ -517,7 +573,12 @@ export async function handleCommerce(
       }))
     )
       return fail(401);
-    return Response.json({ offers: [offer], methods: enabledMethods() });
+    return Response.json({
+      offers: [offer],
+      methods: enabledMethods(),
+      openCourse,
+      ...(link ? { link } : {}),
+    });
   }
   if (!account) return fail(401);
   const proofOrder = /^orders\/([^/]+)\/club-agreement$/.exec(route)?.[1];
@@ -526,6 +587,8 @@ export async function handleCommerce(
     req.method === "GET" &&
     z.uuid().safeParse(proofOrder).success
   ) {
+    if (await links.concealedOrder(db.db, account.accountId, proofOrder))
+      return fail(404);
     const result = await documents.agreementFor(
       db.db,
       account.accountId,
@@ -579,9 +642,18 @@ export async function handleCommerce(
     const restoration = prior
       ? await documents.saleEdition(db.db, prior.restoration.parent)
       : null;
+    const unpaid = orders.filter(
+      (o) => !o.paid && !o.restore_parent && !o.automatic,
+    );
+    const statuses = await links.linkStatuses(
+      db.db,
+      account.accountId,
+      unpaid.map((o) => ({ offer: o.offer, order: o.id })),
+    );
+    const personal = new Map(unpaid.map((o, i) => [o.id, statuses[i]]));
     return Response.json(
       orders
-        .filter(compatible)
+        .filter((o) => compatible(o) && !links.concealed(personal.get(o.id)))
         .map(
           ({
             selling: available,
@@ -597,9 +669,15 @@ export async function handleCommerce(
               restore_parent === prior.restoration.parent &&
               prior.id === order.offer &&
               order.amount === prior.amount;
+            const status = personal.get(order.id);
+            // An order that holds a place itself needs no way to itself.
+            const link =
+              status?.order === order.id ? { state: status.state } : status;
             const selling = restore_parent
               ? extendedPlans && !!restoring
-              : available;
+              : link
+                ? link.state === "open"
+                : available;
             return {
               ...order,
               ...(agreements && clubControls ? { clubControls } : {}),
@@ -616,11 +694,15 @@ export async function handleCommerce(
                     selling && Boolean(order.purchaseQuote),
                     order.offer,
                     order.amount,
-                    order.id,
-                    restoring ? restoration : undefined,
-                    pendingMethods,
+                    {
+                      order: order.id,
+                      ...(restoring ? { restoration } : {}),
+                      pendingMethods,
+                      personal: !!link,
+                    },
                   )
                 : {}),
+              ...(extendedPlans && link && !selling ? { link } : {}),
               ...(!selling && !order.paid
                 ? { methods: [], saleClosed: true }
                 : {}),
@@ -735,11 +817,19 @@ export async function handleCommerce(
       .safeParse(body);
     if (!b.success) return fail(400);
     if (!b.data.restore) {
-      const selected = (await catalog()).offers.find(
-        (o) => o.id === b.data.offer,
-      );
+      // A personal link is not in the catalogue. Its own limits are checked by the reservation.
+      const link = await links.readLink(db.db, b.data.offer);
+      const selected = link
+        ? await soldByLink(link)
+        : (await catalog()).offers.find((o) => o.id === b.data.offer);
       if (!selected) return fail(404);
-      if (selected.openCourse && !selected.lifetimePurchase)
+      // Someone else's link does not even say that its course is already open.
+      const hidden =
+        link &&
+        links.concealed(
+          await links.linkStatus(db.db, link.id, account.accountId, b.data.id),
+        );
+      if (!hidden && selected.openCourse && !selected.lifetimePurchase)
         return Response.json({ existingAccess: true }, { status: 409 });
     }
     const contact = b.data.receiptContact ?? account.email;

@@ -26,6 +26,7 @@ import {
   handleAppOpen,
   handleFunnels,
   knownSource,
+  peopleNamed,
 } from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
@@ -77,7 +78,7 @@ const delegation = toNodeHandler((request: Request) =>
   handleDelegation(request, dispatchAuthorCall),
 );
 const commerce = toNodeHandler((request: Request) =>
-  handleCommerce(request, knownSource, coursesReady),
+  handleCommerce(request, knownSource, coursesReady, peopleNamed),
 );
 const support = toNodeHandler((request: Request) =>
   handleSupport(request, supportMaterials),
