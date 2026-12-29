@@ -237,6 +237,65 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
 ))
   prepare(form);
 
+// The bank closes the unpaid form first. Only then does the order show the terms to accept.
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-close-form]",
+)) {
+  const button = form.querySelector<HTMLButtonElement>("button")!;
+  const label = form.querySelector<HTMLElement>("[data-label]")!;
+  const spinner = form.querySelector<HTMLElement>(".pspin")!;
+  const error = form.querySelector<HTMLElement>("[data-error]")!;
+  const caption = label.textContent;
+  const wait = (busy: boolean) => {
+    button.classList.toggle("busy", busy);
+    button.setAttribute("aria-busy", String(busy));
+    spinner.hidden = !busy;
+    label.textContent = busy ? "Закрываем прежнюю оплату" : caption;
+  };
+  const close = async () => {
+    const order = "/orders/" + encodeURIComponent(form.dataset.closeForm!);
+    const reply = await fetch(
+      "/api/v1/commerce" + order + "/close-form?plans=3",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      },
+    );
+    if (reply.status === 401) {
+      location.assign(checkoutSignIn(form.dataset.closeForm));
+      return;
+    }
+    // The order has moved on in another tab or at the bank: the page shows where it is now.
+    if (reply.status === 409) {
+      location.assign(order);
+      return;
+    }
+    if (!reply.ok) throw new Error();
+    const { state } = (await reply.json()) as { state: string };
+    if (state !== "awaiting") {
+      location.assign(order);
+      return;
+    }
+    wait(false);
+    error.textContent =
+      "Банк пока не закрыл прежнюю оплату. Попробуй позже: через некоторое время он закроет её сам.";
+    error.hidden = false;
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (button.classList.contains("busy")) return;
+    error.hidden = true;
+    wait(true);
+    close().catch(() => {
+      wait(false);
+      error.textContent = "Нет ответа. Попробуй ещё раз.";
+      error.hidden = false;
+    });
+  });
+  window.addEventListener("pageshow", () => wait(false));
+}
+
 // A payment in progress moves on by itself.
 const check = document.querySelector<HTMLAnchorElement>("[data-payment-order]");
 if (check) {

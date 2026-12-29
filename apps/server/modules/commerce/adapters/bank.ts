@@ -116,7 +116,10 @@ function bankEvent(value: unknown): BankEvent | undefined {
   const status = normal(b.Status);
   if (
     status &&
-    (b.Amount > 0 || status === "refunded" || b.Status === "REVERSED") &&
+    (b.Amount > 0 ||
+      status === "refunded" ||
+      b.Status === "REVERSED" ||
+      b.Status === "CANCELED") &&
     ((b.Success && (!b.ErrorCode || b.ErrorCode === "0")) ||
       status === "failed")
   )
@@ -510,6 +513,34 @@ export async function reconcile(
     }
   }
   return { states, retry, ...(unavailable.length ? { unavailable } : {}) };
+}
+
+/**
+ * Asks the bank to close a form that nobody has paid. The same request returns the money of a
+ * paid one, so it is sent only right after the bank has said that no payment is on its way.
+ * Its answer proves nothing: the caller reads the result from the bank again.
+ */
+export async function closeUnpaid(a: Attempt, before: () => Promise<void>) {
+  if (
+    a.connection !== "tbank" ||
+    !a.external_id ||
+    (a.discovered ?? []).some((id) => id !== a.external_id) ||
+    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL)
+  )
+    return;
+  const raw = await bank("GetState", { PaymentId: a.external_id }).catch(
+    () => undefined,
+  );
+  const form = result(raw) ?? declinedTry(a, raw);
+  if (
+    form?.status !== "pending" ||
+    form.id !== a.id ||
+    form.external !== a.external_id ||
+    form.amount !== a.amount
+  )
+    return;
+  await before();
+  await bank("Cancel", { PaymentId: a.external_id }).catch(() => undefined);
 }
 
 export async function verifiedCharge(r: Result) {

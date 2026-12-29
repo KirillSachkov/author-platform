@@ -29,8 +29,12 @@ export const orderStates = {
   refunded: "Возврат подтверждён",
 };
 
-export const orderState = (o: Pick<OrderView, "state" | "expired">) =>
-  o.expired ? "Время на оплату вышло" : orderStates[o.state];
+export const orderState = (
+  o: Pick<OrderView, "state" | "expired" | "formEnd">,
+) =>
+  o.expired
+    ? "Время на оплату вышло"
+    : orderStates[o.formEnd ? "awaiting" : o.state];
 
 export async function readOrders(cookie: string) {
   const reply = await fetch(
@@ -178,8 +182,8 @@ export const paymentStrip = (orders: OrderView[] | null, now = Date.now()) =>
 function strip(order: OrderView | undefined) {
   if (!order) return "";
   const ok = order.state === "paid";
-  const bad = order.state === "failed";
-  const begun = order.state === "awaiting";
+  const bad = order.state === "failed" && !order.formEnd;
+  const begun = order.state === "awaiting" || !!order.formEnd;
   const mark = ok
     ? icon("check", 18)
     : bad
