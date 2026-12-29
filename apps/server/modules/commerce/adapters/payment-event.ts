@@ -14,6 +14,8 @@ export interface Result extends PaymentReference {
   card?: BoundCard;
   /** Failed because the time of the bank form ran out. */
   expired?: true;
+  /** Failed because the form was closed before anyone paid. */
+  closed?: true;
   /** The bank answered the last card with a refusal, and its form takes another one. */
   declined?: true;
 }

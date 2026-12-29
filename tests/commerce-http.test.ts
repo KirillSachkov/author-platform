@@ -741,7 +741,24 @@ await test("an unpaid club order goes on from the order, the club and another pl
   change = { state: "awaiting", formOpen: "tbank", formState: "stale" };
   const stale = await page();
   assert.match(stale, /Заказ закрывается/);
-  assert.doesNotMatch(stale, /data-order=/);
+  assert.doesNotMatch(stale, /data-order=|data-close-form/);
+  assert.doesNotMatch(once, /data-close-form/);
+  // The bank can close the form: the same order is paid by a new agreement.
+  const closable = { state: "awaiting", formOpen: "tbank", closable: true };
+  change = { ...closable, formState: "once" };
+  const choice = await page();
+  assert.match(
+    choice,
+    /Продолжить оплату[\s\S]*data-close-form=[\s\S]*Оформить с автопродлением/,
+  );
+  change = { ...closable, formState: "stale" };
+  const changed = await page();
+  assert.match(changed, /Условия изменились[\s\S]*data-close-form=/);
+  assert.doesNotMatch(changed, /data-order=|закроется сама/);
+  change = { state: "failed", closed: true };
+  const given = await page();
+  assert.match(given, /Заказ не оплачен[\s\S]*Прежняя форма банка закрыта/);
+  assert.doesNotMatch(given, /Банк отклонил|Время на оплату/);
   // A sale or an enrollment closed meanwhile does not call to a payment that cannot go on.
   for (const closed of [
     { methods: [], saleClosed: true },

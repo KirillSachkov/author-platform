@@ -710,3 +710,80 @@ await test("intermediate failures and incomplete refunds request reconciliation,
     );
   }
 });
+
+await test("only a form that nobody has tried to pay is closed at the bank", async (t) => {
+  const id = crypto.randomUUID();
+  process.env.TBANK_TERMINAL = "original";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const attempt = {
+    id,
+    order_id: id,
+    terminal: "original",
+    amount: 100,
+    external_id: "123",
+    connection: "tbank" as const,
+    method: "card-parent",
+    status: "pending",
+    payment_url: "https://bank.example.test/form",
+  };
+  let form: Record<string, unknown> = {};
+  const sent: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, options: RequestInit) => {
+    if (url.endsWith("/Cancel")) {
+      sent.push(JSON.parse(options.body as string) as Record<string, unknown>);
+      return Response.json({}, { status: 503 });
+    }
+    return Response.json({
+      OrderId: id,
+      TerminalKey: "original",
+      PaymentId: "123",
+      Amount: 100,
+      Success: true,
+      ...form,
+    });
+  });
+  const { closeUnpaid } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  const closes = async (state: object, change: object = {}) => {
+    form = { ...state };
+    sent.length = 0;
+    let ended = 0;
+    await closeUnpaid({ ...attempt, ...change }, () => {
+      ended++;
+      return Promise.resolve();
+    });
+    assert.equal(ended, sent.length);
+    return sent.length;
+  };
+  for (const Status of ["NEW", "FORM_SHOWED"]) {
+    assert.equal(await closes({ Status }), 1);
+    assert.equal(sent[0]?.PaymentId, "123");
+  }
+  for (const Status of [
+    "AUTH_FAIL",
+    "AUTHORIZING",
+    "3DS_CHECKING",
+    "AUTHORIZED",
+    "CONFIRMED",
+    "REFUNDED",
+    "DEADLINE_EXPIRED",
+    "CANCELED",
+  ])
+    assert.equal(await closes({ Status }), 0, Status);
+  const open = { Status: "NEW" };
+  for (const wrong of [
+    { OrderId: crypto.randomUUID() },
+    { PaymentId: "456" },
+    { Amount: 101 },
+    { TerminalKey: "another" },
+    { Success: false },
+  ])
+    assert.equal(await closes({ ...open, ...wrong }), 0);
+  for (const change of [
+    { external_id: null },
+    { terminal: "another" },
+    { connection: "test" as const },
+    { discovered: ["123", "456"] },
+  ])
+    assert.equal(await closes(open, change), 0);
+});

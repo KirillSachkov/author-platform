@@ -29,8 +29,12 @@ export const orderStates = {
   refunded: "Возврат подтверждён",
 };
 
-export const orderState = (o: Pick<OrderView, "state" | "expired">) =>
-  o.expired ? "Время на оплату вышло" : orderStates[o.state];
+export const orderState = (
+  o: Pick<OrderView, "state" | "expired" | "closed">,
+) =>
+  o.expired
+    ? "Время на оплату вышло"
+    : orderStates[o.closed ? "awaiting" : o.state];
 
 export async function readOrders(cookie: string) {
   const reply = await fetch(

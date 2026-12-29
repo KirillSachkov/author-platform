@@ -125,6 +125,7 @@ function bankEvent(value: unknown): BankEvent | undefined {
       // Fence retries while authorization is open without trusting an early binding.
       status: status === "authorizing" ? "authorized" : status,
       ...(b.Status === "DEADLINE_EXPIRED" ? { expired: true as const } : {}),
+      ...(b.Status === "CANCELED" ? { closed: true as const } : {}),
       ...(status === "authorized" || status === "paid"
         ? {
             ...(b.RebillId ? { rebill: b.RebillId } : {}),
@@ -510,6 +511,36 @@ export async function reconcile(
     }
   }
   return { states, retry, ...(unavailable.length ? { unavailable } : {}) };
+}
+
+/**
+ * Asks the bank to close a form that nobody has paid. The same request returns the money of a
+ * paid one, so it is sent only right after the bank has said that nothing was tried on the form.
+ * Its answer proves nothing: the caller reads the result from the bank again.
+ */
+export async function closeUnpaid(a: Attempt, before: () => Promise<void>) {
+  if (
+    a.connection !== "tbank" ||
+    !a.external_id ||
+    (a.discovered ?? []).some((id) => id !== a.external_id) ||
+    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL)
+  )
+    return;
+  const form = bankNotice.safeParse(
+    await bank("GetState", { PaymentId: a.external_id }).catch(() => undefined),
+  );
+  if (
+    !form.success ||
+    !form.data.Success ||
+    !["NEW", "FORM_SHOWED"].includes(form.data.Status) ||
+    form.data.TerminalKey !== process.env.TBANK_TERMINAL ||
+    form.data.OrderId !== a.id ||
+    form.data.PaymentId !== a.external_id ||
+    form.data.Amount !== a.amount
+  )
+    return;
+  await before();
+  await bank("Cancel", { PaymentId: a.external_id }).catch(() => undefined);
 }
 
 export async function verifiedCharge(r: Result) {

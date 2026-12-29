@@ -1,6 +1,10 @@
 import type { FreeClub } from "../../../../packages/contracts/free-club.js";
 import { failureReason } from "../../../../packages/runtime/failure-reason.js";
-import { acceptNotice, reconcileNext } from "./adapters/reconciliation.js";
+import {
+  acceptNotice,
+  closeForm,
+  reconcileNext,
+} from "./adapters/reconciliation.js";
 import { randomUUID } from "node:crypto";
 import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
@@ -86,7 +90,7 @@ import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { payformNotice } from "./adapters/prodamus.js";
-import { canResume, enabledMethods } from "./adapters/methods.js";
+import { canResume, enabledMethods, terminalFor } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
@@ -686,7 +690,7 @@ export async function handleCommerce(
       ? Response.json(paymentStatus.parse({ state: order.state }))
       : fail(404);
   }
-  if (route === "orders" && req.method === "GET") {
+  const buyerOrders = async () => {
     const clubs = clubCommunityIds();
     const [orders, { terms, rights, renewal, edition }] = await Promise.all([
       db.orders(account.accountId),
@@ -717,101 +721,116 @@ export async function handleCommerce(
     const warning = includeEnrollment
       ? await freeClub(orders.filter((o) => !o.paid).flatMap((o) => o.parts))
       : {};
-    return Response.json(
-      orders
-        .filter((o) => compatible(o) && !links.concealed(personal.get(o.id)))
-        .map(
-          ({
-            selling: available,
-            editable,
-            form,
-            expired,
-            restore_parent,
-            clubControls,
-            pendingMethods,
-            ...order
-          }) => {
-            const restoring =
-              prior &&
-              !order.paid &&
-              restore_parent === prior.restoration.parent &&
-              prior.id === order.offer &&
-              order.amount === prior.amount;
-            const status = personal.get(order.id);
-            // An order that holds a place itself needs no way to itself.
-            const link =
-              status?.order === order.id ? { state: status.state } : status;
-            const club = order.parts.find((p) => p.kind === "club");
-            const selling = restore_parent
-              ? extendedPlans && !!restoring
-              : link
-                ? link.state === "open"
-                : available;
-            return {
-              ...order,
-              ...(agreements && clubControls ? { clubControls } : {}),
-              ...(extendedPlans && !editable && !order.paid
-                ? { editLocked: true }
-                : {}),
-              ...(extendedPlans && form && !order.paid
-                ? {
-                    formOpen: form.connection,
-                    ...(club
-                      ? {
-                          formState:
-                            continuation(
-                              form,
-                              restoring ? restoration : edition,
-                              club.months && rights
-                                ? new Date(rights.endings[club.months])
-                                    .toISOString()
-                                    .slice(0, 10)
-                                : null,
-                            ) ?? ("stale" as const),
-                        }
-                      : {}),
-                  }
-                : {}),
-              ...(extendedPlans && expired && order.state === "failed"
-                ? { expired: true as const }
-                : {}),
-              ...(extendedPlans && restoring
-                ? { restoration: prior.restoration }
-                : {}),
-              methods: enabledMethods(order.parts, order.amount),
-              ...(!order.paid
-                ? terms(
-                    order.parts,
-                    selling && Boolean(order.purchaseQuote),
-                    order.offer,
-                    order.amount,
-                    {
-                      order: order.id,
-                      ...(restoring ? { restoration } : {}),
-                      pendingMethods,
-                      personal: !!link,
-                    },
-                  )
-                : {}),
-              ...(!order.paid && order.parts.some((p) => p.kind === "club")
-                ? warning
-                : {}),
-              ...(extendedPlans && link && !selling ? { link } : {}),
-              ...(!selling && !order.paid
-                ? { methods: [], saleClosed: true }
-                : {}),
-              club:
-                order.issued &&
-                order.parts.some(
-                  (p) =>
-                    p.kind === "club" ||
-                    (p.kind === "community" && clubs.has(p.id)),
-                ),
-            };
-          },
-        ),
-    );
-  }
+    return orders
+      .filter((o) => compatible(o) && !links.concealed(personal.get(o.id)))
+      .map(
+        ({
+          selling: available,
+          editable,
+          form,
+          expired,
+          closed,
+          restore_parent,
+          clubControls,
+          pendingMethods,
+          ...order
+        }) => {
+          const restoring =
+            prior &&
+            !order.paid &&
+            restore_parent === prior.restoration.parent &&
+            prior.id === order.offer &&
+            order.amount === prior.amount;
+          const status = personal.get(order.id);
+          // An order that holds a place itself needs no way to itself.
+          const link =
+            status?.order === order.id ? { state: status.state } : status;
+          const club = order.parts.find((p) => p.kind === "club");
+          const selling = restore_parent
+            ? extendedPlans && !!restoring
+            : link
+              ? link.state === "open"
+              : available;
+          const formState =
+            form && club
+              ? (continuation(
+                  form,
+                  restoring ? restoration : edition,
+                  club.months && rights
+                    ? new Date(rights.endings[club.months])
+                        .toISOString()
+                        .slice(0, 10)
+                    : null,
+                ) ?? ("stale" as const))
+              : undefined;
+          const sale = order.paid
+            ? undefined
+            : terms(
+                order.parts,
+                selling && Boolean(order.purchaseQuote),
+                order.offer,
+                order.amount,
+                {
+                  order: order.id,
+                  ...(restoring ? { restoration } : {}),
+                  pendingMethods,
+                  personal: !!link,
+                },
+              );
+          // The form is given up only for a payment that can be made in its place.
+          const closable =
+            order.state === "awaiting" &&
+            form?.connection === "tbank" &&
+            (form.terminal === null ||
+              form.terminal === terminalFor("tbank")) &&
+            !!formState &&
+            formState !== "agreed" &&
+            selling &&
+            !!sale?.methods.includes("tbank");
+          return {
+            ...order,
+            ...(agreements && clubControls ? { clubControls } : {}),
+            ...(extendedPlans && !editable && !order.paid
+              ? { editLocked: true }
+              : {}),
+            ...(extendedPlans && form && !order.paid
+              ? {
+                  formOpen: form.connection,
+                  ...(formState ? { formState } : {}),
+                  ...(closable ? { closable: true as const } : {}),
+                }
+              : {}),
+            ...(extendedPlans && expired && order.state === "failed"
+              ? { expired: true as const }
+              : {}),
+            ...(extendedPlans && closed && order.state === "failed"
+              ? { closed: true as const }
+              : {}),
+            ...(extendedPlans && restoring
+              ? { restoration: prior.restoration }
+              : {}),
+            methods: enabledMethods(order.parts, order.amount),
+            ...sale,
+            ...(!order.paid && order.parts.some((p) => p.kind === "club")
+              ? warning
+              : {}),
+            ...(extendedPlans && link && !selling ? { link } : {}),
+            ...(!selling && !order.paid
+              ? { methods: [], saleClosed: true }
+              : {}),
+            club:
+              order.issued &&
+              order.parts.some(
+                (p) =>
+                  p.kind === "club" ||
+                  (p.kind === "community" && clubs.has(p.id)),
+              ),
+          };
+        },
+      );
+  };
+  if (route === "orders" && req.method === "GET")
+    return Response.json(await buyerOrders());
   if (route === "payments" && req.method === "GET")
     return account.role === "author"
       ? Response.json(await db.paymentFacts())
@@ -866,6 +885,21 @@ export async function handleCommerce(
       ))
       ? Response.json({ ok: true })
       : fail(404);
+  }
+  // The buyer gives up an unpaid form to pay the same order by a new agreement.
+  const closing = /^orders\/([^/]+)\/close-form$/.exec(route)?.[1];
+  if (closing) {
+    const id = z.uuid().safeParse(closing);
+    if (!id.success || !z.strictObject({}).safeParse(body).success)
+      return fail(400);
+    // Named before the order is read: a form opened meanwhile by a new agreement stays.
+    const attempt = await db.formAttempt(account.accountId, id.data);
+    const view = (await buyerOrders()).find((o) => o.id === id.data);
+    if (!view) return fail(404);
+    if (!attempt || !("closable" in view)) return fail(409);
+    await closeForm(attempt);
+    const [order] = await db.orders(account.accountId, id.data);
+    return Response.json(paymentStatus.parse({ state: order!.state }));
   }
   const editionOffer = /^offers\/([^/]+)\/purchase-terms$/.exec(route)?.[1];
   if (editionOffer) {

@@ -448,6 +448,7 @@ export async function orders(account: string, order?: string) {
           editable: boolean;
           form: OpenForm | null;
           expired: boolean;
+          closed: boolean;
           restore_parent: string | null;
           automatic: boolean;
           acceptedTerms: unknown;
@@ -465,7 +466,8 @@ export async function orders(account: string, order?: string) {
         }
     >(
       `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,
- ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
+ ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,
+ coalesce((SELECT a.status='failed' AND a.closed FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS closed,o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
@@ -489,6 +491,18 @@ export async function orders(account: string, order?: string) {
       ? undefined
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
+}
+/** The payment whose form this person can still open for the order. */
+export async function formAttempt(account: string, order: string) {
+  return (
+    await db.query<{ id: string }>(
+      `SELECT a.id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
+       WHERE o.id=$1 AND o.account_id=$2 AND a.payment_url IS NOT NULL
+         AND commerce_needs_recheck(a.status,a.recheck_order)
+       ORDER BY a.created_at DESC LIMIT 1`,
+      [order, account],
+    )
+  ).rows[0]?.id;
 }
 export type CheckCourses = (
   query: TransactionQuery,
@@ -1232,7 +1246,7 @@ async function recordPayment(
   { url, additionalConfirmed = false, adoptReference = true }: Recording = {},
 ) {
   const { id: aid, external, status, rebill, card } = event;
-  const { expired = false, declined = false } = event;
+  const { expired = false, closed = false, declined = false } = event;
   const a = (
     await c.query<
       Attempt & { account_id: string; offer_id: string; parts: Part[] }
@@ -1271,8 +1285,8 @@ async function recordPayment(
   if (status === "paid" || status === "refunded")
     await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
   await c.query(
-    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>$3 AND $3 IN ('paid','refunded')), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND (status='failed' OR (status='authorized' AND NOT $7)) THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),expired=CASE WHEN $5 AND $3='failed' THEN $6 ELSE expired END,checked_at=now() WHERE id=$1`,
-    [aid, external, status, url ?? null, primary, expired, declined],
+    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>$3 AND $3 IN ('paid','refunded')), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND (status='failed' OR (status='authorized' AND NOT $7)) THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),expired=CASE WHEN $5 AND $3='failed' THEN $6 ELSE expired END,closed=CASE WHEN $5 AND $3='failed' THEN $8 ELSE closed END,checked_at=now() WHERE id=$1`,
+    [aid, external, status, url ?? null, primary, expired, declined, closed],
   );
   const club = a.parts.find((p) => p.kind === "club");
   if (club) await clubTerm(c, a.account_id);

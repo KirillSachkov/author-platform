@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from urllib.request import Request, urlopen
 from club_agreement_browser import early_offer, checkout
-from cabinet_fixture import account, expect, output, sql, web
+from cabinet_fixture import account, api, expect, output, sql, web
 from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
@@ -502,12 +502,124 @@ def abandoned():
     checks.append("Начатая оплата: одна форма, один платёж.")
 
 
+def given_up():
+    """The buyer gives up the unpaid form for a new agreement. The order never has two forms to pay."""
+    offer = tariff(1, True, amount=47300)
+
+    def begin(turn_off=True):
+        _, who = account()
+        key = order(who, offer)
+        url = agree(who, key)
+        aid, ref = url.split("/")[-2:]
+        if turn_off:
+            call("subscription/cancel", who, dict(id=aid))
+        return who, key, url, aid, ref
+
+    def agree(who, key, code=200):
+        view = show(who, order=key)
+        consent = dict(
+            mode="recurring-card", offer=offer, amount=47300, nextDate=view["calendar"]["nextDate"]
+        )
+        body = dict(order=key, connection="tbank", consent=consent, clubAgreement=agreement(view))
+        return attempt(who, body, code).get("url")
+
+    def row(who, key):
+        return next(o for o in call("orders?plans=3&enrollment=1", who) if o["id"] == key)
+
+    def close(who, key, code=200):
+        return call(f"orders/{key}/close-form?plans=3&enrollment=1", who, {}, code)
+
+    def flag(name, aid, text=""):
+        output("docker", "exec", container, "sh", "-c", f"echo {text} > /tmp/{name}-{aid}")
+
+    def cancels(aid):
+        return output(
+            "docker", "exec", container, "sh", "-c", f"grep -c cancel /tmp/renewal-{aid}.jsonl || true"
+        ).strip()
+
+    def facts(key):
+        return sql(
+            """SELECT count(*)||'|'||count(*) FILTER(WHERE commerce_needs_recheck(status,recheck_order))
+            FROM commerce_attempts WHERE order_id=:'o'""",
+            o=key,
+        )
+
+    # A form that goes on as agreed is not given up, and nobody closes the form of another person.
+    who, key, url, aid, ref = begin(turn_off=False)
+    assert row(who, key)["formState"] == "agreed" and "closable" not in row(who, key)
+    close(who, key, 409)
+    call("subscription/cancel", who, dict(id=aid))
+    assert row(who, key)["closable"] and "Оформить с автопродлением" in order_page(key, who)
+    _, stranger = account()
+    close(stranger, key, 404)
+    assert cancels(aid) == "0"
+    # The bank does not answer: the old form is still the only one.
+    flag("keep", aid)
+    assert close(who, key) == {"state": "awaiting"}
+    assert facts(key) == "1|1" and row(who, key)["formState"] == "once"
+    output("docker", "exec", container, "rm", "/tmp/keep-" + aid)
+    # Two tabs, two presses. The order is free once the bank has closed the form.
+    path = f"commerce/orders/{key}/close-form?plans=3&enrollment=1"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = list(pool.map(lambda _: api(path, {}, who)[0], range(2)))
+    assert 200 in codes and set(codes) <= {200, 409}, codes
+    assert cancels(aid) == "2" and facts(key) == "1|0"
+    free = row(who, key)
+    assert free["state"] == "failed" and free["closed"] and "expired" not in free
+    page = order_page(key, who)
+    assert "Прежняя форма банка закрыта" in page and "Банк отклонил" not in page
+    attempt(who, dict(order=key, connection="tbank", resume=True, payOnce=True), 409)
+    # Only the new agreement starts the renewal.
+    assert call("subscription", who)["state"] == "cancelled"
+    fresh = agree(who, key)
+    assert fresh != url and facts(key) == "2|1" and row(who, key)["formState"] == "agreed"
+    close(who, key, 409)
+    again, reference = fresh.split("/")[-2:]
+    payment = dict(attempt=again, reference=reference, amount=47300, connection="tbank")
+    bound = dict(RebillId=reference, CardId="12345678", Pan="400000******4321")
+    assert notify(payment, **bound) == (200, "OK")
+    assert row(who, key)["issued"] and call("subscription", who)["state"] == "active"
+    close(who, key, 409)
+
+    # The money is on its way or already paid: the form is left to the bank.
+    for state, shown in (("AUTHORIZING", "unknown"), ("CONFIRMED", "issued")):
+        who, key, url, aid, ref = begin()
+        flag("state", aid, state)
+        assert close(who, key) == {"state": shown}, (state, row(who, key))
+        assert cancels(aid) == "0" and facts(key).startswith("1|")
+        assert call("subscription", who)["state"] == "cancelled"
+    # The card went through a moment before the request: the bank returns the money.
+    who, key, url, aid, ref = begin()
+    flag("late", aid)
+    close(who, key)
+    assert not row(who, key)["issued"] and facts(key) == "1|0"
+    assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=aid) == "1"
+    # The terms have changed since: the same way out.
+    who, key, url, aid, ref = begin(turn_off=False)
+    sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=aid)
+    assert row(who, key)["formState"] == "stale" and row(who, key)["closable"]
+    assert close(who, key) == {"state": "failed"}
+    assert call("subscription", who)["state"] == "cancelled"
+    assert agree(who, key)
+    # Nothing could be paid instead, so the form stays.
+    who, key, url, aid, ref = begin()
+    sql("UPDATE commerce_club_enrollment SET mode='closed'")
+    try:
+        assert "closable" not in row(who, key)
+        close(who, key, 409)
+    finally:
+        sql("UPDATE commerce_club_enrollment SET mode='open'")
+    assert cancels(aid) == "0"
+    checks.append("Неоплаченная форма закрыта у банка, новое согласие – в том же заказе.")
+
+
 output(*role, "grant", data=email)
 try:
     parent, key = check_documents()
     change_price(parent, key)
     one_time()
     abandoned()
+    given_up()
     midnight()
     protections(author, checks)
     reminders(author, checks)

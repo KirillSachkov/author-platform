@@ -288,6 +288,10 @@ export const orderView = offer.extend({
   formState: z.enum(["agreed", "once", "stale"]).optional(),
   // The last form was closed by its time, not by a declined card.
   expired: z.literal(true).optional(),
+  // It was closed before any payment, for a new agreement or by the seller.
+  closed: z.literal(true).optional(),
+  // The open form can be closed at the bank, and the order can then be paid by new terms.
+  closable: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),
