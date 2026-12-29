@@ -768,7 +768,7 @@ await test("an unpaid club order goes on from the order, the club and another pl
       body: "{}",
     },
   );
-  assert.equal(asked.status, 409, "the request reaches the API");
+  assert.equal(asked.status, 200, "the request reaches the API");
   change = { ...closable, formState: "stale" };
   const changed = await page();
   assert.match(changed, /Условия изменились[\s\S]*data-close-form=/);

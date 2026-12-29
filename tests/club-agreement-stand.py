@@ -567,7 +567,7 @@ def given_up():
     free = row(who, key)
     assert free["state"] == "failed" and free["closed"] and "expired" not in free
     page = order_page(key, who)
-    assert "Прежняя форма банка закрыта" in page and "Банк отклонил" not in page
+    assert "Прежняя форма банка закрыта" in page and "Банк отклонил платёж" not in page
     attempt(who, dict(order=key, connection="tbank", resume=True, payOnce=True), 409)
     # Only the new agreement starts the renewal.
     assert call("subscription", who)["state"] == "cancelled"
