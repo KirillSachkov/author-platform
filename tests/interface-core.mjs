@@ -5,9 +5,10 @@ import { spec } from "node:test/reporters";
 import { fileURLToPath } from "node:url";
 
 const core = [
-  // Nothing else checks these seven journeys. They stay here.
+  // Nothing else checks these eight journeys. They stay here.
   "joining two cabinets shows what they hold first and can be refused",
   "a contact change continues after its answers were lost",
+  "Telegram confirms a new address, and a code from the mail unlinks Telegram",
   "a material from the bot reports that it was shown and hands over its text",
   "signing in returns to the same recording of the lesson",
   "a mistyped address is corrected and a new code is asked for again after a lost connection",

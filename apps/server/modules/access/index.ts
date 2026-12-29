@@ -308,17 +308,28 @@ export function grantSessionMaterials(
 }
 
 export async function transferredTerms(account: string) {
-  return (await courseAndPurchaseRights(account)).flatMap((r) =>
-    r.label
-      ? [
-          {
-            title: r.label,
-            active: r.active,
-            expires: r.expires && new Date(r.expires).toISOString(),
-          },
-        ]
-      : [],
-  );
+  const terms = new Map<
+    string,
+    { title: string; active: boolean; expires: string | null }
+  >();
+  for (const { label, active, expires } of await courseAndPurchaseRights(
+    account,
+  )) {
+    if (!label) continue;
+    const term = {
+      title: label,
+      active,
+      expires: expires && new Date(expires).toISOString(),
+    };
+    // The place of a late member holds the club and its chat under one title.
+    terms.set(JSON.stringify(term), term);
+  }
+  return [...terms.values()];
+}
+
+/** Whether the subscription would open this closed material or one of these courses. */
+export function clubIncludes(courses: string[], material: string | null) {
+  return club.clubIncludes(courses, material);
 }
 
 import {

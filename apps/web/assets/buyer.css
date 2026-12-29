@@ -256,6 +256,10 @@ select.inp {
   margin-top: 18px;
   padding: 16px;
 }
+/* The page of an order centres everything. */
+.app .st .enrollment-card > .btn {
+  justify-self: center;
+}
 .app .enrollment-card [role="status"]:empty {
   display: none;
 }

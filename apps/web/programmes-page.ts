@@ -113,6 +113,7 @@ function noticePage(
     scripts: ["/learning-sign-in.js"],
   });
 }
+const closedReply = z.object({ club: z.literal(true) });
 // A link from the bot shows its material or this, never the rest of the site.
 const lonePage = (title: string, body: string) =>
   cabinetPage({
@@ -597,6 +598,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   if (!r.ok) {
     const library = url.pathname === "/courses/library";
+    const bySubscription =
+      r.status === 403 &&
+      !hasSite(cabinet) &&
+      closedReply.safeParse(await r.json().catch(() => null)).success;
     notice(
       r.status,
       r.status === 401
@@ -604,9 +609,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           ? "Войди, чтобы открыть материалы"
           : "Войди, чтобы открыть курс"
         : r.status === 403
-          ? hasSite(cabinet)
-            ? "Нужен доступ к курсу"
-            : "Материал открыт по подписке"
+          ? bySubscription
+            ? "Материал открыт по подписке"
+            : "Нужен доступ к курсу"
           : r.status === 404
             ? "Публикация не найдена"
             : library
@@ -616,7 +621,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         ? `<a class="btn btn-pri" data-learning-sign-in href="${signIn}">Войти</a>`
         : r.status >= 500
           ? '<a class="btn btn-pri" href="">Повторить</a>'
-          : r.status === 403 && !hasSite(cabinet)
+          : bySubscription
             ? '<a class="btn btn-pri" href="/club">О подписке</a>'
             : "",
       library ? "knowledge" : "courses",

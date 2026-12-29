@@ -105,6 +105,8 @@
 
 .mhd {
   display: grid;
+  /* A long name of the course is cut, it does not widen the page. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 12px;
   margin: 28px 0 24px;

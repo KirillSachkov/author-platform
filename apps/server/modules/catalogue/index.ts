@@ -55,7 +55,7 @@ import {
   isAuthor,
   playbackSessionId,
 } from "../identity/index.js";
-import { lessonAccess } from "../access/index.js";
+import { clubIncludes, lessonAccess } from "../access/index.js";
 import {
   lockedCourses,
   changeCourse,
@@ -327,8 +327,7 @@ async function serveCatalogue(req: Request) {
       await publishedLessonSummaries(refs.map((p) => p.materialId))
     ).filter((m) => access.allows("published", m.open, [id], m.id));
     const released = new Set(facts.map((m) => m.id));
-    if (!full && !released.size)
-      return error(account ? 403 : 401, "course_required");
+    if (!full && !released.size) return closed(account, [id], null);
     const entries = row.published.flatMap((entry): typeof row.entries => {
       if (!("lessons" in entry))
         return released.has(entry.materialId) ? [entry] : [];
@@ -470,6 +469,16 @@ async function handleProgress(
   }
   return Response.json({ ok: true });
 }
+// A person who may not read it learns whether the subscription would open it.
+async function closed(
+  account: { accountId: string } | null,
+  courses: string[],
+  material: string | null,
+) {
+  if (!account) return error(401, "course_required");
+  const club = await clubIncludes(courses, material);
+  return Response.json({ error: "course_required", club }, { status: 403 });
+}
 async function editionAccess(
   mid: string,
   course: string | null,
@@ -510,7 +519,7 @@ async function readLesson(
   ) {
     const token = deliveryToken(headers);
     if (course || !token || (await publicationFromToken(token)) !== mid)
-      return error(account ? 403 : 401, "course_required");
+      return closed(account, course ? [course] : edition.courses, mid);
   }
   if (key && resource === "playback") {
     const session =

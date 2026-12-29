@@ -78,7 +78,7 @@ const delegation = toNodeHandler((request: Request) =>
   handleDelegation(request, dispatchAuthorCall),
 );
 const commerce = toNodeHandler((request: Request) =>
-  handleCommerce(request, knownSource, coursesReady, peopleNamed),
+  handleCommerce(request, knownSource, coursesReady, peopleNamed, freeClubFor),
 );
 const support = toNodeHandler((request: Request) =>
   handleSupport(request, supportMaterials),
@@ -104,6 +104,7 @@ import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import {
   claimRosterPlace,
   formerLessonFor,
+  freeClubFor,
   recordRosterJoin,
   releaseRosterPlace,
 } from "./modules/transfer/index.js";

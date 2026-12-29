@@ -39,7 +39,7 @@ os.execvp("sh", ["sh", "-c", sys.argv[-1]])
 """
 MARKER = "synthetic-retained"
 MATERIAL = "/var/lib/material-objects/synthetic-material"
-UPDATE = "UPDATE stand.samples SET title = title || ' updated';\n"
+UPDATE = "UPDATE stand.samples SET title = title || ' updated' WHERE title IS NOT NULL;\n"
 # Slow only in the working database after Rehearsal.slow(): neither its rehearsal copy nor the returned copy has the setting.
 PAUSE = "SELECT pg_sleep(coalesce(current_setting('rehearsal.pause', true), '0')::int);\n"
 # The waits of tools/deploy_server.py for the copy that this test releases. The server has no way to set them:

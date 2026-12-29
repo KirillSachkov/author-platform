@@ -66,6 +66,8 @@ export const dispatchAuthorCall: Dispatch = async (
       knownSource,
       coursesReady,
       peopleNamed,
+      // The warning is for the person who opens the page of an offer.
+      () => Promise.resolve(null),
     );
   /** The client reads the reply strictly. A document or an order cannot be shown in part, so one
    *  with a term it does not know is refused by name. */

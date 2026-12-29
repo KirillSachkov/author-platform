@@ -194,10 +194,12 @@ interface Profile {
 function subscriptionRow(cabinet: Cabinet) {
   const { expires, previous } = cabinet.club;
   const date = expires ?? previous;
+  // A lifetime member keeps the term paid for earlier. It ends on its own day.
+  const lasts = expires ?? (date && new Date(date).getTime() > Date.now());
   return date
     ? row({
         title: "Подписка",
-        sub: (expires ? "До " : "Закончилась ") + longDate(date, "ifDifferent"),
+        sub: (lasts ? "До " : "Закончилась ") + longDate(date, "ifDifferent"),
         route: "/club",
       })
     : "";

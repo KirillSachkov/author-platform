@@ -2,12 +2,18 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import {
+  transferEntry,
+  transferStart,
+} from "../../../../../packages/contracts/transfer-entry.js";
+import type { FreeClub } from "../../../../../packages/contracts/free-club.js";
 import type {
   RosterCommand,
   RosterPlace,
   TransferRoster,
 } from "../../../../../packages/contracts/transfer-roster.js";
 import {
+  confirmedTelegram,
   confirmedTelegramAccount,
   ensureTelegramBuyer,
   lockTelegram,
@@ -379,6 +385,46 @@ async function readPlace(query: TransactionQuery, telegram: string, lock = "") {
   return rows[0];
 }
 const direct: TransactionQuery = (sql, args) => database.query(sql, args);
+
+// Reads what is known and changes nothing: the place itself is still given only to the person
+// who came from Telegram.
+export async function freeClubFor(account: string): Promise<FreeClub | null> {
+  const applied = await direct(
+    "SELECT FROM transfer_roster_state WHERE revision>0",
+  );
+  if (
+    !applied.rows.length ||
+    (await clubRights(account)).lifetime ||
+    (await clubRevoked(direct, account))
+  )
+    return null;
+  const { id: bot, name } = transferBot();
+  const telegram = await confirmedTelegram(account);
+  const found = async (state: FreeClub["state"]): Promise<FreeClub> => ({
+    state,
+    linked: Boolean(telegram),
+    waits:
+      state === "place"
+        ? (await inspectTransferBilling(direct, account)).blocking
+        : null,
+    // The command that gives the place and says so.
+    bot:
+      bot === "controlled"
+        ? "https://telegram.invalid/?start=" + transferStart
+        : transferEntry(name ?? ""),
+  });
+  if (!telegram) return found("ask");
+  const place = await readPlace(direct, telegram);
+  if (place)
+    return place.state === "eligible" && !place.basis ? found("place") : null;
+  // Everybody the transfer knew was compared when the owner made the list. Of the others a
+  // linked Telegram was checked when it came here, unless Telegram did not answer then.
+  const unchecked = await direct(
+    "SELECT FROM transfer_roster_review WHERE bot=$1 AND telegram_id=$2 AND reason='unchecked'",
+    [bot, telegram],
+  );
+  return unchecked.rows.length ? found("ask") : null;
+}
 
 // The sender of a private message or a completed sign-in proves the Telegram ID.
 export async function claimRosterPlace(telegram: string): Promise<RosterPlace> {

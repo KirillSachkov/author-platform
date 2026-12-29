@@ -142,6 +142,9 @@ await test("desktop entry opens the bot with one press and signs in only on appr
   assert.equal(await page.locator("#telegram-step canvas").count(), 0);
   assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|стенд|номер/i);
   assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
+  // Whoever holds the secret finishes this sign-in, so it stays in the memory of the tab.
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  assert.equal(kept.includes(proof.browserSecret), false);
   assert.equal(completed, 0);
   await page.screenshot({ path: join(args.out, "telegram-link.png") });
   approved = true;
@@ -312,7 +315,7 @@ await test("a stand without a bot says so without opening a temporary tab", asyn
 
 await test("linking opens the bot at once and finishes after one confirmation there", async (t) => {
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
-  let approved = false, linked = false, broken = true;
+  let approved = false, linked = false, broken = true, late = false;
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
       case "/api/v1/account":
@@ -325,6 +328,7 @@ await test("linking opens the bot at once and finishes after one confirmation th
       case "/api/v1/auth/telegram/status":
         return json(res, 200, approved ? { state: "approved", telegramId: "101010" } : { state: "pending", telegramId: null });
       case "/api/v1/auth/telegram/complete":
+        if (late) return json(res, 409, { error: "expired" });
         // A lost answer offers a retry instead of repeating by itself.
         if (broken) return json(res, 503, {});
         linked = true;
@@ -361,6 +365,13 @@ await test("linking opens the bot at once and finishes after one confirmation th
   await page.goto(web.url + "/account#connect-telegram");
   await page.locator("#telegram-bot").waitFor();
   assert.equal(await page.locator("#telegram-bot").getAttribute("href"), botUrl);
+  // Approved too late: the screen says so and a new request works.
+  approved = late = true;
+  await page.getByText("Запрос устарел").waitFor();
+  assert.equal(linked, false);
+  late = false;
+  await page.getByRole("button", { name: "Начать заново" }).filter({ visible: true }).click();
+  await page.locator('[data-telegram="linked"]').waitFor();
 });
 
 async function expectBot(tabs) {
@@ -738,6 +749,60 @@ await test("joining two cabinets shows what they hold first and can be refused",
   ]);
 });
 
+await test("Telegram confirms a new address, and a code from the mail unlinks Telegram", async (t) => {
+  const next = "updated@example.test";
+  let email = "buyer@example.test";
+  let telegramId = "1234567890";
+  let kind;
+  const { page, press, see, url } = await phonePage(t, async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, { accountId: "buyer", email, role: "buyer" });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId });
+      case "/api/v1/account/contact/begin": {
+        const asked = await readJson(req);
+        kind = asked.kind;
+        assert.deepEqual(asked, kind === "email" ? { kind, current: "telegram", email: next } : { kind: "unlink", current: "email" });
+        return json(res, 200, { id: id(1), state: "current", ...(kind === "email" ? { botUrl, confirmationCode: "d7e8f900" } : {}) });
+      }
+      case "/api/v1/account/contact/current":
+        if (kind === "email") {
+          assert.deepEqual(await readJson(req), { id: id(1) });
+          return json(res, 200, { id: id(1), state: "next" });
+        }
+        assert.deepEqual(await readJson(req), { id: id(1), code: "012345" });
+        telegramId = null;
+        return json(res, 200, { id: id(1), state: "done" });
+      case "/api/v1/account/contact/next":
+        assert.deepEqual(await readJson(req), { id: id(1), code: "654321" });
+        email = next;
+        return json(res, 200, { id: id(1), state: "done" });
+      default:
+        return json(res, 404, {});
+    }
+  });
+  await page.goto(url + "/account");
+  await press("Изменить почту");
+  await page.locator("#contact-email").fill(next);
+  await page.locator("#contact-method").selectOption("telegram");
+  await press("Продолжить");
+  assert.equal(await page.getByRole("link", { name: "Открыть Telegram" }).getAttribute("href"), botUrl);
+  await press("Я подтвердил в Telegram");
+  await page.locator("#contact-code").fill("654321");
+  await press("Подтвердить");
+  await see("Почта изменена");
+  await see(next);
+  await press("Отвязать Telegram");
+  await see("закрытых чатов");
+  await press("Продолжить");
+  await page.locator("#contact-code").fill("012345");
+  await press("Подтвердить");
+  await see("Telegram отвязан");
+  await page.locator("#telegram-link").waitFor();
+  assert.equal(await page.locator("#unlink-telegram").count(), 0);
+});
+
 await test("a contact change continues after its answers were lost", async (t) => {
   let telegramId = "1234567890";
   let state = "current";
@@ -882,6 +947,20 @@ await test("a mistyped address is corrected and a new code is asked for again af
     if (req.url === "/api/v1/auth/sign-in") return json(res, 400, { error: "invalid_code" });
     return json(res, 401, {});
   });
+  // A short form stays in the middle of the screen of a phone.
+  const centered = async (form) => {
+    await page.waitForFunction(() => !document.querySelector(".view").getAnimations().length);
+    const off = await page.locator(form).evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return Math.abs((top + bottom - innerHeight) / 2);
+    });
+    assert.ok(off <= 2, `${form} is ${off}px off the middle`);
+  };
+  await page.goto(url);
+  await page.locator("#telegram-login").waitFor();
+  await centered("#entry-step .authw");
+  await press("Получить код по почте");
+  await centered("#email-form");
   await page.clock.install();
   await page.goto(url + "/account");
   await press("Получить код по почте");

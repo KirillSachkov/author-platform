@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { failureReason } from "../../../../../packages/runtime/failure-reason.js";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import { localLearner } from "../../../../../packages/contracts/local-roles.js";
 import { Kysely, PostgresDialect } from "kysely";
@@ -82,8 +83,28 @@ const hourlyCodes = 10;
 const deliveries = guarded(
   new Pool({ ...poolSettings(4), connectionTimeoutMillis: 3000 }),
 );
+type Purpose = "" | "contact/" | "recovery/";
+// Whoever asked for the code sees only that it did not come.
+function report(purpose: Purpose, error: unknown) {
+  console.error(
+    `Code not delivered (${purpose.slice(0, -1) || "sign-in"}):`,
+    failureReason(error),
+  );
+}
 export async function withDeliveryReservation(
-  purpose: "" | "contact/" | "recovery/",
+  purpose: Purpose,
+  email: string,
+  deliver: () => Promise<void>,
+) {
+  try {
+    return await reserveDelivery(purpose, email, deliver);
+  } catch (error) {
+    report(purpose, error);
+    throw error;
+  }
+}
+async function reserveDelivery(
+  purpose: Purpose,
   email: string,
   deliver: () => Promise<void>,
 ) {
@@ -129,7 +150,8 @@ export async function withDeliveryReservation(
     try {
       await deliver();
       return "delivered";
-    } catch {
+    } catch (error) {
+      report(purpose, error);
       // Failed SMTP still counts as an attempt. Refund only its own window.
       await connection.query(
         `UPDATE identity.mail_window SET sent = sent - 1

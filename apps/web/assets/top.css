@@ -109,6 +109,12 @@
 .app.nv-top .main:has(.cbar) > .view {
   scroll-padding-top: 56px;
 }
+/* Beside the sidebar the way back lies over the page. A page that is one card starts below it. */
+@media (min-width: 960px) {
+  .app.nv-top .main:has(> .bars .cbar) .page > .emptycard:first-child {
+    margin-top: 36px;
+  }
+}
 .app.nv-top .page.cpage.course-page {
   padding-top: 0;
 }

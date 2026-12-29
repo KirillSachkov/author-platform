@@ -26,7 +26,10 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 
 1. What will change: `python3 tools/deploy.py plan <SHA>`.
    - «Выпускать нечего» → the release is done and the site keeps its earlier SHA. Skip the steps below and report it.
-   - «Опасная миграция» → stop. Send the owner the migration, its lines from `plan` and what each does to the data and to the previous version. `--allow-migration <name>` is the owner's to give: add it to `plan` and `apply` only after the owner has allowed that migration by name. «Вливай» and «выпусти» do not allow it.
+   - «Опасная миграция» → read the whole migration and judge every line of it: the key opens the file, so a dropped constraint must not carry a `DELETE` through. [What counts](../design/deploy.md#кто-разрешает).
+     - People's data stay whole in every line, such as a dropped constraint, trigger, view or function → the permission to release covers it: add `--allow-migration <name>` to `plan` and `apply` yourself. The report names the migration, what was lifted and whether the previous version works without it.
+     - One line deletes, renames or overwrites people's data and the owner did not know it, or you cannot tell → stop and ask the owner about that migration by name: its lines from `plan`, what each does to the data and to the previous version.
+   - A line that `plan` shows without stopping, such as an `UPDATE` with `WHERE` → judge it by the same two points.
    - Another refusal → remove the cause if it is yours, otherwise report.
 2. Red night: look for an open Issue «Ночной прогон Harness не прошёл». It names the failed jobs: hold every release that touches their area until the Issue explains the cause, and fix a fault of the product first.
 3. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. It compares the pages, the price, the lesson and all five services with what the owner expects. Settle what fails before the release: [the private file](../design/deploy.md#что-видит-гость) is missing or behind the site → ask the owner what is on sale and which lesson is open, then correct the file: an offer with its price, `"closed"` or `"waitlist"`.
@@ -35,7 +38,7 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
    - A page text changed on purpose → correct `PAGES` in `live.py`. The owner changed the price, the sales or the lesson → correct the private `live-check.json`. Repeat the check.
    - «Не удалось прочитать состояние» or «идёт выпуск» → repeat it once the server answers.
    - A stopped, restarting, unhealthy or older service, or a page that stays broken → report it to the owner with the lines of the command. The previous version returns by step 6.
-6. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the release carried a migration the owner had to allow.
+6. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the release carried a migration that needed `--allow-migration`, whoever gave the key.
 
 ## Clean up
 

@@ -19,6 +19,9 @@ export function executeRoster(
 export function claimRosterPlace(telegram: string) {
   return rosterStore.claimRosterPlace(telegram);
 }
+export function freeClubFor(account: string) {
+  return rosterStore.freeClubFor(account);
+}
 export function recordRosterJoin(
   ...args: Parameters<typeof rosterStore.recordRosterJoin>
 ) {

@@ -15,10 +15,11 @@ Write the list before opening the application:
 
 - every line of «Что должно работать» in the Issue;
 - the cards in `docs/design/feature-checks/` whose `target` or steps the change reaches. A card gives the role, the steps and the expected result. A step this change removed makes a note: name the card and the step;
-- one neighbour: another screen or operation that uses the changed component or rule;
-- one refusal: a role or state that must not get the new result.
+- one neighbour, when the change touches a component or rule that others use: the place most unlike the changed one. For a changed rule of money or access, each kind of place it decides, such as the price shown, charged and refunded;
+- a changed query: its result as the user sees it, with a row that must not appear and an empty case; a changed calculation: a known value and its boundary;
+- one refusal, when the change decides who gets the result: a role or state that must not.
 
-Done when each user-visible difference in `git diff <base>...<SHA>` has an item.
+Done when each user-visible difference in `git diff <base>...<SHA>` has an item, and no item stands for something the change does not reach. What only a stand test can show goes under «Не проверено» with the test that holds it. Money, access and personal data: in doubt take the item in.
 
 ## 2. Get the stand
 
