@@ -3,7 +3,7 @@ import {
   reportPath,
   contactPath,
 } from "../../packages/contracts/event-feed.js";
-import { clubPlansFor } from "../../packages/contracts/commerce.js";
+import { clubPlansFor, months } from "../../packages/contracts/commerce.js";
 import { materialPath } from "../../packages/contracts/materials.js";
 import { reportsPath } from "../../packages/contracts/check-reports.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
@@ -67,16 +67,17 @@ export const dispatchAuthorCall: Dispatch = async (
       coursesReady,
       peopleNamed,
     );
-  /** The client reads the reply strictly. What it could not read and what cannot be shown in
-   *  part, a document or an order, is refused by name. */
+  /** The client reads the reply strictly. A document or an order cannot be shown in part, so one
+   *  with a term it does not know is refused by name. */
   async function readable(reply: Promise<Response>) {
     const response = await reply;
     if (!response.ok) return response;
     const view = await response.text();
     let needed = 1;
     JSON.parse(view, (key, value: unknown) => {
-      if (key === "months" && (value === null || typeof value === "number"))
-        needed = Math.max(needed, clubPlansFor(value));
+      const term = months.nullable().safeParse(value);
+      if (key === "months" && term.success)
+        needed = Math.max(needed, clubPlansFor(term.data));
       return value;
     });
     return needed > plansKnown
@@ -152,9 +153,11 @@ export const dispatchAuthorCall: Dispatch = async (
         publicationCourses,
       );
     case "support":
-      return readable(
-        handleSupport(request(supportPath, call.command), supportMaterials),
+      const reply = handleSupport(
+        request(supportPath, call.command),
+        supportMaterials,
       );
+      return call.command.action === "read" ? readable(reply) : reply;
     case "sales": {
       const cmd = call.command;
       switch (cmd.action) {
@@ -200,7 +203,9 @@ export const dispatchAuthorCall: Dispatch = async (
         case "createPersonalLink":
           return commerce("personal-links", cmd.link);
         case "disablePersonalLink":
-          return commerce("personal-links/disable", { link: cmd.link });
+          return commerce("personal-links/disable?plans=" + plansKnown, {
+            link: cmd.link,
+          });
       }
     }
     case "enrollment": {

@@ -165,7 +165,7 @@ async def agents(srv):
         await request(editor, "sales", "personalLinks", **denied)
         await request(editor, "sales", "disablePersonalLink", link=link["id"], **denied)
         listed = await request(seller, "sales", "personalLinks")
-        assert listed == expect(200, path, session=author)[1] and link in listed["links"]
+        assert listed == expect(200, path + "?plans=3", session=author)[1] and link in listed["links"]
         closed = await request(seller, "sales", "disablePersonalLink", link=link["id"])
         assert closed["state"] == "disabled" and closed["disabledAt"]
         assert await request(seller, "sales", "disablePersonalLink", link=link["id"]) == closed

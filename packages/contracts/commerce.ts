@@ -185,11 +185,14 @@ export type PurchaseQuote = z.infer<typeof purchaseQuote>;
  *  twelve, 2 – for life as well, 3 – three months and their switch. */
 export const clubPlansHeader = "X-Club-Plans";
 export const currentClubPlans = 3;
-export const clubPlansFor = (months: number | null) =>
-  months === 3 ? 3 : months === null ? 2 : 1;
-export function clubPlansKnown(...said: (string | null)[]) {
+const clubPlans: Record<ClubMonths, number> = { 1: 1, 3: 3, 6: 1, 12: 1 };
+export const clubPlansFor = (months: ClubMonths | null) =>
+  months === null ? 2 : clubPlans[months];
+/** `least` is what a client that says nothing can read: those of agents and of personal links
+ *  came after the term for life. */
+export function clubPlansKnown(least: number, ...said: (string | null)[]) {
   return Math.max(
-    1,
+    least,
     ...said.map((s) => (/^\d{1,4}$/.test(s ?? "") ? Number(s) : 1)),
   );
 }

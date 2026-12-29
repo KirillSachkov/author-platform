@@ -215,6 +215,7 @@ export async function handleCommerce(
   const route = path.slice("/api/v1/commerce/".length);
   const query = new URL(req.url).searchParams;
   const plansKnown = clubPlansKnown(
+    route.startsWith("personal-links") ? clubPlansFor(null) : clubPlansFor(1),
     query.get("plans"),
     req.headers.get(clubPlansHeader),
   );
@@ -247,17 +248,17 @@ export async function handleCommerce(
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
     // A client decodes the switches strictly.
-    const readable = ({ quarter, ...settings }: ClubSales) =>
+    const settingsFor = ({ quarter, ...settings }: ClubSales) =>
       plansKnown >= clubPlansFor(3) ? { ...settings, quarter } : settings;
     if (req.method === "GET")
-      return Response.json(readable((await saleSettings(db.db))!));
+      return Response.json(settingsFor((await saleSettings(db.db))!));
     if (req.method !== "POST") return fail(405);
     const parsed = clubSales.safeParse(await readJson(req));
     if (!parsed.success) return fail(400);
     const result = await db.transaction((c) =>
       saleSettings(c, { author: actor.accountId, plan: parsed.data }),
     );
-    return result ? Response.json(readable(result)) : fail(409);
+    return result ? Response.json(settingsFor(result)) : fail(409);
   }
   if (route === "club-enrollment") {
     const actor = await authorizeAuthor(req.headers);
@@ -311,7 +312,7 @@ export async function handleCommerce(
     if (req.method !== "POST") return fail(405);
     const body: unknown = await readJson(req, commerceBodyBytes(route));
     return disabling
-      ? personalLinks.disableLink(body)
+      ? personalLinks.disableLink(body, plansKnown)
       : personalLinks.createLink(
           actor.accountId,
           body,
@@ -344,7 +345,7 @@ export async function handleCommerce(
   const agreements =
     query.get("agreements") === "1" ||
     req.headers.get("X-Club-Agreements") === "1";
-  const extendedPlans = plansKnown >= 2;
+  const extendedPlans = plansKnown >= clubPlansFor(null);
   const compatible = ({ parts }: { parts: Part[] }) =>
     req.method !== "GET" ||
     parts.every(
@@ -513,6 +514,7 @@ export async function handleCommerce(
               restore,
             )
           : null;
+      if (quote && !compatible(quote)) return fail(404);
       if (!quote || quote.id !== offerId)
         return Response.json({ offers: [], methods: [], openClub: true });
       return Response.json({

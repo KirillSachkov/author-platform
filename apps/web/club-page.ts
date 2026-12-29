@@ -353,7 +353,7 @@ export async function clubAdminPage(cookie: string) {
     ["courses/club", "commerce/club-enrollment", "commerce/club-sales"].map(
       (path) =>
         fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-          headers: { cookie },
+          headers: { cookie, ...extendedClubPlans },
           redirect: "error",
           signal: AbortSignal.timeout(10000),
         }),

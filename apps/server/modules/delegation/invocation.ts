@@ -17,6 +17,7 @@ import {
   type Installation,
 } from "../../../../packages/contracts/author-connections.js";
 import {
+  clubPlansFor,
   clubPlansHeader,
   clubPlansKnown,
 } from "../../../../packages/contracts/commerce.js";
@@ -184,9 +185,8 @@ export async function invoke(request: Request, dispatch: Dispatch) {
   );
   let status = 503;
   try {
-    // A client that says nothing is of a release that could read all but three months.
     const plansKnown = clubPlansKnown(
-      "2",
+      clubPlansFor(null),
       request.headers.get(clubPlansHeader),
     );
     const reply = await execute(agent, call, dispatch, plansKnown);

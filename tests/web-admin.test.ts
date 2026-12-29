@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tariffEditor } from "../apps/web/tariff-form.js";
 import { crmReply, uuid } from "./crm.fixture.js";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
@@ -46,6 +45,13 @@ async function cabinet(
         return report
           ? json(res, 200, crmReply(await readJson(req)))
           : json(res, 503, {});
+      case "/api/v1/commerce/club-sales":
+        // The switch of three months is only for who says it can read it.
+        return json(res, 200, {
+          ...{ revision: 4, month: true, halfYear: false, year: true },
+          lifetime: false,
+          ...(req.headers["x-club-plans"] === "3" ? { quarter: true } : {}),
+        });
       case "/api/v1/commerce/offers":
         return json(res, 200, {
           offers: [
@@ -391,23 +397,24 @@ await test("the author can configure a club price schedule and optionally notify
   assert.match(page, /<option value="3">3 месяца<\/option>/);
 });
 
-await test("every term has a switch of its own that shows whether it is on sale", () => {
-  const sales = { revision: 4, month: true, halfYear: false, year: true };
-  const switches = (quarter?: boolean) =>
-    [
-      ...tariffEditor({ ...sales, lifetime: false, quarter }).matchAll(
-        /name="(\w+)" (checked)?>([^<]+)<\/label>/g,
-      ),
-    ].map(([, name, on, title]) => [name, title, !!on]);
-  assert.deepEqual(switches(true), [
-    ["month", "1 месяц", true],
-    ["quarter", "3 месяца", true],
-    ["halfYear", "6 месяцев", false],
-    ["year", "12 месяцев", true],
-    ["lifetime", "Бессрочно", false],
-  ]);
-  for (const off of [false, undefined])
-    assert.deepEqual(switches(off)[1], ["quarter", "3 месяца", false]);
+await test("both forms of the terms on sale show every switch as it is", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  for (const path of ["/author/club", "/author/payments"]) {
+    const html = await (await read(web.url + path)).text();
+    const switches = html.matchAll(/name="(\w+)" (checked)?>([^<]+)<\/label>/g);
+    assert.deepEqual(
+      [...switches].map(([, name, on, title]) => [name, title, !!on]),
+      [
+        ["month", "1 месяц", true],
+        ["quarter", "3 месяца", true],
+        ["halfYear", "6 месяцев", false],
+        ["year", "12 месяцев", true],
+        ["lifetime", "Бессрочно", false],
+      ],
+      path,
+    );
+  }
 });
 
 await test("the author can open the tariff editor from both club and sales", async (t) => {

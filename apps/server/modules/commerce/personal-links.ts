@@ -178,16 +178,15 @@ function parsed<T>(schema: z.ZodType<T>, body: unknown) {
   return command.data;
 }
 
-/** Without three months for a client that has not said it can read them. Links came after the
- *  other terms, so every client knows those. */
+/** Whether the client can read what the link sells. */
+const understood = (
+  { product }: Pick<PersonalLink, "product">,
+  plansKnown: number,
+) => product.kind !== "club" || clubPlansFor(product.months) <= plansKnown;
 export async function listLinks(plansKnown: number) {
   const links = await view();
   return Response.json({
-    links: links.filter(
-      ({ product }) =>
-        product.kind !== "club" ||
-        clubPlansFor(product.months) <= Math.max(2, plansKnown),
-    ),
+    links: links.filter((link) => understood(link, plansKnown)),
   });
 }
 export function createLink(
@@ -200,9 +199,13 @@ export function createLink(
     create(author, parsed(personalLinkCommand, body), checkCourses, named),
   );
 }
-export function disableLink(body: unknown) {
+export function disableLink(body: unknown, plansKnown: number) {
   return answered(async () => {
     const { link } = parsed(disableCommand, body);
+    // Refused before the change: the client would take a reply it cannot read for a failure.
+    const [current] = await authorLinks(db, link);
+    if (current && !understood(current, plansKnown))
+      throw new Refusal(409, "client_update_required");
     await closeLink(db, link);
     return link;
   });

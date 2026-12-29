@@ -47,14 +47,12 @@ def previous_release_sells(offer):
 
 
 async def published(seller):
-    """Off after the release. Nothing is sold until the switch, the tariff and the conditions agree."""
+    """Nothing is sold until the switch, the tariff and the conditions agree."""
 
     async def ask(action, **fields):
         return await request(seller, "sales", action, **fields)
 
-    default = "SELECT column_default FROM information_schema.columns WHERE table_name='commerce_club_sales' AND column_name='quarter'"
-    assert sql(default) == "false"
-    settings = await ask("setClubSales", plan=dict(await ask("clubSales"), quarter=False))
+    settings = await ask("clubSales")
     assert settings["quarter"] is False
     assert "quarter" not in call(200, "commerce/club-sales", session=author)
     tariff = dict(
@@ -99,8 +97,10 @@ async def earlier_client(srv, seller, link, purchase):
     assert link not in [item["id"] for item in (await calls("sales", "personalLinks"))["links"]]
     await calls("sales", "clubTerms", **refused)
     await calls("support", "read", id=purchase, **refused)
+    await calls("sales", "disablePersonalLink", link=link, **refused)
     srv.mode = "normal"
-    assert link in [item["id"] for item in (await calls("sales", "personalLinks"))["links"]]
+    shown = {item["id"]: item for item in (await calls("sales", "personalLinks"))["links"]}
+    assert shown[link]["disabledAt"] is None
     checks.append("Прежний клиент агента получает только известные ему сроки, вместо остального – отказ с причиной.")
 
 
@@ -172,9 +172,9 @@ def renewed(buyer, purchase, parent):
     assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent) == "1"
 
 
-async def withdrawn(seller, once, monthly):
+async def withdrawn(seller, once, renewing):
     """The switch stops new payments. What is agreed goes on."""
-    buyer, purchase, parent = subscribed(monthly)
+    buyer, purchase, parent = subscribed(renewing)
     _, late = account()
     draft = order(late, once)
     body = agree(late, dict(order=draft, connection="test"))
@@ -208,9 +208,9 @@ async def sold_by_link(seller):
 async def scenario(srv):
     register(srv, seller=["read", "sales", "publish", "support", "payments"])
     async with connect(srv, "seller") as seller:
-        once, monthly = await published(seller)
+        once, renewing = await published(seller)
         bought_once(once)
-        await withdrawn(seller, once, monthly)
+        await withdrawn(seller, once, renewing)
         link, purchase = await sold_by_link(seller)
         await earlier_client(srv, seller, link, purchase)
 

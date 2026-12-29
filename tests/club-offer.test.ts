@@ -144,13 +144,16 @@ await test("only the author settings can enable one or several complete club ter
 });
 
 await test("a client gets only the terms it has said it can read", () => {
-  assert.equal(clubPlansKnown(null, null), 1);
-  assert.equal(clubPlansKnown("2", null), 2);
-  assert.equal(clubPlansKnown(null, "3"), 3);
-  assert.equal(clubPlansKnown("2", "3"), 3);
+  assert.equal(clubPlansKnown(1, null, null), 1);
+  assert.equal(clubPlansKnown(1, "2", null), 2);
+  assert.equal(clubPlansKnown(1, null, "3"), 3);
+  assert.equal(clubPlansKnown(1, "2", "3"), 3);
   // A later client reads everything this release can say.
-  assert.equal(clubPlansKnown("4", null), 4);
+  assert.equal(clubPlansKnown(1, "4", null), 4);
   for (const wrong of ["", "x", "-3", "3x", "1e3"])
-    assert.equal(clubPlansKnown(wrong, null), 1, wrong);
-  assert.deepEqual([1, 6, 12, null, 3].map(clubPlansFor), [1, 1, 1, 2, 3]);
+    assert.equal(clubPlansKnown(2, wrong), 2, wrong);
+  assert.deepEqual(
+    ([1, 6, 12, null, 3] as const).map(clubPlansFor),
+    [1, 1, 1, 2, 3],
+  );
 });
