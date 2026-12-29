@@ -333,8 +333,11 @@ try:
     attempt, ref = call("attempts", interrupted, form)["url"].split("/")[-2:]
     call("subscription/cancel", interrupted, dict(id=attempt))
     expect(409, "commerce/club-presentation", dict(order=opened), interrupted)
-    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened, form)
-    blocked_checkout(interrupted, alternative, "Уточняем результат списания в банке")
+    # The consent is over, so the same request is refused. The order goes on as one payment.
+    expect(409, "commerce/attempts", form, interrupted)
+    with urlopen(Request(web + "/orders/" + opened, headers={"Cookie": interrupted})) as page:
+        assert "data-resume data-once" in page.read().decode()
+    blocked_checkout(interrupted, alternative, "У тебя уже есть неоплаченный заказ клуба")
     for _ in range(2):
         assert notify(dict(attempt=attempt, reference=ref, amount=47000, connection="tbank"), RebillId=ref) == (200, "OK")
     assert call("subscription", interrupted)["state"] == "cancelled"

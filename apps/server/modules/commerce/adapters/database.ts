@@ -404,6 +404,7 @@ export async function reserve(
           club,
           account,
           id,
+          "draft",
         ))
       )
         return "closed" as const;
@@ -589,7 +590,15 @@ async function admitOrder(
   club: Extract<Part, { kind: "club" }>,
 ) {
   if (!o.restore_parent)
-    return admitClubCheckout(c, term, o.offer_id, club, o.account_id, o.id);
+    return admitClubCheckout(
+      c,
+      term,
+      o.offer_id,
+      club,
+      o.account_id,
+      o.id,
+      "payment",
+    );
   const renewed = await restoreOffer(
     c,
     o.account_id,
