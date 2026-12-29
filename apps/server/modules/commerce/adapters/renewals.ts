@@ -355,8 +355,20 @@ export async function mailClub(
         )
       ).rows[0];
       if (!alert) return;
-      const [subject, text]: [string, string] =
-        kind === "decline"
+      const expired =
+        kind === "decline" &&
+        !!(
+          await c.query(
+            "SELECT FROM commerce_attempts WHERE id=$1 AND status='failed' AND expired",
+            [id],
+          )
+        ).rowCount;
+      const [subject, text]: [string, string] = expired
+        ? [
+            "Оплата клуба не завершена",
+            "Время на оплату вышло, деньги не списаны. Заказ – в разделе «Мои покупки» в кабинете.",
+          ]
+        : kind === "decline"
           ? [
               "Банк отклонил оплату клуба",
               "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",

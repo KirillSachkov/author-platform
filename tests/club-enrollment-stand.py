@@ -277,7 +277,7 @@ try:
     assert "data-club-waitlist" in page("/club", other)
     paused_order = page("/orders/" + unpaid, other)
     assert 'name="method"' not in paused_order
-    assert "Ждём оплату" not in paused_order and "Лист ожидания" in paused_order
+    assert "Продолжить оплату" not in paused_order and "Лист ожидания" in paused_order
     assert "returnTo=" in page(direct, None)
     order(other, 409)
     blocked(other, unpaid)
@@ -311,7 +311,7 @@ try:
     order(other, 409)
     blocked(other, unpaid)
     closed_order = page("/orders/" + unpaid, other)
-    assert "Ждём оплату" not in closed_order and "Набор закрыт" in closed_order
+    assert "Продолжить оплату" not in closed_order and "Набор закрыт" in closed_order
     assert "Набор закрыт" in page(direct, student)
     assert "data-offer=" not in page(direct, student)
     assert notify(payment) == (200, "OK")
@@ -372,6 +372,12 @@ try:
     checks.append(
         "Будущее, действующее и завершённое окно, ручная отмена расписания, запрет устаревшей записи."
     )
+    # An open form leads back to its order. The bank closes it, and the plan is on sale again.
+    save("open")
+    assert not quote(student)["methods"] and f'href="/orders/{extension}"' in page(direct, student)
+    sql("UPDATE commerce_attempts SET status='failed' WHERE order_id=:'id'", id=extension)
+    assert quote(student)["methods"] and "data-offer=" in page(direct, student)
+    save("waitlist")
     if "--browser" in sys.argv:
         browser_check()
         checks.append(

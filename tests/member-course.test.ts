@@ -151,7 +151,7 @@ await test("a personal link for good says how the courses are open now, and a cl
   // The buyer is back from the bank before its answer: the page waits for it.
   row = { editLocked: true };
   const begun = await page("/orders/" + order + "?return=payment");
-  assert.match(begun, /Ждём оплату[\s\S]*Проверить статус/);
+  assert.match(begun, /Заказ не оплачен[\s\S]*Проверить статус/);
   assert.match(begun, /name="lifetimePurchase" value="true"/);
   assert.doesNotMatch(begun, /Купить навсегда/);
 

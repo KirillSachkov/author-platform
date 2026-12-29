@@ -388,9 +388,25 @@ await test("GetState error 335 cannot settle a discovered payment even after the
   });
   status = "DEADLINE_EXPIRED";
   assert.deepEqual(await reconcile(attempt), {
-    states: [{ id, external: "123", amount: 100, status: "failed" }],
+    states: [
+      { id, external: "123", amount: 100, status: "failed", expired: true },
+    ],
     retry: true,
     unavailable: ["456"],
+  });
+  // Another card may still be tried on the form of a purchase. A renewal has no form.
+  status = "AUTH_FAIL";
+  assert.deepEqual(await reconcile({ ...attempt, method: "card" }), {
+    states: [
+      { id, external: "123", amount: 100, status: "pending", declined: true },
+    ],
+    retry: true,
+    unavailable: ["456"],
+  });
+  assert.deepEqual(await reconcile({ ...attempt, method: "card-renewal" }), {
+    states: [],
+    retry: true,
+    unavailable: ["123", "456"],
   });
 });
 

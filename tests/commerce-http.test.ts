@@ -407,7 +407,15 @@ await test("Home reminds only about a recent purchase without a result", async (
     state: "awaiting" as const,
     placed: "2026-12-01T11:00:00.000Z",
   };
-  assert.match(paymentStrip([order], now), /Ждём оплату/);
+  // Nobody is working on a payment left at the bank, so nothing turns.
+  const left = paymentStrip([{ ...order, formOpen: "tbank" }], now);
+  assert.match(left, /Оплата не завершена/);
+  assert.doesNotMatch(left, /pspin|return=payment/);
+  assert.match(paymentStrip([order], now), /Заказ не оплачен/);
+  assert.match(
+    paymentStrip([{ ...order, state: "failed", expired: true }], now),
+    /Время на оплату вышло/,
+  );
   assert.match(
     paymentStrip([{ ...order, state: "failed" }], now),
     /pstrip bad.*Оплата не прошла/,
@@ -645,15 +653,163 @@ await test("before the discount ends the club shows how many discounted renewals
   assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
 });
 
+await test("an unpaid club order goes on from the order, the club and another plan", async (t) => {
+  const id = randomUUID();
+  const club = {
+    kind: "club",
+    id: "00000000-0000-4000-8000-000000000040",
+    title: "Клуб",
+    days: null,
+    months: 1,
+    recurring: true,
+  };
+  const order = {
+    id,
+    title: "Клуб на месяц",
+    amount: 47100,
+    currency: "RUB",
+    parts: [club],
+    methods: ["tbank"],
+    editLocked: true,
+    paid: false,
+    issued: false,
+    payments: 0,
+  };
+  let change: object = {};
+  let another: object[] = [];
+  const web = await startBuyerFixture((req, res) => {
+    if (req.url?.startsWith("/api/v1/commerce/orders"))
+      return json(res, 200, [{ ...order, ...change }, ...another]);
+    if (req.url === "/api/v1/courses/club")
+      return json(res, 200, { author: false, expires: null, items: [] });
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id: randomUUID(),
+        state: "pending",
+        amount: 47100,
+        reconciling: false,
+        next_due: null,
+      });
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 409, {});
+  });
+  t.after(web.close);
+  const page = async (path = "/orders/" + id) =>
+    (await fetch(web.url + path, asBuyer)).text();
+
+  change = { state: "awaiting", formOpen: "tbank", formState: "once" };
+  const once = await page();
+  assert.match(
+    once,
+    /Оплата не завершена[\s\S]*Спишем 471\s₽ один раз, автопродление не включится[\s\S]*data-resume data-once[\s\S]*Продолжить оплату/,
+  );
+  assert.doesNotMatch(once, /type="checkbox"|pring (?:spin|wait)|cur run/);
+  // Back from the bank: its answer comes first, then the way on.
+  assert.match(
+    await page("/orders/" + id + "?return=payment"),
+    /data-payment-view="state">[\s\S]*Проверяем оплату[\s\S]*data-payment-view="slow" hidden>[\s\S]*Продолжить оплату/,
+  );
+  const membership = await page("/club");
+  assert.ok(membership.includes(`href="/orders/${id}"`));
+  assert.doesNotMatch(membership, /data-stop-renewal|Автопродление/);
+
+  change = {
+    state: "awaiting",
+    formOpen: "tbank",
+    formState: "agreed",
+    nextAmount: 47100,
+    nextDate: "2028-07-14",
+  };
+  const agreed = await page();
+  assert.match(agreed, /Следующее списание 471\s₽ – 14 июля 2028/);
+  assert.doesNotMatch(agreed, /data-once|автопродление не включится/);
+  // A plan paid once says so too: the page of the bank does not.
+  const single = [{ ...club, recurring: false }];
+  change = {
+    state: "awaiting",
+    formOpen: "tbank",
+    formState: "agreed",
+    parts: single,
+  };
+  const paidOnce = await page();
+  assert.match(
+    paidOnce,
+    /Спишем 471\s₽ один раз, автопродление не включится[\s\S]*Продолжить оплату/,
+  );
+  assert.doesNotMatch(paidOnce, /data-once|Следующее списание/);
+  change = { state: "awaiting", formOpen: "tbank", formState: "stale" };
+  const stale = await page();
+  assert.match(stale, /Заказ закрывается[\s\S]*можно будет оплатить заново/);
+  assert.doesNotMatch(stale, /data-order=/);
+  // The new edition has no terms for this plan, so the form closes for good.
+  change = { ...change, methods: [] };
+  const ending = await page();
+  assert.match(ending, /Заказ закрывается[\s\S]*она закроется сама/);
+  assert.doesNotMatch(ending, /оплатить заново/);
+  // A sale or an enrollment closed meanwhile does not call to a payment that cannot go on.
+  for (const closed of [
+    { methods: [], saleClosed: true },
+    { enrollment: { revision: 1, mode: "closed", waiting: false } },
+  ]) {
+    change = {
+      state: "awaiting",
+      formOpen: "tbank",
+      formState: "agreed",
+      ...closed,
+    };
+    const ended = await page();
+    assert.match(ended, /Заказ закрывается/);
+    assert.doesNotMatch(ended, /data-order=|Оплата не завершена/);
+  }
+  change = { state: "unknown" };
+  assert.match(await page("/club"), /Проверяем оплату[\s\S]*К заказу/);
+  change = { state: "failed", expired: true };
+  const over = await page();
+  assert.match(over, /Время на оплату вышло[\s\S]*Деньги не списаны/);
+  // Without the terms of the club there is nothing to pay by, so nothing is promised.
+  assert.match(over, /Условия оплаты пока недоступны/);
+  assert.doesNotMatch(over, /можно оформить заново/);
+  assert.doesNotMatch(over, /Банк отклонил|Уже начата оплата/);
+  change = { state: "failed", expired: true, saleClosed: true, methods: [] };
+  assert.doesNotMatch(await page(), /можно оформить заново/);
+  // The order of one plan names the payment begun for another.
+  const begun = randomUUID();
+  another = [
+    {
+      ...order,
+      id: begun,
+      amount: 98000,
+      parts: [{ ...club, months: 6, recurring: false }],
+      state: "awaiting",
+      formOpen: "tbank",
+      formState: "agreed",
+    },
+  ];
+  change = {
+    state: "awaiting",
+    formOpen: "tbank",
+    formState: "agreed",
+    parts: single,
+  };
+  const second = await page();
+  assert.match(
+    second,
+    /Уже начата оплата «Клуб · 6 месяцев» за 980\s₽. Здесь – отдельная покупка/,
+  );
+  assert.ok(second.includes(`href="/orders/${begun}"`));
+});
+
 for (const [renewalBlocked, notice, paymentOrder] of [
   ["active", /Сначала отключи прежнее автопродление/],
   ["pending", /Ждём подтверждения оплаты/],
   ["binding_missing", /Банк пока не подтвердил привязку карты/],
+  ["pending", /неоплаченный заказ клуба/, randomUUID()],
   ["reconciling", /Уточняем результат списания в банке/],
   ["reconciling", /Проверить статус заказа/, randomUUID()],
   ["lifetime", /бессрочный доступ/],
 ] as const)
-  await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}${paymentOrder ? " for prepayment" : ""}`, async (t) => {
+  await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}${paymentOrder ? " with its order" : ""}`, async (t) => {
     const id = randomUUID();
     const web = await startWebFixture((_req, res) =>
       json(res, 200, {
@@ -1066,7 +1222,10 @@ await test("a payment already begun shows one way back to the bank and asks for 
   t.after(web.close);
   const page = async () => (await fetch(web.url + "/orders/" + id)).text();
   const waiting = await page();
-  assert.match(waiting, /Ждём оплату[\s\S]*data-resume[\s\S]*Перейти к оплате/);
+  assert.match(
+    waiting,
+    /Оплата не завершена[\s\S]*data-resume[\s\S]*Продолжить оплату/,
+  );
   assert.doesNotMatch(
     waiting,
     /type="checkbox"|Заказ [\da-f]{8}-|Принятие оферты|Отвязать|Изменить заказ|support\.example/,

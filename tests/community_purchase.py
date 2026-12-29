@@ -115,7 +115,7 @@ def purchase(targets, *, standalone=False, entry_contact=None):
         expect(401, status_path)
         assert expect(200, status_path, session=buyer)[1] == {"state": "awaiting"}
         with order_page() as response:
-            assert "Ждём оплату" in response.read().decode()
+            assert "Оплата не завершена" in response.read().decode()
         assert notify(payment, state="failed") == (200, "OK")
         assert expect(200, status_path, session=buyer)[1] == {"state": "failed"}
         with order_page() as response:

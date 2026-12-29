@@ -1,4 +1,4 @@
-import { conflictingForm, pendingClubForm } from "./offer-sale.js";
+import { conflictingForm, pendingClubForms } from "./offer-sale.js";
 import { renewalBlock } from "./renewal-state.js";
 import {
   grantOfferFields,
@@ -123,10 +123,11 @@ export function manualGrant(c: Grant, actor: string) {
         const block = await renewalBlock(client, accountId);
         if (
           block?.reason === "reconciling" ||
+          block?.reason === "pending" ||
           consent?.state === "pending" ||
           conflictingForm(
             c.days === null,
-            await pendingClubForm(client, accountId),
+            await pendingClubForms(client, accountId),
           )
         )
           conflicts.push("Платёж на сверке · " + accountId);

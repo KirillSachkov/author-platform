@@ -303,6 +303,18 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
         dict(offer=newer),
         dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"]),
     )
+    # An ordinary order left unpaid does not take the old terms away either.
+    plain = order(buyer, newer)
+    agreed = dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"])
+    left = agree(buyer, dict(order=plain, connection="tbank", consent=agreed))
+    left = call("attempts", buyer, left)["url"].split("/")[-2]
+    call("subscription/cancel", buyer, dict(id=left))
+    assert not restorable(buyer)
+    output("docker", "exec", container, "sh", "-c", f"echo DEADLINE_EXPIRED > /tmp/state-{left}")
+    settled(left)
+    assert restorable(buyer)["amount"] == amount
+    # The rest of the scenario belongs to the first agreement alone.
+    sql("UPDATE commerce_club_consents SET checkout_aborted=true WHERE parent_attempt=:'a'", a=left)
     # The current public edition drops six-month payments. The customer's
     # individual restoration window still belongs to the original agreement.
     call("club-terms", author, edition(2, plans=[dict(months=1, recurring=True)]))
@@ -349,6 +361,25 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
     form, ref = session["url"].split("/")[-2:]
     assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]
     assert call("attempts", buyer, attempt)["url"] == session["url"]
+    # The charges turned off before the payment leave the same form for one payment.
+    call("subscription/cancel", buyer, dict(id=form))
+    once = dict(order=purchase["id"], connection="tbank", resume=True, payOnce=True)
+    left = check_locked(buyer, purchase["id"])
+    assert left["methods"] == ["tbank"] and left["formState"] == "once"
+    for _ in range(2):
+        assert call("attempts", buyer, once)["url"] == session["url"]
+    # That form closes unpaid. The old terms stay open: the order and the club both offer them.
+    assert not restorable(buyer)
+    output("docker", "exec", container, "sh", "-c", f"echo DEADLINE_EXPIRED > /tmp/state-{form}")
+    settled(form)
+    assert call("subscription", buyer)["state"] == "cancelled"
+    assert restorable(buyer)["amount"] == amount
+    over = next(o for o in call("orders?enrollment=1&plans=3", buyer) if o["id"] == purchase["id"])
+    assert over["expired"] and over["methods"] == ["tbank"] and "saleClosed" not in over
+    attempt = agree(buyer, {k: v for k, v in attempt.items() if k != "clubAgreement"})
+    retried = call("attempts", buyer, attempt)
+    assert retried["url"] != session["url"]
+    form, ref = retried["url"].split("/")[-2:]
     payment = dict(attempt=form, reference=ref, amount=amount, connection="tbank")
     assert not expect(200, "courses/club", session=buyer)[1]["expires"]
     for _ in range(2):
@@ -364,7 +395,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
             o=purchase["id"],
             a=form,
         )
-        == "t|1|1"
+        == "t|2|1"
     )
     assert not restorable(buyer)
     call("orders", buyer, dict(purchase, id=str(uuid4())), 409)

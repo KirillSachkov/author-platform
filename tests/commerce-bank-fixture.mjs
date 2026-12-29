@@ -136,7 +136,12 @@ createServer(async (req, res) => {
       initiators.set(reference, type);
       if (type === "1" && amount === 41061) {
         fact.Status = "CONFIRMED";
-        bindings.set(b.CustomerKey, {CardId:"6141", Status:"A", RebillId:reference, Pan:"555555******6141"});
+        bindings.set(b.CustomerKey, {
+          CardId: "6141",
+          Status: "A",
+          RebillId: reference,
+          Pan: "555555******6141",
+        });
       }
       if (type !== "0") observe(id, { action: "init", type, amount });
       if (type === "R" && amount === 41037) {
@@ -404,6 +409,12 @@ createServer(async (req, res) => {
       reply({ ...fields, Token });
       return;
     }
+    // A test decides what became of the form: "AUTH_FAIL", "DEADLINE_EXPIRED".
+    if (matched && existsSync("/tmp/state-" + matched.OrderId))
+      matched.Status = readFileSync(
+        "/tmp/state-" + matched.OrderId,
+        "utf8",
+      ).trim();
     if (matched && existsSync("/tmp/resolve-" + matched.OrderId))
       matched.Status = "CONFIRMED";
     else if (matched?.Amount === 41055) {

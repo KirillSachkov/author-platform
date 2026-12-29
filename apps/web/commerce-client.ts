@@ -66,6 +66,9 @@ async function post(route: string, body: unknown, orderId?: string) {
     throw new CheckoutError(
       "В заказе уже указан другой контакт для чека. Проверь заказ в разделе «Мои покупки».",
     );
+  // The order has moved on in another tab or at the bank: the page shows where it is now.
+  if (r.status === 409 && body && typeof body === "object" && "resume" in body)
+    location.reload();
   if (!r.ok)
     throw new CheckoutError(
       "Проверь состояние заказа в разделе «Мои покупки».",
@@ -175,6 +178,7 @@ function prepare(form: HTMLFormElement) {
           ? { lifetimePurchase: true }
           : {}),
         ...(resume ? { resume: true } : {}),
+        ...("once" in form.dataset ? { payOnce: true } : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
         ...confirmation,
         order,
@@ -240,7 +244,8 @@ if (check) {
   const maxDuration = 120000;
   const slowAfter = 12000;
   let checking = false;
-  const timer = window.setInterval(refresh, 3000);
+  const timer = window.setInterval(tick, 3000);
+  // Hours later the buyer opens the same tab and sees the state of that moment.
   document.addEventListener("visibilitychange", refresh);
   const views = [
     ...document.querySelectorAll<HTMLElement>("[data-payment-view]"),
@@ -257,12 +262,14 @@ if (check) {
     document.removeEventListener("visibilitychange", refresh);
   }
 
-  function refresh() {
+  function tick() {
     if (Date.now() - started >= maxDuration) {
-      stop();
+      window.clearInterval(timer);
       if (check) check.hidden = false;
-      return;
-    }
+    } else refresh();
+  }
+
+  function refresh() {
     if (!checking && !document.hidden && check) {
       checkPayment(check).catch(() => undefined);
     }
@@ -274,7 +281,10 @@ if (check) {
       const state = await paymentState(link.dataset.paymentOrder!);
       if (state !== link.dataset.paymentState) {
         stop();
-        location.replace(link.href);
+        // Nothing is on its way any more, so the page has nothing to wait for.
+        location.replace(
+          state === "awaiting" ? link.href.replace(/\?.*$/, "") : link.href,
+        );
       } else view(Date.now() - started > slowAfter ? "slow" : "state");
     } catch {
       view("offline");

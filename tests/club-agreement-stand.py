@@ -1,6 +1,7 @@
 """Checkout evidence and payment-method refusal on a disposable synthetic bank."""
 
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from urllib.request import Request, urlopen
 from club_agreement_browser import early_offer, checkout
@@ -143,7 +144,8 @@ def check_documents():
     assert proof["presentation"] == newer and proof["consent"] == consent
     call("orders/" + key + "/club-agreement", other, code=404)
     waiting = order_page(key, buyer)
-    assert f'data-order="{key}" data-resume' in waiting and "Перейти к оплате" in waiting
+    assert f'data-order="{key}" data-resume' in waiting and "Продолжить оплату" in waiting
+    assert "data-once" not in waiting
     for part in ('type="checkbox"', "Заказ " + key, "data-order-agreement", "data-refuse-charges"):
         assert part not in waiting, part
     sql(
@@ -151,21 +153,22 @@ def check_documents():
         a=aid,
     )
     call("club-presentation", buyer, dict(order=key), 409)
+    # The page says it first: this payment starts no charges.
     assert attempt(buyer, resume, 409) == {"termsChanged": True}
-    assert 'data-order="' not in order_page(key, buyer)
+    assert "data-resume data-once" in order_page(key, buyer)
     sql(
         "UPDATE commerce_club_consents SET agreed_date=agreed_date+1 WHERE parent_attempt=:'a'",
         a=aid,
     )
     sql(
-        "UPDATE commerce_club_consents SET terminal=terminal||'x' WHERE parent_attempt=:'a'",
+        "UPDATE commerce_attempts SET terminal=terminal||'x' WHERE id=:'a'",
         a=aid,
     )
     call("club-presentation", buyer, dict(order=key), 409)
     assert 'data-order="' not in order_page(key, buyer)
     assert attempt(buyer, payload, 409) == {"termsChanged": True}
     sql(
-        "UPDATE commerce_club_consents SET terminal=left(terminal,-1) WHERE parent_attempt=:'a'",
+        "UPDATE commerce_attempts SET terminal=left(terminal,-1) WHERE id=:'a'",
         a=aid,
     )
     assert attempt(buyer, payload) == result
@@ -175,7 +178,7 @@ def check_documents():
     changed = order_page(key, buyer)
     assert 'data-order="' not in changed and 'data-payment-order="' in changed
     assert "/club-terms/" not in changed
-    assert "Ждём ответ банка" in changed
+    assert "Заказ закрывается" in changed
     call("club-presentation", buyer, dict(order=key), 409)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
     payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
@@ -318,7 +321,7 @@ def one_time():
     )
     sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=old["url"].split("/")[-2])
     page = order_page(oid, stranger)
-    assert 'data-order="' not in page and "Ждём ответ банка" in page
+    assert 'data-order="' not in page and "Заказ закрывается" in page
     assert "data-order-agreement" not in page
     original, ref = old["url"].split("/")[-2:]
     payment = dict(attempt=original, reference=ref, amount=41008, connection="tbank")
@@ -361,7 +364,142 @@ def one_time():
     call("orders/" + oid + "/club-agreement", stranger, code=404)
     assert "data-order-agreement" not in order_page(oid, stranger)
     checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
-    checks.append("Три разовые покупки получили отдельные договоры без сохранения карты.")
+    checks.append("Разовые покупки – без карты.")
+
+
+def abandoned():
+    """A form left at the bank goes on from the cabinet. No second payment, no charges turned off come back."""
+    offer, another = tariff(1, True, amount=47100), tariff(6, amount=47200)
+
+    def begin():
+        _, who = account()
+        key = order(who, offer)
+        view = show(who, order=key)
+        consent = dict(
+            mode="recurring-card", offer=offer, amount=47100, nextDate=view["calendar"]["nextDate"]
+        )
+        body = dict(order=key, connection="tbank", consent=consent, clubAgreement=agreement(view))
+        return who, key, body, attempt(who, body)["url"]
+
+    def row(who, key):
+        rows = call("orders?plans=3&enrollment=1", who)
+        return next(item for item in rows if item["id"] == key)
+
+    def tries(key):
+        return sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=key)
+
+    def bank_says(aid, state):
+        output("docker", "exec", container, "sh", "-c", f"echo {state} > /tmp/state-{aid}")
+        reconcile_attempt(aid)
+
+    # The charges are turned off before the payment.
+    who, key, body, url = begin()
+    aid, ref = url.split("/")[-2:]
+    call("subscription/cancel", who, dict(id=aid))
+    left = row(who, key)
+    assert (left["state"], left["formOpen"], left["formState"]) == ("awaiting", "tbank", "once")
+    assert "renewalBlocked" not in left and "paymentOrder" not in left
+    page = order_page(key, who)
+    assert "data-resume data-once" in page and "автопродление не включится" in page
+    resume = dict(order=key, connection="tbank", resume=True)
+    assert attempt(who, resume, 409) == {"termsChanged": True}
+    attempt(who, {**{k: body[k] for k in ("order", "connection")}, "payOnce": True}, 400)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        urls = list(pool.map(lambda _: attempt(who, dict(resume, payOnce=True))["url"], range(4)))
+    assert set(urls) == {url} and tries(key) == "1"
+    # Every other plan leads to this order and opens no second form.
+    for plan in (offer, another):
+        blocked = call("offers/" + plan + "?plans=3&enrollment=1", who)["offers"][0]
+        assert (blocked["renewalBlocked"], blocked["paymentOrder"]) == ("pending", key), blocked
+        assert not blocked["methods"]
+    second = order(who, another)
+    attempt(who, dict(order=second, connection="tbank"), 409)
+    assert tries(second) == "0"
+    # A declined card leaves the same form open.
+    # It does so after the bank began to check that card too.
+    sql("UPDATE commerce_attempts SET status='authorized' WHERE id=:'a'", a=aid)
+    assert row(who, key)["state"] == "unknown"
+    bank_says(aid, "AUTH_FAIL")
+    assert row(who, key)["state"] == "awaiting"
+    assert attempt(who, dict(resume, payOnce=True))["url"] == url
+    output("docker", "exec", container, "rm", "/tmp/state-" + aid)
+    payment = dict(attempt=aid, reference=ref, amount=47100, connection="tbank")
+    for _ in range(2):
+        assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (200, "OK")
+    assert row(who, key)["issued"] and call("subscription", who)["state"] == "cancelled"
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=aid) == "1"
+    attempt(who, dict(resume, payOnce=True), 409)
+
+    # The buyer is back on another day: the date of the next charge has moved.
+    who, key, _, url = begin()
+    aid, ref = url.split("/")[-2:]
+    sql("UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'", a=aid)
+    assert row(who, key)["formState"] == "once"
+    resume = dict(order=key, connection="tbank", resume=True, payOnce=True)
+    assert attempt(who, resume)["url"] == url
+    assert call("subscription", who)["state"] == "cancelled"
+    # The bank closes the form by its time. The order says so and takes a new payment.
+    bank_says(aid, "DEADLINE_EXPIRED")
+    over = row(who, key)
+    assert over["state"] == "failed" and over["expired"] and "formOpen" not in over
+    assert "Время на оплату вышло" in order_page(key, who)
+    attempt(who, resume, 409)
+    view = show(who, order=key)
+    consent = dict(
+        mode="recurring-card", offer=offer, amount=47100, nextDate=view["calendar"]["nextDate"]
+    )
+    fresh = attempt(
+        who, dict(order=key, connection="tbank", consent=consent, clubAgreement=agreement(view))
+    )["url"]
+    assert fresh != url and row(who, key)["formState"] == "agreed"
+    aid, ref = fresh.split("/")[-2:]
+    payment = dict(attempt=aid, reference=ref, amount=47100, connection="tbank")
+    assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (200, "OK")
+    assert call("subscription", who)["state"] == "active"
+    # A plan paid once has no consent. Its own form still takes the only payment for it.
+    _, who = account()
+    first, twin = order(who, another), order(who, another)
+
+    def once(key, code=200):
+        proof = agreement(show(who, order=key))
+        return attempt(who, dict(order=key, connection="tbank", clubAgreement=proof), code)
+
+    assert once(first)["url"]
+    once(twin, 409)
+    assert tries(twin) == "0"
+    same = call("offers/" + another + "?plans=3&enrollment=1", who)["offers"][0]
+    assert (same["renewalBlocked"], same["paymentOrder"]) == ("pending", first)
+    with urlopen(Request(web + "/offers/" + offer, headers={"Cookie": who}), timeout=10) as response:
+        chosen = response.read().decode()
+    assert "Уже начата оплата" in chosen and f'href="/orders/{first}"' in chosen
+    assert 'data-offer="' in chosen
+    # Two forms of one plan opened before that rule keep going, each by its own order.
+    third = order(who, another)
+    sql(
+        """INSERT INTO commerce_attempts(order_id,connection,method,terminal,external_id,payment_url,status)
+        SELECT :'o',connection,method,terminal,'9'||external_id,payment_url||'9',status FROM commerce_attempts WHERE order_id=:'f'""",
+        o=third,
+        f=first,
+    )
+    sql(
+        """WITH shown AS (
+          INSERT INTO commerce_club_presentations(id,account_id,order_id,edition,snapshot,basis,shown_at)
+          SELECT n.id,p.account_id,:'o',p.edition,p.snapshot||jsonb_build_object('id',n.id),p.basis,p.shown_at
+          FROM commerce_club_presentations p JOIN commerce_club_agreements g ON g.presentation_id=p.id
+          JOIN commerce_attempts a ON a.id=g.attempt_id CROSS JOIN (SELECT gen_random_uuid() AS id) n
+          WHERE a.order_id=:'f' RETURNING id)
+        INSERT INTO commerce_club_agreements(presentation_id,attempt_id,action)
+        SELECT shown.id,a.id,'accept' FROM shown CROSS JOIN commerce_attempts a WHERE a.order_id=:'o'""",
+        o=third,
+        f=first,
+    )
+    urls = []
+    for key in (first, third):
+        assert "renewalBlocked" not in row(who, key), row(who, key)
+        urls.append(attempt(who, dict(order=key, connection="tbank", resume=True))["url"])
+        assert urls[-1] == sql("SELECT payment_url FROM commerce_attempts WHERE order_id=:'o'", o=key)
+    assert len(set(urls)) == 2
+    checks.append("Начатая оплата: одна форма, один платёж.")
 
 
 output(*role, "grant", data=email)
@@ -369,6 +507,7 @@ try:
     parent, key = check_documents()
     change_price(parent, key)
     one_time()
+    abandoned()
     midnight()
     protections(author, checks)
     reminders(author, checks)

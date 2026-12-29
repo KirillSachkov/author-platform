@@ -394,3 +394,80 @@ await test("public commerce reads forward only an explicit agreement opt-in", as
     );
   }
 });
+
+await test("a payment offered anew has its terms, and a plan paid once says so before the bank", async (t) => {
+  const order = randomUUID();
+  const begun = randomUUID();
+  const single = {
+    kind: "club",
+    id: clubId,
+    title: "Клуб",
+    days: null,
+    months: 6,
+    recurring: false,
+  } as const;
+  const document: ClubEdition = {
+    ...doc,
+    plans: [...doc.plans, { months: 6, recurring: false }],
+  };
+  const plan = {
+    id,
+    title: sale.title,
+    currency: "RUB",
+    amount: sale.amount,
+    parts: [single],
+    methods: ["tbank"],
+    clubExpiry: expiry,
+  };
+  const unpaid = { paid: false, issued: false, payments: 0 };
+  const state = { state: "failed", expired: true };
+  const view = {
+    ...shown(document),
+    parts: [single],
+    calendar: null,
+    permission: null,
+    reminder: null,
+  };
+  let held = false;
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (req.url?.startsWith("/api/v1/commerce/orders"))
+      return json(res, 200, [
+        { ...plan, ...unpaid, ...state, id: order, offer: id },
+        {
+          ...plan,
+          ...unpaid,
+          id: begun,
+          offer: randomUUID(),
+          amount: 98000,
+          state: "awaiting",
+          formOpen: "tbank",
+          formState: "agreed",
+          ...(held ? { methods: [], renewalBlocked: "pending" } : {}),
+        },
+      ]);
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [plan], methods: ["tbank"] });
+    if (req.url === "/api/v1/commerce/club-presentation")
+      return json(res, 200, view);
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const page = async (path: string) =>
+    (await fetch(web.url + path, get)).text();
+  const once = /Спишем 570\s₽ один раз, автопродление не включится/;
+  const other =
+    /Уже начата оплата «Клуб · 6 месяцев» за 980\s₽. Здесь – отдельная покупка/;
+  const anew = await page("/orders/" + order);
+  assert.match(anew, /Время на оплату вышло[\s\S]*можно оформить заново/);
+  assert.match(anew, once);
+  assert.match(anew, other);
+  const offered = await page("/offers/" + id);
+  assert.match(offered, once);
+  assert.match(offered, other);
+  assert.ok(offered.indexOf("Спишем") < offered.indexOf("Оплатить ·"));
+  // The server holds the begun payment, so nobody is sent back to it.
+  held = true;
+  assert.doesNotMatch(await page("/orders/" + order), /Вернуться к начатой/);
+  assert.doesNotMatch(await page("/offers/" + id), /Вернуться к начатой/);
+});

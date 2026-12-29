@@ -124,6 +124,7 @@ function bankEvent(value: unknown): BankEvent | undefined {
       ...reference,
       // Fence retries while authorization is open without trusting an early binding.
       status: status === "authorizing" ? "authorized" : status,
+      ...(b.Status === "DEADLINE_EXPIRED" ? { expired: true as const } : {}),
       ...(status === "authorized" || status === "paid"
         ? {
             ...(b.RebillId ? { rebill: b.RebillId } : {}),
@@ -147,6 +148,26 @@ function result(value: unknown) {
   return event?.status === "receipt" || event?.status === "review"
     ? undefined
     : event;
+}
+// A declined card leaves the form of a purchase open for another try. Nothing is paid, and
+// the order goes on through the same payment only. A renewal has no form to come back to.
+function declinedTry(a: Attempt, value: unknown): Result | undefined {
+  const parsed = bankNotice.safeParse(value);
+  if (
+    a.method === "card-renewal" ||
+    !parsed.success ||
+    parsed.data.Status !== "AUTH_FAIL" ||
+    parsed.data.TerminalKey !== process.env.TBANK_TERMINAL
+  )
+    return;
+  const { OrderId, PaymentId, Amount } = parsed.data;
+  return {
+    id: OrderId,
+    external: PaymentId,
+    amount: Amount,
+    status: "pending",
+    declined: true,
+  };
 }
 function token(fields: Record<string, unknown>, password: string) {
   const signed = { ...fields, Password: password };
@@ -345,10 +366,8 @@ export async function initialize(a: Attempt & FiscalOrder) {
                 "/orders/" + a.order_id + "?return=payment",
                 origin,
               ).href,
-              FailURL: new URL(
-                "/orders/" + a.order_id + "?return=payment",
-                origin,
-              ).href,
+              // No payment is on its way: the order opens in its own state and says how to go on.
+              FailURL: new URL("/orders/" + a.order_id, origin).href,
               NotificationURL: new URL("/billing/tbank/notification", origin)
                 .href,
             }
@@ -471,7 +490,7 @@ export async function reconcile(
     const raw = await bank("GetState", { PaymentId: id }).catch(
       () => undefined,
     );
-    const state = result(raw);
+    const state = result(raw) ?? declinedTry(a, raw);
     if (
       state?.external === id &&
       state.id === a.id &&
