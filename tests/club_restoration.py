@@ -362,7 +362,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks, author):
     settled(form)
     assert call("subscription", buyer)["state"] == "cancelled"
     assert restorable(buyer)["amount"] == amount
-    over = check_locked(buyer, purchase["id"])
+    over = next(o for o in call("orders?enrollment=1&plans=3", buyer) if o["id"] == purchase["id"])
     assert over["expired"] and over["methods"] == ["tbank"] and "saleClosed" not in over
     attempt = agree(buyer, {k: v for k, v in attempt.items() if k != "clubAgreement"})
     retried = call("attempts", buyer, attempt)
