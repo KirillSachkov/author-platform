@@ -67,44 +67,48 @@ export function lifetimeBlocks(term: Membership, club: Club) {
   );
 }
 
-// A pending bank form can still settle. A perpetual term cannot be
-// extended by a second payment, even on a different offer or connection.
-export async function pendingClubForm(
+/** Bank forms of the club that can still settle, a perpetual term first, then the latest. */
+export async function pendingClubForms(
   c: { query: TransactionQuery },
   account: string,
 ) {
   return (
     await c.query<{
       order_id: string;
+      offer_id: string;
       permanent: boolean;
       connection: Method;
       /** As far as is known, the buyer has not paid. */
       unpaid: boolean;
     }>(
       `
- SELECT o.id AS order_id,a.connection,a.status='pending' AND NOT a.recheck_order AND a.connection<>'prodamus' AS unpaid,o.parts @> '[{"kind":"club","months":null}]' AS permanent
+ SELECT o.id AS order_id,o.offer_id,a.connection,a.status='pending' AND NOT a.recheck_order AND a.connection<>'prodamus' AS unpaid,o.parts @> '[{"kind":"club","months":null}]' AS permanent
  FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
  WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'
    AND a.method <> 'card-renewal' AND a.status IN ('pending','authorized','unknown')
    AND NOT EXISTS(SELECT FROM commerce_purchases p WHERE p.order_id=o.id)
- ORDER BY permanent DESC,a.created_at DESC LIMIT 1`,
+ ORDER BY permanent DESC,a.created_at DESC`,
       [account],
     )
-  ).rows[0];
+  ).rows;
 }
 
+// A perpetual term cannot be extended by a second payment, even on a different offer or
+// connection. The same offer goes on through the form it has: a second one is never meant.
 export function conflictingForm(
   lifetime: boolean,
-  pending: Awaited<ReturnType<typeof pendingClubForm>>,
-  order?: string,
+  forms: Awaited<ReturnType<typeof pendingClubForms>>,
+  { order, offer }: { order?: string | undefined; offer?: string } = {},
 ) {
+  const others = forms.filter((form) => form.order_id !== order);
+  const [first] = forms;
   if (
-    pending &&
-    pending.order_id !== order &&
-    (lifetime || pending.permanent || pending.connection === "prodamus")
+    first &&
+    first === others[0] &&
+    (lifetime || first.permanent || first.connection === "prodamus")
   )
-    return pending.order_id;
-  return undefined;
+    return first;
+  return others.find((form) => form.offer_id === offer);
 }
 
 export async function admitClubCheckout(
@@ -117,11 +121,10 @@ export async function admitClubCheckout(
 ) {
   if (
     lifetimeBlocks(term, club) ||
-    conflictingForm(
-      club.months === null,
-      await pendingClubForm(c, account),
+    conflictingForm(club.months === null, await pendingClubForms(c, account), {
       order,
-    )
+      offer,
+    })
   )
     return false;
   // A personal link sells whatever the enrollment, the switches of terms and the tariffs are.

@@ -719,6 +719,23 @@ await test("an unpaid club order goes on from the order, the club and another pl
   const stale = await page();
   assert.match(stale, /Заказ закрывается/);
   assert.doesNotMatch(stale, /data-order=/);
+  // A sale or an enrollment closed meanwhile does not call to a payment that cannot go on.
+  for (const closed of [
+    { methods: [], saleClosed: true },
+    { enrollment: { revision: 1, mode: "closed", waiting: false } },
+  ]) {
+    change = {
+      state: "awaiting",
+      formOpen: "tbank",
+      formState: "agreed",
+      ...closed,
+    };
+    const ended = await page();
+    assert.match(ended, /Заказ закрывается/);
+    assert.doesNotMatch(ended, /data-order=|Оплата не завершена/);
+  }
+  change = { state: "unknown" };
+  assert.match(await page("/club"), /Проверяем оплату[\s\S]*К заказу/);
   change = { state: "failed", expired: true };
   const over = await page();
   assert.match(over, /Время на оплату вышло[\s\S]*Деньги не списаны/);

@@ -45,6 +45,7 @@ import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
+  begunClub,
   cadence,
   discountTerms,
   limitedPayments,
@@ -176,7 +177,7 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
 // A purchase that has not been paid yet has no charges to turn off: it only waits to go on.
 function unpaidOrder(order: OrderView | undefined) {
   return order
-    ? `<section class="card enrollment-card"><h2 class="h2">Оплата не завершена</h2><p class="lead">${h(orderTitle(order))} · ${price(order.amount)}</p><a class="btn btn-acc" href="/orders/${order.id}">К заказу</a></section>`
+    ? `<section class="card enrollment-card"><h2 class="h2">${order.state === "unknown" ? orderState(order) : "Оплата не завершена"}</h2><p class="lead">${h(orderTitle(order))} · ${price(order.amount)}</p><a class="btn btn-acc" href="/orders/${order.id}">К заказу</a></section>`
     : "";
 }
 function payments(orders: OrderView[]) {
@@ -311,7 +312,7 @@ interface SubscriptionPage {
 export function subscriptionPage(view: SubscriptionPage) {
   const { data, enrollment, cabinet } = view;
   const purchases = view.orders.filter((o) => clubPart(o.parts));
-  const begun = purchases.find((o) => o.state === "awaiting" && o.formOpen);
+  const begun = begunClub(purchases);
   // Until the first payment there is no subscription to speak of.
   const sub =
     purchases.length && !purchases.some((o) => o.paid) ? null : view.sub;

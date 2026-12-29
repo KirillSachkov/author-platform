@@ -124,6 +124,14 @@ export function orderTitle(order: { title: string; parts: Part[] }) {
   return club ? "Клуб · " + clubTerm(club.months).toLowerCase() : order.title;
 }
 
+/** The club payment that the buyer has begun and that has no result yet. */
+export const begunClub = (orders: OrderView[]) =>
+  orders.find(
+    (o) =>
+      clubPart(o.parts) &&
+      !o.automatic &&
+      (o.state === "unknown" || (o.state === "awaiting" && o.formOpen)),
+  );
 const unfinished = new Set(["awaiting", "unknown", "failed", "paid"]);
 const stripDays = 3;
 // Home reminds about the latest purchase that has not reached its result.
@@ -135,6 +143,7 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
       !o.automatic &&
       (o.state === "unknown" ||
         o.state === "paid" ||
+        o.formOpen ||
         (o.placed && now - Date.parse(o.placed) < stripDays * 86400000)) &&
       !orders.some(
         (later) =>
@@ -147,14 +156,13 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
   const ok = order.state === "paid";
   const bad = order.state === "failed";
   const begun = order.state === "awaiting";
-  // Only a payment that somebody is working on turns.
   const mark = ok
     ? icon("check", 18)
     : bad
       ? icon("cross", 18)
       : begun
         ? icon("card", 18)
-        : '<span class="pspin" aria-hidden="true"></span>';
+        : icon("bank", 18);
   const text = ok
     ? "Оплачено"
     : begun

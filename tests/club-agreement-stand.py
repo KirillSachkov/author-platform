@@ -456,6 +456,23 @@ def abandoned():
     payment = dict(attempt=aid, reference=ref, amount=47100, connection="tbank")
     assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (200, "OK")
     assert call("subscription", who)["state"] == "active"
+    # A plan paid once has no consent. Its own form still takes the only payment for it.
+    _, who = account()
+    first, twin = order(who, another), order(who, another)
+
+    def once(key, code=200):
+        proof = agreement(show(who, order=key))
+        return attempt(who, dict(order=key, connection="tbank", clubAgreement=proof), code)
+
+    assert once(first)["url"]
+    once(twin, 409)
+    assert tries(twin) == "0"
+    same = call("offers/" + another + "?plans=3&enrollment=1", who)["offers"][0]
+    assert (same["renewalBlocked"], same["paymentOrder"]) == ("pending", first)
+    with urlopen(Request(web + "/offers/" + offer, headers={"Cookie": who}), timeout=10) as response:
+        chosen = response.read().decode()
+    assert "Уже начата оплата" in chosen and f'href="/orders/{first}"' in chosen
+    assert 'data-offer="' in chosen
     checks.append("Начатая оплата: одна форма, один платёж.")
 
 

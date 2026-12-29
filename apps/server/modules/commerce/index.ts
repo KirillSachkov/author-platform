@@ -39,7 +39,7 @@ import {
   clubOffer,
   saleSettings,
   conflictingForm,
-  pendingClubForm,
+  pendingClubForms,
 } from "./adapters/offer-sale.js";
 import {
   clubPlansFor,
@@ -396,13 +396,14 @@ export async function handleCommerce(
       (p) => p.kind !== "club" || clubPlansFor(p.months) <= plansKnown,
     );
   const checkoutTerms = async () => {
-    const [access, renewal, pending] = account
+    const [access, renewal, forms] = account
       ? await Promise.all([
           offerRights(account.accountId),
           renewalBlock(db.db, account.accountId),
-          pendingClubForm(db.db, account.accountId),
+          pendingClubForms(db.db, account.accountId),
         ])
-      : [null, undefined, undefined];
+      : [null, undefined, []];
+    const [pending] = forms;
     const rights = access?.membership;
     const edition = await documents.readEdition(db.db);
     const { notices: reachable, ...view } = await enrollmentFor(
@@ -438,13 +439,13 @@ export async function handleCommerce(
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
       const otherForm = club
-        ? conflictingForm(club.months === null, pending, order)
+        ? conflictingForm(club.months === null, forms, { order, offer })
         : undefined;
       const renewalBlocked =
         club && rights
           ? (clubPaymentBlock(rights, club, renewal, order) ??
             (otherForm
-              ? pending?.unpaid
+              ? otherForm.unpaid
                 ? "pending"
                 : "reconciling"
               : undefined))
@@ -458,7 +459,7 @@ export async function handleCommerce(
         renewalBlocked === "reconciling" || renewalBlocked === "pending"
           ? renewal?.reason === renewalBlocked && !renewal.charging
             ? renewal.order_id
-            : otherForm
+            : otherForm?.order_id
           : undefined;
       // The order being checked already has its own status. Only other
       // checkouts need a reason and a link back to that order.

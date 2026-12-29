@@ -39,7 +39,7 @@ import {
 import {
   sellingOffer,
   sellingOrder,
-  pendingClubForm,
+  pendingClubForms,
   admitClubCheckout,
 } from "./offer-sale.js";
 import {
@@ -747,7 +747,7 @@ export async function startAttempt(
       club &&
       !previous &&
       connection === "prodamus" &&
-      (await pendingClubForm(c, account))
+      (await pendingClubForms(c, account)).length
     )
       return null;
     if (

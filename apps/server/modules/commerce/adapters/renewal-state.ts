@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { lifetimeBlocks, pendingClubForm } from "./offer-sale.js";
+import { lifetimeBlocks, pendingClubForms } from "./offer-sale.js";
 import {
   renewsAutomatically,
   type Part,
@@ -134,7 +134,7 @@ export async function inspectTransferBilling(
     return { blocking: "renewal" as const };
   return {
     blocking:
-      block || (await pendingClubForm({ query }, account))
+      block || (await pendingClubForms({ query }, account)).length
         ? ("payment" as const)
         : null,
   };
