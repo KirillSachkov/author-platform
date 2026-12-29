@@ -170,8 +170,12 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
     directory = Path(state["snapshot"])
     if capture:
         return output(*command, cwd=directory, env=env)
-    subprocess.run(command, cwd=directory, env=env, stdin=stdin, stdout=stdout or sys.stderr, check=True,
-                   pass_fds=(lock.fileno(),) if lock else ())
+    run_command = subprocess.run
+    if arguments[0] in ("build", "up"):  # These two fetch images.
+        from tools import docker_retry
+        run_command = docker_retry.run
+    run_command(command, cwd=directory, env=env, stdin=stdin, stdout=stdout or sys.stderr, check=True,
+                pass_fds=(lock.fileno(),) if lock else ())
 
 def endpoint_service(state):
     return "ingress" if state.get("release") else "web"

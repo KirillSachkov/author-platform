@@ -670,6 +670,243 @@ await test("a guest enters a marked offer without an address or order and return
   assert.ok((await tabs.context.cookies()).some((c) => c.name === "session"));
 });
 
+// A page of a phone over the answers of the test itself.
+async function phonePage(t, handler) {
+  const web = await startWebFixture(handler);
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext(phone);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const press = (name) => page.getByRole("button", { name, exact: true }).tap();
+  const see = (text) => page.getByText(text).filter({ visible: true }).first().waitFor();
+  return { page, context, press, see, url: web.url };
+}
+const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
+
+await test("joining two cabinets shows what they hold first and can be refused", async (t) => {
+  const email = "other@example.test";
+  const preview = { email, telegramId: "7212345678", purchases: 2, payments: 3, rights: 4, lessons: 5, bookmarks: 6, renewals: 1 };
+  const decisions = [];
+  const { page, press, see, url } = await phonePage(t, async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, { accountId: "buyer", email: null, role: "buyer" });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId: preview.telegramId });
+      case "/api/v1/account/contact/begin":
+        assert.deepEqual(await readJson(req), { kind: "email", current: "telegram", email });
+        return json(res, 200, { id: id(1), state: "current", botUrl, confirmationCode: "1100abcd" });
+      case "/api/v1/account/contact/current":
+        return json(res, 200, { id: id(1), state: "next" });
+      case "/api/v1/account/contact/next":
+        assert.deepEqual(await readJson(req), { id: id(1), code: "123456" });
+        return json(res, 200, { id: id(1), state: "review", confirmation: id(2), preview });
+      case "/api/v1/account/contact/cancel":
+      case "/api/v1/account/contact/merge":
+        decisions.push([req.url.split("/").at(-1), await readJson(req)]);
+        return json(res, 200, { id: id(1), state: req.url.endsWith("merge") ? "merged" : "cancelled" });
+      default:
+        return json(res, 404, {});
+    }
+  });
+  for (const [choice, answer] of [
+    ["Оставить отдельно", "Запрос отменён"],
+    ["Объединить кабинеты", "Кабинеты объединены"],
+  ]) {
+    const before = decisions.length;
+    await page.goto(url + "/account");
+    await press("Добавить почту");
+    await page.locator("#contact-email").fill(email);
+    await press("Продолжить");
+    await press("Я подтвердил в Telegram");
+    await page.locator("#contact-code").fill("123456");
+    await press("Подтвердить");
+    await see("Один кабинет вместо двух");
+    const review = (await page.locator("#contact-review").innerText()).replace(/\s+/g, " ");
+    for (const fact of [email, preview.telegramId, "Покупок 2", "Платежей 3", "Прав доступа 4", "Пройдено уроков 5", "Закладок 6", "Автопродлений 1", "Объединение нельзя отменить"])
+      assert.ok(review.includes(fact), fact + " in " + review);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(decisions.length, before, "nothing is decided by the review itself");
+    await press(choice);
+    await see(answer);
+  }
+  assert.deepEqual(decisions, [
+    ["cancel", { id: id(1) }],
+    ["merge", { id: id(1), confirmation: id(2), agree: true }],
+  ]);
+});
+
+await test("a contact change continues after its answers were lost", async (t) => {
+  let telegramId = "1234567890";
+  let state = "current";
+  let approved = false;
+  const { page, press, see, url } = await phonePage(t, async (req, res) => {
+    const step = { id: id(1), state, ...(state === "next" ? { botUrl, confirmationCode: "d7e8f900" } : {}) };
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, { accountId: "buyer", email: "buyer@example.test", role: "buyer" });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId });
+      case "/api/v1/account/contact/begin":
+        assert.deepEqual(await readJson(req), { kind: "telegram", current: "email" });
+        return json(res, 200, step);
+      // Both confirmations take effect, and neither answer arrives.
+      case "/api/v1/account/contact/current":
+        assert.deepEqual(await readJson(req), { id: id(1), code: "012345" });
+        assert.equal(state, "current");
+        state = "next";
+        return req.socket.destroy();
+      case "/api/v1/account/contact/next":
+        assert.deepEqual(await readJson(req), { id: id(1) });
+        if (!approved) return json(res, 409, { error: "pending" });
+        assert.equal(state, "next");
+        state = "done";
+        telegramId = "9876543210";
+        return req.socket.destroy();
+      case "/api/v1/account/contact/status":
+        assert.deepEqual(await readJson(req), { id: id(1) });
+        return json(res, 200, step);
+      default:
+        return json(res, 404, {});
+    }
+  });
+  await page.goto(url + "/account");
+  await press("Отвязать Telegram");
+  await press("Подключить другой Telegram");
+  await press("Продолжить");
+  await page.locator("#contact-code").fill("012345");
+  await press("Подтвердить");
+  await see("Не удалось получить результат");
+  await press("Проверить состояние запроса");
+  await see("Ждём Telegram");
+  assert.equal(await page.getByRole("link", { name: "Открыть Telegram" }).getAttribute("href"), botUrl);
+  await press("Я подтвердил в Telegram");
+  await see("Подтверждение в Telegram пока не получено");
+  assert.equal(telegramId, "1234567890");
+  approved = true;
+  await press("Я подтвердил в Telegram");
+  await see("Не удалось получить результат");
+  await press("Проверить состояние запроса");
+  await see("Telegram заменён");
+});
+
+await test("a material from the bot reports that it was shown and hands over its text", async (t) => {
+  const material = id(60);
+  const token = id(61);
+  let opens = 0;
+  const { page, press, see, url } = await phonePage(t, (req, res) => {
+    if (req.headers.cookie !== `publication_delivery=${token}`) return json(res, 403, {});
+    if (req.url === `/api/v1/lessons/${material}/opened` && req.method === "POST") {
+      opens++;
+      return json(res, 200, {});
+    }
+    if (req.url !== "/api/v1/lessons/" + material) return json(res, 404, {});
+    const body = { kind: "text", style: "markdown", text: "## Шаг\n\nСмешай" };
+    return json(res, 200, {
+      material: { id: material, title: "Рецепт", blocks: [{ id: id(62), version: 1, alternatives: [], body }] },
+      author: false,
+      completed: null,
+    });
+  });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text) => {
+        if (window.refused) throw new Error("refused");
+        window.copied = text;
+      } },
+    }),
+  );
+  const shown = page.waitForResponse((r) => r.url().endsWith("/opened"));
+  await page.goto(url + `/lessons/${material}?delivery=${token}`);
+  assert.equal((await shown).status(), 200);
+  await press("Скопировать для агента");
+  await see("Скопировано");
+  const text = "# Рецепт\n\n## Шаг\n\nСмешай";
+  assert.equal(await page.evaluate(() => window.copied), text);
+  // A refused clipboard still leaves the copy command of the browser.
+  await page.evaluate(() => {
+    window.refused = true;
+    document.addEventListener("copy", () => {
+      const { value, selectionStart, selectionEnd } = document.activeElement;
+      window.selected = value.slice(selectionStart, selectionEnd);
+    });
+  });
+  await press("Скопировать для агента");
+  await page.waitForFunction(() => window.selected);
+  assert.equal(await page.evaluate(() => window.selected), text);
+  assert.ok(await page.locator("[data-delivery-text]").isHidden());
+  // Without both the same text stands selected for copying by hand.
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await press("Скопировать для агента");
+  await see("Выделенный текст можно скопировать вручную");
+  assert.equal(await page.evaluate(() => getSelection().toString() || document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)), text);
+  assert.equal(opens, 1);
+});
+
+await test("signing in returns to the same recording of the lesson", async (t) => {
+  const path = "/lessons/" + id(60) + "#video-" + id(61);
+  const signedIn = (req) => req.headers.cookie === "session=buyer";
+  const { page, press, url } = await phonePage(t, (req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return signedIn(req)
+          ? json(res, 200, { accountId: "buyer", email: "buyer@example.test", role: "buyer" })
+          : json(res, 401, {});
+      case "/api/v1/auth/request-code":
+        return json(res, 200, { ok: true });
+      case "/api/v1/auth/sign-in":
+        return json(res, 200, { ok: true }, { "Set-Cookie": "session=buyer; Path=/; HttpOnly" });
+      default:
+        return json(res, signedIn(req) ? 404 : 401, {});
+    }
+  });
+  await page.goto(url + path);
+  await page.locator("[data-learning-sign-in]").tap();
+  await page.waitForURL(url + "/account?returnTo=" + encodeURIComponent(path));
+  await press("Получить код по почте");
+  await page.locator("#email").fill("buyer@example.test");
+  await press("Получить код");
+  await page.locator("#code").fill("123456");
+  await page.waitForURL(url + path);
+});
+
+await test("a mistyped address is corrected and a new code is asked for again after a lost connection", async (t) => {
+  const asked = [];
+  const { page, context, press, see, url } = await phonePage(t, async (req, res) => {
+    if (req.url === "/api/v1/auth/request-code") {
+      asked.push((await readJson(req)).email);
+      return json(res, 200, { ok: true });
+    }
+    if (req.url === "/api/v1/auth/sign-in") return json(res, 400, { error: "invalid_code" });
+    return json(res, 401, {});
+  });
+  await page.clock.install();
+  await page.goto(url + "/account");
+  await press("Получить код по почте");
+  await page.locator("#email").fill("typo@example.test");
+  await press("Получить код");
+  await see("typo@example.test");
+  await press("Изменить почту");
+  assert.equal(await page.locator("#email").inputValue(), "typo@example.test");
+  await page.locator("#email").fill("buyer@example.test");
+  await press("Получить код");
+  await see("buyer@example.test");
+  // A minute later the code can be sent again.
+  await page.clock.fastForward(61000);
+  await context.setOffline(true);
+  await press("Отправить ещё раз");
+  await see("Нет связи");
+  await context.setOffline(false);
+  await press("Повторить");
+  await see("Новый код отправлен");
+  assert.deepEqual(asked, ["typo@example.test", "buyer@example.test", "buyer@example.test"]);
+  await page.locator("#code").fill("012345");
+  await page.clock.runFor(300);
+  await see("Код не подошёл");
+});
+
 const numbers = (entries) =>
   entries.map((e) =>
     "lessons" in e

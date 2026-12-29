@@ -1,42 +1,59 @@
 name: Harness
-# A pull request runs what protects its change once. main runs everything and then publishes
-# the image that production installs.
+# tools/checks/scope.py chooses the jobs of every run: its table JOBS and its routes are the one place
+# that says what runs when. A pull request runs what protects its change. A merge of the tree that the
+# pull request proved only builds, receives and publishes the image that production installs; any doubt
+# runs everything. A night runs everything when main has moved, a manual run always does.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 0 * * *"
 permissions:
   contents: read
-# A new commit replaces the running check of the same pull request. On main one run works
-# and only the newest revision waits. A hung job is stopped by its time limit: rerun it.
+# A new commit replaces the running check of the same pull request and nothing else. Every push to main
+# has a group of its own, so each merge gets its image; a night and a manual run never wait for a release
+# and never stop it. A hung job is stopped by its time limit: rerun it.
 concurrency:
-  group: harness-${{ github.event.pull_request.number || github.ref }}
+  group: harness-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
-      documents: ${{ steps.changes.outputs.documents }}
-      heavy: ${{ steps.changes.outputs.heavy }}
-      deploy: ${{ steps.changes.outputs.deploy }}
+      route: ${{ steps.choice.outputs.route }}
+      jobs: ${{ steps.choice.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 -m unittest tests/test_check_scope.py tests/test_check_links.py tests/test_check_live.py tests/test_pipeline_rules.py
+      - run: printf '%s\n' tests/test_*.py | xargs -n 1 -P 4 python3 -m unittest
       - run: python3 tools/checks/links.py
-      - name: Выбрать проверки по изменённым файлам
-        id: changes
+      - name: Выбрать проверки
+        id: choice
         env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/checks/scope.py "$BASE" >> "$GITHUB_OUTPUT"
+        run: python3 tools/checks/scope.py choose --event "$EVENT" --base "$BASE" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Показать, что main выбрал бы для своего последнего коммита
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_STEP_SUMMARY: ""
+        run: python3 tools/checks/scope.py choose --event push --sha "$(git rev-parse origin/main)"
   code:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'code')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -54,7 +71,7 @@ jobs:
       - run: node --test tests/course-migration.test.mjs
   stand:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'stand')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -124,12 +141,11 @@ jobs:
               "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
               ./stand up
               "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
-              python3 tests/video-privacy-upgrade.py --stand
               python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
               ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: stand-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand/
@@ -138,11 +154,11 @@ jobs:
         if: always()
   commerce:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'commerce')
     strategy:
       fail-fast: false
       matrix:
-        scenario: [purchase, club, history, club-community, club-acceptance]
+        scenario: [purchase, club, club-renewals, history, club-community, club-acceptance]
     runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -177,7 +193,7 @@ jobs:
             CRM_READER_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
             CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
             export CRM_READER_TOKEN CRM_READER_SHA256
-            ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/funnel-purchases.py'
           elif [ "$SCENARIO" = club-acceptance ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
@@ -186,12 +202,14 @@ jobs:
             mkdir -p "$cards"
             cp .evidence/feature-checks/70.json "$cards/70.json"
           elif [ "$SCENARIO" = club ]; then
-            ./stand heavy -- sh -ec './stand up && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-stand.py && python3 tests/member-course-stand.py'
+          elif [ "$SCENARIO" = club-renewals ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-renewals-stand.py'
           else
             ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
           fi
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: commerce-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
@@ -200,7 +218,7 @@ jobs:
         if: always()
   learning-video:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'learning-video')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -214,10 +232,7 @@ jobs:
           persist-credentials: false
       - name: Подготовить браузер для глав и субтитров
         if: matrix.scenario == 'annotations'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
-          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install chromium)
-          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
+        uses: ./.github/actions/playwright
       - name: Проверить видео и обучение на выделенном стенде
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -242,7 +257,7 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
           fi
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
@@ -251,7 +266,7 @@ jobs:
         if: always()
   editorial:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'editorial')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -288,7 +303,7 @@ jobs:
       - name: Проверить команды, права клиентов и конфликт версий через HTTPS
         run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py --acceptance
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -316,7 +331,7 @@ jobs:
         if: always()
   course-release:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'course-release')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -351,7 +366,7 @@ jobs:
             python3 tests/personal-links-browser-stand.py
           '
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: course-release-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -375,7 +390,7 @@ jobs:
         if: always()
   club-tariffs:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'club-tariffs')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -412,7 +427,7 @@ jobs:
             "$RUNNER_TEMP/enrollment/bin/python" tests/club-three-months-stand.py
           '
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -445,7 +460,7 @@ jobs:
         if: always()
   club-agreements:
     needs: scope
-    if: needs.scope.outputs.documents != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'club-agreements')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -467,7 +482,7 @@ jobs:
           export TEST_LIGHT_STAND=1
           ./stand heavy -- sh -ec './stand up --light && python3 tests/club-agreement-stand.py --browser'
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() || needs.scope.outputs.heavy == 'true' }}
+        if: always()
         with:
           name: club-agreements-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -478,9 +493,24 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean --light
         if: always()
+  stand-rules:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'stand-rules')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Проверить восстановление управления стендом и правила копии данных
+        run: |
+          python3 tests/stand-recovery.py
+          python3 tests/stand-data.py
+          python3 tests/test-callback-origin.py
   stand-control:
     needs: scope
-    if: needs.scope.outputs.heavy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'stand-control')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -492,44 +522,38 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Проверить управление стендом и правила копии данных
+      - name: Проверить управление стендом
         if: matrix.part == 'lifecycle'
-        run: |
-          python3 tests/stand-recovery.py
-          python3 tests/stand-data.py
-          python3 tests/test-callback-origin.py
-          ./stand heavy -- python3 tests/stand-lifecycle.py
+        run: ./stand heavy -- python3 tests/stand-lifecycle.py
       - name: Загрузить синтетическую копию данных в стенд
         if: matrix.part == 'data-load'
         run: ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/stand-data-load.py && ./stand clean --light'
   rehearsal:
     needs: scope
-    if: needs.scope.outputs.heavy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'rehearsal')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        scenario: [previous-bot, transfer, roster]
+        scenario: [previous-release, transfer, roster]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          # The previous release is a commit of main.
+          fetch-depth: ${{ matrix.scenario == 'previous-release' && '0' || '1' }}
       - uses: actions/setup-node@v4
+        if: matrix.scenario != 'previous-release'
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund && npm run build
+        if: matrix.scenario != 'previous-release'
       - name: Подготовить браузер для репетиции переноса
         if: matrix.scenario == 'transfer'
         uses: ./.github/actions/agent-browser
-      - uses: actions/checkout@v4
-        if: matrix.scenario == 'previous-bot'
-        with:
-          ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
-          path: .ci/previous-bot
-          persist-credentials: false
       - name: Отрепетировать перенос и совместимость на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -537,10 +561,8 @@ jobs:
           out=.evidence/stand
           mkdir -p "$out"
           case "$SCENARIO" in
-            previous-bot)
-              (cd .ci/previous-bot && npm ci --no-audit --no-fund && npm run build)
-              ./stand up
-              python3 tests/previous-telegram-stand.py > "$out/previous-telegram.json"
+            previous-release)
+              ./stand heavy -- python3 tests/previous-release-stand.py > "$out/previous-release.json"
               ;;
             transfer)
               umask 077
@@ -568,7 +590,7 @@ jobs:
         if: always()
   backup-restore:
     needs: scope
-    if: needs.scope.outputs.heavy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'backup-restore')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -576,6 +598,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - run: python3 tests/backup-contract.py
       - run: python3 tests/reliability-contract.py
       - run: ./stand heavy -- python3 tests/reliability-check.py
       - uses: actions/upload-artifact@v4
@@ -606,7 +629,7 @@ jobs:
           include-hidden-files: true
   release:
     needs: scope
-    if: needs.scope.outputs.heavy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -620,9 +643,15 @@ jobs:
           settings=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
-      - run: python3 tests/release-contract.py
-      - run: python3 tests/deploy-contract.py
-      - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
+      # The pull request or the last full run has proved these and the rehearsal of failures.
+      - if: needs.scope.outputs.route != 'image'
+        run: python3 tests/release-contract.py
+      - if: needs.scope.outputs.route != 'image'
+        run: python3 tests/deploy-contract.py
+      - name: Собрать, запустить и сохранить образ
+        env:
+          IMAGE_ONLY: ${{ needs.scope.outputs.route == 'image' && 'yes' || '' }}
+        run: ./stand heavy -- python3 tests/release-stand.py ${IMAGE_ONLY:+--image-only} --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ github.event.pull_request.head.sha || github.sha }}
@@ -635,7 +664,8 @@ jobs:
           path: .evidence/
           include-hidden-files: true
   receive-release:
-    needs: release
+    needs: [scope, release]
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'receive-release')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -654,19 +684,20 @@ jobs:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .ci/checked
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
-      # The same script publishes on main. Here the registry is disposable.
+      # The same script publishes on main, right after this job. Here the registry is disposable.
       - name: Проверить публикацию образа в одноразовом реестре
+        if: needs.scope.outputs.route != 'image'
         run: python3 tests/publish-image.py .ci/bundle .ci/checked/release/release-*.json
   deploy:
     needs: scope
-    if: needs.scope.outputs.deploy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'deploy')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The parts take about the same time and stay well under the limit.
-        scenarios: [release private failure late, interruption reopened retagged stuck]
+        # Each part builds the image again, so there are four of about the same time. The goal is five minutes for the longest.
+        scenarios: [release reopened, stuck failure, late retagged, private interruption]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -678,7 +709,7 @@ jobs:
         run: ./stand heavy -- python3 tests/deploy-stand.py ${{ matrix.scenarios }}
   author-acceptance:
     needs: [scope, editorial, learning-video]
-    if: needs.scope.outputs.heavy == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'author-acceptance')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -707,29 +738,46 @@ jobs:
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/author-acceptance.json
           include-hidden-files: true
           if-no-files-found: error
-  # The one result a merge waits for. A job may be skipped only when scope chose so.
+  # Only a full run has it: touch, keyboard, focus, sign-in and the player in Chromium.
+  interface:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'interface')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить Chromium
+        uses: ./.github/actions/playwright
+      - run: node tests/interface-core.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: interface-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/interface/
+          include-hidden-files: true
+  # The one result a merge waits for. It always runs and accepts a skipped job only when the route left it out.
   result:
     name: Harness
     if: always()
-    needs: [scope, code, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, deploy, author-acceptance]
+    needs: [scope, code, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-rules, stand-control, rehearsal, backup-restore, release, receive-release, deploy, interface, author-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
-          jq -e '
-            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "author-acceptance"] as $heavy
-            | .scope.outputs as $scope
-            | def expected($run): if $run then "success" else "skipped" end;
-              all($scope.documents, $scope.heavy, $scope.deploy; . == "true" or . == "false")
-              and all(to_entries[];
-                .key as $job | .value.result == (
-                  if $job == "scope" then "success"
-                  elif $heavy | index($job) then expected($scope.heavy == "true")
-                  elif $job == "deploy" then expected($scope.deploy == "true")
-                  else expected($scope.documents != "true") end))' <<< "$RESULTS"
+        run: python3 tools/checks/scope.py result
   # Only a push to main gets here, after every job above. Nothing is built: this is the image
   # that release and receive-release have started. A pull request never receives these permissions.
   publish:
@@ -749,6 +797,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Включить хранилище OCI-образов на временном runner
         run: *configure-containerd

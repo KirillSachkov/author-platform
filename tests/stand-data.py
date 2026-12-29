@@ -16,6 +16,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import docker_retry  # noqa: E402
+
 IMAGE = re.search(r"&postgres-image (\S+)", (ROOT / "compose.yaml").read_text())[1]
 SCRATCH = "ap-stand-data"
 SOURCE = "ap-data-test-" + secrets.token_hex(4)
@@ -96,7 +99,9 @@ run("data-pull")
 
 
 def docker(*command, **options):
-    result = subprocess.run(["docker", *command], capture_output=True, **options)
+    # The first container brings its image from the registry.
+    run = docker_retry.run if command[0] == "run" else subprocess.run
+    result = run(["docker", *command], capture_output=True, **options)
     assert result.returncode == 0, result.stderr.decode()[-1500:]
     return result.stdout
 

@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 
 from deploy_fixture import FAKE_GH, install
@@ -49,7 +51,7 @@ class DeployContract(unittest.TestCase):
         self.root.mkdir()
         self.git("init", "-q", "-b", "main")
         (self.root / "tools").mkdir()
-        for name in ("deploy.py", "deploy_server.py", "release.py", "release_bundle.py"):
+        for name in ("deploy.py", "deploy_migrations.py", "deploy_server.py", "release.py", "release_bundle.py"):
             if (ROOT / "tools" / name).exists():
                 shutil.copy(ROOT / "tools" / name, self.root / "tools")
         self.old = self.commit("Прежняя версия", "001-first.sql")
@@ -221,21 +223,307 @@ class DeployContract(unittest.TestCase):
         host.run = run
         self.assertEqual(host.containers()["api"]["Id"], "new")
 
-    def test_plan_names_what_the_previous_version_will_miss(self):
-        path = self.root / "apps/server/modules/stand/migrations/003-retire.sql"
-        path.write_text("-- DROP TABLE stand.commented;\nDROP TABLE stand.old_runs;\nALTER TABLE stand.samples\n  RENAME COLUMN title TO name;\n"
-                        "ALTER TABLE stand.samples ALTER COLUMN name DROP NOT NULL;\n")
-        sha = self.commit("Убрать старое", "004-plain.sql")
+    def host_with(self, answers=(), recent="t", **changes):
+        """A host whose Docker answers from memory and refuses every command that could change something."""
+        host = runpy.run_path(str(ROOT / "tools/deploy_server.py"))["Host"](str(self.home), "https://example.test")
+        (self.home / "compose.yaml").write_text("")
+        host._config = dict(name="example", services={**{name: dict(environment={}) for name in SERVICES},
+                                                      "postgres": dict(environment=dict(POSTGRES_USER="platform", POSTGRES_DB="platform"))})
+        containers = [dict(Id=name, Image="image", RestartCount=0, Config=dict(Env=["REVISION=" + self.new], Labels={"com.docker.compose.service": name}),
+                           State=dict(dict(Running=True, Restarting=False, StartedAt="2026-01-01T00:00:00Z"), **changes.get(name, {})),
+                           NetworkSettings=dict(Networks=dict(isolated=dict(IPAddress="172.20.0.5", GlobalIPv6Address=""),
+                                                              providers=dict(IPAddress="172.21.0.5", GlobalIPv6Address="")))) for name in SERVICES]
+        self.asked = []
+
+        def run(*command, check=True, **_):
+            text, code = "", 0
+            if command[1] == "ps":
+                text = "\n".join(SERVICES)
+            elif command[1] == "inspect":
+                text = json.dumps(containers)
+            elif "psql" in command:
+                self.asked.append(command[-1])
+                self.assertRegex(command[-1], "^SELECT ")
+                text = recent if "pg_stat_activity" in command[-1] else "stand/migrations/001-first.sql"
+            else:
+                self.assertEqual(command[:7], ("docker", "compose", "exec", "-T", "api", "node", "-e"))
+                questions = json.loads(command[-1])
+                self.assertEqual({question[1] for question in questions}, {"GET"})
+                text, code = json.dumps([[name, dict(answers or ()).get(name, 200)] for name, *_ in questions]), answers is None
+            self.assertTrue(not code or not check, command)
+            return subprocess.CompletedProcess(command, int(code), text.encode(), b"")
+
+        host.run, host.problems = run, lambda: []
+        return host
+
+    def test_facts_tell_whether_the_services_really_work(self):
+        services = self.host_with().facts()["services"]
+        self.assertEqual(services["worker"], dict(revision=self.new, running=True, restarting=False, health=None,
+                                                  started="2026-01-01T00:00:00Z", answer=200, working=True))
+        self.assertIsNone(services["telegram"]["working"])
+        query, = [text for text in self.asked if "pg_stat_activity" in text]
+        self.assertIn("'172.20.0.5','172.21.0.5'", query)
+        services = self.host_with(answers=dict(telegram=503, bridge="ECONNREFUSED"), recent="f",
+                                  worker=dict(Health=dict(Status="unhealthy")), telegram=dict(Restarting=True)).facts()["services"]
+        self.assertEqual((services["worker"]["health"], services["worker"]["working"]), ("unhealthy", False))
+        self.assertEqual((services["telegram"]["restarting"], services["telegram"]["answer"]), (True, 503))
+        self.assertEqual(services["bridge"]["answer"], "ECONNREFUSED")
+
+    def test_the_server_keeps_its_own_waits(self):
+        """The rehearsal shortens these waits in its copy of the script. The file for the server has to keep them."""
+        host, now, orders = self.host_with(telegram=dict(Running=False)), [0.0], []
+        clock = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+        host.check.__func__.__globals__["time"] = clock
+        with self.assertRaisesRegex(Exception, "telegram не работает"):
+            host.check(dict(digest=None, services={}))
+        self.assertTrue(60 <= now[0] <= 62, now)
+
+        def run(*command, **_):
+            orders.append(" ".join(map(str, command)))
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        host.run, host.containers = run, lambda: dict(postgres=dict(Id="postgres", Image="image"))
+        host.migrate(self.home, "platform")
+        host.dump(self.home / "copy.dump")
+        for expected in ("lock_timeout=15s", "--lock-wait-timeout=15s"):
+            self.assertTrue([text for text in orders if expected in text], (expected, orders))
+
+    def test_facts_survive_a_stopped_api_and_ask_nothing_during_a_release(self):
+        self.assertIsNone(self.host_with(answers=None).facts()["services"]["worker"]["answer"])
+        host = self.host_with()
+        host.busy = lambda: True
+        self.assertIsNone(host.facts()["services"]["worker"]["answer"])
+        self.assertEqual(self.asked, [])
+
+    def release(self, message="Изменить базу", **migrations):
+        """Put migrations into main as one checked commit. A keyword names the file: _003_x is 003-x.sql."""
+        for name, sql in migrations.items():
+            path = self.root / "apps/server/modules/stand/migrations" / (name.strip("_").replace("_", "-") + ".sql")
+            path.write_text(sql)
+        self.git("add", ".")
+        self.git("commit", "-qm", message, "--allow-empty")
         self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        sha = self.git("rev-parse", "HEAD")
         self.published[sha] = self.manifest
         self.put("runs", [self.finished(sha)])
         self.put("attested", {self.digest[7:]: sha})
+        return sha
+
+    def test_dangerous_migration_stops_the_release(self):
+        self.release(_003_retire="-- DROP TABLE stand.commented;\nDROP TABLE stand.old_runs;\nALTER TABLE stand.samples\n"
+                                 "  RENAME COLUMN title TO name;\n")
+        self.refused(r"(?s)003-retire\.sql.*строка 2: .*DROP TABLE stand\.old_runs.*"
+                     r"строка 4: .*stand\.samples RENAME COLUMN title TO name.*rollback.*Отказ: .*003-retire\.sql.*--allow-migration")
+        self.assertNotIn("commented", self.deploy("plan")[0].stdout)
+
+    def test_permission_covers_exactly_the_named_migration(self):
+        first, second = "stand/migrations/003-first-drop.sql", "stand/migrations/004-second-drop.sql"
+        sha = self.release(_003_first_drop="DROP TABLE stand.a;\n", _004_second_drop="TRUNCATE stand.b;\n", _005_plain="SELECT 1;\n")
+        self.refused("Отказ: .*" + second, "--allow-migration", first)
+        self.refused("Отказ: .*" + first, "--allow-migration", second)
+        both = ["--allow-migration", first, "--allow-migration", second]
+        for extra in ("stand/migrations/005-plain.sql", "stand/migrations/001-first.sql", "stand/migrations/999-unknown.sql", "003-first-drop.sql"):
+            self.refused("Отказ: .*" + extra, *both, "--allow-migration", extra)
+        run, orders = self.deploy("plan", *both)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(f"apply {sha} {' '.join(both)}", run.stdout)
+        run, orders = self.deploy("apply", *both)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([order["action"] for order in orders], ["facts", "apply"])
+        for command in ("status", "rollback"):
+            self.assertNotEqual(self.deploy(command, *both)[0].returncode, 0)
+
+    def test_every_dangerous_form_is_found_with_its_line(self):
+        forms = {"DELETE FROM stand.a;": "DELETE FROM stand.a",
+                 "WITH gone AS (DELETE FROM ONLY stand.a RETURNING *) SELECT count(*) FROM gone;": "DELETE FROM ONLY stand.a",
+                 "MERGE INTO stand.a t USING stand.b s ON t.id = s.id WHEN MATCHED THEN DELETE;": "DELETE",
+                 "truncate table stand.a;": "truncate table stand.a",
+                 "ALTER TABLE stand.a ADD COLUMN b int, DROP COLUMN c;": "stand.a DROP COLUMN c",
+                 "ALTER TABLE stand.a DROP c;": "stand.a DROP c",
+                 "ALTER TABLE stand.a RENAME TO b;": "stand.a RENAME TO b",
+                 "ALTER TABLE stand.a SET SCHEMA other;": "stand.a SET SCHEMA other",
+                 "ALTER TABLE stand.a ALTER COLUMN b TYPE numeric(10,2) USING b::numeric;": "ALTER COLUMN b TYPE numeric(10,2) USING",
+                 "ALTER TABLE stand.a ALTER type SET DATA TYPE text;": "ALTER type SET DATA TYPE text",
+                 'ALTER TABLE stand."a b" ALTER "drop" /* why */ SET NOT NULL;': 'stand."a b" ALTER "drop" SET NOT NULL',
+                 "DO $$ BEGIN IF true THEN DROP TABLE stand.a; END IF; END $$;": "DROP TABLE stand.a",
+                 "DO LANGUAGE plpgsql 'BEGIN DELETE FROM stand.a WHERE b = ''x''; END';": "DELETE FROM stand.a",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a DROP COLUMN %I', 'b'); END $$;": "stand.a DROP COLUMN %I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE text', t, c); END $$;": "меняет тип – %I ALTER COLUMN %I TYPE text",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I.%2$I ALTER %3$I SET DATA TYPE text', s, t, c); END $$;": "меняет тип – %1$I.%2$I ALTER %3$I SET",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE stand.%s ALTER a_%s TYPE text', t, c); END $$;": "меняет тип – stand.%s ALTER a_%s TYPE",
+                 "DO $$ BEGIN EXECUTE format('ALTER TYPE %I ALTER ATTRIBUTE %-10I TYPE text', t, c); END $$;": "меняет тип – ALTER ATTRIBUTE %-10I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %I ALTER %I SET NOT NULL', t, c); END $$;": "%I ALTER %I SET NOT NULL",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE ONLY %1$I DROP %2$I', t, c); END $$;": "удаляет – %1$I DROP %2$I",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I RENAME %2$I TO %3$I', t, c, d); END $$;": "переносит – %1$I RENAME %2$I TO",
+                 "DO $$ BEGIN EXECUTE format('ALTER TABLE %1$I SET SCHEMA %2$I', t, s); END $$;": "переносит – %1$I SET SCHEMA %2$I",
+                 "DO $$ BEGIN EXECUTE format('TRUNCATE %1$I', t); END $$;": "очищает таблицу – TRUNCATE %1$I",
+                 "DO $$ BEGIN EXECUTE format('DELETE FROM %1$I WHERE a = %2$L', t, v); END $$;": "стирает строки – DELETE FROM %1$I WHERE",
+                 "DO $o$ BEGIN EXECUTE $i$ TRUNCATE stand.a $i$; END $o$;": "TRUNCATE stand.a",
+                 "DO $$ DECLARE c text := 'DR' || 'OP TABLE stand.a'; BEGIN EXECUTE c; END $$;": "EXECUTE c",
+                 "DO $$ BEGIN EXECUTE 'DR' || 'OP TABLE stand.a'; END $$;": "EXECUTE 'DR'",
+                 "DO $$ BEGIN EXECUTE format('%s TABLE stand.a', 'DROP'); END $$;": "EXECUTE format",
+                 "CREATE FUNCTION stand.f() RETURNS void LANGUAGE sql AS $f$ DELETE FROM stand.a $f$;": "в функции: стирает строки – DELETE FROM",
+                 "CREATE PROCEDURE stand.p() LANGUAGE sql BEGIN ATOMIC DELETE FROM stand.a; END;": "DELETE FROM stand.a",
+                 "SELECT 'DROP TABLE stand.a' \\gexec": "\\gexec",
+                 "SELECT 'it''s'; /* a /* nested */ note */ DROP VIEW stand.v;": "DROP VIEW stand.v",
+                 "SELECT E'it\\'s'; DROP VIEW stand.w;": "DROP VIEW stand.w",
+                 "/* never closed": "не удалось разобрать",
+                 "SELECT 'never closed;": "не удалось разобрать"}
+        # Each form is preceded by two lines, so its command stands on the third.
+        self.release(**{f"_{100 + number}_form": "-- a note\nSELECT 1;\n" + sql + "\n"
+                        for number, sql in enumerate(forms)})
+        run, _ = self.deploy("plan")
+        parts = dict(re.findall(r"  stand/migrations/(\d+)-form\.sql\n((?:    .*\n)*)", run.stdout))
+        refused = set(re.findall(r"Отказ: Опасная миграция stand/migrations/(\d+)-form\.sql, строки: 3\.", run.stderr))
+        for number, (sql, expected) in enumerate(forms.items(), 100):
+            with self.subTest(sql):
+                self.assertIn("    строка 3: ", parts[str(number)])
+                self.assertIn(expected, parts[str(number)])
+                self.assertIn(str(number), refused)
+
+    def test_safe_migrations_need_no_permission(self):
+        self.release(_003_safe="""-- DROP TABLE stand.a; DELETE FROM stand.a
+/* TRUNCATE stand.a; /* nested */ ALTER TABLE stand.a RENAME TO b; */
+CREATE TABLE stand.new (id int PRIMARY KEY, type text NOT NULL, a int REFERENCES stand.a(id) ON DELETE CASCADE ON UPDATE SET NULL);
+CREATE TYPE stand.mood AS ENUM ('drop', 'DELETE FROM stand.a');
+ALTER TYPE stand.mood ADD VALUE 'RENAME';
+ALTER TABLE stand.a ADD COLUMN type text DEFAULT 'DROP TABLE stand.a;', ADD COLUMN "drop" text;
+ALTER TABLE stand.a ALTER COLUMN type SET DEFAULT $$TRUNCATE stand.a;$$, ALTER COLUMN b DROP NOT NULL, ALTER COLUMN c
+  DROP DEFAULT;
+CREATE TEMP TABLE scratch ON COMMIT DROP AS SELECT 1 AS one;
+CREATE FUNCTION stand.t() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  -- DROP TABLE stand.a;
+  IF TG_OP <> 'DELETE' THEN PERFORM 'DROP TABLE stand.a'; UPDATE stand.a SET b = 1; END IF; RETURN NEW; END $$;
+CREATE TRIGGER t AFTER INSERT OR UPDATE OR DELETE ON stand.a FOR EACH ROW EXECUTE FUNCTION stand.t();
+CREATE TRIGGER u BEFORE TRUNCATE ON stand.a EXECUTE FUNCTION stand.t();
+DO $$ BEGIN EXECUTE format('ALTER TABLE stand.a ADD COLUMN %I text', 'x') ; EXECUTE 'SELECT 1' USING 1;
+  EXECUTE format('ALTER TABLE %1$I ADD COLUMN %2$I text DEFAULT %3$L', 'a', 'x', 'DROP'); END $$;
+GRANT SELECT, DELETE, TRUNCATE ON stand.a TO platform_app;
+INSERT INTO stand.a (b) VALUES (1) ON CONFLICT (b) DO UPDATE SET b = 2;
+SELECT * FROM stand.a FOR UPDATE;
+""", _004_fill="UPDATE stand.a AS t SET b = 2;\n",
+                     _005_fill="DO $$ BEGIN EXECUTE format('UPDATE %1$I SET %2$I = 2', 'a', 'b'); END $$;\n")
         run, _ = self.deploy("plan")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        for expected in ("DROP TABLE stand.old_runs", "stand.samples RENAME COLUMN title TO name", "rollback"):
-            self.assertIn(expected, run.stdout)
-        for unexpected in ("commented", "NOT NULL"):
-            self.assertNotIn(unexpected, run.stdout)
+        # An UPDATE is shown and does not stop the release.
+        self.assertEqual(re.findall("    строка .*", run.stdout), ["    строка 1: меняет строки – UPDATE stand.a AS t SET b = 2",
+                                                                       "    строка 1: меняет строки – UPDATE %1$I SET %2$I = 2"])
+        self.assertEqual(self.deploy("apply")[1][-1]["action"], "apply")
+
+    def test_every_migration_of_the_product_can_be_read(self):
+        shutil.copytree(ROOT / "apps/server/modules", self.root / "apps/server/modules", dirs_exist_ok=True,
+                        ignore=lambda folder, names: [name for name in names if Path(folder, name).is_file() and not name.endswith(".sql")])
+        self.release()
+        run, _ = self.deploy("plan")
+        self.assertIn("  stand/migrations/191-retire-profiles.sql\n    строка 3: удаляет – DROP TABLE stand.profile_space\n", run.stdout)
+        self.assertNotRegex(run.stdout + run.stderr, "не удалось разобрать|Traceback|собирается|psql")
+
+    def test_dangerous_migration_stops_before_the_interrupted_release_is_resolved(self):
+        name = "stand/migrations/003-drop.sql"
+        sha = self.release(_003_drop="DROP TABLE stand.a;\n")
+        current = dict(id="a", revision=self.new, digest=self.digest)
+        applied = [*self.facts["migrations"], "stand/migrations/002-second.sql"]
+        # The interrupted release may have applied it already: the copy of the database returns without it.
+        for phase, migrations in (("prepare", applied), ("closed", applied), ("migrating", [*applied, name]), ("switching", [*applied, name])):
+            with self.subTest(phase=phase):
+                self.put("facts", {**self.facts, "migrations": migrations, "current": current,
+                                   "operation": dict(kind="apply", phase=phase, revision=sha)})
+                self.refused("Отказ: .*" + name)
+                self.put("exits", {"resolve": 1})
+                self.assertEqual([order["action"] for order in self.deploy("apply", "--allow-migration", name)[1]], ["facts", "resolve"])
+                self.put("exits", {})
+        # Behind an open entrance the data stays, so nothing is ahead of it.
+        self.put("facts", {**self.facts, "migrations": [*applied, name], "current": current,
+                           "operation": dict(kind="apply", phase="open", revision=sha)})
+        self.put("exits", {"resolve": 1})
+        self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+
+    def test_unread_database_is_the_reason_and_not_the_migrations(self):
+        """Without the list of applied migrations every old one would look new."""
+        self.release(_003_drop="DROP TABLE stand.a;\n")
+        stopped = {**self.facts, "migrations": None, "problems": ["PostgreSQL не работает"]}
+        self.put("facts", stopped)
+        for permission in ([], ["--allow-migration", "stand/migrations/003-drop.sql"]):
+            self.refused("Отказ: PostgreSQL не работает", *permission)
+            text = "".join(getattr(self.deploy("plan", *permission)[0], stream) for stream in ("stdout", "stderr"))
+            self.assertNotRegex(text, "Опасная миграция|DROP TABLE|назван для|Выпускать нечего")
+        # The way back from an interrupted release does not depend on what comes after it.
+        self.put("exits", {"resolve": 1})
+        for phase in ("closed", "migrating", "switching", "open"):
+            with self.subTest(phase=phase):
+                self.put("facts", {**stopped, "operation": dict(kind="apply", phase=phase, revision=self.new)})
+                self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+
+    def test_the_server_tells_an_unread_database_from_an_empty_one(self):
+        host = self.host_with()
+        self.assertEqual(host.facts()["migrations"], ["stand/migrations/001-first.sql"])
+
+        def fail(*_, **__):
+            raise host.facts.__func__.__globals__["Failure"]("psql")
+        host.psql = fail
+        self.assertEqual({key: host.facts()[key] for key in ("migrations", "problems")},
+                         dict(migrations=None, problems=["Не удалось прочитать базу"]))
+
+    def change_file(self, name, text="changed\n"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return self.release("Изменить " + name)
+
+    def running(self, revision, **facts):
+        self.put("facts", {**self.facts, "migrations": [*self.facts["migrations"], "stand/migrations/002-second.sql"],
+                           "services": {name: dict(revision=revision, running=True) for name in SERVICES}, **facts})
+
+    def test_nothing_is_released_when_the_product_did_not_change(self):
+        for name in ("Dockerfile", ".dockerignore"):
+            shutil.copy(ROOT / name, self.root)
+        installed = self.release()
+        self.change_file("docs/design/deploy.md")
+        self.change_file("tools/deploy_extra.py")
+        latest = self.change_file("tests/some.test.ts")
+        # Neither GitHub nor the image matters when there is nothing to install.
+        self.put("runs", [])
+        self.published.clear()
+        self.running(installed)
+        for args in (("plan",), ("apply",), ("apply", latest), ("apply", installed)):
+            run, orders = self.deploy(*args)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("Выпускать нечего", run.stdout)
+            self.assertNotIn("Можно ставить", run.stdout)
+            self.assertEqual({order["action"] for order in orders}, {"facts"})
+        self.refused("999-unknown", "--allow-migration", "stand/migrations/999-unknown.sql")
+        # An interrupted release is resolved all the same.
+        self.running(installed, operation=dict(kind="apply", phase="open", revision=installed))
+        self.put("exits", {"resolve": 1})
+        self.assertIn("незаверш", self.deploy("plan")[0].stderr)
+        self.assertEqual([order["action"] for order in self.deploy("apply")[1]], ["facts", "resolve"])
+        self.put("exits", {})
+        # In doubt there is something to install.
+        for change in (dict(migrations=self.facts["migrations"]),
+                       dict(services={name: dict(revision=installed, running=name != "worker") for name in SERVICES}),
+                       dict(services={name: dict(revision=self.old if name == "bridge" else installed, running=True) for name in SERVICES})):
+            with self.subTest(change=change):
+                self.running(installed, **change)
+                self.assertNotIn("Выпускать нечего", self.deploy("plan")[0].stdout)
+        self.running(installed, migrations=["stand/migrations/999-foreign.sql"])
+        self.refused("999-foreign")
+
+    def test_every_part_of_the_image_is_the_product(self):
+        shutil.copy(ROOT / "Dockerfile", self.root)
+        before = self.release()
+        for name in ("apps/web/home.ts", "apps/web/assets/notes.md", "packages/contracts/index.ts", "package.json", "package-lock.json",
+                     "tsconfig.json", "tools/migrate.sh", "tools/scenarios/run.mjs", "docs/design/feature-checks/1.json",
+                     "tests/fixtures/recovery.webm", ".dockerignore", "Dockerfile"):
+            with self.subTest(name):
+                self.running(before)
+                # The last one brings the whole context, so any file may be in the image.
+                before = self.change_file(name, *(["FROM scratch\nADD . /\n"] if name == "Dockerfile" else []))
+                run, _ = self.deploy("plan")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("Можно ставить", run.stdout)
+        self.running(before)
+        self.change_file("README.md")
+        self.assertIn("Можно ставить", self.deploy("plan")[0].stdout)
 
     def test_the_owner_chooses_what_happens_to_new_writes(self):
         choice = "Выбери rollback --keep-data или rollback --restore-data"

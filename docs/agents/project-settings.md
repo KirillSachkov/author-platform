@@ -9,7 +9,7 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 | Delivery | PR into `main` |
 | Workplace | A task worktree from fresh `origin/main` |
 | Checks | `npm run check`, `npm run build`, unit tests, the stand test of the changed operation. A migration must suit the previous release: [the rule](../design/deploy.md#правило-для-миграций) |
-| CI | Harness, on the PR and again on `main`. `tools/checks/scope.py` chooses its jobs by changed paths: a new path that touches storage or delivery is added there |
+| CI | Harness, on the PR. After the merge of the same tree `main` only builds and publishes the image; a different tree, a night with new commits and a manual run check everything. A red night files an Issue. `tools/checks/scope.py` names the route in its log and holds the table of jobs and paths: add a new job, or a new path that touches storage or delivery, there |
 | Verification | The skill `verify-author-platform` |
 | Tests | [testing.md](testing.md) |
 | Shared between sessions | The stand slots of the Mac, one light and one full: [stand.md](stand.md). The look of step 3 needs the light one. After the review bring the stand to the commit Harness is checking. A stand waiting for the owner frees its slot with `./stand stop --light`; `up --light` brings it back with its data |
@@ -24,11 +24,18 @@ The `pipeline` skill holds the order of work, from the owner's words to the live
 
 [How it works](../design/deploy.md). `<SHA>` is the commit the skill chooses.
 
-1. What will change: `python3 tools/deploy.py plan <SHA>`. A migration that removes or renames something counts as removing data. It refuses → remove the cause if it is yours, otherwise report.
-2. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. Settle what fails before the release.
-3. Release: `python3 tools/deploy.py apply <SHA>`. It ends with an error → `python3 tools/deploy.py status`, follow what `apply` printed and report. «Работает прежняя версия» or «работает прежняя» in its output means the return is done: `rollback` would go one release too far. Run `rollback` only when `apply` itself names it.
-4. Check: `python3 tools/checks/live.py <SHA>`, then open the changed place on the live site as a guest. A text changed on purpose → correct `PAGES` in `live.py` or the private `live-check.json`.
-5. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the plan named a removal or a rename.
+1. What will change: `python3 tools/deploy.py plan <SHA>`.
+   - «Выпускать нечего» → the release is done and the site keeps its earlier SHA. Skip the steps below and report it.
+   - «Опасная миграция» → stop. Send the owner the migration, its lines from `plan` and what each does to the data and to the previous version. `--allow-migration <name>` is the owner's to give: add it to `plan` and `apply` only after the owner has allowed that migration by name. «Вливай» and «выпусти» do not allow it.
+   - Another refusal → remove the cause if it is yours, otherwise report.
+2. Red night: look for an open Issue «Ночной прогон Harness не прошёл». It names the failed jobs: hold every release that touches their area until the Issue explains the cause, and fix a fault of the product first.
+3. Before: `python3 tools/deploy.py status` shows the current short SHA: `python3 tools/checks/live.py $(git rev-parse <it>)`. It compares the pages, the price, the lesson and all five services with what the owner expects. Settle what fails before the release: [the private file](../design/deploy.md#что-видит-гость) is missing or behind the site → ask the owner what is on sale and which lesson is open, then correct the file: an offer with its price, `"closed"` or `"waitlist"`.
+4. Release: `python3 tools/deploy.py apply <SHA>`. It ends with an error → `python3 tools/deploy.py status`, follow what `apply` printed and report. «Работает прежняя версия» or «работает прежняя» in its output means the return is done: `rollback` would go one release too far. Run `rollback` only when `apply` itself names it.
+5. Check: `python3 tools/checks/live.py <SHA>`, then open the changed place on the live site as a guest. The release is done when the command exits with 0. Its error is a failure of the release:
+   - A page text changed on purpose → correct `PAGES` in `live.py`. The owner changed the price, the sales or the lesson → correct the private `live-check.json`. Repeat the check.
+   - «Не удалось прочитать состояние» or «идёт выпуск» → repeat it once the server answers.
+   - A stopped, restarting, unhealthy or older service, or a page that stays broken → report it to the owner with the lines of the command. The previous version returns by step 6.
+6. Previous version back: see that `status` names `<SHA>` as current, then `python3 tools/deploy.py rollback` once. The images return, the database does not: ask first only when the release carried a migration the owner had to allow.
 
 ## Clean up
 

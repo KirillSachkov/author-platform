@@ -1,0 +1,27 @@
+name: Night
+# A red night run of Harness files an Issue. It stands apart from Harness, so it also sees a run that was
+# cancelled or timed out as a whole, and no job that runs project code may write to Issues.
+on:
+  workflow_run:
+    workflows: [Harness]
+    types: [completed]
+    branches: [main]
+permissions: {}
+jobs:
+  issue:
+    if: github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: python3 tools/checks/night_issue.py "$RUN"

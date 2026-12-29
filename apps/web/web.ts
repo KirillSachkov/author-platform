@@ -57,10 +57,6 @@ import {
   verificationEnabled,
   verificationRoute,
 } from "./feature-check-page.js";
-import {
-  mobilePrototypeRoute,
-  serveMobilePrototype,
-} from "./mobile-prototype-page.js";
 
 const handleRequest: RequestListener = (req, res) => {
   localRequest.run(allowLocalRoles(req), () => serve(req, res));
@@ -78,10 +74,6 @@ const serve: RequestListener = (req, res) => {
     return;
   }
   const role = req.url?.split("?")[0] === "/local-roles.js";
-  if (req.url?.startsWith("/mobile-prototype.js") && !verificationEnabled) {
-    res.writeHead(404).end();
-    return;
-  }
   if (!role && serveAsset(req, res)) return;
   if (
     runHost.test(req.headers.host ?? "") ||
@@ -238,17 +230,6 @@ const serve: RequestListener = (req, res) => {
       unavailable(res, "Материалы временно недоступны", {
         "Cache-Control": "no-store",
       }),
-    );
-    return;
-  }
-  if (
-    verificationEnabled &&
-    req.method === "GET" &&
-    req.url?.startsWith(mobilePrototypeRoute) &&
-    req.url.split("?")[0] === mobilePrototypeRoute
-  ) {
-    serveMobilePrototype(req, res, new URL(req.url, "http://localhost")).catch(
-      () => res.destroy(),
     );
     return;
   }

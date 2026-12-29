@@ -739,6 +739,64 @@ await test("the profile keeps the way to a limited subscription and shows none f
   }
 });
 
+await test("the profile offers only the contact changes that can be confirmed", async (t) => {
+  let email: string | null;
+  let telegram: { status: number; id: string | null };
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, { accountId: "reader", role: "buyer", email });
+      case "/api/v1/auth/telegram/link":
+        return json(res, telegram.status, { telegramId: telegram.id });
+      default:
+        return json(res, 503, {});
+    }
+  });
+  t.after(web.close);
+  const mail = "reader@example.test";
+  const [read, failed] = [200, 503];
+  for (const [address, status, id, offered, choice] of [
+    [mail, read, "1234567890", ["Изменить почту", "Отвязать Telegram"], true],
+    // The only way in cannot be removed, and only the bot can confirm the address.
+    [null, read, "1234567890", ["Добавить почту"], false],
+    [mail, read, null, ["Изменить почту", "Подключить Telegram"], false],
+    [
+      mail,
+      failed,
+      null,
+      ["Изменить почту", "Проверить привязку Telegram ещё раз"],
+      false,
+    ],
+  ] as const) {
+    email = address;
+    telegram = { status, id };
+    const html = await (await fetch(web.url + "/account")).text();
+    const buttons = [
+      ...html.matchAll(
+        /<button\b[^>]*aria-label="([^"]*(?:почту|Telegram)[^"]*)"/g,
+      ),
+    ].map(([, name]) => name);
+    assert.deepEqual(buttons, offered);
+    assert.equal(html.includes("Подтвердить через"), choice);
+    assert.match(html, />Выйти<\/button>/);
+  }
+});
+
+await test("an account that cannot be read offers another try instead of a sign-in", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 503, { error: "unavailable" }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/account")).text();
+  const visible = [
+    ...html.matchAll(/<(?:section|div)\b([^>]*\bid="([\w-]+)"[^>]*)>/g),
+  ].filter(([, tag]) => !/\shidden(?:\s|$)/.test(tag!));
+  const shown = visible.map(([, , id]) => id);
+  assert.ok(shown.includes("unavailable"), String(shown));
+  assert.ok(!shown.includes("entry-step") && !shown.includes("email-step"));
+  assert.match(html, /Не удалось загрузить страницу[^]*?Попробовать снова/);
+});
+
 await test("a signed-in visitor of the entry page returns to the wanted place", async (t) => {
   const web = await startWebFixture((_req, res) =>
     json(res, 200, {
@@ -756,6 +814,8 @@ await test("a signed-in visitor of the entry page returns to the wanted place", 
     ).headers.get("location");
   const lesson = "/lessons/11111111-1111-4111-8111-111111111111";
   assert.equal(await go(lesson), lesson);
+  const recording = lesson + "#video-22222222-2222-4222-8222-222222222222";
+  assert.equal(await go(recording), recording);
   assert.equal(await go("https://elsewhere.example"), "/");
 });
 

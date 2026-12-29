@@ -31,6 +31,7 @@ RESERVE_BYTES = 8 * 2**20
 WAIT_SECONDS = 60
 LOCK_SECONDS = 15
 COPY_SECONDS = 120
+QUIET_SECONDS = 60
 NEVER_STARTED = "0001-01-01T00:00:00Z"
 OCI_REVISION = "org.opencontainers.image.revision"
 
@@ -274,7 +275,7 @@ class Host:
             problems = [] if busy else self.problems()
         except Failure as error:
             problems = [str(error)]
-        migrations = []
+        migrations = None  # Not read. An empty list would make every migration look new.
         if not busy:
             try:
                 migrations = self.psql("SELECT name FROM platform_migrations").splitlines()
@@ -282,16 +283,45 @@ class Host:
                 problems = problems or ["Не удалось прочитать базу"]
         containers = self.containers() if (self.directory / "compose.yaml").is_file() else {}
         versions = self.versions(containers)
+        answers = {} if busy or "web" not in containers else self.answers(versions)
         previous = operation["from"] if operation and operation["phase"] == "open" else current and current["previous"]
         return dict(
             busy=busy, problems=problems,
-            services={name: dict(revision=versions[name], running=containers[name]["State"]["Running"]) for name in versions},
+            services={name: dict(revision=versions[name], **self.condition(containers[name]), answer=answers.get(name),
+                                 working=self.queries(containers[name]) if name == "worker" and not busy else None) for name in versions},
             migrations=migrations,
             current=brief(current), previous=brief(self.record(previous)),
             operation=operation and dict(kind=operation["kind"], phase=operation["phase"],
                                          revision=self.record(operation["to"])["revision"],
                                          choice=None if busy else self.choice(operation)),
             downtime=current and current.get("downtime"), image=bool(digest) and self.has_image(f"{image}@{digest}"))
+
+    @staticmethod
+    def condition(container):
+        """What Docker knows. A container without a health check has no health."""
+        state = container["State"]
+        return dict(running=state["Running"], restarting=state.get("Restarting", False), started=state["StartedAt"],
+                    health=(state.get("Health") or {}).get("Status"))
+
+    def answers(self, names):
+        """Service name to the status of its own /health, or to the error. Empty when api cannot ask."""
+        try:
+            return self.ask({name: ("GET", self.health_address(name), None) for name in names}) or {}
+        except Failure:
+            return {}
+
+    def queries(self, worker):
+        """Does the worker still take its jobs? It asks PostgreSQL for them every two seconds. None means that it cannot be told."""
+        networks = (worker.get("NetworkSettings") or {}).get("Networks") or {}
+        addresses = [address for network in networks.values() for address in (network.get("IPAddress"), network.get("GlobalIPv6Address")) if address]
+        if not addresses:
+            return None
+        listed = ",".join(f"'{address}'" for address in addresses)
+        try:
+            return self.psql(f"SELECT coalesce(max(query_start) > clock_timestamp() - interval '{QUIET_SECONDS} seconds', false) "
+                             f"FROM pg_stat_activity WHERE client_addr IN ({listed})") == "t"
+        except Failure:
+            return None
 
     # Images
 
@@ -411,6 +441,15 @@ class Host:
         return [name + " создан из другого образа или с другой версией" for name in names
                 if name not in actual or any(actual[name][key] != record["services"][name][key] for key in actual[name])]
 
+    def health_address(self, name):
+        return (self.scheme() if name in ("web", "bridge") else "http") + f"://{name}:8080/health"
+
+    def ask(self, questions):
+        """Name to answer for {name: (method, address, body)}. None means that api itself does not work."""
+        reply = self.compose("exec", "-T", "api", "node", "-e", PROBE,
+                             json.dumps([[name, *question] for name, question in questions.items()]), check=False, timeout=60)
+        return None if reply.returncode else dict(json.loads(reply.stdout))
+
     def refusals(self, record, names):
         """What still differs from a working release. An empty list means every check passed."""
         containers = self.containers()
@@ -424,15 +463,13 @@ class Host:
         if record["digest"]:
             questions["смена роли"] = (404, "POST", web + "/api/v1/auth/local-role", '{"role":"author"}')
         for name in names:
-            address = (self.scheme() if name in ("web", "bridge") else "http") + f"://{name}:8080/health"
             # A process answers 503 when its version differs from api, as in an installation made by hand.
             matches = record["services"]["web" if name == "bridge" else name]["environment"] == record["services"]["api"]["environment"]
-            questions[name] = (200 if matches else 503, "GET", address, None)
-        reply = self.compose("exec", "-T", "api", "node", "-e", PROBE,
-                             json.dumps([[name, *question[1:]] for name, question in questions.items()]), check=False, timeout=60)
-        if reply.returncode:
+            questions[name] = (200 if matches else 503, "GET", self.health_address(name), None)
+        answers = self.ask({name: question[1:] for name, question in questions.items()})
+        if answers is None:
             return ["api не отвечает"]
-        return [f"{name}: ответ {answer} вместо {questions[name][0]}" for name, answer in json.loads(reply.stdout)
+        return [f"{name}: ответ {answer} вместо {questions[name][0]}" for name, answer in answers.items()
                 if answer != questions[name][0]]
 
     def public_refusals(self, record):
