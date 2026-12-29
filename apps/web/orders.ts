@@ -157,15 +157,25 @@ export const unfinishedPurchase = (
   );
 /** What home knows of the purchases. A club order on its way takes the place of the offer. */
 export function homePurchases(orders: OrderView[] | null) {
-  const order = unfinishedPurchase(orders);
+  const latest = unfinishedPurchase(orders);
+  const clubs = orders?.filter((o) => clubPart(o.parts) && !o.automatic) ?? [];
+  const club =
+    begunClub(clubs) ??
+    clubs.find((o) => o.state === "paid") ??
+    // A plan that has left the sale cannot be paid any more, so the club is offered again.
+    (latest?.state === "awaiting" && !latest.saleClosed && !latest.link
+      ? clubs.find((o) => o === latest)
+      : undefined);
   return {
-    payment: paymentStrip(orders),
-    clubOrder: !!order && !!clubPart(order.parts) && order.state !== "failed",
+    payment:
+      strip(latest) + (club && club.id !== latest?.id ? strip(club) : ""),
+    clubOrder: !!club,
     purchased: !!orders?.some((o) => o.paid),
   };
 }
-export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
-  const order = unfinishedPurchase(orders, now);
+export const paymentStrip = (orders: OrderView[] | null, now = Date.now()) =>
+  strip(unfinishedPurchase(orders, now));
+function strip(order: OrderView | undefined) {
   if (!order) return "";
   const ok = order.state === "paid";
   const bad = order.state === "failed";
@@ -184,7 +194,7 @@ export function paymentStrip(orders: OrderView[] | null, now = Date.now()) {
         ? "Оплата не завершена"
         : "Заказ не оплачен"
       : orderState(order);
-  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(clubPart(order.parts) ? "Клуб" : order.title)}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
+  return `<a class="pstrip${ok ? " ok" : bad ? " bad" : ""}" href="/orders/${order.id}${ok || order.state === "unknown" ? "?return=payment" : ""}">${mark}<span class="rt"><b>${h(orderTitle(order))}</b><span>${text}</span></span>${icon("chevron", 18)}</a>`;
 }
 export function orderDate(order: OrderView) {
   const date = order.paidAt ?? order.placed;

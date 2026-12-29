@@ -40,6 +40,7 @@ import {
   profileMenu,
   longDate,
 } from "./cabinet-shell.js";
+import { buyerSupportLink } from "./buyer-support.js";
 import { adminHead, adminRow, adminShell, rowLink } from "./admin-shell.js";
 import { authorGuides } from "./author-routes.js";
 import { icon, workIcon } from "./graphics.js";
@@ -341,15 +342,19 @@ export function subscriptionPage(view: SubscriptionPage) {
     (begun.state === "unknown" ||
       recurringClub(begun.parts) ||
       clubPart(begun.parts)?.months === null);
+  // While a payment is opening the club, a second one is not offered.
+  const opening = purchases.some((o) => o.state === "paid");
   const caption =
     begun || (data?.expires && sub?.state === "active")
       ? "Другие тарифы"
       : opened
         ? "Продлить"
-        : "";
+        : purchases.some((o) => o.paid)
+          ? "Тарифы"
+          : "";
   const sales =
     notice +
-    (closed || engaged || (all.length && !tariffs.length)
+    (closed || engaged || opening || (all.length && !tariffs.length)
       ? ""
       : tariffList(tariffs, caption));
   const about =
@@ -360,6 +365,8 @@ export function subscriptionPage(view: SubscriptionPage) {
     data || notice
       ? ""
       : '<p class="fine club-entry">Уже есть подписка? <a class="link" href="/account?returnTo=%2Fclub">Войти</a></p>';
+  const support = buyerSupportLink();
+  const help = support ? `<p class="fine club-entry">${support}</p>` : "";
   return cabinetPage({
     title: "Подписка",
     cabinet,
@@ -370,7 +377,7 @@ export function subscriptionPage(view: SubscriptionPage) {
       cabinet && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
         : homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${unpaidOrder(begun)}${membership(data, plan, tariffs)}${renewal(sub, discount, view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

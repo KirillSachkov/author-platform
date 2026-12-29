@@ -585,3 +585,4 @@ select.inp {
 :root[data-scheme="dark"] .app .sw.on > span {
   background: var(--card);
 }
+.order-help { margin: 14px 0 0; text-align: center; }

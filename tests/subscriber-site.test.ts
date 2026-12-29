@@ -37,7 +37,7 @@ const session = { headers: { cookie: "session=reader" }, redirect: "manual" };
 
 async function site(
   t: { after(end: () => unknown): void },
-  view: { cabinet?: object | null } = {},
+  view: { cabinet?: object | null; orders?: object[]; offers?: object[] } = {},
 ) {
   const rights = view.cabinet === undefined ? cabinet : view.cabinet;
   const web = await startWebFixture((req, res) => {
@@ -102,10 +102,17 @@ async function site(
         });
       case "/api/v1/auth/telegram/link":
         return json(res, 200, { telegramId: null });
+      case "/api/v1/commerce/orders":
+      case "/api/v1/commerce/orders?enrollment=1":
+        return view.orders ? json(res, 200, view.orders) : json(res, 503, {});
       case "/api/v1/commerce/offers?enrollment=1":
         return json(res, 200, {
-          offers: [],
-          enrollment: { mode: "closed", revision: 0, waiting: false },
+          offers: view.offers ?? [],
+          enrollment: {
+            mode: view.offers ? "open" : "closed",
+            revision: 0,
+            waiting: false,
+          },
         });
       case "/api/v1/courses/club":
         return signed
@@ -241,4 +248,115 @@ await test("a guest sees the subscription without the sections of the site", asy
   const page = await (await open("/club", {})).text();
   assert.doesNotMatch(page, /<nav class="(?:side|nav|gnav)"/);
   assert.match(page, /href="\/account\?returnTo=%2Fclub"/);
+});
+
+const clubPart = (months: number, recurring = false) => ({
+  kind: "club",
+  id: "00000000-0000-4000-8000-000000000040",
+  title: "Клуб",
+  days: null,
+  months,
+  recurring,
+});
+const order = (state: string, more: object = {}) => ({
+  id: crypto.randomUUID(),
+  offer: crypto.randomUUID(),
+  title: "Заказ",
+  amount: 98000,
+  currency: "RUB",
+  parts: [clubPart(6)],
+  methods: ["tbank"],
+  state,
+  placed: new Date().toISOString(),
+  paid: ["paid", "issued", "refunded"].includes(state),
+  issued: state === "issued",
+  payments: 0,
+  ...more,
+});
+const begun = () => order("awaiting", { formOpen: "tbank" });
+const course1 = {
+  title: "Свет",
+  parts: [{ kind: "course", id: course, title: "Свет", days: null }],
+};
+const invitation = /О подписке<\/span>/;
+
+await test("home without the site shows what is begun and offers the club unless it is on its way", async (t) => {
+  const page = async (orders: object[]) =>
+    (await (await site(t, { orders }))("/")).text();
+  const club = await page([begun()]);
+  assert.match(club, /Клуб · 6 месяцев<\/b><span>Оплата не завершена/);
+  assert.doesNotMatch(club, invitation);
+  assert.doesNotMatch(club, /href="\/orders">Мои покупки/);
+  // A newer purchase does not hide the begun club.
+  for (const newer of [order("awaiting", course1), order("failed")]) {
+    const both = await page([newer, begun()]);
+    assert.equal(both.match(/class="pstrip/g)?.length, 2);
+    assert.match(both, /Клуб · 6 месяцев<\/b><span>Оплата не завершена/);
+    assert.doesNotMatch(both, invitation);
+  }
+  assert.doesNotMatch(await page([order("awaiting")]), invitation);
+  // Nothing to finish here: the club is offered again.
+  for (const over of [
+    order("awaiting", { saleClosed: true, methods: [] }),
+    order("failed"),
+    order("awaiting", course1),
+  ])
+    assert.match(await page([over]), invitation);
+  const refunded = await page([order("refunded")]);
+  assert.match(refunded, invitation);
+  assert.match(refunded, /href="\/orders">Мои покупки/);
+});
+
+await test("the tariffs of the subscription never run on under its payments", async (t) => {
+  const offers = [
+    {
+      id: crypto.randomUUID(),
+      title: "Клуб",
+      amount: 50000,
+      currency: "RUB",
+      parts: [clubPart(1, true)],
+      methods: ["tbank"],
+    },
+  ];
+  const page = async (orders: object[]) =>
+    (await (await site(t, { orders, offers }))("/club")).text();
+  assert.match(
+    await page([order("refunded")]),
+    /Платежи<\/h2>[\s\S]*Возврат подтверждён[\s\S]*id="tariffs"><div class="sh"><h2 class="h2">Тарифы/,
+  );
+  assert.match(await page([]), /id="tariffs"><div class="rows">/);
+  assert.match(await page([begun()]), /К заказу[\s\S]*Другие тарифы/);
+  // A payment that is opening the club leaves nothing else to buy.
+  assert.doesNotMatch(await page([order("paid")]), /id="tariffs"/);
+});
+
+await test("the profile lists a course that was given without a purchase", async (t) => {
+  const given = {
+    ...cabinet,
+    courses: [
+      {
+        id: course,
+        title: "Свет",
+        cover: "first",
+        modules: 1,
+        lessons: 1,
+        club: false,
+        updated: false,
+        stopped: null,
+      },
+    ],
+  };
+  const page = async (orders?: object[]) =>
+    (
+      await (
+        await site(t, { cabinet: given, ...(orders && { orders }) })
+      )("/account")
+    ).text();
+  const access = await page([]);
+  assert.match(
+    access,
+    /Мой доступ[\s\S]*href="\/courses\/11111111[^"]*"[\s\S]*Свет/,
+  );
+  assert.doesNotMatch(access, /Здесь появятся|не полностью/);
+  assert.match(await page(), /Свет[\s\S]*Доступ загрузился не полностью/);
 });

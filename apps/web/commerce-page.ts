@@ -154,11 +154,13 @@ function listPage(
   body: string,
   profile = false,
 ) {
+  // Only «Мои покупки» stands under the profile.
   return cabinetPage({
     title,
     cabinet,
     section: "home",
     profile,
+    menu: profile && cabinet ? profileMenu("purchases") : [],
     bars:
       profile && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
@@ -509,7 +511,6 @@ function orderNotes(o: OrderView, short: boolean) {
       : "",
     o.receipt ? `<p class="fine">${receiptNames[o.receipt]}</p>` : "",
     short ? "" : `<p class="fine">Заказ ${o.id}</p>`,
-    buyerSupportLink(),
   ].join("");
 }
 interface Status {
@@ -630,7 +631,8 @@ function unfinishedOrder(
     (termsChanged && !waitingForBank
       ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
       : "") +
-    (o.paid ? orderNotes(o, returning) : payable ? "" : buyerSupportLink());
+    (o.paid ? orderNotes(o, returning) : "") +
+    (payable ? "" : buyerSupportLink());
   // The confirmation comes a moment after the bank brings the buyer back.
   const arriving = returning && resumed && !paused;
   const views = {
@@ -743,8 +745,8 @@ function unfinishedOrder(
         mark: ringIcon("card"),
         title: "Возврат подтверждён",
         text: "Доступ по этому заказу закрыт",
-        actions: homeButton() + notes,
-      }),
+        actions: homeButton(),
+      }) + orderDetails(o, actions),
   };
   const offline = watched
     ? statusView(
@@ -767,13 +769,17 @@ function unfinishedOrder(
     grid: "two st",
     steps: progress.steps,
     step: progress.label,
-    main: displayed + offline + actions,
+    main: displayed + offline + (o.state === "refunded" ? "" : actions),
     aside: saleCard(o, cabinet),
   });
 }
-// Everything about a paid order itself stays closed for the day it is needed.
+// Everything about a paid order itself stays closed for the day it is needed. Help stays in sight.
 const orderDetails = (o: OrderView, actions: string) =>
-  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${coursesIn(o).length === 1 ? contents(coursesIn(o)) : ""}${orderNotes(o, false)}${actions}</div></details>`;
+  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${coursesIn(o).length === 1 ? contents(coursesIn(o)) : ""}${orderNotes(o, false)}${actions}</div></details>${help()}`;
+function help() {
+  const support = buyerSupportLink();
+  return support ? `<p class="order-help">${support}</p>` : "";
+}
 // A new member sees one next step.
 export function welcomePage(
   o: OrderView,
