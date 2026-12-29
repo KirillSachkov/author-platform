@@ -542,3 +542,38 @@ select.inp {
   border-radius: 18px;
   background: var(--card);
 }
+
+/* A page that only says why it is closed: one card, one step. */
+.app .emptycard.notice {
+  gap: 12px;
+  margin-top: 0;
+  padding: 24px 20px;
+}
+.app .emptycard.notice > * {
+  margin: 0;
+}
+/* A long address goes to the next line and never under the button of its row. */
+#signed-in .row > .rt {
+  min-width: 0;
+}
+#account-email {
+  overflow-wrap: anywhere;
+}
+/* What is bought and the consents stand on one line with the fields of the payment. */
+.pform :is(ul, p).fine {
+  margin: 0;
+  text-align: left;
+}
+.pform ul.fine {
+  padding-left: 18px;
+}
+.pform .purchase-terms > summary {
+  color: var(--mfg);
+  font-size: 14px;
+}
+.clubp .club-entry {
+  margin-top: 20px;
+}
+.clubp > .lead {
+  margin: 8px 0 18px;
+}

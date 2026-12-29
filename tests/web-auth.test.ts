@@ -591,6 +591,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
           club: { ...cabinet.club, previous, lifetime: true },
         });
       case "/api/v1/commerce/orders":
+      case "/api/v1/commerce/orders?enrollment=1":
         return json(res, 200, []);
       case "/api/v1/courses/knowledge?filter=mine":
         return json(res, 200, { cards: [] });
@@ -617,7 +618,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
     assert.ok(page.includes("<span>" + tab + "</span></a>"));
   for (const [path, title, content] of [
     ["/account", "Кабинет", 'id="change-email"'],
-    ["/account?tab=purchases", "Мои покупки", "Пока пусто"],
+    ["/orders", "Мои покупки", "Покупок пока нет"],
     ["/account?tab=notifications", "Уведомления", "Настроить уведомления"],
   ] as const) {
     const reply = await fetch(web.url + path, {
@@ -635,7 +636,7 @@ await test("account exposes its tabs and appearance settings, and old personal a
     ["2020-03-29T12:00:00Z", "Закончилась 29 марта 2020"],
   ] as const) {
     previous = date;
-    const reply = await fetch(web.url + "/account?tab=purchases", {
+    const reply = await fetch(web.url + "/account", {
       headers: { cookie: "session=reader" },
     });
     assert.ok((await reply.text()).includes(line), line);

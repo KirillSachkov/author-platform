@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
+  homeBar,
   cabinetOrNull,
   cabinetPage,
   knowledgeMenu,
@@ -119,7 +120,7 @@ async function servePage(
       title: "Сообщество",
       cabinet,
       section: "home",
-      bars: backBar("Главная", "/"),
+      bars: homeBar(cabinet),
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),
   );

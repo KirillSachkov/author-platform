@@ -14,6 +14,7 @@ import {
   cabinetOrNull,
   cabinetPage,
   hasSite,
+  homeBar,
   outsideSite,
   longDate,
   pagePolicy,
@@ -270,8 +271,7 @@ const preferences = [
   },
 ];
 function profilePage(profile: Profile, tab: string | null) {
-  const active =
-    tab === "notifications" || tab === "purchases" ? tab : "profile";
+  const active = tab === "notifications" ? tab : "profile";
   const { account, cabinet, orders, telegram } = profile;
   const linked = typeof telegram === "string";
   const author =
@@ -313,27 +313,14 @@ function profilePage(profile: Profile, tab: string | null) {
   const transfer = terms
     ? sectionHead("Условия переноса") + '<div class="rows">' + terms + "</div>"
     : "";
-  const ordersLink = orders?.length
-    ? { label: "Заказы", route: "/orders" }
-    : undefined;
   const purchased = purchases(orders, cabinet);
   const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
-  let title =
-    active === "purchases"
-      ? "Мои покупки"
-      : active === "notifications"
-        ? "Уведомления"
-        : "Кабинет";
+  let title = active === "notifications" ? "Уведомления" : "Кабинет";
   const identity = h(account.email ?? "Вход через Telegram");
   let heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`;
   let content = notifications;
-  if (active === "purchases") {
-    content =
-      transfer +
-      purchased +
-      (ordersLink ? `<a class="link" href="/orders">Заказы</a>` : "");
-  } else if (active === "profile") {
-    content = `<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
+  if (active === "profile") {
+    content = `<div class="pgrid"><div>${transfer}${sectionHead("Мой доступ")}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
   }
   // A paid community needs Telegram even without the site, and nothing else of the cabinet.
   const outside = profile.known && !hasSite(cabinet);
@@ -399,7 +386,7 @@ function profilePage(profile: Profile, tab: string | null) {
     section: "home",
     profile: true,
     ...(profile.known ? {} : { site: true }),
-    bars: `<div data-bar="profile">${outside ? backBar("Твои материалы", "/") : ""}</div>${sideBar("contact", outside ? "Назад" : "Кабинет")}`,
+    bars: `<div data-bar="profile">${outside ? homeBar(cabinet) : ""}</div>${sideBar("contact", outside ? "Назад" : "Кабинет")}`,
     body: `<div class="page cpage" data-steps${controlledTelegram()}>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
@@ -477,6 +464,11 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
     : null;
   if (!account?.success) {
     res.end(entryPage(null, true));
+    return;
+  }
+  // The purchases stand on a page of their own. Messages sent before still lead here.
+  if (url.searchParams.get("tab") === "purchases") {
+    res.writeHead(303, { Location: "/orders" }).end();
     return;
   }
   if (url.searchParams.has("returnTo")) {

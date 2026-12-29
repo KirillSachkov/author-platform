@@ -218,7 +218,7 @@ await test("a buyer of a separate community links Telegram without the rest of t
     page,
     /<nav class="(?:side|nav|gnav)"|class="section-tabs"/,
   );
-  assert.doesNotMatch(page, /Мои покупки|data-open-sheet="notifications"/);
+  assert.doesNotMatch(page, /Мой доступ|Мои покупки|data-open-sheet="notifications"/);
 });
 
 await test("an ended subscription is offered again on the reader's page", async (t) => {

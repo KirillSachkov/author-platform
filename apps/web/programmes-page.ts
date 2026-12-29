@@ -43,6 +43,7 @@ import { communityView } from "../../packages/contracts/community.js";
 import { knowledgePage } from "./knowledge-page.js";
 import {
   backBar,
+  homeBar,
   cabinetOrNull,
   cabinetPage,
   hasSite,
@@ -103,13 +104,13 @@ function noticePage(
       ? { menu: knowledgeMenu(cabinet) }
       : {}),
     bars: !hasSite(cabinet)
-      ? backBar(cabinet ? "Твои материалы" : "Главная", "/")
+      ? homeBar(cabinet)
       : section === "knowledge"
         ? backBar("Знания", "/courses/library")
         : section === "courses"
           ? backBar("Курсы", "/courses")
-          : backBar("Главная", "/"),
-    body: `<div class="page narrow cpage"><div class="emptycard"><h1 class="bt">${h(title)}</h1>${body}</div></div>`,
+          : homeBar(cabinet),
+    body: `<div class="page narrow cpage"><div class="emptycard notice"><h1 class="bt">${h(title)}</h1>${body}</div></div>`,
     scripts: ["/learning-sign-in.js"],
   });
 }
@@ -513,11 +514,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         bars:
           detail && url.searchParams.get("from") === "list"
             ? backBar("Объявления", newsRoute)
-            : backBar("Главная", "/"),
+            : homeBar(cabinet),
         body:
           detail && item
             ? `<article class="page narrow cpage"><div class="newsart ${cls}" aria-hidden="true">${artwork("anDart-" + art)}</div><div class="mono mutc">${kicker} · ${longDate(item.publishedAt)}</div><h1 class="h1" style="margin-top: 6px">${h(item.title)}</h1><p class="body" style="white-space: pre-line">${h(item.text)}</p>${item.link ? `<a class="btn btn-acc" href="${h(item.link)}" rel="noreferrer">Открыть</a>` : ""}</article>`
-            : `<div class="page cpage"><h1 class="h1">Объявления</h1><form class="srow" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="Найти в объявлениях" aria-label="Поиск по объявлениям"></div></form>${items.length ? `<div class="anw"><div class="anD news">${items.map(newsCard).join("")}</div></div>` : '<p class="empty">Объявлений пока нет</p>'}</div>`,
+            : `<div class="page cpage"><h1 class="h1">Объявления</h1>${items.length || q ? `<form class="srow" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="Найти в объявлениях" aria-label="Поиск по объявлениям"></div></form>` : ""}${items.length ? `<div class="anw"><div class="anD news">${items.map(newsCard).join("")}</div></div>` : `<p class="empty">${q ? "Ничего не нашлось" : "Объявлений пока нет"}</p>`}</div>`,
       }),
     );
     return;
@@ -622,7 +623,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         : r.status >= 500
           ? '<a class="btn btn-pri" href="">Повторить</a>'
           : bySubscription
-            ? '<a class="btn btn-pri" href="/club">О подписке</a>'
+            ? '<p class="bx">Вместе с ним откроются курсы, эфиры и все материалы.</p><a class="btn btn-acc" href="/club">О подписке</a>'
             : "",
       library ? "knowledge" : "courses",
     );

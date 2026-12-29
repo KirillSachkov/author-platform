@@ -168,6 +168,6 @@ export function resourcesPage(
         icon: "mark",
       },
     ],
-    body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}<div class="kf-layout">${filters(params)}${results}</div></div>`,
+    body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}<div class="kf-layout">${resources.length ? filters(params) : ""}${results}</div></div>`,
   });
 }

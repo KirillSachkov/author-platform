@@ -38,8 +38,10 @@ import {
   readCabinet,
   cabinetPage,
   hasSite,
+  homeBar,
   isMember,
   pagePolicy,
+  profileMenu,
   progressOf,
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
@@ -67,16 +69,6 @@ import {
   price,
   type Offer,
 } from "./orders.js";
-
-interface Tile {
-  label: string;
-  route: string;
-  icon: string;
-  cls?: string;
-}
-function tiles(items: Tile[]) {
-  return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
-}
 
 type Sale = { title: string; amount: number; parts: Part[] };
 const scripts = ["/commerce.js"];
@@ -169,7 +161,7 @@ function listPage(
     bars:
       profile && hasSite(cabinet)
         ? backBar("Кабинет", "/account")
-        : backBar("Главная", "/"),
+        : homeBar(cabinet),
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${body}</div>`,
   });
 }
@@ -348,7 +340,7 @@ function closedLinkPage(
     title: "Ссылка на покупку",
     cabinet,
     screen: "solo",
-    bars: backBar("Главная", "/"),
+    bars: homeBar(cabinet),
     body: `<div class="page cpage narrow clubp">${guest ? entryHere(title, text) : `<section class="card enrollment-card">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</section>`}</div>`,
     ...(guest ? { scripts: entryScripts } : {}),
   });
@@ -451,7 +443,7 @@ export function offerPage(
     cabinet,
     back: club
       ? { label: "Клуб", route: "/club" }
-      : courses.length === 1 && course
+      : courses.length === 1 && course && (!cabinet || hasSite(cabinet))
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },
     grid: guest ? "two st guest" : "two",
@@ -778,8 +770,10 @@ function unfinishedOrder(
     aside: saleCard(o, cabinet),
   });
 }
-// A new member sees one next step. Everything about the order itself stays
-// in a closed section for the day it is needed.
+// Everything about a paid order itself stays closed for the day it is needed.
+const orderDetails = (o: OrderView, actions: string) =>
+  `<details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${orderNotes(o, false)}${actions}</div></details>`;
+// A new member sees one next step.
 export function welcomePage(
   o: OrderView,
   cabinet: Cabinet | null,
@@ -799,14 +793,13 @@ export function welcomePage(
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div><details class="order-details"><summary>Детали заказа</summary><div><p class="fine">Оплачено ${price(o.amount)}</p>${orderNotes(o, false)}${actions}</div></details>`,
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
   });
 }
 async function issuedOrder(
   o: OrderView,
   cabinet: Cabinet | null,
   cookie: string,
-  returning: boolean,
   actions: string,
 ) {
   const club = clubPart(o.parts);
@@ -814,30 +807,11 @@ async function issuedOrder(
   const course = courses.length === 1 ? courses[0] : undefined;
   const own = cabinet?.courses.find((c) => c.id === course?.id);
   const resume = own?.progress?.resume;
-  const chats = o.parts.filter((p) => p.kind === "community");
-  const guides = await readGuides(cookie, club ? undefined : course?.id).catch(
-    () => [],
-  );
-  const navigation = guides.some((g) => g.kind === "navigation");
-  if (club) return welcomePage(o, cabinet, navigation, actions);
-  const next: Tile[] = [
-    ...(chats.length === 1 && chats[0]
-      ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]
-      : []),
-    ...(navigation && course
-      ? [
-          {
-            label: "Навигация",
-            icon: "first",
-            route: `/courses/${course.id}/navigation`,
-          },
-        ]
-      : []),
-    { label: "Знания", icon: "book", route: "/courses/library" },
-    ...(course
-      ? [{ label: "Курс", icon: "doc", route: partRoute(course) }]
-      : []),
-  ];
+  if (club) {
+    const guides = await readGuides(cookie).catch(() => []);
+    const navigation = guides.some((g) => g.kind === "navigation");
+    return welcomePage(o, cabinet, navigation, actions);
+  }
   const start =
     course && resume && own
       ? `<a class="pstart" href="${h(resume.route)}"><span class="pcov">${courseCover(own.cover)}<span class="pplay">${icon("play", 22)}</span></span><span class="pot"><span class="rt"><span class="mono">${progressOf(own).started ? "Продолжить" : "Урок 1"}</span><b>${h(resume.title)}</b></span>${icon("chevron", 18)}</span></a>`
@@ -847,8 +821,12 @@ async function issuedOrder(
     : courses.length
       ? "Курсы твои"
       : "Доступ открыт";
-  // A single course and its group already have their own tiles.
-  const listed = course && chats.length < 2 ? "" : contents(o.parts);
+  const open =
+    start || !course
+      ? start
+      : `<a class="v4" href="${partRoute(course)}">Открыть курс</a>`;
+  // What the first step does not open: the group of the course or several purchases.
+  const rest = o.parts.filter((p) => p !== course);
   return checkoutPage({
     title,
     cabinet,
@@ -856,7 +834,7 @@ async function issuedOrder(
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}<div class="navc"><div class="pnh">Дальше</div>${tiles(next)}</div><a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}${actions}`,
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${open}</div>${rest.length ? contents(rest) : ""}${orderDetails(o, actions)}`,
   });
 }
 // What the person has now and what the purchase changes. The basis comes only with a personal
@@ -934,10 +912,12 @@ function ordersPage(orders: OrderView[], cabinet: Cabinet | null) {
     cabinet,
     section: "home",
     profile: true,
-    bars: hasSite(cabinet)
-      ? backBar("Кабинет", "/account")
-      : backBar("Главная", "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Мои покупки</h1>${orders.length ? `<div class="rows" style="margin-top: 18px">${orders.map(paymentRow).join("")}</div>` : '<p class="empty">Пока пусто</p>'}<a class="link" href="/offers">Предложения${icon("arrowsmall", 16)}</a></div>`,
+    menu: cabinet ? profileMenu("purchases") : [],
+    bars:
+      cabinet && hasSite(cabinet)
+        ? backBar("Кабинет", "/account")
+        : homeBar(cabinet),
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Мои покупки</h1>${orders.length ? `<div class="rows" style="margin-top: 18px">${orders.map(paymentRow).join("")}</div>` : `<p class="lead">Покупок пока нет.</p>${isMember(cabinet) ? "" : '<a class="btn btn-acc" style="margin-top: 16px" href="/club">О подписке</a>'}`}</div>`,
   });
 }
 function offersPage(offers: Offer[], cabinet: Cabinet | null) {
@@ -1239,7 +1219,7 @@ async function serveOrders(
     const courses = coursesIn(order);
     if (returning && order.paid && courses.length === 1 && courses[0])
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
-    else res.end(await issuedOrder(order, cabinet, cookie, returning, actions));
+    else res.end(await issuedOrder(order, cabinet, cookie, actions));
   } else if (order.openCourse && !order.lifetimePurchase)
     res.end(ownedPage(order, cabinet, true));
   // A payment already begun and a closed link show the order itself: there is nothing to buy anew.

@@ -746,17 +746,23 @@ html[data-scheme="dark"] .app .lpad .acts.end {
   align-items: center;
   justify-content: space-between;
   min-height: 44px;
-  margin-bottom: 20px;
 }
-.app .reader-home > :is(.kc-grid, .lapse, .rows, .errcard, .pstrip) {
-  margin-top: 20px;
+/* One distance between all blocks, whichever of them the reader has. */
+.app.app .reader-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.app.app .reader-home > * {
+  margin: 0;
+}
+.app .reader-home > .empty {
+  margin-top: -8px;
+  padding: 0;
 }
 .app .reader-home > .kc-grid {
   align-items: start;
 }
 .app .reader-home > .lapse b {
   font-weight: 600;
-}
-.app .reader-home > .fine {
-  margin-top: 24px;
 }
