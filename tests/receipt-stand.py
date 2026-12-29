@@ -358,7 +358,7 @@ def bank_return():
     with tariff_browser("receipt-return") as (browser, login, capture, _):
         login(buyer, "/orders/" + order + "?return=payment")
         browser("set", "viewport", "390", "844")
-        browser("wait", "--text", "Оплата не прошла")
+        browser("wait", "--text", "Время на оплату вышло")
         assert browser("eval", f"!sessionStorage.getItem('checkout-{offer}')") == "true"
         browser("find", "text", "Изменить заказ", "click")
         browser("wait", '[name="receiptContact"]')
