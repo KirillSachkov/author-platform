@@ -1,5 +1,16 @@
 -- The first refusal keeps its date. A repeated one can follow a new consent, so its time counts too.
 ALTER TABLE commerce_card_refusals ADD COLUMN repeated_at timestamptz;
+-- The base records the repetition itself. The previous release skips an existing row, so after a
+-- rollback it would tell the buyer that charges are stopped and go on with them. Refusals are
+-- written one at a time under the exclusive lock (159,2).
+CREATE FUNCTION commerce_refusal_repeated() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ UPDATE commerce_card_refusals SET repeated_at=clock_timestamp() WHERE parent_attempt=NEW.parent_attempt;
+ IF FOUND THEN RETURN NULL; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER commerce_refusal_repeated BEFORE INSERT ON commerce_card_refusals
+ FOR EACH ROW EXECUTE FUNCTION commerce_refusal_repeated();
 -- What the terms told the buyer about: these refusals, the last of them at this time. They stay
 -- beside the snapshot, so the previous release still reads it.
 ALTER TABLE commerce_club_presentations ADD COLUMN refusals uuid[], ADD COLUMN refused_at timestamptz;

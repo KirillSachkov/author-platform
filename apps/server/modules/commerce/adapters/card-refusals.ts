@@ -122,9 +122,10 @@ export async function refuseCharges(c: PoolClient, request: Refusal) {
     )
   ).rows[0];
   if (!item) return;
+  // A trigger turns a repeated refusal into its new time, for the previous release as well.
   await c.query(
     `INSERT INTO commerce_card_refusals(parent_attempt,source,author_id) VALUES($1,$2,$3)
-  ON CONFLICT(parent_attempt) DO UPDATE SET repeated_at=clock_timestamp()`,
+  ON CONFLICT(parent_attempt) DO NOTHING`,
     [
       request.parent,
       direct ? "cabinet" : "email",
