@@ -86,6 +86,7 @@ import {
   communityVisitor,
   type CommunityInvitation,
 } from "../../../../packages/contracts/community.js";
+import { resumeTerms, recordDisplay, resume } from "./adapters/resumption.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -683,6 +684,10 @@ export async function handleCommerce(
       subscriptionView.parse(
         sub && {
           ...sub,
+          resume:
+            sub.state === "cancelled" && query.get("resume") === "1"
+              ? await resumeTerms(account.accountId, sub.id)
+              : undefined,
           dateMoved: sub.dateMoved ?? undefined,
           next_due: sub.next_due?.toISOString() ?? null,
         },
@@ -881,6 +886,27 @@ export async function handleCommerce(
     if (!input.success)
       return Response.json({ termsChanged: true }, { status: 409 });
     return (await acceptTariff(account.accountId, input.data))
+      ? Response.json({ ok: true })
+      : fail(409);
+  }
+  if (route === "subscription/resume-terms") {
+    const input = z
+      .strictObject({ id: z.uuid(), digest: z.hash("sha256") })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    const shown = await recordDisplay(
+      account.accountId,
+      input.data.id,
+      input.data.digest,
+    );
+    return shown ? Response.json(shown) : fail(409);
+  }
+  if (route === "subscription/resume") {
+    const input = z
+      .strictObject({ presentation: z.uuid(), agreed: z.literal(true) })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    return (await resume(account.accountId, input.data.presentation))
       ? Response.json({ ok: true })
       : fail(409);
   }

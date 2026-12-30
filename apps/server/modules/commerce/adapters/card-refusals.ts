@@ -94,8 +94,8 @@ export async function attachBinding(
   // A second bank identity for the same payment invalidates the mandate.
   // Leave the paid period and the original evidence intact.
   await c.query(
-    `UPDATE commerce_club_consents SET state='cancelled',stopped_at=clock_timestamp()
-    WHERE parent_attempt=$1 AND parent_payment=$2 AND state IN ('pending','active')`,
+    `UPDATE commerce_club_consents SET buyer_paused=false,state='cancelled',stopped_at=coalesce(stopped_at,clock_timestamp())
+    WHERE parent_attempt=$1 AND parent_payment=$2 AND state IN ('pending','active','cancelled')`,
     [parent, external],
   );
 }

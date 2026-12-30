@@ -1,4 +1,4 @@
-import { prepareAgreement } from "./club-agreement-client.js";
+import { prepareAgreement, whenVisible } from "./club-agreement-client.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
 bindWaitlist();
@@ -20,7 +20,11 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
         button.disabled = false;
         return;
       }
-      if (response.status === 409 && path === "commerce/subscription/accept") {
+      if (
+        response.status === 409 &&
+        (path === "commerce/subscription/accept" ||
+          path === "commerce/subscription/resume")
+      ) {
         button.form!.querySelector("[data-club-status]")!.textContent =
           "График или условия изменились. Обнови страницу и проверь предложение.";
         return;
@@ -291,5 +295,53 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
         : { offer: memberSale, members: enable === "true" },
       button,
     );
+  });
+}
+
+const resumption = document.querySelector<HTMLFormElement>(
+  "form[data-resumption]",
+);
+if (resumption) {
+  const submit = resumption.querySelector<HTMLButtonElement>("button")!;
+  const agreed = resumption.querySelector<HTMLInputElement>("input")!;
+  agreed.checked = false;
+  let presentation: string | undefined;
+  resumption.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (presentation && agreed.checked && !submit.disabled)
+      command(
+        "commerce/subscription/resume",
+        { presentation, agreed: true },
+        submit,
+      );
+  });
+  whenVisible(resumption.querySelector("small")!, () => {
+    fetch("/api/v1/commerce/subscription/resume-terms", {
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: resumption.dataset.resumption,
+        digest: resumption.dataset.digest,
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const result: unknown = await response.json();
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("id" in result) ||
+          typeof result.id !== "string"
+        )
+          throw new Error();
+        presentation = result.id;
+        submit.disabled = false;
+      })
+      .catch(() => {
+        resumption.querySelector("[data-club-status]")!.textContent =
+          "Не удалось подтвердить условия. Обнови страницу.";
+      });
   });
 }

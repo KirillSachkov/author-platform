@@ -1,39 +1,9 @@
 import type { ClubAgreement } from "../../packages/contracts/club-agreement.js";
 
-// Showing a particular version and accepting it are separate operations.
-// A lost acknowledgement can be safely repeated for the same presentation.
-export function prepareAgreement(form: HTMLFormElement) {
-  const el = form.querySelector<HTMLElement>("[data-club-proof]");
-  if (!el?.dataset.clubProof) return;
-  const proof = JSON.parse(el.dataset.clubProof) as ClubAgreement;
-  const acceptance = el.querySelector<HTMLInputElement>(
-    '[name="clubAcceptance"]',
-  );
-  const consent = el.querySelector<HTMLInputElement>('[name="consent"]');
-  let recorded: Promise<boolean> | undefined;
-  const link = el.querySelector<HTMLAnchorElement>('a[href$="#offer"]')!;
+export function whenVisible(link: HTMLElement, acknowledge: () => void) {
   let seen = false;
   let intersecting = false;
   let retry: number | undefined;
-  const acknowledge = () => {
-    recorded ??= fetch("/api/v1/commerce/club-shown", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: proof.id, digest: proof.digest }),
-      signal: AbortSignal.timeout(8000),
-      redirect: "error",
-    })
-      .then(
-        async (response) =>
-          response.ok &&
-          ((await response.json()) as { ok?: boolean }).ok === true,
-      )
-      .catch(() => false)
-      .then((ok) => {
-        if (!ok) recorded = undefined;
-        return ok;
-      });
-  };
   function observe() {
     window.clearTimeout(retry);
     if (seen || !link.isConnected || document.visibilityState !== "visible")
@@ -70,17 +40,53 @@ export function prepareAgreement(form: HTMLFormElement) {
       threshold: [0, 0.5, 1],
     },
   );
-  // The author's preview has nothing to record.
-  if (!form.dataset.preview) {
-    observer.observe(link);
-    document.addEventListener("visibilitychange", observe);
-  }
+  observer.observe(link);
+  document.addEventListener("visibilitychange", observe);
+  return () => {
+    observe();
+    return seen;
+  };
+}
+
+// Showing a particular version and accepting it are separate operations.
+// A lost acknowledgement can be safely repeated for the same presentation.
+export function prepareAgreement(form: HTMLFormElement) {
+  const el = form.querySelector<HTMLElement>("[data-club-proof]");
+  if (!el?.dataset.clubProof) return;
+  const proof = JSON.parse(el.dataset.clubProof) as ClubAgreement;
+  const acceptance = el.querySelector<HTMLInputElement>(
+    '[name="clubAcceptance"]',
+  );
+  const consent = el.querySelector<HTMLInputElement>('[name="consent"]');
+  let recorded: Promise<boolean> | undefined;
+  const link = el.querySelector<HTMLAnchorElement>('a[href$="#offer"]')!;
+  const acknowledge = () => {
+    recorded ??= fetch("/api/v1/commerce/club-shown", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: proof.id, digest: proof.digest }),
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    })
+      .then(
+        async (response) =>
+          response.ok &&
+          ((await response.json()) as { ok?: boolean }).ok === true,
+      )
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) recorded = undefined;
+        return ok;
+      });
+  };
+  const visible = form.dataset.preview
+    ? () => false
+    : whenVisible(link, acknowledge);
   return {
     acceptance,
     consent,
     async displayError() {
-      observe();
-      if (!seen) {
+      if (!visible()) {
         link.scrollIntoView({ block: "center" });
         link.focus({ preventScroll: true });
         return "Проверь оферту клуба и подтверди действие ещё раз.";

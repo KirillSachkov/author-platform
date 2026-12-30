@@ -242,6 +242,22 @@ def checkout(author, checks):
             press(browser, "[data-stop-renewal]")
             browser("wait", "--text", "Отключено, списаний не будет")
             assert not commerce("subscription", who)["prohibited"]
+            press(browser, 'a[href="/club/resume"]')
+            browser("wait", "[data-resumption] button:enabled")
+            assert browser("get", "count", "[name=agreed]:checked") == "0"
+            assert "4321" in browser("get", "text", "[data-resumption]")
+            capture("resume-mobile")
+            browser("set", "viewport", "1280", "900")
+            capture("resume-desktop")
+            check(browser, "agreed")
+            press(browser, "[data-resumption] button")
+            browser("wait", 'a[href="/club/renewal"]')
+            browser("reload")
+            assert commerce("subscription", who)["state"] == "active"
+            browser("set", "viewport", "390", "844")
+            press(browser, 'a[href="/club/renewal"]')
+            press(browser, "[data-stop-renewal]")
+            browser("wait", "--text", "Отключено, списаний не будет")
             press(browser, 'a[href="/club/card"]')
             browser("wait", 'a[href="/club/unlink"]')
             press(browser, 'a[href="/club/unlink"]')

@@ -3,7 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from cabinet_fixture import account, expect, output, sql
+from cabinet_fixture import account, api, expect, output, sql
 from support_bank_fixture import container, notify, wait
 from stand_lock import hold_lock
 from club_terms_fixture import show, agreement
@@ -155,7 +155,37 @@ def protections(author, checks):
     assert commerce("subscription", who)["state"] == "active"
     commerce("subscription/cancel", who, dict(id=first))
     assert not commerce("subscription", who)["prohibited"]
+    def presentation():
+        terms = commerce("subscription?resume=1", who)["resume"]
+        assert "4321" in terms["permission"] and "531 ₽" in terms["permission"].replace("\xa0", " ")
+        return commerce("subscription/resume-terms", who, dict(id=first, digest=terms["digest"]))
+
+    refund = presentation()
+    sql("""INSERT INTO commerce_refunds(connection,external_id,attempt_id,status)
+         SELECT connection,external_id,id,'pending' FROM commerce_attempts WHERE id=:'a'""", a=first)
+    commerce("subscription/resume", who, dict(presentation=refund["id"], agreed=True), 409)
+    sql("UPDATE commerce_refunds SET status='failed' WHERE attempt_id=:'a'", a=first)
+    obsolete = presentation()
+    sql("UPDATE commerce_club_consents SET amount=amount+1 WHERE parent_attempt=:'a'", a=first)
+    commerce("subscription/resume", who, dict(presentation=obsolete["id"], agreed=True), 409)
+    sql("UPDATE commerce_club_consents SET amount=amount-1 WHERE parent_attempt=:'a'", a=first)
+    shown = presentation()
+    accept = dict(presentation=shown["id"], agreed=True)
+    commerce("subscription/resume", someone, accept, 409)
+    commerce("subscription/resume", who, dict(accept, agreed=False), 400)
+    before = commerce("subscription", who)
+    with ThreadPoolExecutor(2) as pool:
+        def submit(_):
+            return api("commerce/subscription/resume", accept, who)[0]
+        assert sorted(pool.map(submit, range(2))) == [200, 409]
+    after = commerce("subscription", who)
+    assert after["state"] == "active" and after["next_due"] == before["next_due"]
+    assert sql("SELECT count(*) FROM commerce_resumptions WHERE parent_attempt=:'a' AND accepted_at>=shown_at", a=first) == "1"
+    commerce("subscription/cancel", who, dict(id=first))
+    commerce("subscription/resume", who, accept, 409)
+    stale = dict(accept, presentation=presentation()["id"])
     order2, second, _ = notification(author, who, "345678")
+    commerce("subscription/resume", who, stale, 409)
     child = prepared(second)
     assert not charges(child)
 
@@ -263,8 +293,34 @@ def protections(author, checks):
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=aid) == "1"
     checks.append("Отказ через поддержку до ответа банка сохранился после подтверждения оплаты.")
 
+    _, cancelled = account()
+    _, stopped, _ = notification(author, cancelled, "344442")
+    commerce("subscription/cancel", cancelled, dict(id=stopped))
+    terms = commerce("subscription?resume=1", cancelled)["resume"]
+    shown = commerce("subscription/resume-terms", cancelled, dict(id=stopped, digest=terms["digest"]))
+    commerce("subscription/refuse", cancelled, dict(id=stopped))
+    commerce("subscription/resume", cancelled, dict(presentation=shown["id"], agreed=True), 409)
+    assert "resume" not in commerce("subscription?resume=1", cancelled)
+    _, conflict = account()
+    _, mandate, _ = notification(author, conflict, "347821")
+    commerce("subscription/cancel", conflict, dict(id=mandate))
+    terms = commerce("subscription?resume=1", conflict)["resume"]
+    shown = commerce("subscription/resume-terms", conflict, dict(id=mandate, digest=terms["digest"]))
+    ref = sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'", a=mandate)
+    payment = dict(attempt=mandate, reference=ref, amount=53100, connection="tbank")
+    assert notify(payment, RebillId=ref, CardId="347822", Pan="400000******4321") == (200, "OK")
+    settled(mandate)
+    assert "resume" not in commerce("subscription?resume=1", conflict)
+    commerce("subscription/resume", conflict, dict(presentation=shown["id"], agreed=True), 409)
+
     _, unsure = account()
     _, parent, _ = notification(author, unsure, "345680", amount=41004)
+    commerce("subscription/cancel", unsure, dict(id=parent))
+    terms = commerce("subscription?resume=1", unsure)["resume"]
+    shown = commerce("subscription/resume-terms", unsure, dict(id=parent, digest=terms["digest"]))
+    commerce("subscription/resume", unsure, dict(presentation=shown["id"], agreed=True))
+    use_bank("await processRenewal()")
+    assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'a'", a=parent) == "0"
     child = prepared(parent)
     use_bank("""try { await r.dispatchCharge(terminal,bank.chargeRenewal);throw Error('expected lost response') }
         catch(e){if(e.message!=='bank unavailable')throw e}""")
