@@ -24,6 +24,7 @@ import {
   acknowledgeTelegram,
   browserTelegram,
   linkedTelegram,
+  profileTelegram,
   receiveTelegram,
   type CloseAgents,
 } from "./adapters/telegram.js";
@@ -66,7 +67,11 @@ export async function resolveAccount(
 ): Promise<AccountView | null> {
   return (await currentSession(headers))?.account ?? null;
 }
-type CurrentSession = { account: AccountView; sessionId: string } | null;
+type CurrentSession = {
+  account: AccountView;
+  sessionId: string;
+  telegramAttempt: string | null;
+} | null;
 async function currentSession(headers: Headers): Promise<CurrentSession> {
   const cookie = headers.get("cookie");
   if (!cookie) return null;
@@ -83,6 +88,7 @@ async function readSession(headers: Headers): Promise<CurrentSession> {
     return null;
   return {
     sessionId: session.session.id,
+    telegramAttempt: session.session.telegramAttempt ?? null,
     account: {
       accountId,
       email,
@@ -155,12 +161,16 @@ export async function handleIdentity(
         );
   }
   if (request.method === "GET" && path === "/api/v1/auth/telegram/link") {
-    const account = await resolveAccount(request.headers);
-    return account
-      ? Response.json({
-          telegramId: (await linkedTelegram(account.accountId)) ?? null,
-        })
-      : error(401, "sign_in_required");
+    const session = await currentSession(request.headers);
+    if (!session) return error(401, "sign_in_required");
+    const { account, telegramAttempt } = session;
+    if (telegramAttempt && request.headers.get("x-profile-name") === "1")
+      return Response.json(
+        await profileTelegram(account.accountId, telegramAttempt),
+      );
+    return Response.json({
+      telegramId: (await linkedTelegram(account.accountId)) ?? null,
+    });
   }
   if (request.method === "GET" && path === "/api/v1/account") {
     const account = await resolveAccount(request.headers);

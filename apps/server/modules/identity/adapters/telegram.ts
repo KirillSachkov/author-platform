@@ -40,6 +40,24 @@ export async function linkedTelegram(accountId: string) {
   );
   return result.rows[0]?.telegram_id;
 }
+export async function profileTelegram(accountId: string, attempt: string) {
+  const { rows } = await database.query<{
+    telegram_id: string;
+    login_name: string | null;
+  }>(
+    `SELECT l.telegram_id, a.login_name
+       FROM identity.telegram_link l
+       LEFT JOIN identity.telegram_attempt a ON a.id=$3 AND a.account_id=l.account_id
+         AND a.bot=l.bot AND a.telegram_id=l.telegram_id AND a.purpose='login' AND a.state='consumed'
+       WHERE l.account_id=$1 AND l.bot=$2`,
+    [accountId, botIdentity(), attempt],
+  );
+  const link = rows[0];
+  return {
+    telegramId: link?.telegram_id ?? null,
+    loginName: link?.login_name ?? null,
+  };
+}
 export async function pinConflictingLink(
   db: PoolClient,
   change: string,
@@ -361,10 +379,15 @@ async function decide(
   }
   if (row.telegram_id !== event.telegramId) return decline;
   const approved = event.action === "approve";
-  await query(db, "UPDATE identity.telegram_attempt SET state=$2 WHERE id=$1", [
-    row.id,
-    approved ? "approved" : "cancelled",
-  ]);
+  await query(
+    db,
+    "UPDATE identity.telegram_attempt SET state=$2,login_name=$3 WHERE id=$1",
+    [
+      row.id,
+      approved ? "approved" : "cancelled",
+      approved && row.purpose === "login" ? (event.loginName ?? null) : null,
+    ],
+  );
   return {
     kind: "message",
     text: approved ? approval : "Запрос отменён.",
@@ -512,6 +535,7 @@ export async function browserTelegram(
   issueSession: (
     id: string,
     transaction: TelegramTransaction,
+    attempt: string,
   ) => Promise<Response>,
   completed?: (telegramId: string) => void,
 ) {
@@ -593,7 +617,7 @@ export async function browserTelegram(
     }
     const response =
       row.purpose === "login"
-        ? await issueSession(row.account_id, db)
+        ? await issueSession(row.account_id, db, row.id)
         : Response.json({ ok: true });
     if (!response.ok) throw new Error("Session unavailable");
     await query(

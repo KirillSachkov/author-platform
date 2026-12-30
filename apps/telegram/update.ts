@@ -1,3 +1,4 @@
+import { readSender } from "../../packages/contracts/telegram-profile.js";
 import {
   botCommands,
   funnelEvent,
@@ -36,7 +37,10 @@ const update = z.object({
   callback_query: z
     .object({
       id: z.string(),
-      from: person,
+      from: person.extend({
+        username: z.unknown().optional(),
+        first_name: z.unknown().optional(),
+      }),
       message: privateMessage,
       data: z.string(),
     })
@@ -116,15 +120,20 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
         }).data ?? null
       );
     const [action, attemptId, ...extra] = callback.data.split(":");
-    if (!extra.length)
+    if (!extra.length) {
+      const name =
+        action === "approve" ? readSender(callback.from)?.name : null;
+      const loginName = name?.username ? "@" + name.username : name?.firstName;
       return (
         telegramEvent.safeParse({
           updateId,
           telegramId: String(callback.from.id),
           action,
           attemptId,
+          ...(loginName ? { loginName } : {}),
         }).data ?? null
       );
+    }
   }
   return null;
 }

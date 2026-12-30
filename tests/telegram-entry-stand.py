@@ -1,10 +1,12 @@
 """One private Telegram identity leads to one buyer, even with two browsers."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 from uuid import uuid4
+from urllib.request import Request, urlopen
 from cabinet_fixture import output, publish_test_offer, status
 from identity_fixture import (account, api, begin, cookie, decide, expect, other, prefix,
-                              revision, sql, start, user)
+                              revision, sql, start, update, user, web)
 
 attempts = []
 for _ in range(2):
@@ -64,9 +66,25 @@ decide(other+1, link)
 expect(200, prefix + "complete", link, independent)
 linked, token = begin("login")
 start(other+1, token)
-decide(other+1, linked)
+update(other+1, "approve:" + linked["attemptId"], True, name={"first_name": "Ася", "username": "demo_reader"})
 reopened = cookie(expect(200, prefix + "complete", linked)[0])
 assert expect(200, "account", session=reopened)[1] == expect(200, "account", session=independent)[1]
+# The public link API still returns just the ID, even when the profile has a nickname.
+assert expect(200, prefix + "link", session=reopened)[1] == {"telegramId": str(other+1)}
+# Both browsers open the same profile. Only the Telegram sign-in should use the nickname.
+def profile(session):
+    with urlopen(Request(web + "/account", headers={"Cookie": session}), timeout=10) as page:
+        return page.read().decode()
+
+output(*role, "grant", data=address)
+try:
+    for browser, name, initial in [(reopened, "@demo_reader", "D"), (independent, address.split("@")[0], "R")]:
+        page = profile(browser)
+        assert f"<strong>{name}</strong>" in page
+        assert re.search(r'class="pava[^"]*"[^>]*>' + initial + '<', page)
+        assert f'id="account-email">{address}</span>' in page
+finally:
+    output(*role, "revoke", data=address)
 expect(409, "auth/sign-in", {"email":address,"code":"000000"}, session)
 pending, token = begin("login")
 start(user, token)

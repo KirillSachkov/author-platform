@@ -189,17 +189,24 @@ export async function processUpdate(raw: unknown, noticeSince?: number) {
   try {
     response = await internal(identityPath, event);
   } catch (error) {
-    // The previous release of the API does not know this button. Do not repeat it forever.
-    if (event.action !== "revoke" || !(error instanceof RefusedRequest))
-      throw error;
-    return {
-      chat: event.telegramId,
-      reply: {
-        kind: "message" as const,
-        text: "Сейчас не получилось. Открой кабинет на сайте и смени способ входа.",
-      },
-      acknowledge: () => Promise.resolve(),
-    };
+    if (!(error instanceof RefusedRequest)) throw error;
+    // Older APIs reject extra fields before processing the decision.
+    if (event.action === "approve" && event.loginName) {
+      response = await internal(identityPath, {
+        ...event,
+        loginName: undefined,
+      });
+    } else {
+      if (event.action !== "revoke") throw error;
+      return {
+        chat: event.telegramId,
+        reply: {
+          kind: "message" as const,
+          text: "Сейчас не получилось. Открой кабинет на сайте и смени способ входа.",
+        },
+        acknowledge: () => Promise.resolve(),
+      };
+    }
   }
   const reply = botReply.nullable().parse(await response.json());
 

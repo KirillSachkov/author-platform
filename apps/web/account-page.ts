@@ -6,7 +6,7 @@ import {
   accountView,
   type AccountView,
 } from "../../packages/contracts/identity.js";
-import { telegramLinkResult } from "../../packages/contracts/telegram.js";
+import { telegramProfileResult } from "../../packages/contracts/telegram.js";
 import { authorLinks } from "./author-links.js";
 import { buyerSupportLink, buyerSupportRow } from "./buyer-support.js";
 import {
@@ -199,7 +199,7 @@ interface Profile {
   account: AccountView;
   cabinet: Cabinet;
   orders: OrderView[] | null;
-  telegram: string | null | undefined;
+  telegram: z.infer<typeof telegramProfileResult> | undefined;
   choices: Record<string, boolean | null>;
   reminded: boolean;
   // False while the rights of the reader cannot be read.
@@ -285,7 +285,8 @@ const preferences = [
 ];
 function profilePage(profile: Profile, tab: string | null) {
   const active = tab === "notifications" ? tab : "profile";
-  const { account, cabinet, telegram } = profile;
+  const { account, cabinet } = profile;
+  const telegram = profile.telegram?.telegramId;
   const linked = typeof telegram === "string";
   const author =
     account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
@@ -328,8 +329,12 @@ function profilePage(profile: Profile, tab: string | null) {
     : "";
   const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
   let title = active === "notifications" ? "Уведомления" : "Кабинет";
-  const identity = h(account.email ?? "Вход через Telegram");
-  let heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`;
+  // A failed lookup cannot tell a mail session from a Telegram session.
+  const loginName = profile.telegram ? profile.telegram.loginName : null;
+  const identity =
+    (loginName === undefined ? account.email?.split("@")[0] : loginName) ||
+    "Пользователь";
+  let heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet, identity)}<strong>${h(identity)}</strong></div>` : ""}`;
   let content = notifications;
   if (active === "profile") {
     content = `<div class="pgrid"><div>${transfer}${sectionHead("Мой доступ")}${access(profile)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
@@ -418,17 +423,23 @@ const bareCabinet = (account: AccountView): Cabinet => ({
 export function accountPage() {
   return entryPage();
 }
-async function readAccount(cookie: string | undefined, path: string) {
+async function readAccount(
+  cookie: string | undefined,
+  path: string,
+  headers: Record<string, string> = {},
+) {
   return fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-    headers: { cookie: cookie ?? "" },
+    headers: { cookie: cookie ?? "", ...headers },
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
 }
 async function readTelegram(cookie: string) {
-  const reply = await readAccount(cookie, "auth/telegram/link");
+  const reply = await readAccount(cookie, "auth/telegram/link", {
+    "X-Profile-Name": "1",
+  });
   if (!reply.ok) throw new Error("Telegram linkage unavailable");
-  return telegramLinkResult.parse(await reply.json()).telegramId;
+  return telegramProfileResult.parse(await reply.json());
 }
 const preference = z.object({ enabled: z.boolean() });
 async function readPreference(cookie: string, route: string) {

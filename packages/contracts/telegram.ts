@@ -29,8 +29,13 @@ export const telegramProof = z.strictObject({
 });
 export type TelegramProof = z.infer<typeof telegramProof>;
 export const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
+const loginName = z.string().min(1).max(128);
 export const telegramLinkResult = z.strictObject({
   telegramId: telegramId.nullable(),
+});
+export const telegramProfileResult = telegramLinkResult.extend({
+  // Only for a Telegram session. Null means the sender had no usable name.
+  loginName: loginName.nullable().optional(),
 });
 // Neither the site nor the bot shows this number. It stays for clients of the API.
 export const confirmationCode = (id: string) => id.slice(0, 8);
@@ -66,6 +71,7 @@ export const telegramEvent = z.discriminatedUnion("action", [
     ...updateFields,
     // Revoke closes the access that this sender approved for somebody else.
     action: z.enum(["approve", "deny", "revoke"]),
+    loginName: loginName.optional(),
     attemptId: z.uuid(),
   }),
 ]);

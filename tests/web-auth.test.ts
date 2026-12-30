@@ -790,6 +790,7 @@ await test("the profile offers only the contact changes that can be confirmed", 
         /<button\b[^>]*aria-label="([^"]*(?:почту|Telegram)[^"]*)"/g,
       ),
     ].map(([, name]) => name);
+    if (status === failed) assert.match(html, /<strong>Пользователь<\/strong>/);
     assert.deepEqual(buttons, offered);
     assert.equal(html.includes("Подтвердить через"), choice);
     assert.match(html, />Выйти<\/button>/);
