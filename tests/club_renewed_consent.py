@@ -220,4 +220,4 @@ def renewed(author, checks):
     aid, ref = accept(stranger, again, view)
     pay(aid, ref, last)
     assert refused(aid) == "active|false"
-    checks.append("Согласие после отказа начинает только новую подписку.")
+    checks.append("Согласие после отказа – только новой подписке.")
