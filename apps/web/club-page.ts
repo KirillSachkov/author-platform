@@ -2,7 +2,8 @@ import {
   agreementForm,
   fetchPresentation,
   noDocument,
-  refusal,
+  savedCard,
+  unlinking,
 } from "./club-agreement-page.js";
 import {
   membershipDate,
@@ -38,7 +39,6 @@ import {
   hasSite,
   homeBar,
   profileMenu,
-  longDate,
 } from "./cabinet-shell.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import { adminHead, adminRow, adminShell, rowLink } from "./admin-shell.js";
@@ -56,6 +56,7 @@ import {
   orderState,
   renewalMessages,
   orderTitle,
+  nextCharge,
   restoreUntil,
   price,
   readOrders,
@@ -76,42 +77,41 @@ export function paymentRow(order: OrderView) {
   return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
 }
 
-function subscriptionPrices(sub: Subscription) {
+function discountLeft(sub: Subscription) {
   if (!sub || sub.reconciling || !["active", "pending"].includes(sub.state))
-    return { plan: "", discount: "" };
+    return "";
   const {
     amount,
     regular_amount: regular,
     discounted_remaining: remaining,
     months = 1,
   } = sub;
-  const discounted = regular && amount !== regular;
-  if (discounted && remaining)
-    return {
-      plan: limitedPayments(remaining, amount, regular, months, "remaining"),
-      discount:
-        sub.state === "active"
-          ? `Осталось платежей со скидкой – ${remaining}, затем по ${price(regular)}`
-          : "",
-    };
-  return {
-    plan: price(amount) + (months === 1 ? " в месяц" : " " + cadence(months)),
-    discount:
-      sub.state === "active" && discounted
-        ? "Скидка действует до прерывания подписки"
-        : "",
-  };
+  if (!regular || amount === regular) return "";
+  return remaining
+    ? limitedPayments(remaining, amount, regular, months, "remaining")
+    : sub.state === "active"
+      ? "Скидка действует до прерывания подписки"
+      : "";
 }
 
-function renewal(
-  sub: Subscription,
-  discount: string,
-  restore: z.infer<typeof restorationView>,
-  presentation: ClubPresentation | undefined,
-) {
-  if (restore)
-    return `<div class="card" style="display: grid; gap: 12px; margin-top: 12px"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>${sub ? refusal(sub.id, sub.prohibited, sub.last4) : ""}`;
+const renews = (sub: Subscription) =>
+  !!sub &&
+  ["pending", "binding_missing", "issuing", "active"].includes(sub.state);
+const cardName = (sub: NonNullable<Subscription>) =>
+  !sub.last4 && ["pending", "binding_missing"].includes(sub.state)
+    ? "Карта не подтверждена"
+    : savedCard(sub.last4);
+// One matter in a line. A line that leads nowhere only tells the state.
+const matter = (name: string, state: string, route = "", id = "") => {
+  const text = `<span class="rt"><span class="rtt"${id ? ` id="${id}-name"` : ""}>${name}</span>${state ? `<span class="rts"${id ? ` id="${id}-state"` : ""}>${state}</span>` : ""}</span>`;
+  return route
+    ? `<a class="row" href="${route}">${text}<span class="mutc">${chevron}</span></a>`
+    : `<div class="row">${text}</div>`;
+};
+// The renewal and the card are separate matters: each has a screen of its own.
+function matters(sub: Subscription) {
   if (!sub) return "";
+  // While the bank decides about a charge already sent, nothing is promised.
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
     pending: renewalMessages.pending,
@@ -120,18 +120,51 @@ function renewal(
     active: "",
     cancelled: sub.dateMoved
       ? `Не включилось: ${renewalMessages.dateMoved}`
-      : "Отключено",
+      : sub.reconciling
+        ? "Отключено"
+        : "Отключено, списаний не будет",
     declined: sub.reconciling ? "" : "Оплата не прошла",
-    prepaid: "Клуб оплачен разово",
+    prepaid: sub.reconciling
+      ? "Клуб оплачен разово"
+      : "Клуб оплачен разово, списаний не будет",
     refunded: "Отключено после возврата",
   }[sub.state];
+  const discount = discountLeft(sub);
   const next = sub.foreignOrder
     ? "Списание приостановлено до сверки оплаты в Prodamus. Если передумали платить, обратитесь в поддержку для закрытия ссылки."
     : sub.reconciling
       ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
       : sub.state === "active" && sub.next_due
-        ? `Следующее списание ${price(sub.amount)} · ${membershipDate(sub.next_due)}`
+        ? nextCharge(
+            sub.amount,
+            sub.next_due,
+            // The payments left at a discount are named with the period.
+            discount && sub.discounted_remaining ? 1 : sub.months,
+          )
         : "";
+  const status = [text, next, discount].filter(Boolean).join(". ");
+  return (
+    (renews(sub)
+      ? matter("Отключить автопродление", status, "/club/renewal", "renewal")
+      : matter("Автопродление", status, "", "renewal")) +
+    (sub.prohibited
+      ? matter(
+          "Способ оплаты",
+          sub.last4 ? cardName(sub) + " отвязана" : "Карта отвязана",
+        )
+      : matter("Способ оплаты", cardName(sub), "/club/card"))
+  );
+}
+function restoring(restore: z.infer<typeof restorationView>) {
+  return restore
+    ? `<section class="card enrollment-card"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></section>`
+    : "";
+}
+function subscriptionNotices(
+  sub: Subscription,
+  presentation: ClubPresentation | undefined,
+) {
+  if (!sub) return "";
   const proposal = sub.proposal;
   let change = "";
   if (
@@ -147,31 +180,19 @@ function renewal(
       : `С ${date} – ${price(proposal.amount)} ${cadence(proposal.months)}.`;
     change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p>${presentation ? `<form class="club-conditions" data-proposal>${agreementForm(presentation)}<button type="submit" class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button><p role="status" data-club-status></p></form>` : noDocument}</div>`;
   }
-  const on = ["pending", "binding_missing", "issuing", "active"].includes(
-    sub.state,
-  );
-  const status = [text, next, discount].filter(Boolean).join(". ");
   const warning = sub.foreignOrder
     ? `<p><a class="link" href="/orders/${sub.foreignOrder}">Вернуться к оплате</a></p>`
     : sub.notice
       ? `<div class="card adm-after" role="status"><p>${h(sub.notice.message)}</p>${sub.notice.outcome !== "delivered" ? "<p>Доставку напоминания подтвердить не удалось.</p>" : ""}</div>`
       : "";
-  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div>${refusal(sub.id, sub.prohibited, sub.last4)}</div>${warning}${change}`;
+  return warning + change;
 }
-function membership(data: Club | null, plan: string, tariffs: Offer[]) {
+function membership(data: Club | null) {
   if (!data) return "";
-  if (data.lifetime)
-    return '<div class="card ink">Клуб · Бессрочный доступ</div>';
+  if (data.lifetime) return '<p class="lead">Бессрочный доступ в клуб</p>';
   const until = data.expires ?? data.previous;
   if (!until) return "";
-  const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
-
-  const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
-  const button =
-    data.expires && annual
-      ? `<a class="btn sm" style="${dark}" href="/offers/${annual.id}">Перейти на год</a>`
-      : "";
-  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${button ? `<div style="margin-top: 12px">${button}</div>` : ""}</div>`;
+  return `<p class="lead">${data.expires ? "Клуб до" : "Клуб закончился"} ${membershipDate(until)}</p>`;
 }
 // A purchase that has not been paid yet has no charges to turn off: it only waits to go on.
 function unpaidOrder(order: OrderView | undefined) {
@@ -180,11 +201,16 @@ function unpaidOrder(order: OrderView | undefined) {
     : "";
 }
 function payments(orders: OrderView[]) {
-  const paid = orders.filter((o) => o.paid);
-  return paid.length
-    ? head("Платежи") +
-        `<div class="rows">${paid.map(paymentRow).join("")}</div>`
-    : "";
+  const [last, ...earlier] = orders.filter((o) => o.paid);
+  return !last
+    ? ""
+    : earlier.length
+      ? matter("Заказы и чеки", "", "/orders")
+      : matter(
+          "Заказ и чек",
+          last.state === "issued" ? "" : orderState(last),
+          "/orders/" + last.id,
+        );
 }
 // The only list of the page needs no caption of its own.
 function tariffList(tariffs: Offer[], title: string) {
@@ -314,7 +340,6 @@ export function subscriptionPage(view: SubscriptionPage) {
   const purchases = view.orders.filter((o) => clubPart(o.parts));
   const begun = begunClub(purchases);
   const { sub } = view;
-  const { plan, discount } = subscriptionPrices(sub);
   const closed = enrollment && enrollment.mode !== "open";
   // The plan that already renews itself is not offered once more.
   const current = (o: Offer) => {
@@ -365,21 +390,114 @@ export function subscriptionPage(view: SubscriptionPage) {
     data || notice
       ? ""
       : '<p class="fine club-entry">Уже есть подписка? <a class="link" href="/account?returnTo=%2Fclub">Войти</a></p>';
+  const list = matters(sub) + payments(purchases);
   const support = buyerSupportLink();
   const help = support ? `<p class="fine club-entry">${support}</p>` : "";
+  return clubScreen(
+    cabinet,
+    "Подписка",
+    cabinet && hasSite(cabinet)
+      ? backBar("Кабинет", "/account")
+      : homeBar(cabinet),
+    `<h1 class="h1">Подписка</h1>${about}${membership(data)}${opening ? "" : unpaidOrder(begun)}${restoring(opening || engaged ? null : view.restore)}${list ? `<div class="rows">${list}</div>` : ""}${subscriptionNotices(sub, view.presentation)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p>`,
+  );
+}
+function clubScreen(
+  cabinet: Cabinet | null,
+  title: string,
+  bars: string,
+  body: string,
+) {
   return cabinetPage({
-    title: "Подписка",
+    title,
     cabinet,
     section: "home",
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
-    bars:
-      cabinet && hasSite(cabinet)
-        ? backBar("Кабинет", "/account")
-        : homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">Подписка</h1>${about}${opening ? "" : unpaidOrder(begun)}${membership(data, plan, engaged || opening ? [] : tariffs)}${renewal(sub, discount, opening || engaged ? null : view.restore, view.presentation)}${payments(purchases)}${data?.lifetime ? "" : sales}${signIn}${help}<p class="ferr" data-club-status role="status"></p></div>`,
+    bars,
+    body: `<div class="page cpage narrow clubp subp">${body}</div>`,
     scripts: ["/club.js"],
   });
+}
+
+export const clubSteps = ["renewal", "card", "unlink"] as const;
+export type ClubStep = (typeof clubSteps)[number];
+export const clubStepRoute = new RegExp(`^/club/(${clubSteps.join("|")})$`);
+/** A question about the renewal or the card. Undefined when there is nothing to ask. */
+export function clubStepPage(
+  step: ClubStep,
+  sub: Subscription,
+  expires: string | null,
+  cabinet: Cabinet | null,
+) {
+  if (!sub || (step === "renewal" ? !renews(sub) : sub.prohibited)) return;
+  const stays = expires ? `Клуб останется до ${membershipDate(expires)}.` : "";
+  const card = cardName(sub);
+  const ask = (
+    title: string,
+    text: string[],
+    button: string,
+    back: { label: string; route: string },
+  ) =>
+    clubScreen(
+      cabinet,
+      title,
+      backBar(back.label, back.route),
+      `<section data-refusal><h1 class="h1">${title}</h1><p class="lead">${text.filter(Boolean).join(" ")}</p><div class="subask">${button}<a class="btn btn-line" href="${back.route}">Оставить</a></div><p class="ferr" data-sale-status role="status"></p></section>`,
+    );
+  const subscription = { label: "Подписка", route: "/club" };
+  if (step === "renewal")
+    return ask(
+      "Отключить автопродление?",
+      [
+        stays,
+        sub.prohibited || ["pending", "binding_missing"].includes(sub.state)
+          ? ""
+          : "Карта останется привязанной.",
+        sub.reconciling ? unlinking.sent : "",
+      ],
+      `<button type="button" class="btn btn-acc" data-stop-renewal="${sub.id}" data-done="/club">Отключить</button>`,
+      subscription,
+    );
+  if (step === "unlink")
+    return ask(
+      sub.last4 ? `Отвязать карту •••• ${sub.last4}?` : "Отвязать карту?",
+      [
+        renews(sub) ? unlinking.stops : "Новых списаний с этой карты не будет.",
+        stays,
+        unlinking.sent,
+      ],
+      `<button type="button" class="btn btn-acc" data-refuse-charges="${sub.id}" data-done="/club">Отвязать</button>`,
+      { label: "Способ оплаты", route: "/club/card" },
+    );
+  return clubScreen(
+    cabinet,
+    "Способ оплаты",
+    backBar(subscription.label, subscription.route),
+    `<h1 class="h1">Способ оплаты</h1><p class="lead">${card}</p><div class="rows">${matter("Отвязать карту", "", "/club/unlink")}</div>`,
+  );
+}
+export async function clubStep(step: ClubStep, cookie: string) {
+  const get = (path: string) =>
+    fetch(new URL("/api/v1/" + path, process.env.API_URL), {
+      headers: { cookie, ...extendedClubPlans },
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+  const [club, recurring, cabinet] = await Promise.all([
+    get("courses/club"),
+    get("commerce/subscription?paid=1"),
+    cabinetOrNull(cookie),
+  ]);
+  // A guest has no renewal: the subscription page offers to sign in.
+  if (club.status === 401 || recurring.status === 401) return;
+  if (!club.ok || !recurring.ok) throw new Error("Subscription unavailable");
+  return clubStepPage(
+    step,
+    subscriptionView.parse(await recurring.json()),
+    clubView.parse(await club.json()).expires,
+    cabinet,
+  );
 }
 
 // The author chooses what the club holds and opens its prices.

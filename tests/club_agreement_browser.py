@@ -71,7 +71,8 @@ def exposed_link(browser, *, covered):
 def early_offer(author, offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
-        browser("set", "viewport", "390", "390")
+        # Short enough to leave the conditions of the compact form below the edge.
+        browser("set", "viewport", "390", "200")
         login(who, "/offers/" + offer)
         browser("wait", "[data-club-proof]")
         browser(
@@ -114,9 +115,32 @@ def early_offer(author, offer):
         )
         on_screen(browser, "[name=clubAcceptance]")
         capture("terms-first-mobile")
+        # The details open from inside the consent and must leave it empty.
+        press(browser, "button[popovertarget=renewal-more]")
+        browser("wait", "--fn", "document.querySelector('#renewal-more').matches(':popover-open')")
+        capture("terms-details-mobile")
+        browser("press", "Escape")
+        browser(
+            "wait",
+            "--fn",
+            """!document.querySelector('#renewal-more').matches(':popover-open') &&
+               !document.querySelector('[name=consent]').checked &&
+               document.activeElement.matches('[popovertarget=renewal-more]')""",
+        )
         submit = "form[data-offer] button[type=submit]"
         press(browser, submit)
         browser("wait", "--text", "Подтверди принятие оферты клуба")
+        # The message stands between its own field and the next one.
+        browser(
+            "wait",
+            "--fn",
+            """(() => {
+                const top = s => document.querySelector(s).getBoundingClientRect().top;
+                return document.activeElement.name === 'clubAcceptance' &&
+                    top('[name=clubAcceptance]') < top('[data-error]') &&
+                    top('[data-error]') < top('[name=consent]');
+            })()""",
+        )
         check(browser, "clubAcceptance")
         press(browser, submit)
         browser("wait", "--text", "Подтверди автопродление")
@@ -210,13 +234,17 @@ def checkout(author, checks):
         )
         assert commerce("subscription", who)["state"] == "active"
         browser("open", web + "/club")
-        on_screen(browser, "[data-stop-renewal]")
+        on_screen(browser, 'a[href="/club/renewal"]')
         browser("record", "start", str((proof / "terms-refusal.webm").resolve()), "--fps", "10")
         try:
+            press(browser, 'a[href="/club/renewal"]')
+            browser("wait", "--text", "Карта останется привязанной")
             press(browser, "[data-stop-renewal]")
-            browser("wait", "--text", "Отключено")
+            browser("wait", "--text", "Отключено, списаний не будет")
             assert not commerce("subscription", who)["prohibited"]
-            press(browser, "details:has([data-refuse-charges]) summary")
+            press(browser, 'a[href="/club/card"]')
+            browser("wait", 'a[href="/club/unlink"]')
+            press(browser, 'a[href="/club/unlink"]')
             on_screen(browser, "[data-refuse-charges]")
             capture("terms-refuse-mobile")
             press(browser, "[data-refuse-charges]")

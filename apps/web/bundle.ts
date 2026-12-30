@@ -156,6 +156,7 @@ style(
   "design/learner.css",
   "cabinet.css",
   "buyer.css",
+  "checkout.css",
   "edit-preview.css",
   "top.css",
   "local-roles.css",

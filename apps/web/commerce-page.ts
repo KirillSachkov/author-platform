@@ -1,5 +1,6 @@
 import {
   agreementForm,
+  more,
   orderAgreement,
   currentDocument,
   noDocument,
@@ -8,6 +9,7 @@ import {
 } from "./club-agreement-page.js";
 import {
   membershipDate,
+  perPeriod,
   type ClubPresentation,
 } from "../../packages/contracts/club-agreement.js";
 import { freeClub, type FreeClub } from "../../packages/contracts/free-club.js";
@@ -40,6 +42,7 @@ import {
   cabinetPage,
   hasSite,
   homeBar,
+  homePlace,
   isMember,
   longDate,
   pagePolicy,
@@ -70,9 +73,15 @@ import {
   partTerm,
   price,
   type Offer,
+  nextCharge,
 } from "./orders.js";
 
-type Sale = { title: string; amount: number; parts: Part[] };
+type Sale = {
+  title: string;
+  amount: number;
+  parts: Part[];
+  clubExpiry?: string | null | undefined;
+};
 const scripts = ["/commerce.js"];
 const offerTermsUrl = z.url({ protocol: /^https$/ });
 function offerTerms() {
@@ -116,8 +125,26 @@ function sameTerm(parts: Part[]) {
       new Set(parts.map(partTerm)).size === 1)
   );
 }
+const crown =
+  '<svg class="paycrown" viewBox="0 0 100 52" aria-hidden="true"><path d="M0 40l14-34 18 20L50 0l18 26 18-20 14 34z"/><rect y="43" width="100" height="9" rx="3"/></svg>';
+function clubName(sale: Sale) {
+  const club = clubPart(sale.parts)!;
+  if (club.months === null) return "Клуб навсегда";
+  // A plan paid once is a term. A renewing one is a term that comes again.
+  if (!recurringClub(sale.parts) && sale.clubExpiry)
+    return "Клуб до " + membershipDate(sale.clubExpiry);
+  return "Клуб на " + clubTerm(club.months).toLowerCase();
+}
+// The order beside the form: what it is and how much. A phone shows it as one line above.
 // A line leads to what the reader can open already. Before the payment the door is closed.
-function saleCard(sale: Sale, cabinet: Cabinet | null, open?: boolean) {
+function saleCard(
+  sale: Sale,
+  cabinet: Cabinet | null,
+  {
+    open,
+    hidePeriod,
+  }: { open?: boolean | undefined; hidePeriod?: boolean } = {},
+) {
   const club = clubPart(sale.parts);
   const line = (p: Part) => {
     const text = `<span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>`;
@@ -127,32 +154,33 @@ function saleCard(sale: Sale, cabinet: Cabinet | null, open?: boolean) {
   };
   const contents =
     !club && !sameTerm(sale.parts)
-      ? `<div class="rows" style="margin-top: 12px">${sale.parts.map(line).join("")}</div>`
+      ? `<div class="rows">${sale.parts.map(line).join("")}</div>`
       : "";
-  return `<div class="paya"><div class="pord"><span class="pcov">${cover(sale, cabinet)}</span><div class="pot"><span class="rt"><b>${h(club ? "Клуб" : sale.title)}</b><span>${saleSummary(sale)}</span></span><span class="ppr">${price(sale.amount)}</span></div></div>${contents}</div>`;
-}
-type Steps = [string, string, string];
-function steps([first, second, third]: Steps, label: string) {
-  return `<div class="pstp" role="img" aria-label="${label}"><span class="${first}"></span><span class="${second}"></span><span class="${third}"></span></div>`;
+  const every =
+    !hidePeriod && club?.months && !club.discount && recurringClub(sale.parts)
+      ? " " + perPeriod[club.months]
+      : "";
+  const mark = club
+    ? crown
+    : `<span class="pcov">${cover(sale, cabinet)}</span>`;
+  return `<aside class="paya" aria-label="Заказ">${mark}<span class="rt"><b>${h(club ? clubName(sale) : sale.title)}</b>${club ? "" : `<span>${saleSummary(sale)}</span>`}</span><strong>${price(sale.amount)}${every}</strong>${contents}</aside>`;
 }
 interface Checkout {
   title: string;
   cabinet: Cabinet | null;
   back: { label: string; route: string };
-  grid: "one" | "two" | "two st" | "two st guest";
-  steps: Steps;
-  step: string;
   main: string;
   aside?: string;
   scripts?: string[];
 }
+// One card with one matter. The order stands beside it only while it helps.
 function checkoutPage(page: Checkout) {
   return cabinetPage({
     title: page.title,
     cabinet: page.cabinet,
     screen: "solo",
     bars: backBar(page.back.label, page.back.route),
-    body: `<div class="page cpage"><div class="payp ${page.grid}">${steps(page.steps, page.step)}<div class="paygrid ${page.grid}"><div class="paym">${page.main}</div>${page.aside ?? ""}</div></div></div>`,
+    body: `<div class="page cpage pay"><div class="paygrid${page.aside ? "" : " one"}">${page.aside ?? ""}<section class="paym">${page.main}</section></div></div>`,
     scripts: page.scripts ?? scripts,
   });
 }
@@ -208,6 +236,9 @@ const onceNote = (amount: number) =>
 function terms(o: Payable, view?: ClubPresentation) {
   const club = clubPart(o.parts);
   const recurring = recurringClub(o.parts);
+  const once = more("once-more", "Разовая оплата", [
+    "<p>Если автопродление клуба уже включено, после подтверждения оплаты оно отключится. Уже отправленный платёж будет учтён по результату банка.</p>",
+  ]);
   const [only] = o.methods;
   const method =
     o.methods.length > 1
@@ -219,7 +250,7 @@ function terms(o: Payable, view?: ClubPresentation) {
     club?.months === null
       ? lifetimeNote
       : club && !recurring
-        ? `<p>${onceNote(o.amount)}</p><p class="fine">Если автопродление клуба уже включено, после подтверждения оплаты оно отключится. Уже отправленный платёж будет учтён по результату банка.</p>`
+        ? `<p class="fine">${onceNote(o.amount)} ${once.button}</p>${once.text}`
         : "";
   const q = o.purchaseQuote;
   const purchase = q
@@ -341,7 +372,7 @@ function linkNotice(link: LinkStatus, heading: "h1" | "h2", signIn?: string) {
     : signIn
       ? `<a class="btn btn-acc" href="${h(signIn)}">Войти в кабинет</a>`
       : "";
-  return `<${heading} class="h2">${title}</${heading}><p class="lead">${text}</p>${action}`;
+  return `<${heading} class="${heading}">${title}</${heading}><p class="lead">${text}</p>${action}`;
 }
 function closedLinkPage(
   link: LinkStatus,
@@ -350,18 +381,19 @@ function closedLinkPage(
 ) {
   const { title, text } = closedLinks.sign_in;
   const guest = !cabinet && link.state === "sign_in";
-  return cabinetPage({
+  return checkoutPage({
     title: "Ссылка на покупку",
     cabinet,
-    screen: "solo",
-    bars: homeBar(cabinet),
-    body: `<div class="page cpage narrow clubp">${guest ? entryHere(title, text) : `<section class="card enrollment-card">${linkNotice(link, "h1", cabinet ? undefined : signIn)}</section>`}</div>`,
+    back: homePlace(cabinet),
+    main: guest
+      ? entryHere(title, text)
+      : linkNotice(link, "h1", cabinet ? undefined : signIn),
     ...(guest ? { scripts: entryScripts } : {}),
   });
 }
 // A guest signs in on the page of the offer itself. The same page then takes the payment.
 function entryHere(title: string, text: string, chosen = "", details = "") {
-  return `<div class="entry-here">${entryScreens({ title, intro: `${chosen}<p class="lead">${text}</p>`, details })}</div>`;
+  return `<div class="entry-here">${entryScreens({ title, intro: `${text ? `<p class="lead">${text}</p>` : ""}${chosen}`, details })}</div>`;
 }
 // What a guest should know of the offer beside its card. The consents are asked at the payment.
 function guestDetails(o: Offer) {
@@ -379,7 +411,7 @@ function guestDetails(o: Offer) {
 }
 // The cashier sends the receipt here. An address of the cabinet is offered, another may be given.
 function receiptField(email: string | null) {
-  return `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="receiptContact" type="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="email" placeholder="name@example.com" maxlength="254" required value="${h(email ?? "")}"></label>`;
+  return `<label class="field"><span class="flab">Почта для чека</span><input class="inp payinp" name="receiptContact" type="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="email" placeholder="name@example.com" maxlength="254" required value="${h(email ?? "")}"></label>`;
 }
 // Rights and prices stay as they are: the page only says it before the money.
 function freeClubNotice(free: FreeClub) {
@@ -427,13 +459,11 @@ export function offerPage(
     cabinet ? undefined : "/offers/" + o.id + suffix,
   );
   if (paused) {
-    return cabinetPage({
+    return checkoutPage({
       title: "Клуб",
       cabinet,
-      screen: "solo",
-      bars: backBar("Подписка", "/club"),
-      body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${paused}</div>`,
-      scripts,
+      back: { label: "Подписка", route: "/club" },
+      main: `<h1 class="h1">Участие в клубе</h1>${paused}`,
     });
   }
   const courses = coursesIn(o);
@@ -446,6 +476,7 @@ export function offerPage(
       : courses.length === 1
         ? "Купить курс"
         : "Оформление заказа";
+  const heading = o.restoration ? title : "Оплата";
   const periods =
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
@@ -463,25 +494,22 @@ export function offerPage(
       : course && cabinet?.courses.some((c) => c.id === course.id)
         ? { label: course.title, route: partRoute(course) }
         : { label: "Предложения", route: "/offers" },
-    grid: guest ? "two st guest" : "two",
-    steps: ["cur", "", ""],
-    step: "Шаг 1 из 3: заказ",
     main: guest
       ? entryHere(
-          title,
+          "Вход",
           o.methods.length
-            ? "Сначала войди в аккаунт"
+            ? ""
             : "Способы оплаты пока недоступны. Войди, чтобы проверить доступ",
           periods,
           guestDetails(o),
         )
       : o.renewalBlocked
         ? `<div class="pform"><h1 class="h1">${!o.paymentOrder ? "Сменить тариф" : o.renewalBlocked === "pending" ? "Оплата уже начата" : "Проверяем оплату клуба"}</h1>${warning}${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-        : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${receiptField(cabinet?.email ?? null)}${
+        : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${heading}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${warning}${periods}${receiptField(cabinet?.email ?? null)}${
             o.methods.length
               ? club && !view
                 ? noDocument
-                : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить · ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
+                : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
               : '<p class="empty">Способы оплаты пока недоступны.</p>'
           }</form>`,
     aside: saleCard(o, cabinet),
@@ -493,7 +521,7 @@ function contents(
   parts: Part[],
   term = (part: Part) => partTerm(part).toLowerCase(),
 ) {
-  return `<div class="rows" style="margin-top: 16px">${parts
+  return `<div class="rows">${parts
     .filter((p) => p.kind !== "club")
     .map(
       (p) =>
@@ -535,7 +563,8 @@ interface Status {
   actions?: string;
 }
 const ringIcon = (name: string) =>
-  icon(name, 34, name === "cross" ? { style: "stroke-width: 2.4" } : {});
+  icon(name, 32, name === "cross" ? { style: "stroke-width: 2.4" } : {});
+const doneRing = `<span class="pring okr">${icon("okay", 32, { style: "stroke-width: 2.4" })}</span>`;
 function statusView(s: Status, name = "", hidden = false) {
   return `<div class="pstat" role="status" aria-live="polite"${name ? ` data-payment-view="${name}"` : ""}${hidden ? " hidden" : ""}><span class="pring ${s.ring}">${s.mark}</span><h1 class="h1">${s.title}</h1>${s.text ? `<p class="psub">${s.text}</p>` : ""}${s.actions ?? ""}</div>`;
 }
@@ -566,7 +595,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
     !o.nextAmount ||
     !o.nextDate
       ? ""
-      : `<p class="psub">Следующее списание ${price(o.nextAmount)} – ${membershipDate(o.nextDate)}. Автопродление можно отключить после оплаты.</p>`;
+      : `<p class="psub">${nextCharge(o.nextAmount, o.clubExpiry ?? o.nextDate, club?.discount ? 1 : (club?.months ?? 1))}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
@@ -579,24 +608,6 @@ const startAnew = (o: OrderView, cls: string) =>
     : "";
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
-function orderSteps(o: OrderView): { steps: Steps; label: string } {
-  const payment = "Шаг 2 из 3: оплата";
-  const access = "Шаг 3 из 3: доступ";
-  switch (o.state) {
-    case "failed":
-      return { steps: ["done", o.formEnd ? "cur" : "bad", ""], label: payment };
-    case "paid":
-      return { steps: ["good", "good", "cur run"], label: access };
-    case "issued":
-      return { steps: ["good", "good", "good"], label: access };
-    case "refunded":
-      return { steps: ["good", "good", "bad"], label: access };
-    case "awaiting":
-      return { steps: ["done", "cur", ""], label: payment };
-    default:
-      return { steps: ["done", "cur run", ""], label: payment };
-  }
-}
 function unfinishedOrder(
   o: OrderView,
   cabinet: Cabinet | null,
@@ -821,20 +832,15 @@ function unfinishedOrder(
       )
     : "";
   const displayed = o.state === "issued" ? "" : views[o.state]();
-  const progress = orderSteps(o);
   return checkoutPage({
     title: returning ? "Статус оплаты" : "Заказ",
     cabinet,
     back: { label: "Мои покупки", route: "/orders" },
-    grid: "two st",
-    steps: progress.steps,
-    step: progress.label,
     main: displayed + offline + (o.state === "refunded" ? "" : actions),
-    aside: saleCard(
-      o,
-      cabinet,
-      o.state === "refunded" ? false : o.issued || undefined,
-    ),
+    aside: saleCard(o, cabinet, {
+      open: o.state === "refunded" ? false : o.issued || undefined,
+      hidePeriod: !!o.paid || o.formState === "once",
+    }),
   });
 }
 // Everything about a paid order itself stays closed for the day it is needed. Help stays in sight.
@@ -866,7 +872,7 @@ export function renewalOutcome(
       ? sub.foreignOrder
         ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
         : sub.next_due
-          ? `Автопродление включено. Следующее списание ${price(sub.amount)} – ${membershipDate(sub.next_due)}.`
+          ? `Автопродление включено. ${nextCharge(sub.amount, sub.next_due, sub.discounted_remaining ? 1 : sub.months)}.`
           : ""
       : sub.state === "binding_missing"
         ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
@@ -899,10 +905,8 @@ export function welcomePage(
     title: "Ты в клубе",
     cabinet,
     back: { label: "Мои покупки", route: "/orders" },
-    grid: "one",
-    steps: ["good", "good", "good"],
-    step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}${renewal}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
+    main: `<div class="pstat">${doneRing}<h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}${renewal}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
+    aside: saleCard(o, cabinet, { hidePeriod: true }),
   });
 }
 async function issuedOrder(
@@ -953,10 +957,7 @@ async function issuedOrder(
     title,
     cabinet,
     back: { label: "Мои покупки", route: "/orders" },
-    grid: "one",
-    steps: ["good", "good", "good"],
-    step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${open}</div>${rest.length ? contents(rest) : ""}${orderDetails(o, actions)}`,
+    main: `<div class="pstat">${doneRing}<h1 class="h1">${title}</h1>${open}</div>${rest.length ? contents(rest) : ""}${orderDetails(o, actions)}`,
   });
 }
 // What the person has now and what the purchase changes. The basis comes only with a personal
@@ -991,12 +992,9 @@ function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
     back: order
       ? { label: "Мои покупки", route: "/orders" }
       : { label: "Предложения", route: "/offers" },
-    grid: "two",
-    steps: ["cur", "", ""],
-    step: "Шаг 1 из 3: заказ",
     main: `<div class="pform"><h1 class="h1">${h(o.title)}</h1>
     ${openForNow(o)}
-    <details><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
+    <details class="paymore"><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
     ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${receiptField(cabinet?.email ?? null)}${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
     aside: saleCard(o, cabinet),
   });
@@ -1010,13 +1008,10 @@ function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
     back: order
       ? { label: "Мои покупки", route: "/orders" }
       : { label: "Предложения", route: "/offers" },
-    grid: "one",
-    steps: ["good", "good", "good"],
-    step: "Шаг 3 из 3: доступ",
     main:
       statusView({
         ring: "okr",
-        mark: icon("okay", 40, { style: "stroke-width: 2.6" }),
+        mark: ringIcon("okay"),
         title: multiple ? "Курсы уже твои" : "Курс уже твой",
         text: o.groupSupport
           ? "По поводу доступа к группе обратись в личную поддержку."

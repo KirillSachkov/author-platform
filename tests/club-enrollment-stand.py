@@ -273,7 +273,7 @@ try:
     assert "enrollment" not in old_order and not old_order["methods"]
     paused = page(direct, other)
     assert "data-club-waitlist" in paused
-    assert 'class="pstp"' not in paused and "data-offer=" not in paused
+    assert 'name="receiptContact"' not in paused and "data-offer=" not in paused
     assert "data-club-waitlist" in page("/club", other)
     paused_order = page("/orders/" + unpaid, other)
     assert 'name="method"' not in paused_order

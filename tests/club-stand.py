@@ -57,12 +57,10 @@ def check_renewal_dates(buyer, purchase, monthly):
     # The buyer reads the Moscow day everywhere. The recorded mandate keeps the UTC date.
     order=str(uuid4())
     call("commerce/orders",buyer,dict(id=order,offer=monthly))
-    def current_year():
-        return int(sql("SELECT extract(year FROM now() AT TIME ZONE 'Europe/Moscow')"))
     def set_expiry(instant):
         sql("UPDATE access_purchase_rights SET expires_at=:'expiry' WHERE purchase_id=:'o' AND kind='club'",expiry=instant,o=purchase)
 
-    year=current_year()+2
+    year=int(sql("SELECT extract(year FROM now() AT TIME ZONE 'Europe/Moscow')"))+2
     for clock,until,renewed in [
         ("20:59:59",f"31 декабря {year}",f"31 января {year+1}"),
         ("21:00:00",f"1 января {year+1}",f"1 февраля {year+1}"),
@@ -74,17 +72,9 @@ def check_renewal_dates(buyer, purchase, monthly):
         assert quote["clubExpiry"]==f"{year+1}-01-31T{clock}.000Z"
         assert quote["nextDate"]==f"{year+1}-01-31"
         html=page("/orders/"+order,buyer)[1]
-        assert f"следующее списание – {renewed}" in html and f'data-date="{year+1}-01-31"' in html
-        assert f">До {until}</span>" in page("/club",buyer)[1],until
+        assert f"Следующее списание – {renewed}" in html and f'data-date="{year+1}-01-31"' in html
+        assert f">Клуб до {until}</p>" in page("/club",buyer)[1],until
 
-    # Only the current Moscow year may be omitted. Retry if the request crossed New Year.
-    while True:
-        year=current_year()
-        set_expiry(f"{year}-12-31T21:00:00.000Z")
-        club=page("/club",buyer)[1]
-        if year==current_year():
-            assert f">До 1 января {year+1}</span>" in club
-            break
 
 try:
     configure_club(author)

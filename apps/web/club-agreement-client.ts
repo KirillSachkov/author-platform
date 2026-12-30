@@ -121,7 +121,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     button.disabled = true;
     const id = button.dataset.refuseCharges;
     const message = button
-      .closest("details")!
+      .closest("[data-refusal]")!
       .querySelector('[role="status"]')!;
     message.textContent = "Отправляем…";
     fetch("/api/v1/commerce/subscription/refuse", {
@@ -140,7 +140,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
           !("prohibited" in reply && reply.prohibited === true)
         )
           throw new Error();
-        location.reload();
+        if (button.dataset.done) location.assign(button.dataset.done);
+        else location.reload();
       })
       .catch(() => {
         message.textContent =

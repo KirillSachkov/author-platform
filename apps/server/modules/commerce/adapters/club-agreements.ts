@@ -192,8 +192,10 @@ async function project(
 }
 
 // The same bank form can be reopened only while what the buyer sees still
-// matches the accepted contract. A new display ID and the time of day of an
-// unpaid forecast are not new terms. The exact active entitlement is locked.
+// matches the accepted contract. A new display ID, another wording of the same
+// permission and the time of day of an unpaid forecast are not new terms: the
+// sums, the dates, the edition and the plan are compared themselves. The exact
+// active entitlement is locked.
 async function matchesBankForm(
   c: Connection,
   account: string,
@@ -207,7 +209,7 @@ async function matchesBankForm(
     `
     SELECT p.snapshot->>'expires' AS expires, p.account_id=$2 AND p.edition=$3
       AND p.basis IS NOT DISTINCT FROM $4::timestamptz
-      AND (p.snapshot - ARRAY['id','digest','expires'])=$5::jsonb
+      AND (p.snapshot - ARRAY['id','digest','expires','permission'])=$5::jsonb
       AND (t.connection<>'tbank' OR t.terminal=$9)
       AND ($6::date IS NULL OR (s.state='pending' AND s.terminal=$9
            AND s.agreed_date=$6 AND s.amount=$7)) AS same
@@ -222,7 +224,12 @@ async function matchesBankForm(
       account,
       document.edition,
       term.expires,
-      JSON.stringify({ ...terms, id: undefined, refusedAt: undefined }),
+      JSON.stringify({
+        ...terms,
+        id: undefined,
+        permission: undefined,
+        refusedAt: undefined,
+      }),
       projected.calendar?.nextDate ?? null,
       projected.calendar?.nextAmount ?? null,
       attempt ?? null,
@@ -382,6 +389,9 @@ export async function validateAgreement(
     (await standingRefusals(c, order.account_id)).at,
   );
   if (!expected) return false;
+  // What was accepted for this attempt keeps the words it was accepted in.
+  if (attempt && row.attempt_id === attempt)
+    expected.permission = shown.permission;
   if (!isDeepStrictEqual(shown, { ...expected, digest: proof.digest }))
     return false;
   if (attempt)

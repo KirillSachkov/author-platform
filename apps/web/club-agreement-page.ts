@@ -8,8 +8,8 @@ import {
   acceptanceFor,
   renewalCalendar,
   renewalPermission,
+  permissionParts,
   sameTermDates,
-  membershipDate,
   reminderDisclosure,
   refusalDisclosure,
   price,
@@ -129,8 +129,32 @@ function offerLabel(view: ClubPresentation) {
     termLink(view.edition, "offer", suffix)
   );
 }
+/** What stands behind the consent, one tap away: the native popover closes itself. */
+export function more(id: string, title: string, paragraphs: string[]) {
+  return {
+    button: `<button type="button" class="pmore" popovertarget="${id}">Подробнее</button>`,
+    text: `<div class="pmorebox" id="${id}" popover role="dialog" aria-label="${title}"><h2 class="h2">${title}</h2>${paragraphs.join("")}<button type="button" class="btn btn-line" popovertarget="${id}" popovertargetaction="hide">Закрыть</button></div>`,
+  };
+}
+function permissionForm(view: ClubPresentation) {
+  const { calendar, change, edition } = view;
+  const club = clubPart(view.parts);
+  const parts =
+    club &&
+    permissionParts(club, calendar, change?.due ?? view.expires, !!change);
+  if (!calendar || !parts) return "";
+  const details = more("renewal-more", "Автопродление", [
+    view.refusedAt
+      ? `<p data-refusal-notice>${h(refusalDisclosure(view.refusedAt))}</p>`
+      : "",
+    `<p>${h(parts.limits)}</p>`,
+    view.reminder ? `<p>${h(view.reminder.text)}</p>` : "",
+    `<p>${termLink(edition, "renewal", "Условия автопродления")}</p>`,
+  ]);
+  return `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${view.offer}"><span>${h(parts.main)}<small>${h(parts.next)}. ${details.button}</small></span></label>${details.text}`;
+}
 export function agreementForm(view: ClubPresentation) {
-  const { id, digest, document: doc, calendar, edition, amount, offer } = view;
+  const { id, digest, document: doc, edition, amount } = view;
   const { action } = acceptanceFor(doc, !!view.change);
   const label = offerLabel(view);
   const proof = {
@@ -144,16 +168,7 @@ export function agreementForm(view: ClubPresentation) {
     action === "accept"
       ? `<label class="pcons"><input type="checkbox" name="clubAcceptance" required autocomplete="off"><span>${label}</span></label>`
       : `<p class="club-statement">${label}</p>`;
-  const permission =
-    calendar && view.permission
-      ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия")}</span></label>`
-      : "";
-  // The rest of the terms is one tap away, in the offer itself.
-  const until =
-    view.expires && !permission
-      ? `<p>Доступ до ${membershipDate(view.expires)}</p>`
-      : "";
-  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">${view.change ? `<b>Новая цена · ${price(amount)}</b>` : ""}${until}${acceptance}${permission && view.refusedAt ? `<p class="club-statement" data-refusal-notice>${h(refusalDisclosure(view.refusedAt))}</p>` : ""}${permission}${view.reminder ? `<p class="fine">${h(view.reminder.text)}</p>` : ""}</section>`;
+  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">${view.change ? `<b>Новая цена · ${price(amount)}</b>` : ""}${acceptance}${permissionForm(view)}</section>`;
 }
 
 export async function serveDocument(edition: string | undefined) {
@@ -185,6 +200,12 @@ export async function serveDocument(edition: string | undefined) {
   });
 }
 
+export const savedCard = (last4?: string | null) =>
+  last4 ? "Карта •••• " + last4 : "Сохранённая карта";
+export const unlinking = {
+  stops: "Автопродление остановится, новых списаний с этой карты не будет.",
+  sent: "Если банк уже получил запрос на списание, покажем результат.",
+};
 export function refusal(
   parent: string,
   prohibited?: boolean,
@@ -192,9 +213,9 @@ export function refusal(
 ) {
   const card = last4 ? "карту •••• " + last4 : "сохранённую карту";
   return prohibited
-    ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана. Автопродление этой подписки выключено, новых списаний по ней не будет.</p>`
-    : `<details class="club-request"><summary>Отвязать ${card}</summary>
- <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат.</p>
+    ? `<p class="club-request-done">${savedCard(last4)} отвязана. Автопродление этой подписки выключено, новых списаний по ней не будет.</p>`
+    : `<details class="club-request" data-refusal><summary>Отвязать ${card}</summary>
+ <p>${unlinking.stops} Доступ сохранится до конца оплаченного срока. ${unlinking.sent}</p>
  <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Отвязать</button>
  <p role="status"></p></details>`;
 }
@@ -223,7 +244,7 @@ async function receipt(cookie: string, order: string) {
 }
 export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
   const { document: doc, edition, permission, refusedAt } = data.presentation;
-  const { title, amount, parts, calendar } = data.presentation;
+  const { title, amount, parts, calendar, reminder } = data.presentation;
   const club = clubPart(parts);
   if (!club) throw new Error("Club agreement is missing the plan");
   const signed =
@@ -237,7 +258,7 @@ export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
   return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${permission && refusedAt ? `<p>Показано до согласия: «${h(refusalDisclosure(refusedAt))}»</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}
+ ${permission && refusedAt ? `<p>В условиях до согласия: «${h(refusalDisclosure(refusedAt))}»</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}${reminder ? `<p>${h(reminder.text)}</p>` : ""}
  <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>
  <p>${links.filter(Boolean).join(" · ")}</p>
  <p>Для возврата напиши на ${address(doc)} и укажи номер заказа.</p></details>`;

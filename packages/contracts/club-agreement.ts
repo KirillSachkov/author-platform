@@ -193,7 +193,9 @@ export const presentationRequest = z.union([
 ]);
 export type PresentationRequest = z.infer<typeof presentationRequest>;
 
-export function renewalPermission(
+// The consent in the order it is read: what is allowed, when the next charge comes,
+// and the limits that open beside it.
+export function permissionParts(
   club: ClubPart,
   schedule: ClubPresentation["calendar"],
   // The exact moment of the next charge. The buyer reads its day in Moscow.
@@ -201,20 +203,36 @@ export function renewalPermission(
   change = false,
 ) {
   if (!schedule || !due || club.months === null) return null;
-  const period = cadence(club.months);
+  const each = perPeriod[club.months];
   const day = (date: string) => membershipDate(date + due.slice(10));
-  const consent = change
-    ? "Разрешаю списывать с сохранённой карты"
+  const allow = change
+    ? "Разрешаю списывать"
     : "Разрешаю сохранить карту и списывать";
-  const stop = "Отключить можно в кабинете.";
-  const next = "следующее списание – " + day(schedule.nextDate);
-  if (!club.discount)
-    return `${consent} ${price(schedule.nextAmount)} ${period}, ${next}. ${stop}`;
-  const first = `${consent} плату ${period}, ${next}, ${price(schedule.nextAmount)}.`;
-  const transition = schedule.regularFrom
-    ? `Платежей со скидкой – ${schedule.periods}${change ? ", начиная со следующего" : ", включая первый"}. С ${day(schedule.regularFrom)} – ${price(schedule.regularAmount)} ${period}.`
-    : `Скидка действует до перерыва в подписке. Обычная цена – ${price(schedule.regularAmount)}.`;
-  return [first, transition, stop].join(" ");
+  const card = change ? " с сохранённой карты" : "";
+  const first = day(schedule.nextDate);
+  const sum = price(schedule.nextAmount);
+  const regular = `${price(schedule.regularAmount)} ${each}`;
+  const reduced = (schedule.periods ?? 0) - (change ? 0 : 1);
+  return {
+    main: club.discount
+      ? `${allow} плату за подписку${card} ${cadence(club.months)}`
+      : `${allow} ${sum} ${each} за подписку${card}`,
+    next: !club.discount
+      ? `Следующее списание – ${first}`
+      : !schedule.regularFrom
+        ? `Следующее списание – ${first}, ${sum}. Скидка действует до перерыва в подписке, обычная цена – ${regular}`
+        : reduced < 1
+          ? `С ${first} – ${regular}`
+          : `${reduced === 1 ? `${first} – ${sum}` : `С ${first} – ${sum} ${each}`}, с ${day(schedule.regularFrom)} – ${regular}`,
+    limits: `Согласие действует только для этой подписки и ${change ? "уже привязанной карты" : "карты, которой ты сейчас платишь. Автопродление включится, когда банк подтвердит карту"}. Отключить автопродление или отвязать карту можно в кабинете, в разделе «Подписка». Оплаченный срок сохранится.`,
+  };
+}
+// The whole text goes into the record of what was shown.
+export function renewalPermission(
+  ...terms: Parameters<typeof permissionParts>
+) {
+  const parts = permissionParts(...terms);
+  return parts && `${parts.main}. ${parts.next}. ${parts.limits}`;
 }
 const refusalMoment = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Europe/Moscow",
@@ -262,6 +280,13 @@ export function price(amount: number) {
     minimumFractionDigits: amount % 100 ? 2 : 0,
   }).format(amount / 100);
 }
+/** The same period after a sum: «10 ₽ в месяц». */
+export const perPeriod = {
+  1: "в месяц",
+  3: "каждые 3 месяца",
+  6: "каждые 6 месяцев",
+  12: "в год",
+} satisfies Record<ClubMonths, string>;
 export function cadence(months: ClubMonths) {
   return {
     1: "каждый месяц",

@@ -1,0 +1,524 @@
+/* Paying, the order and the matters of a subscription.
+   One quiet card holds one matter. The order stands beside it, on a phone in one line above. */
+.app.app.app.solo .page.pay {
+  max-width: 868px;
+  margin: 0 auto;
+  padding: 80px 24px 64px;
+}
+.paygrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 32px;
+  align-items: start;
+}
+.paygrid.one {
+  grid-template-columns: minmax(0, 500px);
+  justify-content: center;
+}
+.paym {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: 28px 32px 32px;
+  border-radius: var(--round);
+  background: var(--card);
+}
+.paya {
+  grid-area: 1 / 2;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 30px;
+  overflow-wrap: anywhere;
+}
+.paygrid.one .paya {
+  grid-area: auto;
+}
+.paya b {
+  font-weight: 600;
+}
+.paya .rt > span {
+  color: var(--mfg);
+  font-size: 15px;
+}
+.paya strong {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.app.app .paya .rows {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.paya > .pcov {
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+  border-radius: 14px;
+}
+.paycrown {
+  width: 40px;
+  height: 21px;
+  margin-bottom: 12px;
+  fill: var(--gold);
+}
+@media (width < 700px) {
+  .app.app.app.solo .main:has(> .view .pay),
+  .app.app.app.solo:has(.page.pay),
+  .app.app.app.solo.solo:has(.page.pay) .cbar {
+    background: var(--card);
+  }
+  .app.app.app.solo .page.pay {
+    padding: 66px 20px 32px;
+  }
+  .paygrid,
+  .paygrid.one {
+    display: block;
+  }
+  .paym {
+    padding: 20px 0 0;
+    border-radius: 0;
+    background: none;
+  }
+  .paya {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 0 14px;
+    border-bottom: 1px solid var(--bd);
+    font-size: 15px;
+  }
+  .paya strong {
+    font-size: 16px;
+  }
+  .app .paya .rows {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .paya > .pcov {
+    width: 48px;
+    height: 36px;
+    aspect-ratio: auto;
+    margin: 0;
+    border-radius: 9px;
+  }
+  .paycrown {
+    width: 26px;
+    height: 14px;
+    margin: 0;
+  }
+}
+
+/* Words and buttons of the card. */
+.app.app.app .pay .h1,
+.app.app.app.app.app .page.subp .h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-align: left;
+  text-wrap: balance;
+}
+@media (width < 700px) {
+  .app.app.app .pay .h1,
+  .app.app.app.app.app .page.subp .h1 {
+    font-size: 24px;
+  }
+}
+.app .pay :is(.h2, .lead, .psub, .fine),
+.app.app.app .pay .entry-here .authw :is(.lead, .fine, #recipient) {
+  max-width: none;
+  text-align: left;
+}
+.app.app.app .pay .entry-here .authw :is(.lead, .fine),
+.pay :is(.h2, .lead, .psub, .fine, p) {
+  margin: 0;
+}
+.app .pay .h2 {
+  font-size: 20px;
+}
+@media (width < 700px) {
+  .app .pay .h2 {
+    font-size: 19px;
+  }
+}
+.app .pay :is(.lead, .psub, p) {
+  font-size: 16px;
+  line-height: 1.45;
+}
+.app .pay :is(.fine, .ferr, .flab, .empty) {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.app .pay .fine {
+  color: var(--mfg);
+}
+.app .pay .empty {
+  padding: 0;
+}
+.app .pay .flab {
+  font-weight: 500;
+}
+.app .pay .inp {
+  min-height: 48px;
+  border-radius: 12px;
+  background-color: var(--bg);
+}
+.app.app.app .pay :is(.btn, .v4),
+.app.app.app .subp .btn:not(.sm) {
+  width: 100%;
+  max-width: none;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.app.app.app .pay :is(.btn-acc, .btn-pri, .v4) {
+  font-weight: 700;
+}
+.app.app.app .pay .btn-line {
+  background: none;
+}
+.pay .link {
+  justify-content: flex-start;
+  font-size: 15px;
+}
+.pay :is(p, span, small) > .link {
+  display: inline;
+  min-height: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.app.app .pay .card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.pform,
+.pagain {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+}
+.pagain {
+  gap: 16px;
+}
+.pay .ferr {
+  margin: -12px 0 0;
+}
+.pay .club-conditions .ferr {
+  margin: -8px 0 0 36px;
+}
+.pay h1 + :is(.lead, .enrollment-card) {
+  margin-top: 6px;
+}
+.pay .paym > .lead + .btn {
+  margin-top: 22px;
+}
+.pay :is(ul, .purchase-terms) {
+  margin: 0;
+  color: var(--mfg);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+}
+.pay ul {
+  padding-left: 18px;
+}
+.pay .purchase-terms > summary {
+  color: var(--mfg);
+  font-size: 15px;
+}
+.paymore[open] > summary {
+  margin-bottom: 12px;
+}
+
+.pay :is(.rtitle, .rsub, .pper b, .pper span:last-child),
+.paya .rtitle {
+  font-size: 15px;
+}
+
+/* A consent is a real checkbox. The whole line is its target. */
+.pcons {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.pcons input {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 1.5px solid var(--mfg);
+  border-radius: 7px;
+  background: var(--card);
+  cursor: pointer;
+}
+.pcons input:checked {
+  border-color: var(--accb);
+  background: var(--accb);
+}
+.pcons input:checked::before {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid #fff;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+@media (forced-colors: active) {
+  .pcons input {
+    appearance: auto;
+  }
+  .pcons input::before {
+    content: none !important;
+  }
+}
+.pcons input:focus-visible {
+  outline: 2px solid var(--accb);
+  outline-offset: 3px;
+}
+.pcons input.err {
+  border-color: var(--err);
+  border-width: 2px;
+}
+.pcons small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mfg);
+  font-size: 15px;
+}
+.club-conditions {
+  gap: 16px;
+}
+.pmore {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acct);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pmorebox[popover] {
+  width: min(440px, calc(100% - 40px));
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 28px;
+  overflow: auto;
+  border: 0;
+  border-radius: 24px;
+  background: var(--card);
+  color: var(--fg);
+}
+.pmorebox::backdrop {
+  background: #0008;
+}
+.app .pmorebox p {
+  margin: 0 0 12px;
+  color: var(--mfg);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.app .pmorebox .h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+/* What became of the payment. */
+.pay .pstat {
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  text-align: left;
+}
+.pay .pstat[hidden] {
+  display: none;
+}
+.app .pay .pstat > .h1 + p {
+  margin-top: -6px;
+}
+.app.app.app .pay .pstat > :is(.btn, .v4, .pagain) {
+  margin-top: 10px;
+}
+.pay .pring {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--mfg);
+}
+.app.app .pay .pring.bad {
+  background: none;
+  color: var(--err);
+}
+.pay .pring.mutr {
+  background: none;
+}
+.app .pay .pring.okr {
+  background: none;
+  color: oklch(0.55 0.13 150);
+}
+:root[data-scheme="dark"] .app .pay .pring.okr {
+  color: oklch(0.76 0.15 150);
+}
+.pay .pring.spin {
+  border: 3px solid var(--bd);
+  border-top-color: var(--accb);
+  animation: pspin 1s linear infinite;
+}
+.pay .pring::after,
+.pay .pring.spin > svg {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pay .pring.spin {
+    animation: none !important;
+  }
+}
+.pay .pstart {
+  margin-top: 22px;
+  border-radius: 16px;
+}
+.pay .pstat ~ .rows {
+  margin-top: 16px;
+}
+
+/* Everything about a paid order, one tap away. */
+.order-details {
+  margin-top: 20px;
+  border-top: 1px solid var(--bd);
+}
+.order-details > summary,
+.pay .club-request > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0;
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 600;
+}
+.pay :is(.order-details, .club-request) > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px 12px;
+  flex: none;
+  border: solid var(--mfg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pay :is(.order-details, .club-request)[open] > summary::after {
+  margin-bottom: -4px;
+  transform: rotate(225deg);
+}
+.order-details > div {
+  display: grid;
+  gap: 8px;
+}
+.order-details .club-conditions {
+  gap: 0;
+}
+.pay .club-request {
+  border-top: 1px solid var(--bd);
+}
+.app .pay .club-request > p {
+  margin-bottom: 12px;
+  color: var(--mfg);
+  font-size: 15px;
+}
+.app.app.app .pay .club-request > .btn {
+  margin-bottom: 14px;
+}
+.pay .club-request-done {
+  padding-block: 12px;
+  border-top: 1px solid var(--bd);
+}
+.order-help {
+  margin: 0;
+  border-top: 1px solid var(--bd);
+}
+.pay .order-help > .link {
+  display: inline-flex;
+  min-height: 48px;
+}
+
+/* Signing in on the page of an offer. */
+.app.app.app.solo .pay .entry-here :is(.authw, .apad.center.cardw) {
+  max-width: none;
+  gap: 16px;
+}
+.app .pay .entry-here .statw {
+  padding-top: 0;
+}
+.app .pay .entry-here :is(.pring, .h1, .psub) {
+  align-self: flex-start !important;
+  text-align: left !important;
+}
+.pay .entry-here .link {
+  justify-content: flex-start;
+}
+
+/* The subscription: a narrow column of lines, a matter on each. */
+.app.app.app.app.app .view .page.narrow.clubp.subp:not(.reading) {
+  max-width: 524px;
+  margin-inline: auto;
+}
+.app.app.app .subp > .lead,
+.app.app.app .subp section > .lead {
+  margin: 6px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.app.app.app .subp .rows {
+  margin-top: 20px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.app.app.app .subp .rows > .row {
+  min-height: 58px;
+  padding: 9px 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.app.app.app .subp .rtt {
+  font-size: 16px;
+}
+.app.app.app .subp .rts {
+  font-size: 15px;
+}
+.app.app.app .subp .sh {
+  margin: 32px 0 0;
+}
+.app.app.app .subp .sh + .rows {
+  margin-top: 8px;
+}
+.subask {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+}
+.subask + .ferr {
+  margin-top: 12px;
+}

@@ -17,6 +17,7 @@ textarea {
   .local-states,
   .rs-tip,
   .rs-dialog,
+  .pmorebox,
   .kf-menu,
   [role="textbox"],
   textarea
@@ -38,6 +39,7 @@ textarea {
     .local-states,
     .rs-tip,
     .rs-dialog,
+    .pmorebox,
     .kf-menu,
     [role="textbox"],
     textarea
@@ -75,6 +77,7 @@ textarea {
     .local-states,
     .app .rs-tip,
     .app .rs-dialog,
+    .app .pmorebox[popover],
     .work .edlg:modal,
     :is(.app, .work) :is(textarea, [role="textbox"]).inp {
       padding-block: 0;
@@ -107,6 +110,9 @@ textarea {
         0 0 0 1px var(--line),
         0 12px 38px #0002,
         0 2px 6px #0001;
+    }
+    .app .pmorebox[popover] {
+      --bend: 24px;
     }
     .reading-zoom {
       --bend: 18px;

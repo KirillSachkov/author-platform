@@ -70,7 +70,7 @@ def private_pages(expected):
         pages = {"/offers": PAGES["/offers"], "/club": (200, [*PAGES["/club"][1], NOT_SELLING[offer]])}
     else:
         # The words of the payment button: a price beside a button that does not work is not a sale.
-        pages = {offer["path"]: (200, ["Оплатить · " + offer["price"]])}
+        pages = {offer["path"]: (200, ["Оплатить " + offer["price"]])}
     return {**pages, **({lesson["closed"]: (401, [])} if "closed" in lesson else {lesson["path"]: (200, [lesson["text"]])})}
 
 
@@ -88,7 +88,7 @@ def lesson_hint(lesson):
 
 def offer_hint(offer, answers):
     """Name the form that fits what the pages show now. Empty when they do not tell it."""
-    if isinstance(offer, dict) and (button := re.search("Оплатить · (" + OFFER["price"] + ")", plain(answers[offer["path"]][1]))):
+    if isinstance(offer, dict) and (button := re.search("Оплатить (" + OFFER["price"] + ")", plain(answers[offer["path"]][1]))):
         return f'На кнопке {button[1]}. Если цена новая, исправь "price"'
     if any(answers[path][0] != 200 for path in ("/offers", "/club")):
         return ""

@@ -9,6 +9,8 @@ import {
   renewalCalendar,
   reminderDisclosure,
   chargeReminder,
+  permissionParts,
+  renewalPermission,
   appliesTo,
 } from "../packages/contracts/club-agreement.js";
 import { clubId } from "../packages/contracts/club-id.js";
@@ -248,5 +250,71 @@ await test("automatic renewal announces the service channel and the cabinet fall
   assert.match(
     chargeReminder(74000, "2026-03-19T21:00:00Z"),
     /20 марта 2026\..*740\s₽/,
+  );
+});
+
+await test("the consent names the sum and the period once, and the next charge below", () => {
+  const due = "2027-02-27T21:30:00.000Z"; // 28 February in Moscow
+  const said = (
+    plan: Parameters<typeof renewalCalendar>[0],
+    amount: number,
+    change = false,
+  ) => {
+    const calendar = renewalCalendar(plan, amount, due.slice(0, 10), change);
+    assert.ok(calendar);
+    const parts = permissionParts(plan, calendar, due, change);
+    assert.ok(parts);
+    // Whatever the buyer can read about the permission is what gets recorded.
+    assert.equal(
+      renewalPermission(plan, calendar, due, change),
+      `${parts.main}. ${parts.next}. ${parts.limits}`,
+    );
+    const plain = (text: string) => text.replaceAll("\u00a0", " ");
+    return [plain(parts.main), plain(parts.next), parts.limits] as const;
+  };
+  const [main, next, limits] = said(club, 1000);
+  assert.equal(
+    main,
+    "Разрешаю сохранить карту и списывать 10 ₽ в месяц за подписку",
+  );
+  assert.equal(next, "Следующее списание – 28 февраля 2027");
+  assert.match(limits, /только для этой подписки и карты/);
+  assert.match(limits, /когда банк подтвердит карту/);
+  assert.match(limits, /Отключить[\s\S]*отвязать карту/);
+  assert.match(said({ ...club, months: 3 }, 1000)[0], /10 ₽ каждые 3 месяца/);
+  assert.match(said({ ...club, months: 12 }, 1000)[0], /10 ₽ в год за/);
+
+  const stepped = (periods: number | null) => ({
+    ...club,
+    discount: { regularAmount: 2000, periods },
+  });
+  for (const [periods, schedule] of [
+    [1, "С 28 февраля 2027 – 20 ₽ в месяц"],
+    [2, "28 февраля 2027 – 10 ₽, с 28 марта 2027 – 20 ₽ в месяц"],
+    [3, "С 28 февраля 2027 – 10 ₽ в месяц, с 28 апреля 2027 – 20 ₽ в месяц"],
+    [
+      null,
+      "Следующее списание – 28 февраля 2027, 10 ₽. Скидка действует до перерыва в подписке, обычная цена – 20 ₽ в месяц",
+    ],
+  ] as const) {
+    const [text, when] = said(stepped(periods), 1000);
+    assert.equal(
+      text,
+      "Разрешаю сохранить карту и списывать плату за подписку каждый месяц",
+    );
+    assert.equal(when, schedule);
+  }
+
+  // A new price of a running subscription: the card is there already and every period is counted.
+  const [changed, from, kept] = said(stepped(1), 1000, true);
+  assert.equal(
+    changed,
+    "Разрешаю списывать плату за подписку с сохранённой карты каждый месяц",
+  );
+  assert.equal(from, "28 февраля 2027 – 10 ₽, с 28 марта 2027 – 20 ₽ в месяц");
+  assert.doesNotMatch(kept, /сейчас платишь|банк подтвердит/);
+  assert.equal(
+    renewalPermission({ ...club, recurring: false }, null, due),
+    null,
   );
 });

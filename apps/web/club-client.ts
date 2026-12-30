@@ -26,7 +26,9 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
         return;
       }
       if (!response.ok) throw new Error();
-      if (button.isConnected) location.reload();
+      if (!button.isConnected) return;
+      if (button.dataset.done) location.assign(button.dataset.done);
+      else location.reload();
     })
     .catch(() => {
       if (!button.isConnected) return;

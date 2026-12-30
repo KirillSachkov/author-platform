@@ -1,5 +1,6 @@
 """Checkout evidence and payment-method refusal on a disposable synthetic bank."""
 
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
@@ -153,6 +154,24 @@ def check_documents():
     assert "data-once" not in waiting
     for part in ('type="checkbox"', "Заказ " + key, "data-order-agreement", "data-refuse-charges"):
         assert part not in waiting, part
+
+    # A form opened by the previous release says the same terms in other words, and it goes on.
+    def recorded(path, value):
+        sql(
+            """UPDATE commerce_club_presentations
+            SET snapshot=jsonb_set(snapshot,:'path'::text[],:'value'::jsonb) WHERE id=:'p'""",
+            path=path,
+            value=json.dumps(value),
+            p=newer["id"],
+        )
+
+    recorded("{permission}", "Прежние слова о том же разрешении.")
+    assert call("club-presentation", buyer, dict(order=key))["permission"] == newer["permission"]
+    assert attempt(buyer, resume) == result and attempt(buyer, payload) == result
+    recorded("{calendar,nextAmount}", 1)
+    call("club-presentation", buyer, dict(order=key), 409)
+    recorded("{calendar,nextAmount}", newer["calendar"]["nextAmount"])
+    recorded("{permission}", newer["permission"])
     sql(
         "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'",
         a=aid,
@@ -581,9 +600,9 @@ def given_up():
     # Only the new agreement starts the renewal.
     assert call("subscription", who)["state"] == "cancelled"
     # Nothing has been paid, so the page of the subscription has none to show.
-    assert "Автопродление" not in opened("/club", who)
+    assert "renewal-name" not in opened("/club", who)
     fresh = agree(who, key)
-    assert "Автопродление" not in opened("/club", who)
+    assert "renewal-name" not in opened("/club", who)
     assert fresh != url and facts(key) == "2|1" and row(who, key)["formState"] == "agreed"
     close(who, key, 409)
     again, reference = fresh.split("/")[-2:]
@@ -591,7 +610,7 @@ def given_up():
     bound = dict(RebillId=reference, CardId="12345678", Pan="400000******4321")
     assert notify(payment, **bound) == (200, "OK")
     assert row(who, key)["issued"] and call("subscription", who)["state"] == "active"
-    assert "Автопродление" in opened("/club", who)
+    assert "renewal-name" in opened("/club", who)
     close(who, key, 409)
 
     # The money is on its way or already paid: the form is left to the bank.
