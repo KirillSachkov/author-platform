@@ -1,11 +1,12 @@
 # Project settings
 
-The `pipeline` skill holds the order of work, from the owner's words to the live site. Here is what this project decides.
+Use `pipeline` for the procedure.
 
 | Question | Here |
 | --- | --- |
-| Merge | Waits for the owner's «вливай» |
-| After the merge | [Release](#release) at once |
+| Merge | Show the checked PR and wait for the owner’s «вливай» |
+| After the merge | Harness publishes the image. [Release](#release) immediately unless the assignment excludes or defers it. «Влей без выпуска» stops at main |
+| Owner decisions | Even a small real mailing requires the owner’s explicit instruction. Follow the [release rules](#release) for migrations and rollback |
 | Delivery | PR into `main` |
 | Workplace | A task worktree from fresh `origin/main` |
 | Checks | `npm run check`, `npm run build`, unit tests, the stand test of the changed operation. A migration must suit the previous release: [the rule](../design/deploy.md#правило-для-миграций) |
