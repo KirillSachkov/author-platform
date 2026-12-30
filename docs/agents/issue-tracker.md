@@ -21,23 +21,21 @@ A task or an idea is an Issue of this repository. One label says where it stands
 Other labels, like `bug`, say what kind of task it is and stay beside these.
 <!-- /tasks -->
 
-- An Issue to build names the goal, what the owner will have in the end, and has the heading «Что должно работать»: results a user can see or repeat, one per line. The review and the verification judge the change by them.
-- The merge of its PR closes an Issue. Ready work that waits for «вливай» is `waiting`; a remark after the delivery is a new Issue.
-- An assignment to build is the owner's word to file its Issue. Work split by `to-tickets` files its tickets the same way.
-- A finding outside the ticket may be filed at once, as `idea`.
+- «Создай задачу» → use `to-spec` to record the goal and one observable result per line under «Что должно работать». «Создай спеку» → expand the same Issue, preserving decisions and progress. Both stop after recording. Review and verification use these results.
+- An implementation assignment authorizes creating the Issue if missing. Follow the [project settings](project-settings.md) for when to show, merge and release. A PR closes its Issue on merge. Record any pending release and the merged revision in a comment. A new request after delivery gets a new Issue.
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Create an issue** with its state, e.g. `gh issue create --label todo --title "..." --body "..."`. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
+- **Change state** in one edit, e.g. `gh issue edit <number> --remove-label todo --add-label in-progress`. Check the resulting labels.
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`, with `--reason "not planned"` when it is not needed. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
@@ -62,7 +60,7 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+Search first. Update the matching Issue or create one if missing.
 
 ## When a skill says "fetch the relevant ticket"
 

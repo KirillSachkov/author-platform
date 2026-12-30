@@ -4,8 +4,10 @@ Use `pipeline` for the procedure.
 
 | Question | Here |
 | --- | --- |
-| Merge | Show the checked PR and wait for the owner’s «вливай» |
-| After the merge | Harness publishes the image. [Release](#release) immediately unless the assignment excludes or defers it. «Влей без выпуска» stops at main |
+| Merge | Show by default. For «сделай» or «реализуй», show the working result, checked draft PR and evidence. Set the [Issue](issue-tracker.md) to `waiting` with a link and the decision needed. Stop before merging |
+| Merge approval | «Сделай и влей» or «вливай» → use the same Issue and PR, return a waiting Issue to `in-progress`, confirm the revision, checks and review, mark ready and merge with `land.py` without asking again |
+| After the merge | A push to `main` starts Harness and automatically publishes the checked image to GHCR on success. The site keeps its current version. «Влей без выпуска» stops here. If merging would also deploy or cause a forbidden effect, stop before merging |
+| Installation | Only an explicit «выпусти» or «задеплой» for the agreed change authorizes [deployment](#release). A pending merge still needs its own permission |
 | Owner decisions | Even a small real mailing requires the owner’s explicit instruction. Follow the [release rules](#release) for migrations and rollback |
 | Delivery | PR into `main` |
 | Workplace | A task worktree from fresh `origin/main` |
@@ -23,7 +25,7 @@ Use `pipeline` for the procedure.
 
 ## Release
 
-[How it works](../design/deploy.md). `<SHA>` is the commit the skill chooses.
+[How it works](../design/deploy.md). Use the authorized, checked `main` revision as `<SHA>`. Compare the entire change since the running version with the assignment. Hold installation if it would include unrelated or deferred work.
 
 1. What will change: `python3 tools/deploy.py plan <SHA>`.
    - «Выпускать нечего» → the release is done and the site keeps its earlier SHA. Skip the steps below and report it.
