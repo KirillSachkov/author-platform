@@ -10,7 +10,7 @@ import {
 } from "../../../../packages/contracts/cabinet.js";
 import { publishedProgrammes } from "./adapters/database.js";
 import { readerGuides } from "./club-guides.js";
-import { knowledge } from "./knowledge.js";
+import { freshPublication, knowledge } from "./knowledge.js";
 import { factCards } from "./cards.js";
 import { learnerProgramme } from "./learner-programme.js";
 
@@ -45,12 +45,17 @@ export async function cabinet(account: AccountView): Promise<Cabinet> {
   );
   const courses = readable.map(({ row, view }): CourseCard => {
     const { resume } = view.progress;
+    const publishedAt = row.first_published_at?.toISOString() ?? null;
     const fact = resume && facts.get(resume.id);
     return {
       id: row.id,
       title: row.title,
       cover: row.cover,
-      publishedAt: row.first_published_at?.toISOString() ?? null,
+      publishedAt,
+      fresh:
+        !view.progress.visitedAt &&
+        !view.progress.done &&
+        freshPublication(publishedAt),
       modules: view.entries.filter((e) => "lessons" in e).length,
       lessons: view.progress.total,
       club: access.clubCourses.has(row.id),

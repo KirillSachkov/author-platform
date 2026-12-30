@@ -117,6 +117,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   res.end(
     homePage({
       cabinet,
+      allLatest: tab === "latest",
       programme,
       news,
       lives,

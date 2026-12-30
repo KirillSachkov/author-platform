@@ -9,6 +9,7 @@ import type {
 import type { LiveItem } from "../../packages/contracts/live.js";
 export interface HomeData {
   cabinet: Cabinet;
+  allLatest?: boolean;
   programme: LearnerProgramme | null;
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;

@@ -149,22 +149,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
 }
-.hm-first {
-  display: grid;
-  grid-template-columns: 52% minmax(0, 1fr);
-  gap: var(--pad);
-  align-items: center;
-  padding: 4px var(--pad) 20px;
-}
-.hm-first > span:last-child {
-  display: grid;
-  gap: 7px;
-}
-.hm-first b {
-  font-size: 22px;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-}
 .hm-row {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
@@ -182,13 +166,50 @@
   line-height: 1.3;
 }
 /* A card clips what lies outside it, so the focus ring stands inside the row. */
-.app :is(.hm-first, .hm-row, .hm-pin, .hm-soon, .hm-list > a):focus-visible {
+.app :is(.hm-row, .hm-pin, .hm-soon, .hm-list > a):focus-visible {
   outline-offset: -3px;
 }
+.hm-latest .hm-cap {
+  padding-bottom: 6px;
+}
 .hm-latest .hm-row {
+  grid-template-columns: 116px minmax(0, 1fr) auto;
+  gap: 5px 15px;
   margin: 0 var(--pad);
   padding: 13px 0;
+}
+.hm-latest .hm-row + .hm-row {
   border-top: 1px solid var(--line);
+}
+.hm-latest .hm-pic {
+  grid-row: 1 / 3;
+  border-radius: 10px;
+}
+.hm-latest .art-badge {
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.hm-latest b {
+  align-self: end;
+}
+.hm-latest small {
+  grid-area: 2 / 2;
+  align-self: start;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-latest time {
+  grid-area: 1 / 3;
+  align-self: end;
+  color: var(--mfg);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 .hm-pin {
   display: grid;
@@ -241,6 +262,11 @@
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
 }
+.hm-chapter {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
 .hm-study h3 {
   margin: 4px 0 0;
   font-size: 14px;
@@ -284,7 +310,16 @@
 .hm-steps li > i svg {
   stroke-width: 3.4;
 }
-.hm-steps li:not(:last-child)::before {
+.hm-steps .hm-gap {
+  display: block;
+  width: 18px;
+  padding: 0;
+  color: var(--mfg);
+  text-align: center;
+  font-weight: 700;
+  line-height: 1;
+}
+.hm-steps li:not(.hm-gap):has(+ li:not(.hm-gap))::before {
   content: "";
   position: absolute;
   top: 18px;
@@ -601,8 +636,45 @@
   .hm-top {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hm-side {
+  .hm-side,
+  .hm-study > div {
+    display: contents;
+  }
+  .hm-study,
+  .hm-top .clubPanel {
     order: -1;
+  }
+  .hm-chat {
+    order: 1;
+  }
+  .hm-study {
+    display: grid;
+    grid-template-columns: clamp(94px, 30vw, 158px) minmax(0, 1fr);
+    gap: 5px 14px;
+    padding: var(--pad);
+  }
+  .hm-cover {
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: center;
+    width: 100%;
+    border-radius: 12px;
+  }
+  .hm-study .hm-go,
+  .hm-study p,
+  .hm-chapter {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .hm-progress {
+    grid-area: 2 / 2;
+  }
+  .hm-steps li:not(.hm-gap) {
+    gap: 9px;
+    padding-block: 6px;
+    font-size: 14px;
+  }
+  .hm-steps small {
+    font-size: 12.5px;
   }
   .hm-air {
     grid-auto-flow: row;
@@ -613,13 +685,47 @@
   }
 }
 /* A tablet has room for the cover beside the lessons. */
-@media (700px <= width < 1180px) {
-  .hm-study {
-    display: grid;
-    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+@media (640px <= width < 1180px) {
+  .hm-study:has(.hm-chapter) {
+    grid-template-columns: 42% minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto auto;
+    gap: 14px var(--pad);
   }
-  .hm-cover {
-    aspect-ratio: auto;
+  .hm-study:has(.hm-chapter) :is(.hm-cover, .hm-progress, .hm-go) {
+    grid-area: auto / 1;
+  }
+  .hm-chapter {
+    grid-area: 1 / 2 / 5 / 3;
+    align-content: start;
+    padding-left: var(--pad);
+    border-left: 1px solid var(--line);
+  }
+  .hm-study h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+}
+@media (width < 640px) {
+  .hm-study h2 {
+    grid-area: 1 / 2;
+    align-self: end;
+    font-size: 19px;
+  }
+  .hm-progress {
+    gap: 5px;
+    align-self: start;
+  }
+  .hm-progress small {
+    font-size: 12px;
+  }
+  .hm-chapter {
+    gap: 8px;
+    margin: 10px 0 5px;
+    padding-top: 13px;
+    border-top: 1px solid var(--line);
+  }
+  .hm-study h3 {
+    margin: 0;
   }
 }
 @media (width < 700px) {
@@ -629,14 +735,29 @@
     gap: 30px;
     padding: 8px 16px 40px;
   }
-  .hm-first {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 13px;
-    padding-top: 0;
+  .hm-latest .hm-row {
+    grid-template-columns: clamp(86px, 24vw, 108px) minmax(0, 1fr) auto;
+    gap: 4px 9px;
+    padding: 12px 0;
   }
-  .hm-first b,
-  .hm-study h2 {
-    font-size: 20px;
+  .hm-latest b {
+    grid-column: 2 / 4;
+    font-size: 14px;
+  }
+  .hm-latest time {
+    grid-area: 2 / 3;
+    align-self: start;
+    line-height: 1.4;
+  }
+  .hm-latest small,
+  .hm-latest time {
+    font-size: 11.5px;
+  }
+  .hm-latest .art-badge {
+    font-size: 10px;
+  }
+  .hm-cap .hm-more {
+    font-size: 13px;
   }
   .hm-pin {
     grid-template-columns: 84px minmax(0, 1fr);
@@ -647,14 +768,6 @@
   }
   .hm-air > * {
     padding: 14px 16px;
-  }
-  /* The lesson to continue and the two after it keep the card on one screen. */
-  .hm-steps li:not(.now, .now + li, .now + li + li),
-  .hm-steps:not(:has(.now)) li:nth-child(n + 4) {
-    display: none;
-  }
-  .hm-steps:not(:has(.now)) li:nth-child(-n + 3) {
-    display: grid;
   }
   .hm-half {
     grid-auto-flow: row;
@@ -683,7 +796,30 @@
     font-size: 13.5px;
   }
 }
+@media (width < 490px) {
+  .hm {
+    --pad: 14px;
+    padding-inline: 10px;
+  }
+  .app.app.app .hm .ccards {
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+  .hm-chat {
+    gap: 10px;
+    padding: 14px;
+  }
+}
 @media (width < 380px) {
+  .hm-study h2 {
+    font-size: 17px;
+  }
+  .hm-cap {
+    gap: 5px;
+  }
+  .hm-cap .hm-more {
+    font-size: 12px;
+  }
   .app .catalog-segments .segb {
     padding: 0 8px;
     font-size: 13px;

@@ -65,6 +65,9 @@ export async function authorLibrary(accountId: string) {
 
 // A publication stays marked as new for five days, until it is opened.
 const freshFor = 5 * 24 * 3600 * 1000;
+export function freshPublication(at?: string | null) {
+  return !!at && Date.parse(at) > Date.now() - freshFor;
+}
 export async function knowledge(
   account: { accountId: string; role: "author" | "buyer" },
   params: URLSearchParams,
@@ -166,11 +169,7 @@ export async function knowledge(
   for (const card of cards) {
     card.fact = facts.get(card.id);
     card.fresh =
-      !opened.has(card.id) &&
-      Boolean(
-        card.fact?.publishedAt &&
-        Date.parse(card.fact.publishedAt) > Date.now() - freshFor,
-      );
+      !opened.has(card.id) && freshPublication(card.fact?.publishedAt);
   }
   const files =
     filter === "recent" ? await deliveredFiles(access.receipts, false) : [];
