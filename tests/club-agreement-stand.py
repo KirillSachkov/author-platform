@@ -1,5 +1,6 @@
 """Checkout evidence and payment-method refusal on a disposable synthetic bank."""
 
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
@@ -153,6 +154,24 @@ def check_documents():
     assert "data-once" not in waiting
     for part in ('type="checkbox"', "Заказ " + key, "data-order-agreement", "data-refuse-charges"):
         assert part not in waiting, part
+
+    # A form opened by the previous release says the same terms in other words, and it goes on.
+    def recorded(path, value):
+        sql(
+            """UPDATE commerce_club_presentations
+            SET snapshot=jsonb_set(snapshot,:'path'::text[],:'value'::jsonb) WHERE id=:'p'""",
+            path=path,
+            value=json.dumps(value),
+            p=newer["id"],
+        )
+
+    recorded("{permission}", "Прежние слова о том же разрешении.")
+    assert call("club-presentation", buyer, dict(order=key))["permission"] == newer["permission"]
+    assert attempt(buyer, resume) == result and attempt(buyer, payload) == result
+    recorded("{calendar,nextAmount}", 1)
+    call("club-presentation", buyer, dict(order=key), 409)
+    recorded("{calendar,nextAmount}", newer["calendar"]["nextAmount"])
+    recorded("{permission}", newer["permission"])
     sql(
         "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'",
         a=aid,

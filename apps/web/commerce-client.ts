@@ -102,6 +102,7 @@ function prepare(form: HTMLFormElement) {
   const label = button?.querySelector<HTMLElement>("[data-label]");
   const spinner = button?.querySelector<HTMLElement>(".pspin");
   const error = form.querySelector<HTMLElement>("[data-error]");
+  const home = error?.previousElementSibling;
   const receipt = form.querySelector<HTMLInputElement>(
     '[name="receiptContact"]',
   );
@@ -123,6 +124,8 @@ function prepare(form: HTMLFormElement) {
   };
   const fail = (message: string, field?: HTMLInputElement | null) => {
     if (error) {
+      // The words stand under what they are about.
+      (field?.closest("label") ?? home)?.after(error);
       error.textContent = message;
       error.hidden = !message;
     }

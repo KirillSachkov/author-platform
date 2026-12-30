@@ -355,7 +355,7 @@ await test("the tariffs of the subscription never run on under its payments", as
     (await (await site(t, { orders, offers }))("/club")).text();
   assert.match(
     await page([order("refunded")]),
-    /Платежи<\/h2>[\s\S]*Возврат подтверждён[\s\S]*id="tariffs"><div class="sh"><h2 class="h2">Тарифы/,
+    /Заказ и чек[\s\S]*Возврат подтверждён[\s\S]*id="tariffs"><div class="sh"><h2 class="h2">Тарифы/,
   );
   assert.match(await page([]), /id="tariffs"><div class="rows">/);
   assert.match(await page([begun()]), /К заказу[\s\S]*Другие тарифы/);

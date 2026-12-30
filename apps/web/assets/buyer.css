@@ -167,9 +167,6 @@
 .entry-here .authw :is(ul, .purchase-terms) {
   text-align: left;
 }
-.paygrid.guest .paya {
-  order: -1;
-}
 select.inp {
   appearance: none;
   padding-right: 44px;
@@ -292,10 +289,6 @@ select.inp {
   margin-top: 18px;
   padding: 16px;
 }
-/* The page of an order centres everything. */
-.app .st .enrollment-card > .btn {
-  justify-self: center;
-}
 .app .enrollment-card [role="status"]:empty {
   display: none;
 }
@@ -414,42 +407,6 @@ select.inp {
 /* The edition is a native disclosure with no separate drawn chevron. */
 .purchase-terms > summary { list-style: revert; }
 .purchase-terms > summary::-webkit-details-marker { display: revert; }
-/* Choices of a real payment beside the drawn form. */
-.pcons {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--mfg);
-}
-.pcons input {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  margin: 0;
-  accent-color: var(--accb);
-}
-.pagain {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-}
-.pagain > :is(.field, .pcons, .club-conditions, .purchase-terms, p, ul) {
-  width: 100%;
-  max-width: 360px;
-}
-/* What the payment is stands on one line with the consents under it. */
-.pstat .pagain > p {
-  margin: 0;
-  text-align: left;
-}
-.pagain .btn {
-  margin-top: 8px;
-}
 .btn.busy {
   opacity: 0.75;
   pointer-events: none;
@@ -479,12 +436,11 @@ select.inp {
 .club-conditions {
   width: 100%;
   color: var(--mfg);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.45;
 }
-.club-conditions b, .club-conditions .pcons, .club-statement {
+.club-conditions b, .club-statement {
   color: var(--fg);
-  font-size: 14px;
 }
 .club-conditions p, .club-document p {
   margin: 0;
@@ -501,51 +457,6 @@ select.inp {
   min-height: 0;
   text-decoration: underline;
   white-space: normal;
-}
-
-.club-conditions p.fine { font-size: 13px; text-align: left; }
-.pcons input.err {
-  outline: 2px solid var(--err);
-  outline-offset: 1px;
-  border-radius: 4px;
-}
-.club-request, .order-details {
-  text-align: left;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.club-request > summary, .order-details > summary {
-  padding-block: 12px;
-  color: var(--mfg);
-  font-size: 14px;
-  list-style: none;
-  cursor: pointer;
-}
-:is(.club-request, .order-details) > summary::-webkit-details-marker { display: none; }
-:is(.club-request, .order-details) > summary:hover { color: var(--fg); }
-.club-request > p {
-  margin-block: 0 12px;
-  font-size: 14px;
-  line-height: 1.45;
-}
-.club-request > p:empty { display: none; }
-.club-request > .btn { max-width: 100%; margin-bottom: 14px; white-space: normal; }
-.club-request-done {
-  margin: 0;
-  padding-block: 12px;
-  color: var(--mfg);
-  font-size: 14px;
-}
-.rows > :is(.club-request, .club-request-done) { border-top: 1px solid var(--bd); }
-.order-details { max-width: 360px; margin: 20px auto 0; }
-.order-details > summary { text-align: center; }
-.order-details > div {
-  display: grid;
-  gap: 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--bd);
-  border-radius: 18px;
-  background: var(--card);
 }
 
 /* A page that only says why it is closed: one card, one step. */
@@ -565,22 +476,7 @@ select.inp {
 #account-email {
   overflow-wrap: anywhere;
 }
-/* What is bought and the consents stand on one line with the fields of the payment. */
-.pform :is(ul, p).fine {
-  margin: 0;
-  text-align: left;
-}
-:is(.pform, .pagain) ul.fine {
-  margin: 0;
-  text-align: left;
-  padding-left: 18px;
-}
-.order-details .rows { margin-block: 4px 8px; }
-.order-details .purchase-terms { color: var(--mfg); font-size: 14px; line-height: 1.45; }
-:is(.pform, .pagain, .order-details) .purchase-terms > summary {
-  color: var(--mfg);
-  font-size: 14px;
-}
+
 .clubp .club-entry {
   margin-top: 20px;
 }
@@ -592,4 +488,3 @@ select.inp {
 :root[data-scheme="dark"] .app .sw.on > span {
   background: var(--card);
 }
-.order-help { margin: 14px 0 0; text-align: center; }

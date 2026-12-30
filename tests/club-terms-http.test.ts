@@ -111,7 +111,7 @@ await test("only a matching presentation can enable club checkout and the exact 
   ]) {
     const html = await page();
     assert.ok(html.includes("Условия оплаты пока недоступны"));
-    assert.ok(!html.includes("Оплатить ·"));
+    assert.ok(!html.includes("Оплатить"));
   }
   view = shown(doc);
   const before = await page();
@@ -123,15 +123,32 @@ await test("only a matching presentation can enable club checkout and the exact 
     "Разрешаю сохранить карту",
     // The same moment is 14 July in the recorded mandate and 15 July in Moscow.
     'data-date="2028-07-14"',
-    "следующее списание – 15 июля 2028",
-    "С 15 января 2029",
+    "15 июля 2028 – 570\u00a0₽, с 15 января 2029 – 730\u00a0₽ каждые 6 месяцев",
+    "Почта для чека",
+    // The limits of the consent open beside it, before the payment.
+    'popovertarget="renewal-more">Подробнее',
+    "Согласие действует только для этой подписки и карты, которой ты сейчас платишь",
+    "Отключить автопродление или отвязать карту можно в кабинете",
     "Напомним за три дня до списания в Telegram",
     "data-club-proof",
   ])
     assert.ok(before.includes(part), part);
   assert.ok(
-    before.indexOf("/club-terms/1#offer") < before.indexOf("Оплатить ·"),
+    before.indexOf("/club-terms/1#offer") < before.indexOf("Оплатить 5"),
   );
+  assert.ok(!before.includes("data-refusal-notice"));
+  const again = { ...shown(doc), refusedAt: "2028-01-09T11:05:00.000Z" };
+  view = again;
+  const refused = await page();
+  // The refusal is named before the payment, but not as one more line of the form.
+  assert.match(
+    refused,
+    /popover [\s\S]*data-refusal-notice>Карта отвязана 9 января 2028[\s\S]*14:05[\s\S]*Другие подписки не возобновятся/,
+  );
+  assert.ok(
+    refused.indexOf("data-refusal-notice") < refused.indexOf("Оплатить 5"),
+  );
+  assert.ok(!refused.includes(" checked"));
   // The full terms stay one tap away, in the offer.
   for (const part of [
     doc.composition,
@@ -205,8 +222,8 @@ await test("a discounted one-time purchase shows both the total and the regular 
   assert.ok(
     html.includes('name="clubAcceptance"') && !html.includes('name="consent"'),
   );
-  assert.ok(html.includes("Доступ до 15 июля 2028"));
-  assert.ok(html.includes("Оплатить · 570"));
+  assert.ok(html.includes("Клуб до 15 июля 2028"));
+  assert.ok(html.includes("Оплатить 570"));
   assert.ok(html.includes("Обычная цена – 730"));
 });
 
@@ -273,9 +290,9 @@ await test("a proposed future charge needs a fresh presentation and a separate d
   for (const part of [
     "Скоро продление клуба",
     "Доставку",
-    "Отвязать карту",
-    "0123",
-    "data-stop-renewal",
+    'href="/club/card"',
+    "Карта •••• 0123",
+    'href="/club/renewal"',
     "data-accept-tariff",
     "Принимаю новый график",
     'name="clubAcceptance"',
@@ -342,7 +359,8 @@ await test("a paid order contains the actual version, binding and support contac
     "Абонемент · 6 месяцев",
     "Цена при согласии · 570",
     doc.support,
-    "С 15 января 2029",
+    "с 15 января 2029",
+    "Напомним за три дня",
     "Условия приняты 15 июля 2028",
     "Оплата подтверждена 15 июля 2028",
   ])
@@ -465,7 +483,7 @@ await test("a payment offered anew has its terms, and a plan paid once says so b
   const offered = await page("/offers/" + id);
   assert.match(offered, once);
   assert.match(offered, other);
-  assert.ok(offered.indexOf("Спишем") < offered.indexOf("Оплатить ·"));
+  assert.ok(offered.indexOf("Спишем") < offered.indexOf("Оплатить 5"));
   // The server holds the begun payment, so nobody is sent back to it.
   held = true;
   assert.doesNotMatch(await page("/orders/" + order), /Вернуться к начатой/);

@@ -14,7 +14,12 @@ import {
   readCabinet,
 } from "./cabinet-shell.js";
 import { editorPage } from "./club-guides-page.js";
-import { clubPage } from "./club-page.js";
+import {
+  clubPage,
+  clubStep,
+  clubStepRoute,
+  type ClubStep,
+} from "./club-page.js";
 import { clubWindow, clubWindowPath } from "./club-window.js";
 import { communityView } from "../../packages/contracts/community.js";
 import { knowledgeCards } from "./knowledge-reader.js";
@@ -184,6 +189,19 @@ export async function serveCommunity(
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", pagePolicy);
     await serveGuides(url, req.headers.cookie ?? "", res);
+    return;
+  }
+  const step = clubStepRoute.exec(path)?.[1] as ClubStep | undefined;
+  if (req.method === "GET" && step) {
+    const page = await clubStep(step, req.headers.cookie ?? "");
+    // Turned off or unlinked already, in another tab or by the bank.
+    if (!page) {
+      res.writeHead(303, { Location: "/club" }).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", pagePolicy);
+    res.end(page);
     return;
   }
   if (

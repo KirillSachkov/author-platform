@@ -23,7 +23,7 @@ SITE = {"/api/v1/stand": (200, json.dumps({"revision": SHA})),
 NUMBER = "00000000-0000-4000-8000-00000000000"
 OFFER, OPEN, CLOSED = f"/offers/{NUMBER}1", f"/lessons/{NUMBER}2", f"/lessons/{NUMBER}3"
 # The offer page writes a price the way Intl does: with non-breaking spaces.
-OPEN_SITE = {OFFER: (200, '<a class="v4">Оплатить · 9\u00a0900\u00a0₽</a>'), OPEN: (200, "<h1>Первый урок &amp; план</h1>")}
+OPEN_SITE = {OFFER: (200, '<a class="v4">Оплатить 9\u00a0900\u00a0₽</a>'), OPEN: (200, "<h1>Первый урок &amp; план</h1>")}
 CLOSED_SITE = {"/offers": (200, "Предложения Доступных предложений пока нет."), "/club": (200, "Клуб Набор закрыт"), CLOSED: (401, "")}
 SELLING = {"offer": {"path": OFFER, "price": "9 900 ₽"}, "lesson": {"path": OPEN, "text": "Первый урок & план"}}
 SHUT = {"offer": "closed", "lesson": {"closed": CLOSED}}
@@ -70,10 +70,10 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.check(WAITING, pages=WAITING_SITE), [])
 
     def test_site_that_differs_from_the_private_file_is_an_error_with_a_hint(self):
-        cases = {"another price": (SELLING, {**OPEN_SITE, OFFER: (200, "Оплатить · 19\u00a0900\u00a0₽")}, [OFFER, "Оплатить · 9 900 ₽", "На кнопке 19 900 ₽", '"price"']),
+        cases = {"another price": (SELLING, {**OPEN_SITE, OFFER: (200, "Оплатить 19\u00a0900\u00a0₽")}, [OFFER, "Оплатить 9 900 ₽", "На кнопке 19 900 ₽", '"price"']),
                  "sales closed": (SELLING, {**OPEN_SITE, **CLOSED_SITE, OFFER: (404, "")}, [OFFER, "404", '"offer": "closed"']),
                  "waitlist instead of sales": (SELLING, {**OPEN_SITE, **WAITING_SITE, OFFER: (200, "Участие в клубе Лист ожидания")},
-                                               [OFFER, "Оплатить · 9 900 ₽", '"offer": "waitlist"']),
+                                               [OFFER, "Оплатить 9 900 ₽", '"offer": "waitlist"']),
                  "another offer on sale": (SELLING, {**OPEN_SITE, OFFER: (404, ""), "/offers": (200, "Предложения Курс 990 ₽"), "/club": CLOSED_SITE["/club"]},
                                            [OFFER, "404", '"offer": {"path":']),
                  "lesson closed": (SELLING, {**OPEN_SITE, OPEN: (401, "")}, [OPEN, "401 вместо 200", '"lesson": {"closed":']),

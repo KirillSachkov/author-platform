@@ -14,14 +14,14 @@ import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { pagePolicy } from "./cabinet-shell.js";
 import { orderAgreementView } from "./club-agreement-page.js";
-import { subscriptionPage } from "./club-page.js";
+import { clubStepPage, subscriptionPage } from "./club-page.js";
 import { offerPage, welcomePage } from "./commerce-page.js";
 import type { Offer } from "./orders.js";
 
 // The author walks the buyer's path on the real address while sales are closed.
 // Every page is the working one with a made-up buyer. Nothing is stored or paid.
 export const clubPreviewRoute =
-  /^\/club\/preview\/(order|paid|subscription|stopped)$/;
+  /^\/club\/preview\/(order|paid|subscription|renewal|card|unlink|stopped)$/;
 
 const id = "00000000-0000-4000-8000-000000000001";
 const club: ClubPart = {
@@ -140,32 +140,59 @@ export async function serveClubPreview(
         `class="v4" href="${link("subscription")}"`,
       ),
     subscription: () => subscription("active"),
+    renewal: () => question("renewal"),
+    card: () => question("card"),
+    unlink: () => question("unlink"),
     stopped: () => subscription("cancelled"),
   };
-  const subscription = (state: "active" | "cancelled") =>
-    subscriptionPage({
-      data: { author: false, expires, items: [] },
-      sub: {
-        id,
-        state,
-        amount,
-        months: 1,
-        last4: "0000",
-        prohibited: url.searchParams.get("card") === "none",
-        reconciling: false,
-        next_due: state === "active" ? expires : null,
-      },
-      restore: null,
-      offers: [offer],
-      orders: [order],
-      cabinet: buyer,
-    })
-      .replace(`data-stop-renewal="${id}"`, `data-preview="${link("stopped")}"`)
+  const card = url.searchParams.get("card") === "none";
+  const sub = (state: "active" | "cancelled") => ({
+    id,
+    state,
+    amount,
+    months: 1 as const,
+    last4: "0000",
+    prohibited: card,
+    reconciling: false,
+    next_due: state === "active" ? expires : null,
+  });
+  // The addresses and the buttons of a real subscription lead along the preview.
+  const local = (html: string) =>
+    html
       .replace(
-        `data-refuse-charges="${id}"`,
+        `data-stop-renewal="${id}" data-done="/club"`,
+        `data-preview="${link("stopped")}"`,
+      )
+      .replace(
+        `data-refuse-charges="${id}" data-done="/club"`,
         `data-preview="${link("stopped")}&amp;card=none"`,
       )
+      .replace(
+        /href="\/club\/(renewal|card|unlink)"/g,
+        (_, step: string) => `href="${link(step)}"`,
+      )
+      .replaceAll('href="/club"', `href="${link("subscription")}"`)
       .replaceAll(`href="/orders/${id}"`, `href="${link("paid")}"`)
       .replaceAll(`href="/offers/${id}"`, `href="${link("order")}"`);
+  const subscription = (state: "active" | "cancelled") =>
+    local(
+      subscriptionPage({
+        data: { author: false, expires, items: [] },
+        sub: sub(state),
+        restore: null,
+        offers: [offer],
+        orders: [order],
+        cabinet: buyer,
+      }),
+    );
+  const question = (step: "renewal" | "card" | "unlink") =>
+    local(
+      clubStepPage(
+        step,
+        { ...sub("active"), prohibited: false },
+        expires,
+        buyer,
+      ) ?? "",
+    );
   res.end(pages[step as keyof typeof pages]());
 }

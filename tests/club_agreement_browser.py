@@ -210,13 +210,17 @@ def checkout(author, checks):
         )
         assert commerce("subscription", who)["state"] == "active"
         browser("open", web + "/club")
-        on_screen(browser, "[data-stop-renewal]")
+        on_screen(browser, 'a[href="/club/renewal"]')
         browser("record", "start", str((proof / "terms-refusal.webm").resolve()), "--fps", "10")
         try:
+            press(browser, 'a[href="/club/renewal"]')
+            browser("wait", "--text", "Карта останется привязанной")
             press(browser, "[data-stop-renewal]")
-            browser("wait", "--text", "Отключено")
+            browser("wait", "--text", "Отключено, списаний не будет")
             assert not commerce("subscription", who)["prohibited"]
-            press(browser, "details:has([data-refuse-charges]) summary")
+            press(browser, 'a[href="/club/card"]')
+            browser("wait", 'a[href="/club/unlink"]')
+            press(browser, 'a[href="/club/unlink"]')
             on_screen(browser, "[data-refuse-charges]")
             capture("terms-refuse-mobile")
             press(browser, "[data-refuse-charges]")

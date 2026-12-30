@@ -816,27 +816,6 @@ h2 {margin:0}
 @media (min-width: 1200px) {
 .app.app.solo .main {margin-left:0}
 }
-.payp {container-type:inline-size;max-width:980px;margin:0 auto}
-.paygrid {display:flex;flex-direction:column;gap:20px}
-.paya {order:-1}
-.paygrid.st .paya {order:1}
-.paygrid.st .pord {display:flex;align-items:center;border-radius:18px}
-.paygrid.st .pcov {width:84px;flex:none;aspect-ratio:auto;height:68px}
-.paygrid.st .pot {flex:1;min-width:0}
-.paygrid.st .pot b {font-size:15.5px}
-.paygrid.st .ppr {font-size:16px}
-.payp.one {max-width:620px}
-.pokw .navtiles {grid-template-columns:repeat(auto-fit, minmax(64px, 1fr))}
-.paym {min-width:0}
-.pstp {display:flex;gap:6px;margin:6px 0 22px}
-.pstp span {flex:1;height:5px;border-radius:5px;background:var(--mut);position:relative;overflow:hidden}
-.pstp .done {background:var(--pri)}
-.pstp .bad {background:var(--err)}
-.pstp .good {background:oklch(0.6 0.13 150)}
-.pstp .cur {background:oklch(0.87 0.06 45)}
-.pstp .cur::after {content:"";position:absolute;inset:0;width:45%;border-radius:5px;background:var(--acc)}
-.pstp .run::after {animation:prun 1.3s ease-in-out infinite}
-@keyframes prun {from{transform:translateX(-110%)}to{transform:translateX(240%)}}
 .pord {border-radius:22px;background:var(--card);border:1px solid var(--bd);overflow:hidden}
 .pcov {display:block;aspect-ratio:16 / 6;overflow:hidden;position:relative}
 .pcov svg {display:block;width:100%;height:100%}
@@ -871,7 +850,6 @@ h2 {margin:0}
 .okp {stroke-dasharray:26;animation:pdraw .5s .15s ease-out backwards}
 @keyframes pdraw {from{stroke-dashoffset:26}to{stroke-dashoffset:0}}
 .paycode {max-width:260px;text-align:center;font-size:24px;letter-spacing:.35em}
-.pokw .navc {width:100%;text-align:left;margin:0;padding-top:4px}
 .pnh {font-size:17px;font-weight:700;letter-spacing:-0.02em;padding:10px 4px 4px}
 .pstart {display:block;width:100%;border-radius:22px;background:var(--card);border:1px solid var(--bd);overflow:hidden;text-align:left;margin-top:8px}
 .pstart .mono {color:var(--acct)}
@@ -891,29 +869,8 @@ h2 {margin:0}
 .pspin,
 .pring::after,
 .pring,
-.okp,
-.pstp span::after {animation:none !important}
+.okp {animation:none !important}
 }
-@container (min-width:660px) {
-.paygrid.two {display:grid;grid-template-columns:minmax(0, 1fr) clamp(240px, 34cqi, 340px);gap:clamp(28px, 5cqi, 48px);align-items:start}
-.paygrid.two .paya,
-.paygrid.two.st .paya {order:0}
-.paygrid.two.st .pord {display:block;border-radius:22px}
-.paygrid.two.st .pcov {width:auto;height:auto}
-.paygrid.two.st .pot b {font-size:17px}
-.paygrid.two.st .ppr {font-size:19px}
-.paygrid.two .pcov {aspect-ratio:16 / 9}
-.paygrid.one {max-width:620px;margin:0 auto}
-.pstat {padding-top:34px}
-.pform .h1,
-.pstat .h1 {font-size:34px}
-}
-@container (min-width:540px) {
-.pstart {display:grid;grid-template-columns:230px 1fr;align-items:center}
-.pstart .pcov {aspect-ratio:auto;height:128px}
-}
-.fmenu,
-.sthm {display:none}
 @media (min-width: 1800px) {
 .app.app.app .lside {height:1000px}
 }

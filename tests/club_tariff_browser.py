@@ -1,4 +1,5 @@
 """Verify publishing and buyer confirmation on the same isolated stand as the API."""
+import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -78,19 +79,20 @@ def publish_and_accept(author, buyer, current, proposed):
         assert current()["amount"] == 52000
         capture("tariff-accepted")
         browser("record", "stop")
-        annual = ".card.ink a[href^='/offers/']"
-        assert "Перейти на год" in browser("snapshot", "-i")
+        browser("eval", "[...document.querySelectorAll('#tariffs a')].find((a) => a.querySelector('.rtt').textContent === 'Год').id = 'annual'")
+        annual = json.loads(browser("eval", "'#tariffs a[href=\"' + document.getElementById('annual').getAttribute('href') + '\"]'"))
         browser("click", annual)
         browser("wait", "--text", "Сначала отключи прежнее автопродление")
         assert "Оплатить" not in browser("snapshot", "-i")
         capture("annual-guidance")
         browser("click", 'a[href="/club#renewal-name"]')
+        browser("wait", 'a[href="/club/renewal"]')
+        browser("click", 'a[href="/club/renewal"]')
         browser("wait", "[data-stop-renewal]")
-        browser("eval", "document.querySelector('[data-stop-renewal]').scrollIntoView({block:'center'})")
         browser("click", "[data-stop-renewal]")
         browser("wait", "--text", "Отключено")
         assert current()["state"] == "cancelled"
-        browser("eval", "document.querySelector('.card.ink a').scrollIntoView({block:'center'})")
+        browser("eval", "document.getElementById('tariffs').scrollIntoView({block:'center'})")
         browser("click", annual)
         browser("wait", '[name="consent"]')
         assert "Оплатить" in browser("snapshot", "-i")

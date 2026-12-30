@@ -135,7 +135,7 @@ await test("an old offer with no payment methods still lets a guest sign in to c
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
   assert.match(html, /data-telegram-login/);
-  assert.doesNotMatch(html, /Оплатить ·/);
+  assert.doesNotMatch(html, /Оплатить \d/);
 });
 
 await test("an issued historical course reports missing acceptance evidence", async (t) => {
@@ -181,7 +181,7 @@ await test("the club explains a renewal under reconciliation", async (t) => {
   t.after(web.close);
   const html = await (await fetch(web.url + "/club")).text();
   assert.match(html, /Уточняем результат списания в банке/);
-  assert.doesNotMatch(html, /Следующее списание/);
+  assert.doesNotMatch(html, /спишем/);
 });
 
 await test("payment return opens one issued course and keeps its order in purchase history", async (t) => {
@@ -611,7 +611,7 @@ await test("six month checkout distinguishes initial payment, next amount and ca
     /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
   );
   // A guest signs in here first: there is nothing to fill in or to pay before that.
-  assert.match(html, /Вступить в клуб[\s\S]*Сначала войди в аккаунт/);
+  assert.match(html, /Клуб на 6 месяцев[\s\S]*470\s₽[\s\S]*Вход</);
   assert.ok(html.indexOf("telegram-login") < html.indexOf("email-login"));
   assert.match(html, /470\s₽/);
   assert.doesNotMatch(html, /Оплатить|receiptContact|data-offer=/);
@@ -645,7 +645,7 @@ for (const periods of [null, 2])
     });
     t.after(web.close);
     const html = await (await fetch(web.url + "/club")).text();
-    assert.match(html, /Следующее списание 650\s₽/);
+    assert.match(html, /650\s₽ спишем 14 июля 2028/);
     if (periods === null) assert.match(html, /520\s₽ каждые 6 месяцев/);
     else {
       assert.doesNotMatch(html, /520\s₽ каждые 6 месяцев/);
@@ -691,7 +691,7 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
   });
   t.after(web.close);
   const html = await (await fetch(web.url + "/club")).text();
-  assert.match(html, /Следующее списание 650\s₽ · 15 июля 2028/);
+  assert.match(html, /650\s₽ спишем 15 июля 2028/);
 });
 
 async function clubWithLastDiscount(reconciling: boolean) {
@@ -740,7 +740,6 @@ await test("before the discount ends the club shows how many discounted renewals
     html,
     /Ещё 1 платёж со скидкой – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
   );
-  assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
 });
 
 await test("an unpaid club order goes on from the order, the club and another plan", async (t) => {
@@ -971,7 +970,7 @@ for (const [renewalBlocked, notice, paymentOrder] of [
           ? /href="\/club"/
           : /href="\/club#renewal-name"/,
       );
-    assert.doesNotMatch(html, /Оплатить ·|data-offer=/);
+    assert.doesNotMatch(html, /Оплатить \d|data-offer=/);
   });
 
 await test("changing club term retains the placement through a direct visit", async (t) => {

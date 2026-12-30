@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { clubId } from "../packages/contracts/club-id.js";
 import { advance } from "../packages/contracts/club-agreement.js";
-import { subscriptionPage } from "../apps/web/club-page.js";
+import { clubStepPage, subscriptionPage } from "../apps/web/club-page.js";
 import type { OrderView } from "../packages/contracts/commerce.js";
 import type { Offer } from "../apps/web/orders.js";
 import { json, startWebFixture } from "./web-auth.fixture.js";
@@ -51,15 +51,29 @@ await test("only the author sees the buyer's path while sales are closed, and it
 
   const expected = {
     order: [
-      "Вступить в клуб",
+      "Оплата",
       'name="clubAcceptance"',
       'name="consent"',
-      "списывать 700",
-      "каждый месяц",
+      "списывать 700\u00a0₽ в месяц за подписку",
       "/club/preview/paid?price=700",
     ],
     paid: ["Ты в клубе", "Доступ до", "Детали заказа", "Оплачено 700"],
-    subscription: ["Следующее списание 700", "/club/preview/stopped?price=700"],
+    subscription: [
+      "700\u00a0₽ спишем",
+      "/club/preview/renewal?price=700",
+      "/club/preview/card?price=700",
+    ],
+    renewal: [
+      "Отключить автопродление?",
+      "Карта останется привязанной",
+      "/club/preview/stopped?price=700",
+    ],
+    card: ["Карта •••• 0000", "/club/preview/unlink?price=700"],
+    unlink: [
+      "Отвязать карту •••• 0000?",
+      "Автопродление остановится",
+      "/club/preview/stopped?price=700&card=none",
+    ],
     stopped: ["Отключено"],
   };
   for (const [step, parts] of Object.entries(expected)) {
@@ -69,7 +83,7 @@ await test("only the author sees the buyer's path while sales are closed, and it
     for (const part of parts) assert.ok(html.includes(part), step + part);
     assert.doesNotMatch(
       html,
-      /data-stop-renewal|data-refuse-charges|href="\/(orders|offers)\/0/,
+      /data-stop-renewal|data-refuse-charges|href="\/club\/(?!preview)|href="\/(orders|offers)\/0/,
       step,
     );
   }
@@ -181,6 +195,66 @@ await test("a begun renewing plan leaves no second way to pay on the page of the
   const paid = order("issued", false);
   assert.match(page([paid]), /data-restore-club/);
   const begun = page([order("awaiting", true), paid]);
-  assert.match(begun, /К заказу[\s\S]*Закончился 1[45] июля 2028/);
+  assert.match(begun, /Клуб закончился 1[45] июля 2028[\s\S]*К заказу/);
   assert.doesNotMatch(begun, /data-restore-club/);
+});
+
+await test("turning the renewal off and unlinking the card are separate questions, asked only while they mean something", async (t) => {
+  const until = "2028-07-14T21:00:00.000Z";
+  const sub = {
+    id: crypto.randomUUID(),
+    state: "active" as const,
+    amount: 1000,
+    last4: "4321",
+    prohibited: false,
+    reconciling: false,
+    next_due: until,
+  };
+  const page = (
+    step: "renewal" | "card" | "unlink",
+    change: Partial<typeof sub> | { state: "cancelled" } = {},
+  ) => clubStepPage(step, { ...sub, ...change }, until, null);
+  const renewal = page("renewal");
+  assert.match(renewal!, /останется до 15 июля 2028\. Карта останется/);
+  assert.match(renewal!, /data-stop-renewal=/);
+  assert.doesNotMatch(renewal!, /data-refuse-charges/);
+  const unlink = page("unlink");
+  assert.match(unlink!, /Автопродление остановится[\s\S]*data-refuse-charges=/);
+  assert.doesNotMatch(unlink!, /data-stop-renewal/);
+  assert.match(page("card")!, /•••• 4321[\s\S]*href="\/club\/unlink"/);
+  // A card can be unlinked after the renewal is off. Nothing is promised twice.
+  assert.equal(page("renewal", { state: "cancelled" }), undefined);
+  assert.doesNotMatch(
+    page("unlink", { state: "cancelled" })!,
+    /Автопродление остановится/,
+  );
+  for (const step of ["card", "unlink"] as const)
+    assert.equal(page(step, { prohibited: true }), undefined);
+
+  let answer: unknown = sub;
+  const web = await startWebFixture((req, res) => {
+    if (req.headers.cookie !== "session=reader") return json(res, 401, {});
+    if (req.url === "/api/v1/courses/club")
+      return json(res, 200, { author: false, expires: until, items: [] });
+    if (req.url === "/api/v1/commerce/subscription?paid=1")
+      return json(res, 200, answer);
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const open = (path: string, cookie = "session=reader") =>
+    fetch(web.url + path, { headers: { cookie }, redirect: "manual" });
+  const asked = await open("/club/unlink");
+  assert.equal(asked.status, 200);
+  assert.match(await asked.text(), /Отвязать карту •••• 4321\?/);
+  answer = { ...sub, state: "cancelled", prohibited: true, next_due: null };
+  for (const path of ["/club/renewal", "/club/card", "/club/unlink"]) {
+    for (const cookie of ["session=reader", "session=nobody"]) {
+      const reply = await open(path, cookie);
+      assert.deepEqual(
+        [reply.status, reply.headers.get("location")],
+        [303, "/club"],
+      );
+    }
+  }
+  assert.equal((await open("/club/other")).status, 404);
 });
