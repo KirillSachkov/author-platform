@@ -5,7 +5,7 @@ import {
   schedulePurchase,
 } from "./club-schedule.js";
 import { matchesAmount, type Result, type Review } from "./payment-event.js";
-import { attachBinding, orderControls } from "./card-refusals.js";
+import { attachBinding, orderControls, tryRefusals } from "./card-refusals.js";
 import {
   continuation,
   endUnpaidRenewal,
@@ -784,6 +784,9 @@ export async function startAttempt(
       )
     )
       return null;
+    // The agreement names the refusals it follows, so none may slip in before it is written.
+    if (recurring && !previous && !(await tryRefusals(c)))
+      return { termsChanged: true } as const;
     if (club && term) {
       // The form answers for itself: what was accepted for it has been compared above.
       if (

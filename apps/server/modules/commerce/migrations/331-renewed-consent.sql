@@ -1,0 +1,25 @@
+-- The first refusal keeps its date. A repeated one can follow a new consent, so its time counts too.
+ALTER TABLE commerce_card_refusals ADD COLUMN repeated_at timestamptz;
+
+-- A refusal stops its own mandate for good and every other mandate of the same card, except one
+-- whose buyer was shown this very refusal and then agreed to charges anew. The exact time shown
+-- is compared, so a refusal made while the terms were open, or later, still applies. The old
+-- RebillId is never allowed again: a new consent covers only the binding of its own payment.
+-- While either card is unknown, as before a payment, it may be the same one: the open form then
+-- goes on without the charges, and the buyer sees that before paying.
+-- During a merge evaluate the same policy for the prospective owner
+-- before either account or any of its stored mandates is moved.
+CREATE OR REPLACE FUNCTION commerce_refused_at(candidate commerce_club_consents, other_account text DEFAULT NULL)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+ SELECT min(r.refused_at) FROM commerce_card_refusals r
+ JOIN commerce_club_consents previous USING(parent_attempt)
+ WHERE previous.parent_attempt=candidate.parent_attempt OR
+   (previous.terminal=candidate.terminal AND (
+     previous.rebill_id=candidate.rebill_id OR
+     ((previous.card_key=candidate.card_key OR
+        ((previous.account_id=candidate.account_id OR previous.account_id=other_account)
+          AND (previous.card_key IS NULL OR candidate.card_key IS NULL)))
+       AND NOT EXISTS(SELECT FROM commerce_club_agreements a JOIN commerce_club_presentations p ON p.id=a.presentation_id
+         WHERE a.attempt_id=candidate.parent_attempt
+           AND (p.snapshot->>'refusedAt')::timestamptz>=coalesce(r.repeated_at,r.refused_at)))))
+$$;

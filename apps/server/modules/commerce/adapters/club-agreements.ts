@@ -23,6 +23,7 @@ import type {
 } from "../../../../../packages/contracts/commerce.js";
 import { supportContacts } from "../../identity/index.js";
 import { clubTerm } from "../../access/index.js";
+import { lastRefusal } from "./card-refusals.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer } from "./offer-sale.js";
 import { concealedOrder, linkStatus, readLink } from "./personal-links.js";
@@ -141,6 +142,7 @@ async function displayedSale(
 }
 
 async function project(
+  c: Connection,
   account: string,
   id: string,
   sale: Sale,
@@ -153,6 +155,8 @@ async function project(
   const calendar = renewalCalendar(club, sale.amount, next, !!change);
   if (calendar === undefined) return;
   let reminder: ClubPresentation["reminder"] = null;
+  // An amendment keeps the binding it has: only a new subscription can follow a refusal.
+  const refusedAt = calendar && !change ? await lastRefusal(c, account) : null;
   if (calendar) {
     const contacts = await supportContacts(account);
     const channel = contacts.email
@@ -183,6 +187,7 @@ async function project(
       change?.due ?? expires,
       !!change,
     ),
+    ...(refusedAt ? { refusedAt } : {}),
     document: doc,
   };
 }
@@ -249,7 +254,16 @@ export async function present(
   const expires =
     club.months === null || change ? null : term.projected.toISOString();
   const id = randomUUID();
-  const snapshot = await project(account, id, sale, club, doc, expires, change);
+  const snapshot = await project(
+    c,
+    account,
+    id,
+    sale,
+    club,
+    doc,
+    expires,
+    change,
+  );
   if (!snapshot) return;
   if (
     "order" in target &&
@@ -354,6 +368,7 @@ export async function validateAgreement(
       return false;
   } else if (shown.expires !== null) return false;
   const expected = await project(
+    c,
     order.account_id,
     proof.id,
     order,

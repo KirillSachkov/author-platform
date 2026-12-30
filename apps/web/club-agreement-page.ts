@@ -11,6 +11,7 @@ import {
   sameTermDates,
   membershipDate,
   reminderDisclosure,
+  refusalDisclosure,
   price,
   type ClubEdition,
   type ClubPresentation,
@@ -152,7 +153,7 @@ export function agreementForm(view: ClubPresentation) {
     view.expires && !permission
       ? `<p>Доступ до ${membershipDate(view.expires)}</p>`
       : "";
-  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">${view.change ? `<b>Новая цена · ${price(amount)}</b>` : ""}${until}${acceptance}${permission}${view.reminder ? `<p class="fine">${h(view.reminder.text)}</p>` : ""}</section>`;
+  return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">${view.change ? `<b>Новая цена · ${price(amount)}</b>` : ""}${until}${acceptance}${permission && view.refusedAt ? `<p class="club-statement" data-refusal-notice>${h(refusalDisclosure(view.refusedAt))}</p>` : ""}${permission}${view.reminder ? `<p class="fine">${h(view.reminder.text)}</p>` : ""}</section>`;
 }
 
 export async function serveDocument(edition: string | undefined) {
@@ -191,7 +192,7 @@ export function refusal(
 ) {
   const card = last4 ? "карту •••• " + last4 : "сохранённую карту";
   return prohibited
-    ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана</p>`
+    ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана. Автопродление этой подписки выключено, новых списаний по ней не будет.</p>`
     : `<details class="club-request"><summary>Отвязать ${card}</summary>
  <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат.</p>
  <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Отвязать</button>
@@ -221,7 +222,7 @@ async function receipt(cookie: string, order: string) {
   return orderAgreementView(clubEvidence.parse(await res.json()));
 }
 export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
-  const { document: doc, edition, permission } = data.presentation;
+  const { document: doc, edition, permission, refusedAt } = data.presentation;
   const { title, amount, parts, calendar } = data.presentation;
   const club = clubPart(parts);
   if (!club) throw new Error("Club agreement is missing the plan");
@@ -236,7 +237,7 @@ export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
   return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${permission ? `<p>${h(permission)}</p>` : ""}
+ ${permission && refusedAt ? `<p>${h(refusalDisclosure(refusedAt))}</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}
  <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>
  <p>${links.filter(Boolean).join(" · ")}</p>
  <p>Для возврата напиши на ${address(doc)} и укажи номер заказа.</p></details>`;
