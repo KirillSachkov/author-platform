@@ -71,7 +71,8 @@ def exposed_link(browser, *, covered):
 def early_offer(author, offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
-        browser("set", "viewport", "390", "390")
+        # Short enough to leave the conditions of the compact form below the edge.
+        browser("set", "viewport", "390", "200")
         login(who, "/offers/" + offer)
         browser("wait", "[data-club-proof]")
         browser(
