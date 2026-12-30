@@ -115,9 +115,32 @@ def early_offer(author, offer):
         )
         on_screen(browser, "[name=clubAcceptance]")
         capture("terms-first-mobile")
+        # The details open from inside the consent and must leave it empty.
+        press(browser, "button[popovertarget=renewal-more]")
+        browser("wait", "--fn", "document.querySelector('#renewal-more').matches(':popover-open')")
+        capture("terms-details-mobile")
+        browser("press", "Escape")
+        browser(
+            "wait",
+            "--fn",
+            """!document.querySelector('#renewal-more').matches(':popover-open') &&
+               !document.querySelector('[name=consent]').checked &&
+               document.activeElement.matches('[popovertarget=renewal-more]')""",
+        )
         submit = "form[data-offer] button[type=submit]"
         press(browser, submit)
         browser("wait", "--text", "Подтверди принятие оферты клуба")
+        # The message stands between its own field and the next one.
+        browser(
+            "wait",
+            "--fn",
+            """(() => {
+                const top = s => document.querySelector(s).getBoundingClientRect().top;
+                return document.activeElement.name === 'clubAcceptance' &&
+                    top('[name=clubAcceptance]') < top('[data-error]') &&
+                    top('[data-error]') < top('[name=consent]');
+            })()""",
+        )
         check(browser, "clubAcceptance")
         press(browser, submit)
         browser("wait", "--text", "Подтверди автопродление")

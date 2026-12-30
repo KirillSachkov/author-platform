@@ -14,14 +14,21 @@ import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { pagePolicy } from "./cabinet-shell.js";
 import { orderAgreementView } from "./club-agreement-page.js";
-import { clubStepPage, subscriptionPage } from "./club-page.js";
+import {
+  clubStepPage,
+  clubSteps,
+  subscriptionPage,
+  type ClubStep,
+} from "./club-page.js";
 import { offerPage, welcomePage } from "./commerce-page.js";
 import type { Offer } from "./orders.js";
 
 // The author walks the buyer's path on the real address while sales are closed.
 // Every page is the working one with a made-up buyer. Nothing is stored or paid.
-export const clubPreviewRoute =
-  /^\/club\/preview\/(order|paid|subscription|renewal|card|unlink|stopped)$/;
+const steps = clubSteps.join("|");
+export const clubPreviewRoute = new RegExp(
+  `^/club/preview/(order|paid|subscription|${steps}|stopped)$`,
+);
 
 const id = "00000000-0000-4000-8000-000000000001";
 const club: ClubPart = {
@@ -145,14 +152,14 @@ export async function serveClubPreview(
     unlink: () => question("unlink"),
     stopped: () => subscription("cancelled"),
   };
-  const card = url.searchParams.get("card") === "none";
+  const unlinked = url.searchParams.get("card") === "none";
   const sub = (state: "active" | "cancelled") => ({
     id,
     state,
     amount,
     months: 1 as const,
     last4: "0000",
-    prohibited: card,
+    prohibited: unlinked,
     reconciling: false,
     next_due: state === "active" ? expires : null,
   });
@@ -168,7 +175,7 @@ export async function serveClubPreview(
         `data-preview="${link("stopped")}&amp;card=none"`,
       )
       .replace(
-        /href="\/club\/(renewal|card|unlink)"/g,
+        new RegExp(`href="/club/(${steps})"`, "g"),
         (_, step: string) => `href="${link(step)}"`,
       )
       .replaceAll('href="/club"', `href="${link("subscription")}"`)
@@ -185,7 +192,7 @@ export async function serveClubPreview(
         cabinet: buyer,
       }),
     );
-  const question = (step: "renewal" | "card" | "unlink") =>
+  const question = (step: ClubStep) =>
     local(
       clubStepPage(
         step,

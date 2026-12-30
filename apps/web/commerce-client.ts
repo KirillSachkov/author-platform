@@ -103,6 +103,7 @@ function prepare(form: HTMLFormElement) {
   const spinner = button?.querySelector<HTMLElement>(".pspin");
   const error = form.querySelector<HTMLElement>("[data-error]");
   const home = error?.previousElementSibling;
+  if (error) error.id ||= "payment-error";
   const receipt = form.querySelector<HTMLInputElement>(
     '[name="receiptContact"]',
   );
@@ -130,11 +131,11 @@ function prepare(form: HTMLFormElement) {
       error.hidden = !message;
     }
     for (const input of [receipt, acceptance, consent, purchase]) {
-      input?.classList.toggle("err", Boolean(message) && input === field);
-      input?.setAttribute(
-        "aria-invalid",
-        String(Boolean(message) && input === field),
-      );
+      const wrong = Boolean(message) && input === field;
+      input?.classList.toggle("err", wrong);
+      input?.setAttribute("aria-invalid", String(wrong));
+      if (wrong && error?.id) input?.setAttribute("aria-describedby", error.id);
+      else input?.removeAttribute("aria-describedby");
     }
     if (message) field?.focus();
   };

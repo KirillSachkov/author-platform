@@ -212,7 +212,9 @@ await test("turning the renewal off and unlinking the card are separate question
   };
   const page = (
     step: "renewal" | "card" | "unlink",
-    change: Partial<typeof sub> | { state: "cancelled" } = {},
+    change: Partial<Omit<typeof sub, "state">> & {
+      state?: "active" | "cancelled" | "binding_missing";
+    } = {},
   ) => clubStepPage(step, { ...sub, ...change }, until, null);
   const renewal = page("renewal");
   assert.match(renewal!, /останется до 15 июля 2028\. Карта останется/);
@@ -230,6 +232,35 @@ await test("turning the renewal off and unlinking the card are separate question
   );
   for (const step of ["card", "unlink"] as const)
     assert.equal(page(step, { prohibited: true }), undefined);
+  // A charge already sent is told about, and a card the bank has not confirmed is not promised.
+  assert.doesNotMatch(renewal!, /Если банк уже получил запрос/);
+  assert.match(
+    page("renewal", { reconciling: true })!,
+    /Если банк уже получил запрос на списание, покажем результат/,
+  );
+  assert.doesNotMatch(
+    page("renewal", { state: "binding_missing" })!,
+    /Карта останется/,
+  );
+  const lines = (change: object) =>
+    subscriptionPage({
+      data: { author: false, expires: until, items: [] },
+      sub: { ...sub, next_due: null, ...change },
+      restore: null,
+      offers: [],
+      orders: [],
+      cabinet: null,
+    });
+  for (const state of ["cancelled", "prepaid"] as const) {
+    assert.match(lines({ state }), /списаний не будет/);
+    const waiting = lines({ state, reconciling: true });
+    assert.match(waiting, /Уточняем результат списания/);
+    assert.doesNotMatch(waiting, /списаний не будет/);
+  }
+  assert.match(
+    lines({ state: "active", months: 3, next_due: until }),
+    /10\s₽ спишем 15 июля 2028, дальше каждые 3 месяца/,
+  );
 
   let answer: unknown = sub;
   const web = await startWebFixture((req, res) => {

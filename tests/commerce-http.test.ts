@@ -806,7 +806,7 @@ await test("an unpaid club order goes on from the order, the club and another pl
     nextDate: "2028-07-14",
   };
   const agreed = await page();
-  assert.match(agreed, /Следующее списание 471\s₽ – 14 июля 2028/);
+  assert.match(agreed, /471\s₽ спишем 14 июля 2028/);
   assert.doesNotMatch(agreed, /data-once|автопродление не включится/);
   // A plan paid once says so too: the page of the bank does not.
   const single = [{ ...club, recurring: false }];

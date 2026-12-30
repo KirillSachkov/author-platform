@@ -1,4 +1,8 @@
-import { price, cadence } from "../../packages/contracts/club-agreement.js";
+import {
+  price,
+  cadence,
+  membershipDate,
+} from "../../packages/contracts/club-agreement.js";
 export { price, cadence };
 import {
   orderView,
@@ -21,6 +25,13 @@ export const renewalMessages = {
   reconciling: "Уточняем результат списания в банке",
   dateMoved: "дата следующего списания сдвинулась после согласия",
 };
+/** The nearest charge in one phrase. A term longer than a month says how often it repeats. */
+export const nextCharge = (
+  amount: number,
+  date: string,
+  months: ClubMonths = 1,
+) =>
+  `${price(amount)} спишем ${membershipDate(date)}${months === 1 ? "" : `, дальше ${cadence(months)}`}`;
 export const orderStates = {
   awaiting: "Не оплачен",
   unknown: "Проверяем оплату",

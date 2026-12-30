@@ -200,6 +200,12 @@ export async function serveDocument(edition: string | undefined) {
   });
 }
 
+export const savedCard = (last4?: string | null) =>
+  last4 ? "Карта •••• " + last4 : "Сохранённая карта";
+export const unlinking = {
+  stops: "Автопродление остановится, новых списаний с этой карты не будет.",
+  sent: "Если банк уже получил запрос на списание, покажем результат.",
+};
 export function refusal(
   parent: string,
   prohibited?: boolean,
@@ -207,9 +213,9 @@ export function refusal(
 ) {
   const card = last4 ? "карту •••• " + last4 : "сохранённую карту";
   return prohibited
-    ? `<p class="club-request-done">${last4 ? "Карта •••• " + last4 : "Сохранённая карта"} отвязана. Автопродление этой подписки выключено, новых списаний по ней не будет.</p>`
+    ? `<p class="club-request-done">${savedCard(last4)} отвязана. Автопродление этой подписки выключено, новых списаний по ней не будет.</p>`
     : `<details class="club-request" data-refusal><summary>Отвязать ${card}</summary>
- <p>Автопродление остановится, новых списаний с этой карты не будет. Доступ сохранится до конца оплаченного срока. Если банк уже получил запрос, покажем результат.</p>
+ <p>${unlinking.stops} Доступ сохранится до конца оплаченного срока. ${unlinking.sent}</p>
  <button type="button" class="btn btn-line" data-refuse-charges="${parent}">Отвязать</button>
  <p role="status"></p></details>`;
 }
@@ -252,7 +258,7 @@ export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
   return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${permission && refusedAt ? `<p>Показано до согласия: «${h(refusalDisclosure(refusedAt))}»</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}${reminder ? `<p>${h(reminder.text)}</p>` : ""}
+ ${permission && refusedAt ? `<p>В условиях до согласия: «${h(refusalDisclosure(refusedAt))}»</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}${reminder ? `<p>${h(reminder.text)}</p>` : ""}
  <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>
  <p>${links.filter(Boolean).join(" · ")}</p>
  <p>Для возврата напиши на ${address(doc)} и укажи номер заказа.</p></details>`;

@@ -42,6 +42,7 @@ import {
   cabinetPage,
   hasSite,
   homeBar,
+  homePlace,
   isMember,
   longDate,
   pagePolicy,
@@ -72,6 +73,7 @@ import {
   partTerm,
   price,
   type Offer,
+  nextCharge,
 } from "./orders.js";
 
 type Sale = {
@@ -138,7 +140,10 @@ function clubName(sale: Sale) {
 function saleCard(
   sale: Sale,
   cabinet: Cabinet | null,
-  { open, once }: { open?: boolean | undefined; once?: boolean } = {},
+  {
+    open,
+    hidePeriod,
+  }: { open?: boolean | undefined; hidePeriod?: boolean } = {},
 ) {
   const club = clubPart(sale.parts);
   const line = (p: Part) => {
@@ -152,7 +157,7 @@ function saleCard(
       ? `<div class="rows">${sale.parts.map(line).join("")}</div>`
       : "";
   const every =
-    !once && club?.months && !club.discount && recurringClub(sale.parts)
+    !hidePeriod && club?.months && !club.discount && recurringClub(sale.parts)
       ? " " + perPeriod[club.months]
       : "";
   const mark = club
@@ -379,10 +384,7 @@ function closedLinkPage(
   return checkoutPage({
     title: "Ссылка на покупку",
     cabinet,
-    back: {
-      label: cabinet && !hasSite(cabinet) ? "Твои материалы" : "Главная",
-      route: "/",
-    },
+    back: homePlace(cabinet),
     main: guest
       ? entryHere(title, text)
       : linkNotice(link, "h1", cabinet ? undefined : signIn),
@@ -593,7 +595,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
     !o.nextAmount ||
     !o.nextDate
       ? ""
-      : `<p class="psub">Следующее списание ${price(o.nextAmount)} – ${membershipDate(o.nextDate)}. Автопродление можно отключить после оплаты.</p>`;
+      : `<p class="psub">${nextCharge(o.nextAmount, o.nextDate)}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
@@ -837,7 +839,7 @@ function unfinishedOrder(
     main: displayed + offline + (o.state === "refunded" ? "" : actions),
     aside: saleCard(o, cabinet, {
       open: o.state === "refunded" ? false : o.issued || undefined,
-      once: !!o.paid || o.formState === "once",
+      hidePeriod: !!o.paid || o.formState === "once",
     }),
   });
 }
@@ -870,7 +872,7 @@ export function renewalOutcome(
       ? sub.foreignOrder
         ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
         : sub.next_due
-          ? `Автопродление включено. ${price(sub.amount)} спишем ${membershipDate(sub.next_due)}.`
+          ? `Автопродление включено. ${nextCharge(sub.amount, sub.next_due)}.`
           : ""
       : sub.state === "binding_missing"
         ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
@@ -904,7 +906,7 @@ export function welcomePage(
     cabinet,
     back: { label: "Мои покупки", route: "/orders" },
     main: `<div class="pstat">${doneRing}<h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}${renewal}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
-    aside: saleCard(o, cabinet, { once: true }),
+    aside: saleCard(o, cabinet, { hidePeriod: true }),
   });
 }
 async function issuedOrder(
