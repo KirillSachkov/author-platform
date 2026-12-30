@@ -151,13 +151,20 @@ export function plural(n: number, [one, few, many]: [string, string, string]) {
   return `${n} ${word}`;
 }
 export { clock } from "./video-time.js";
-function avatar(cabinet: Cabinet, cls: string, tag = "span", attributes = "") {
+function avatar(
+  cabinet: Cabinet,
+  cls: string,
+  tag = "span",
+  attributes = "",
+  name = cabinet.email,
+) {
   const member = isMember(cabinet);
-  return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h(cabinet.email?.charAt(0).toUpperCase() ?? "У")}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
+  return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h([...(name ?? "")][0]?.toUpperCase() ?? "У")}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
 }
 export const wordmark =
   '<span class="wordmark">sachkov<span>.dev</span></span>';
-export const profileAvatar = (cabinet: Cabinet) => avatar(cabinet, "pava");
+export const profileAvatar = (cabinet: Cabinet, identity: string) =>
+  avatar(cabinet, "pava", "span", "", identity.replace(/^@/, ""));
 
 // The course to come back to stays at hand outside Home.
 function resumeCard(cabinet: Cabinet | null) {

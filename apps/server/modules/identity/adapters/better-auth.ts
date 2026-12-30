@@ -35,13 +35,22 @@ function configureAuth() {
       expiresIn: 7 * 24 * 60 * 60,
       disableSessionRefresh: true,
       cookieCache: { enabled: false },
+      additionalFields: {
+        telegramAttempt: { type: "string", required: false, input: false },
+      },
     },
     plugins: [
       {
         id: "verified-session",
         endpoints: {
           issueVerifiedSession: createAuthEndpoint.serverOnly(
-            { method: "POST", body: z.strictObject({ accountId: z.string() }) },
+            {
+              method: "POST",
+              body: z.strictObject({
+                accountId: z.string(),
+                telegramAttempt: z.uuid().optional(),
+              }),
+            },
             async (ctx) => {
               const user = await ctx.context.internalAdapter.findUserById(
                 ctx.body.accountId,
@@ -51,6 +60,8 @@ function configureAuth() {
                 throw ctx.error("FORBIDDEN");
               const session = await ctx.context.internalAdapter.createSession(
                 user.id,
+                false,
+                { telegramAttempt: ctx.body.telegramAttempt },
               );
               await setSessionCookie(ctx, { user, session });
               return ctx.json({ ok: true });
@@ -114,10 +125,11 @@ export function signInWithEmail(email: string, code: string) {
 export function issueVerifiedSession(
   accountId: string,
   transaction: Transaction<unknown>,
+  telegramAttempt?: string,
 ) {
   return withAuthTransaction(transaction, (identity) =>
     identity.api.issueVerifiedSession({
-      body: { accountId },
+      body: { accountId, telegramAttempt },
       asResponse: true,
     }),
   );

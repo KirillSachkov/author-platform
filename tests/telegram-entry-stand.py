@@ -2,9 +2,10 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from uuid import uuid4
+from urllib.request import Request, urlopen
 from cabinet_fixture import output, publish_test_offer, status
 from identity_fixture import (account, api, begin, cookie, decide, expect, other, prefix,
-                              revision, sql, start, user)
+                              revision, sql, start, update, user, web)
 
 attempts = []
 for _ in range(2):
@@ -64,9 +65,22 @@ decide(other+1, link)
 expect(200, prefix + "complete", link, independent)
 linked, token = begin("login")
 start(other+1, token)
-decide(other+1, linked)
+update(other+1, "approve:" + linked["attemptId"], True, name={"first_name": "Ася", "username": "demo_reader"})
 reopened = cookie(expect(200, prefix + "complete", linked)[0])
 assert expect(200, "account", session=reopened)[1] == expect(200, "account", session=independent)[1]
+# Both browsers open the same profile. Only the Telegram sign-in should use the nickname.
+def profile(session):
+    with urlopen(Request(web + "/account", headers={"Cookie": session}), timeout=10) as page:
+        return page.read().decode()
+
+output(*role, "grant", data=address)
+try:
+    assert "<strong>@demo_reader</strong>" in profile(reopened)
+    by_mail = profile(independent)
+    assert f"<strong>{address.split('@')[0]}</strong>" in by_mail
+    assert f'id="account-email">{address}</span>' in by_mail
+finally:
+    output(*role, "revoke", data=address)
 expect(409, "auth/sign-in", {"email":address,"code":"000000"}, session)
 pending, token = begin("login")
 start(user, token)
