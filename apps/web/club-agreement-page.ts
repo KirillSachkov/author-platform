@@ -237,7 +237,7 @@ export function orderAgreementView(data: z.infer<typeof clubEvidence>) {
   return `<details class="club-request" data-order-agreement><summary>Условия заказа</summary>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${permission && refusedAt ? `<p>${h(refusalDisclosure(refusedAt))}</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}
+ ${permission && refusedAt ? `<p>Показано до согласия: «${h(refusalDisclosure(refusedAt))}»</p>` : ""}${permission ? `<p>${h(permission)}</p>` : ""}
  <p>${signed} ${at(data.actedAt)}${data.paidAt ? `<br>Оплата подтверждена ${at(data.paidAt)}` : ""}</p>
  <p>${links.filter(Boolean).join(" · ")}</p>
  <p>Для возврата напиши на ${address(doc)} и укажи номер заказа.</p></details>`;
