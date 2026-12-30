@@ -1,5 +1,6 @@
 """A new consent after a refusal starts its own renewal. Everything unclear keeps the refusal."""
 
+from random import randrange
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, sql
@@ -32,6 +33,9 @@ def renewed(author, checks):
     commerce(
         "tariffs", author, dict(id=offer, months=1, recurring=True, amount=AMOUNT, notify=False)
     )
+
+    # A refusal of a card outlives the test, so every run brings cards of its own.
+    unnamed, reused, last = (str(randrange(10**9, 10**10)) for _ in range(3))
 
     def order(who):
         key = str(uuid4())
@@ -88,7 +92,7 @@ def renewed(author, checks):
     pay(second, ref, None, "AUTHORIZED")
     pay(second, ref, None)
     pay(second, ref, None)
-    pay(second, ref, "451001")
+    pay(second, ref, unnamed)
     late = dict(attempt=first, reference=old_ref, amount=AMOUNT, connection="tbank")
     assert notify(late, "CANCELED") == (200, "OK")
     assert notify(late, "REJECTED", Success=False, ErrorCode="1051") == (200, "OK")
@@ -110,7 +114,7 @@ def renewed(author, checks):
     _, who = account()
     paid = order(who)
     first, ref = accept(who, paid)
-    pay(first, ref, "451002")
+    pay(first, ref, reused)
     assert refused(first) == "active|false"
     refuse(who, first)
     assert "Автопродление выключено: карта отвязана" in page(who, "/orders/" + paid)
@@ -121,51 +125,64 @@ def renewed(author, checks):
     assert stale["refusedAt"] and accept(who, stale_order, stale, 409) == {"termsChanged": True}
     fresh = show(who, order=stale_order)
     # The same moment: a refusal is being written while the buyer agrees.
-    with hold_lock("SELECT pg_advisory_xact_lock(159,2)"):
+    with hold_lock("DO $$ BEGIN PERFORM pg_advisory_xact_lock(159,2); END $$"):
         assert accept(who, stale_order, fresh, 409) == {"termsChanged": True}
-    assert (
-        sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=stale_order) == "0"
-    )
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=stale_order) == "0"
     second, ref = accept(who, stale_order, fresh)
-    pay(second, ref, "451002")
-    pay(second, ref, "451002")
+    pay(second, ref, reused)
+    pay(second, ref, reused)
     assert (refused(first), refused(second)) == ("cancelled|true", "active|false")
     assert "отвязана. Автопродление этой подписки выключено" in page(who, "/orders/" + paid)
     # A refusal repeated for the old binding follows the new consent and stops it.
     refuse(who, first)
     assert refused(second) == "cancelled|true"
-    pay(second, ref, "451002")
+    pay(second, ref, reused)
     assert refused(second) == "cancelled|true" and payments(stale_order) == "1"
     checks.append("Та же карта снова продлевается, повторный отказ останавливает и новую подписку.")
 
-    # The refusal comes while the new form is open: the buyer sees it before the payment.
-    third_order = order(who)
-    third, ref = accept(who, third_order)
-    assert row(who, third_order)["formState"] == "agreed"
-    refuse(who, first)
-    assert refused(third) == "cancelled|true"
-    assert row(who, third_order)["formState"] == "once"
-    pay(third, ref, "451003")
-    assert refused(third) == "cancelled|true" and row(who, third_order)["issued"]
-    text = page(who, "/orders/" + third_order)
+    # The refusal comes while the new form is open. The form still opens, and the card decides:
+    # the refused one is not charged again, another one keeps its own consent.
+    for card, state in ((reused, "cancelled|true"), (last, "active|false")):
+        key = order(who)
+        third, ref = accept(who, key)
+        refuse(who, first)
+        assert row(who, key)["formState"] == "agreed"
+        resumed = commerce("attempts", who, dict(order=key, connection="tbank", resume=True))
+        assert resumed["url"].split("/")[-2:] == [third, ref]
+        pay(third, ref, card)
+        assert refused(third) == state and row(who, key)["issued"]
+        text = page(who, "/orders/" + key)
+        assert ("Автопродление выключено: карта отвязана" in text) == (card == reused)
+        assert text.count("отвязана. Автопродление этой подписки") == (card == reused)
+    refuse(who, third)
+    # The refused card was never named: any card may be it, so the open form changes at once.
+    _, unsure = account()
+    key = order(unsure)
+    unpaid, _ = accept(unsure, key)
+    refuse(unsure, unpaid)
+    assert commerce(f"orders/{key}/close-form?plans=3", unsure, {}) == {"state": "failed"}
+    again, ref = accept(unsure, key)
+    refuse(unsure, unpaid)
+    assert refused(again).startswith("cancelled") and row(unsure, key)["formState"] == "once"
+    pay(again, ref, unnamed)
+    assert refused(again) == "cancelled|true" and payments(key) == "1"
+    text = page(unsure, "/orders/" + key)
     assert "Автопродление выключено: карта отвязана" in text
     assert text.count("отвязана. Автопродление этой подписки") == 1
-    checks.append("Отказ при открытой форме банка остановил списания до оплаты.")
+    checks.append("Отказ при открытой форме банка не даёт списывать с отвязанной карты.")
 
     # A consent covers the binding of its own payment and never the refused one.
     fourth_order = order(who)
     fourth, ref = accept(who, fourth_order)
-    pay(fourth, ref, "451003", rebill=sql(
-        "SELECT rebill_id FROM commerce_club_consents WHERE parent_attempt=:'p'", p=third
-    ))
-    assert refused(fourth) == "active|false"
-    refuse(who, fourth)
-    fifth_order = order(who)
-    fifth, ref = accept(who, fifth_order)
-    pay(fifth, ref, "451003", rebill=sql(
-        "SELECT rebill_id FROM commerce_club_consents WHERE parent_attempt=:'p'", p=fourth
-    ))
-    assert refused(fifth) == "cancelled|true"
+    pay(
+        fourth,
+        ref,
+        last,
+        rebill=sql(
+            "SELECT rebill_id FROM commerce_club_consents WHERE parent_attempt=:'p'", p=third
+        ),
+    )
+    assert refused(fourth) == "cancelled|true"
 
     # Another account was not told that this card is refused. Its next terms say so.
     _, stranger = account()
@@ -173,13 +190,15 @@ def renewed(author, checks):
     view = show(stranger, order=key)
     assert "refusedAt" not in view
     aid, ref = accept(stranger, key, view)
-    pay(aid, ref, "451003")
+    pay(aid, ref, last)
     assert refused(aid) == "cancelled|true"
     assert "Автопродление выключено: карта отвязана" in page(stranger, "/orders/" + key)
     again = order(stranger)
     view = show(stranger, order=again)
     assert view["refusedAt"]
     aid, ref = accept(stranger, again, view)
-    pay(aid, ref, "451003")
+    pay(aid, ref, last)
     assert refused(aid) == "active|false"
-    checks.append("Прежняя привязка и карта, о запрете которой не сказано, без нового согласия не списываются.")
+    checks.append(
+        "Прежняя привязка и карта, о запрете которой не сказано, без нового согласия не списываются."
+    )
