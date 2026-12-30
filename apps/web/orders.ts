@@ -19,6 +19,7 @@ export const renewalMessages = {
   pending: "Ждём подтверждения оплаты и привязки карты",
   binding_missing: "Клуб оплачен. Банк пока не подтвердил привязку карты",
   reconciling: "Уточняем результат списания в банке",
+  dateMoved: "дата следующего списания сдвинулась после согласия",
 };
 export const orderStates = {
   awaiting: "Не оплачен",

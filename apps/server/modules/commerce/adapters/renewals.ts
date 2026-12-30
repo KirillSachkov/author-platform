@@ -43,8 +43,9 @@ export async function subscription(
         amount: number;
         reconciling: boolean;
         next_due: Date | null;
+        dateMoved: true | null;
       }>(
-        `SELECT parent_attempt AS id,${displayedSubscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+        `SELECT parent_attempt AS id,CASE WHEN $2 AND s.state='cancelled' AND s.date_moved THEN true END AS "dateMoved",${displayedSubscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        ${
          agreements
            ? `(SELECT f.id FROM (${pendingForeignOrder}) f WHERE f.account_id=s.account_id AND s.state='active' LIMIT 1) AS "foreignOrder",commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,

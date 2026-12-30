@@ -118,7 +118,9 @@ function renewal(
     issuing:
       "Оплата получена. Готовим доступ в клуб. Повторно платить не нужно",
     active: "",
-    cancelled: "Отключено",
+    cancelled: sub.dateMoved
+      ? `Не включилось: ${renewalMessages.dateMoved}`
+      : "Отключено",
     declined: sub.reconciling ? "" : "Оплата не прошла",
     prepaid: "Клуб оплачен разово",
     refunded: "Отключено после возврата",

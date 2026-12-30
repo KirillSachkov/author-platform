@@ -57,7 +57,7 @@ export async function activateParent(
   if (expires)
     await c.query(
       `UPDATE commerce_club_consents SET state=CASE WHEN eligible THEN 'active' ELSE 'cancelled' END,
-            stopped_at=CASE WHEN NOT eligible THEN now() END,next_due=$3
+            stopped_at=CASE WHEN NOT eligible THEN now() END,date_moved=NOT eligible,next_due=$3
             FROM (SELECT agreed_date=(($3::timestamptz AT TIME ZONE 'UTC')::date) AND $3::timestamptz>now() AS eligible
               FROM commerce_club_consents WHERE parent_attempt=$1) validity
             WHERE parent_attempt=$1 AND EXISTS(SELECT FROM commerce_payments m

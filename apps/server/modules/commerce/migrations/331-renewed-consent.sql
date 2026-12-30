@@ -3,6 +3,9 @@ ALTER TABLE commerce_card_refusals ADD COLUMN repeated_at timestamptz;
 -- What the terms told the buyer about: these refusals, the last of them at this time. They stay
 -- beside the snapshot, so the previous release still reads it.
 ALTER TABLE commerce_club_presentations ADD COLUMN refusals uuid[], ADD COLUMN refused_at timestamptz;
+-- The payment came when the agreed date of the next charge had already moved, so the renewal never
+-- began. The buyer is told this reason and not that they have turned it off.
+ALTER TABLE commerce_club_consents ADD COLUMN date_moved boolean NOT NULL DEFAULT false;
 
 -- A refusal stops its own mandate for good and every other mandate of the same card, except one
 -- whose buyer was shown this very refusal and then agreed to charges anew. A refusal unknown to

@@ -872,9 +872,11 @@ export function renewalOutcome(
         ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
         : sub.prohibited
           ? `Автопродление выключено: карта отвязана, списания с неё запрещены. ${off}`
-          : sub.state === "cancelled"
-            ? `Автопродление выключено. ${off}`
-            : "";
+          : sub.dateMoved
+            ? `Автопродление не включилось: ${renewalMessages.dateMoved}. ${off}`
+            : sub.state === "cancelled"
+              ? `Автопродление выключено. ${off}`
+              : "";
   return text
     ? `<p class="psub" data-renewal-outcome>${text}${sub.state === "cancelled" ? ' <a class="link" href="/club">Подписка</a>' : ""}</p>`
     : "";

@@ -118,6 +118,26 @@ def renewed(author, checks):
     use_bank("await r.dispatchCharge(terminal,bank.chargeRenewal)")
     assert charges(child) == 1
 
+    # The payment comes on a later day than the consent: the renewal does not begin, and says why.
+    _, who = account()
+    key = order(who)
+    aid, ref = accept(who, key)
+    sql(
+        "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'p'",
+        p=aid,
+    )
+    pay(aid, ref, unnamed)
+    assert refused(aid) == "cancelled|false" and row(who, key)["issued"]
+    reason = "дата следующего списания сдвинулась после согласия"
+    assert "Автопродление не включилось: " + reason in page(who, "/orders/" + key)
+    assert "Не включилось: " + reason in page(who, "/club")
+    _, who = account()
+    key = order(who)
+    aid, ref = accept(who, key)
+    pay(aid, ref, unnamed)
+    commerce("subscription/cancel", who, dict(id=aid))
+    assert reason not in page(who, "/orders/" + key) + page(who, "/club")
+
     # A payment is no proof of a binding: a wallet may name neither the card nor the mandate.
     _, who = account()
     key = order(who)
