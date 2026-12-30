@@ -2,11 +2,11 @@
 import json
 import re
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from pathlib import Path
 from uuid import uuid4
 
-from identity_fixture import account, cookie, expect, output, revision, sql, status
+from identity_fixture import account, cookie, expect, output, revision, sql, status, web
 
 project = "00000000-0000-4000-8000-000000000034"
 email, author = account()
@@ -68,6 +68,11 @@ def verify():
     first = visit(buyer)
     for video, seconds in zip(videos, [7.25, 18.5]):
         expect(200, progress, dict(**video, visitId=first, seconds=seconds), buyer)
+    with urlopen(Request(web + "/", headers={"Cookie": buyer})) as response:
+        home = response.read().decode()
+    resume = "/" + route + "#video-" + videos[1]["block"]
+    actions = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', home, re.S)
+    assert (resume, "Продолжить с 00:18") in [(href, re.sub("<[^>]+>", "", label)) for href, label in actions]
     expect(200,progress,{"completed":True},buyer)
     moved = [dict(module_a, lessons=[]), dict(module_b, lessons=[placement])]
     saved = expect(200, "courses", dict(action="save", courseId=cid, version=3, entries=moved), author)[1]

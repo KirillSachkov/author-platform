@@ -79,6 +79,7 @@ export function lessonSource(
       route,
       label: url.pathname === "/club/navigation" ? "К навигации" : "К эфирам",
     };
+  if (route === "/?tab=latest") return { route, label: "К главной" };
   if (keys.length) return null;
   const label = pages.find(([pattern]) => pattern.test(url.pathname))?.[1];
   return label ? { route, label } : null;

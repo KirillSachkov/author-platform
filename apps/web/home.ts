@@ -117,6 +117,8 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   res.end(
     homePage({
       cabinet,
+      host: req.headers.host,
+      allLatest: tab === "latest",
       programme,
       news,
       lives,
@@ -126,6 +128,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       community,
       seen: welcomeSeen(cookie, "club"),
       openedNews: openedNews(cookie),
+      openedCourses: openedNews(cookie, "seen_courses"),
       ...homePurchases(orders),
     }),
   );

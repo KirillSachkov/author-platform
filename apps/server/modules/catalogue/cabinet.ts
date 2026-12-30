@@ -42,14 +42,17 @@ export async function cabinet(account: AccountView): Promise<Cabinet> {
       view.progress.resume ? [view.progress.resume.id] : [],
     ),
     account.accountId,
+    new Map(history.lessons.map((m) => [m.material, m.last_block])),
   );
   const courses = readable.map(({ row, view }): CourseCard => {
     const { resume } = view.progress;
+    const publishedAt = row.first_published_at?.toISOString() ?? null;
     const fact = resume && facts.get(resume.id);
     return {
       id: row.id,
       title: row.title,
       cover: row.cover,
+      publishedAt,
       modules: view.entries.filter((e) => "lessons" in e).length,
       lessons: view.progress.total,
       club: access.clubCourses.has(row.id),
