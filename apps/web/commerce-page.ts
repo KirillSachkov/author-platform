@@ -866,8 +866,8 @@ export function renewalOutcome(
       ? sub.next_due
         ? `Автопродление включено. Следующее списание ${price(sub.amount)} – ${membershipDate(sub.next_due)}.`
         : ""
-      : sub.state === "pending" || sub.state === "binding_missing"
-        ? renewalMessages[sub.state]
+      : sub.state === "binding_missing"
+        ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
         : sub.prohibited
           ? `Автопродление выключено: карта отвязана, списания с неё запрещены. ${off}`
           : sub.state === "cancelled"

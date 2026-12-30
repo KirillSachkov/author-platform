@@ -54,8 +54,8 @@ def renewed(author, checks):
         reply = commerce("attempts", who, body, code)
         return reply["url"].split("/")[-2:] if code == 200 else reply
 
-    def pay(aid, ref, card, status="CONFIRMED", rebill=None):
-        fields = dict(RebillId=rebill or ref, Success=True)
+    def pay(aid, ref, card, status="CONFIRMED", rebill=None, bound=True):
+        fields = dict(RebillId=rebill or ref) if bound else {}
         if card:
             fields.update(CardId=card, Pan="400000******4321")
         assert notify(
@@ -108,7 +108,31 @@ def renewed(author, checks):
     child = prepared(second)
     use_bank("await r.dispatchCharge(terminal,bank.chargeRenewal)")
     assert charges(child) == 1
-    checks.append("Согласие после отвязки у неоплаченного заказа включило и списало продление.")
+    checks.append("Согласие после отвязки включило продление.")
+
+    # A payment is no proof of a binding: a wallet may name neither the card nor the mandate.
+    _, who = account()
+    key = order(who)
+    first, _ = accept(who, key)
+    refuse(who, first)
+    assert commerce(f"orders/{key}/close-form?plans=3", who, {}) == {"state": "failed"}
+    second, ref = accept(who, key)
+    pay(second, ref, None, bound=False)
+    pay(second, ref, None, bound=False)
+    assert row(who, key)["issued"] and refused(second) == "pending|false"
+    assert commerce("subscription", who)["state"] == "binding_missing"
+    assert "автопродление не работает и списаний не будет" in page(who, "/orders/" + key)
+    sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'p'", p=second)
+    use_bank("await r.reserveRenewal(terminal)")
+    assert (
+        sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=second)
+        == "0"
+    )
+    # The mandate comes later, still without a card, and a refusal after it holds.
+    pay(second, ref, None)
+    assert refused(second) == "active|false" and payments(key) == "1"
+    refuse(who, first)
+    assert refused(second) == "cancelled|true"
 
     # The card of a paid subscription is refused, and the same card pays for a new one.
     _, who = account()
@@ -138,7 +162,7 @@ def renewed(author, checks):
     assert refused(second) == "cancelled|true"
     pay(second, ref, reused)
     assert refused(second) == "cancelled|true" and payments(stale_order) == "1"
-    checks.append("Та же карта снова продлевается, повторный отказ останавливает и новую подписку.")
+    checks.append("Повторный отказ остановил и новую подписку.")
 
     # The refusal comes while the new form is open. The form still opens, and the card decides:
     # the refused one is not charged again, another one keeps its own consent.
@@ -169,7 +193,6 @@ def renewed(author, checks):
     text = page(unsure, "/orders/" + key)
     assert "Автопродление выключено: карта отвязана" in text
     assert text.count("отвязана. Автопродление этой подписки") == 1
-    checks.append("Отказ при открытой форме банка не даёт списывать с отвязанной карты.")
 
     # A consent covers the binding of its own payment and never the refused one.
     fourth_order = order(who)
@@ -199,6 +222,4 @@ def renewed(author, checks):
     aid, ref = accept(stranger, again, view)
     pay(aid, ref, last)
     assert refused(aid) == "active|false"
-    checks.append(
-        "Прежняя привязка и карта, о запрете которой не сказано, без нового согласия не списываются."
-    )
+    checks.append("Без привязки, по прежней привязке и по чужому запрету списаний нет.")
