@@ -1,9 +1,12 @@
 -- The first refusal keeps its date. A repeated one can follow a new consent, so its time counts too.
 ALTER TABLE commerce_card_refusals ADD COLUMN repeated_at timestamptz;
+-- What the terms told the buyer about: these refusals, the last of them at this time. They stay
+-- beside the snapshot, so the previous release still reads it.
+ALTER TABLE commerce_club_presentations ADD COLUMN refusals uuid[], ADD COLUMN refused_at timestamptz;
 
 -- A refusal stops its own mandate for good and every other mandate of the same card, except one
--- whose buyer was shown this very refusal and then agreed to charges anew. The exact time shown
--- is compared, so a refusal made while the terms were open, or later, still applies. The old
+-- whose buyer was shown this very refusal and then agreed to charges anew. A refusal unknown to
+-- the buyer, made while the terms were open, or later, still applies. The old
 -- RebillId is never allowed again: a new consent covers only the binding of its own payment.
 -- If the bank has not named the refused card, any card of the account may be that card. An open
 -- form then goes on without the charges at once, and the buyer sees that before paying. If it has,
@@ -22,5 +25,5 @@ RETURNS timestamptz LANGUAGE sql STABLE AS $$
           AND (previous.card_key IS NULL OR (candidate.card_key IS NULL AND candidate.rebill_id IS NOT NULL))))
        AND NOT EXISTS(SELECT FROM commerce_club_agreements a JOIN commerce_club_presentations p ON p.id=a.presentation_id
          WHERE a.attempt_id=candidate.parent_attempt
-           AND (p.snapshot->>'refusedAt')::timestamptz>=coalesce(r.repeated_at,r.refused_at)))))
+           AND r.parent_attempt=ANY(p.refusals) AND p.refused_at>=coalesce(r.repeated_at,r.refused_at)))))
 $$;

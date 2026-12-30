@@ -863,9 +863,11 @@ export function renewalOutcome(
   const text = sub.reconciling
     ? renewalMessages.reconciling
     : sub.state === "active"
-      ? sub.next_due
-        ? `Автопродление включено. Следующее списание ${price(sub.amount)} – ${membershipDate(sub.next_due)}.`
-        : ""
+      ? sub.foreignOrder
+        ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
+        : sub.next_due
+          ? `Автопродление включено. Следующее списание ${price(sub.amount)} – ${membershipDate(sub.next_due)}.`
+          : ""
       : sub.state === "binding_missing"
         ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
         : sub.prohibited

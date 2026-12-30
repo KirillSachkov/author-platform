@@ -13,27 +13,29 @@ export const bindingForAttempt = `(SELECT jsonb_build_object('parent',cc.parent_
 export const orderControls = `CASE WHEN o.parts @> '[{"kind":"club"}]'::jsonb THEN
  jsonb_build_object('bindings',coalesce(
  (SELECT jsonb_agg(binding ORDER BY created_at DESC) FROM
-   (SELECT DISTINCT ON (binding->>'parent') created_at,binding FROM
-     (SELECT a.created_at,${bindingForAttempt} AS binding FROM commerce_attempts a WHERE a.order_id=o.id
-       AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=a.id)) paid
-     WHERE binding IS NOT NULL ORDER BY binding->>'parent',created_at DESC) entries),'[]'::jsonb))
+   (SELECT a.created_at,${bindingForAttempt} AS binding FROM commerce_attempts a WHERE a.order_id=o.id
+     AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=a.id)) entries
+ WHERE binding IS NOT NULL),'[]'::jsonb))
  END`;
-/** The last refusal that would stop a new consent of this account, exact to the microsecond.
- *  The terms show it, and only a consent given after that lifts it for the new subscription. */
-export async function lastRefusal(
+/** Two refusals can share a millisecond, so their time travels as text. */
+export const exactTime = (at: string) =>
+  `to_char(${at} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+/** The refusals that would stop a new consent of this account, and the time of the last one.
+ *  The terms show them, and only a consent given after that lifts them for the new subscription. */
+export async function standingRefusals(
   c: Pick<PoolClient, "query">,
   account: string,
 ) {
   return (
-    await c.query<{ at: string | null }>(
-      `SELECT to_char(max(coalesce(r.repeated_at,r.refused_at)) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+    await c.query<{ at: string | null; parents: string[] | null }>(
+      `SELECT ${exactTime("max(coalesce(r.repeated_at,r.refused_at))")} AS at,array_agg(r.parent_attempt) AS parents
  FROM commerce_card_refusals r JOIN commerce_club_consents previous USING(parent_attempt)
  WHERE previous.terminal=$2 AND (previous.account_id=$1 OR EXISTS(SELECT FROM commerce_club_consents mine
    WHERE mine.account_id=$1 AND mine.terminal=previous.terminal
      AND (mine.card_key=previous.card_key OR mine.rebill_id=previous.rebill_id)))`,
       [account, process.env.TBANK_TERMINAL ?? null],
     )
-  ).rows[0]!.at;
+  ).rows[0]!;
 }
 // Hold through the provider call. The exclusive writer waits for a charge
 // already sent, while a later worker must observe the committed refusal.

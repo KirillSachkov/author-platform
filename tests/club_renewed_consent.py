@@ -88,6 +88,15 @@ def renewed(author, checks):
     view = show(who, order=key)
     assert view["refusedAt"]
     second, ref = accept(who, key, view)
+    # The previous release reads the snapshot strictly.
+    assert (
+        sql(
+            """SELECT count(*) FROM commerce_club_agreements a JOIN commerce_club_presentations p
+            ON p.id=a.presentation_id WHERE a.attempt_id=:'a' AND p.snapshot ? 'refusedAt'""",
+            a=second,
+        )
+        == "0"
+    )
     # The bank says nothing about the card either. Both notices come, some of them twice.
     pay(second, ref, None, "AUTHORIZED")
     pay(second, ref, None)
@@ -204,6 +213,17 @@ def renewed(author, checks):
         ),
     )
     assert refused(fourth) == "cancelled|true"
+
+    # Another account refused a card of its own later. It has agreed after that refusal alone.
+    _, neighbour = account()
+    key = order(neighbour)
+    unpaid, _ = accept(neighbour, key)
+    refuse(neighbour, unpaid)
+    assert commerce(f"orders/{key}/close-form?plans=3", neighbour, {}) == {"state": "failed"}
+    view = show(neighbour, order=key)
+    aid, ref = accept(neighbour, key, view)
+    pay(aid, ref, last)
+    assert view["refusedAt"] and refused(aid) == "cancelled|true"
 
     # Another account was not told that this card is refused. Its next terms say so.
     _, stranger = account()

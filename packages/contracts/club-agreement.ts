@@ -222,7 +222,7 @@ const refusalMoment = new Intl.DateTimeFormat("ru-RU", {
   timeStyle: "short",
 });
 export function refusalDisclosure(refusedAt: string) {
-  return `Карта отвязана ${refusalMoment.format(new Date(refusedAt))}, списания с неё запрещены. Новое согласие разрешит их только для этой подписки и карты, которой ты её оплатишь. Прежние подписки не возобновятся.`;
+  return `Карта отвязана ${refusalMoment.format(new Date(refusedAt))}, списания с неё запрещены. Новое согласие разрешит их только для этой подписки и карты, которой ты её оплатишь. Другие подписки не возобновятся.`;
 }
 export function reminderDisclosure(channel: "email" | "telegram") {
   return `Напомним за три дня до списания ${channel === "email" ? "на почту" : "в Telegram"} и в кабинете.`;
