@@ -47,9 +47,8 @@ export async function profileTelegram(
   const { rows } = await database.query<{
     telegram_id: string;
     login_name: string | null;
-    id: string | null;
   }>(
-    `SELECT l.telegram_id, a.id, a.login_name
+    `SELECT l.telegram_id, a.login_name
        FROM identity.telegram_link l
        LEFT JOIN identity.telegram_attempt a ON a.id=$3 AND a.account_id=l.account_id
          AND a.bot=l.bot AND a.telegram_id=l.telegram_id AND a.purpose='login' AND a.state='consumed'
@@ -59,7 +58,7 @@ export async function profileTelegram(
   const link = rows[0];
   return {
     telegramId: link?.telegram_id ?? null,
-    ...(link?.id ? { loginName: link.login_name } : {}),
+    ...(attempt ? { loginName: link?.login_name ?? null } : {}),
   };
 }
 export async function pinConflictingLink(

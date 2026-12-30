@@ -329,7 +329,8 @@ function profilePage(profile: Profile, tab: string | null) {
     : "";
   const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
   let title = active === "notifications" ? "Уведомления" : "Кабинет";
-  const loginName = profile.telegram?.loginName;
+  // A failed lookup cannot tell a mail session from a Telegram session.
+  const loginName = profile.telegram ? profile.telegram.loginName : null;
   const identity =
     (loginName === undefined ? account.email?.split("@")[0] : loginName) ||
     "Пользователь";

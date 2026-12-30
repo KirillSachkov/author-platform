@@ -1,6 +1,7 @@
 """One private Telegram identity leads to one buyer, even with two browsers."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 from uuid import uuid4
 from urllib.request import Request, urlopen
 from cabinet_fixture import output, publish_test_offer, status
@@ -75,10 +76,11 @@ def profile(session):
 
 output(*role, "grant", data=address)
 try:
-    assert "<strong>@demo_reader</strong>" in profile(reopened)
-    by_mail = profile(independent)
-    assert f"<strong>{address.split('@')[0]}</strong>" in by_mail
-    assert f'id="account-email">{address}</span>' in by_mail
+    for browser, name, initial in [(reopened, "@demo_reader", "D"), (independent, address.split("@")[0], "R")]:
+        page = profile(browser)
+        assert f"<strong>{name}</strong>" in page
+        assert re.search(r'class="pava[^"]*"[^>]*>' + initial + '<', page)
+        assert f'id="account-email">{address}</span>' in page
 finally:
     output(*role, "revoke", data=address)
 expect(409, "auth/sign-in", {"email":address,"code":"000000"}, session)
