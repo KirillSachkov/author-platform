@@ -10,6 +10,7 @@ import type { LiveItem } from "../../packages/contracts/live.js";
 export interface HomeData {
   cabinet: Cabinet;
   allLatest?: boolean;
+  host?: string | undefined;
   programme: LearnerProgramme | null;
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;
@@ -21,6 +22,7 @@ export interface HomeData {
   seen: boolean;
   // Announcements already opened in this browser.
   openedNews: Set<string>;
+  openedCourses?: Set<string>;
   payment?: string;
   /** The purchase in `payment` is of the club, so nothing of the club is offered beside it. */
   clubOrder?: boolean;

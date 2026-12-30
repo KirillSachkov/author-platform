@@ -1482,6 +1482,24 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
+test("studio home returns from a lesson to all releases and collapses back to seven", async t => {
+  const additionalCourses = [1, 2].map(n => ({
+    id: id(800+n), title: "Курс " + n, cover: "first", modules: 1, lessons: 4,
+    club: true, updated: false, stopped: null, publishedAt: "2026-03-0"+n+"T10:00:00.000Z",
+  }));
+  const { page, go } = await openCourse(t, {lessonCards:true, membership:true, additionalCourses});
+  page.setDefaultTimeout(4000);
+  await go("/");
+  const rows = page.locator(".hm-latest .hm-row");
+  assert.equal(await rows.count(), 7);
+  await page.getByRole("link", {name:"Все новинки"}).click();
+  await rows.nth(7).click();
+  await page.getByRole("link", {name:"Назад: К главной"}).click();
+  await page.getByRole("link", {name:"Свернуть",exact:true}).click();
+  await page.getByRole("link", {name:"Все новинки"}).waitFor();
+  assert.equal(await rows.count(), 7);
+});
+
 test("studio home shows the newest recordings and the reader's own lists", async t => {
   const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);

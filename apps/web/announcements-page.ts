@@ -22,16 +22,27 @@ export function newsKind(item: Pick<Announcement, "link">) {
     return { cls: "anCol", art: "col", kicker: "Курс" };
   return { cls: "anTask", art: "task", kicker: "Объявление" };
 }
-// An opened announcement counts as seen in this browser.
-export const openedNews = (cookie: string) =>
-  new Set(
-    /(?:^|;\s*)seen_news=([a-f0-9.-]*)/
-      .exec(cookie)?.[1]
-      ?.split(".")
-      .filter(Boolean),
+// Opening a programme before its first lesson is browser-local, like reading a pin.
+// Keep separate limits so visits to courses never evict announcements.
+type Seen = "seen_news" | "seen_courses";
+export function openedNews(cookie: string, key: Seen = "seen_news") {
+  const values = cookie
+    .split(/;\s*/)
+    .find((c) => c.startsWith(key + "="))
+    ?.slice(key.length + 1);
+  return new Set(
+    values?.split(".").filter((value) => /^[a-f0-9-]{36}$/.test(value)),
   );
-export const openedNewsCookie = (cookie: string, id: string) =>
-  `seen_news=${[...openedNews(cookie).add(id)].slice(-30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
+}
+export function openedNewsCookie(
+  cookie: string,
+  id: string,
+  key: Seen = "seen_news",
+) {
+  const ids = openedNews(cookie, key);
+  ids.delete(id);
+  return `${key}=${[...ids.add(id)].slice(-30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
+}
 export function newsCard(item: Announcement) {
   const { cls, art, kicker } = newsKind(item);
   return `<div class="anDc ${cls}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}?from=list"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}</span><span class="anDt">${h(item.title)}</span></div>`;

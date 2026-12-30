@@ -6,7 +6,6 @@ export const courseCard = z.object({
   id: z.uuid(),
   title: z.string(),
   cover,
-  fresh: z.boolean().optional(),
   publishedAt: z.iso.datetime().nullable().optional(),
   modules: z.int().nonnegative(),
   lessons: z.int().nonnegative(),

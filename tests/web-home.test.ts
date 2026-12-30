@@ -45,7 +45,8 @@ await test("Home mixes releases with lessons by date, omitting pins, unavailable
     id: id(n + 10),
     title: "Урок " + n,
     route: n === 6 ? null : (`/lessons/${id(n + 10)}` as const),
-    fresh: true,
+    fresh: false,
+    unread: n === 9,
     open: true,
     club: true,
     saved: false,
@@ -90,6 +91,18 @@ await test("Home mixes releases with lessons by date, omitting pins, unavailable
     "Урок 3",
     "Урок 2",
   ]);
+  const absolute = (host: string) =>
+    pins.map((pin) => ({
+      ...pin,
+      link: "https://" + host + pin.link + "?published=1",
+    }));
+  const local = { ...data, host: "school.example.test" };
+  assert.deepEqual(titles(latest(local, absolute(local.host))), titles(html));
+  assert.deepEqual(
+    titles(latest(local, absolute("outside.example.test"))).slice(0, 2),
+    ["Урок 9", "Урок 8"],
+  );
+  assert.match(html, /Не просмотрено[^<]*<\/i>Урок 9/);
   assert.match(html, /8 уроков/);
   assert.match(html, /Все новинки/);
   assert.deepEqual(titles(latest({ ...data, allLatest: true }, pins)), [
@@ -146,5 +159,12 @@ await test("Home shows the first four, then at most two neighbours each way with
   assert.equal(show(0), "012…");
   assert.equal(show(4), "…23456…");
   assert.equal(show(7), "…567");
+  assert.equal(show(8), "89");
+  data.programme.entries = [
+    lessons[0]!,
+    { id: id(43), title: "Звук", lessons: lessons.slice(1, 8) },
+    ...lessons.slice(8),
+  ];
+  assert.equal(show(0, false), "0");
   assert.equal(show(8), "89");
 });

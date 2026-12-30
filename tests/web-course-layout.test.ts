@@ -39,6 +39,7 @@ async function pages(
     at?: string;
     parts?: number[];
     news?: boolean;
+    unstarted?: boolean;
     newsLink?: string;
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
@@ -94,7 +95,8 @@ async function pages(
                 lessons: 6,
                 club: false,
                 updated: false,
-                progress: programme.progress,
+                progress: options.unstarted ? undefined : programme.progress,
+                publishedAt: options.unstarted ? "2026-03-01T10:00:00Z" : null,
                 stopped: null,
               },
             ],
@@ -388,6 +390,16 @@ await test("a finished session with several materials is one recording on Home",
   assert.ok(recordings[0]!.text.includes(titles[0]!));
   // The picture repeats the title and is silent for a screen reader.
   assert.match(block, /<a\b[^>]*><span\b[^>]* aria-hidden="true">/);
+});
+
+await test("opening a programme clears its unread mark on Home without starting a lesson", async (t) => {
+  const open = await pages(t, { unstarted: true });
+  const cookies: string[] = [];
+  const feed = async () =>
+    part(await open("/", cookies), "Новинки", "</section>");
+  assert.match(await feed(), /Не просмотрено/);
+  await open("/courses/" + course + "?published=1", cookies);
+  assert.doesNotMatch(await feed(), /Не просмотрено/);
 });
 
 await test("a pinned announcement opens the material itself and loses its mark on Home", async (t) => {

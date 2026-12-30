@@ -907,6 +907,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           .catch(() => undefined)
       : undefined,
   ]);
+  if (cabinet && result.full && !tab)
+    res.setHeader(
+      "Set-Cookie",
+      openedNewsCookie(cookie, result.id, "seen_courses"),
+    );
   res.end(
     programmePage({
       steps,

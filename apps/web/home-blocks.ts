@@ -2,6 +2,7 @@
 // form: the course is a card with steps, the news a list, the sessions one strip.
 import { newsKind, newsRoute } from "./announcements-page.js";
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
+import { chaptersOf } from "./chapter-block.js";
 import { cover } from "./course-art.js";
 import { recordedOf, type Recorded } from "./event-tile.js";
 import { communityLink, type HomeData } from "./home-data.js";
@@ -69,36 +70,22 @@ const fresh = '<i class="kc-new" role="img" aria-label="Новое"></i>';
 
 // A long chapter shows the lessons around the current one.
 const omitted = '<li class="hm-gap" aria-label="Пропущенные уроки">…</li>';
-function chapter(programme: LearnerProgramme, current?: string) {
-  const modules = programme.entries.filter((e) => "lessons" in e);
-  const loose = programme.entries.flatMap((e) => ("lessons" in e ? [] : [e]));
-  const holds = (lessons: { materialId: string }[]) =>
-    lessons.some((l) => l.materialId === current);
-  const module =
-    modules.find((m) => holds(m.lessons)) ??
-    (holds(loose) || loose.length
-      ? undefined
-      : modules.find((m) => m.lessons.length));
-  if (!module) return { title: "", lessons: loose };
-  return {
-    title: `Глава ${modules.indexOf(module) + 1}. ${module.title}`,
-    lessons: module.lessons,
-  };
-}
 function steps(
   programme: LearnerProgramme,
   started: boolean,
   current: string | undefined,
 ) {
   const facts = new Map(programme.materials.map((m) => [m.id, m]));
-  const first = programme.entries.find(
-    (e) => !("lessons" in e) || e.lessons.length,
-  );
-  const start = first && ("lessons" in first ? first.lessons[0] : first);
-  const { title, lessons } = chapter(
-    programme,
-    started ? current : start?.materialId,
-  );
+  const chapters = chaptersOf(programme).filter((c) => c.lessons.length);
+  const chapter =
+    (started &&
+      chapters.find((c) => c.lessons.some((l) => l.materialId === current))) ||
+    chapters[0];
+  if (!chapter) return "";
+  const title = chapter.number
+    ? `Глава ${chapter.number}. ${chapter.title}`
+    : "";
+  const { lessons } = chapter;
   const known = lessons.flatMap((l) => facts.get(l.materialId) ?? []);
   if (!known.length) return "";
   const at = Math.max(
@@ -201,6 +188,11 @@ export function people(data: HomeData): { steps: string; chats: string } {
   };
 }
 
+function localLink(link: string | null, host?: string) {
+  if (!link || link.startsWith("/")) return link;
+  const url = URL.parse(link);
+  return url && url.host === host?.toLowerCase() ? url.pathname : null;
+}
 const lessonOf = (link: string | null) =>
   /^\/(?:courses\/[\da-f-]{36}\/)?lessons\/([\da-f-]{36})/.exec(
     link ?? "",
@@ -213,8 +205,9 @@ export function pinned(data: HomeData, news: News) {
   if (!news.length) return "";
   const cards = new Map(data.cards?.map((c) => [c.id, c]));
   const rows = news.map((n) => {
-    const card = cards.get(lessonOf(n.link) ?? "");
-    const courseId = courseOf(n.link);
+    const link = localLink(n.link, data.host);
+    const card = cards.get(lessonOf(link) ?? "");
+    const courseId = courseOf(link);
     const course = data.cabinet.courses.find((c) => c.id === courseId);
     const { cls, art } = newsKind(n);
     const picture = card
@@ -238,11 +231,12 @@ function row(
 }
 // Keep the dates of course releases independent of their individual lessons.
 export function latest(data: HomeData, news: News) {
+  const links = news.map((n) => localLink(n.link, data.host));
   const told = new Set([
-    ...news.map((n) => lessonOf(n.link)),
+    ...links.map(lessonOf),
     ...(data.lives ?? []).flatMap((e) => e.materials),
   ]);
-  const pinnedCourses = new Set(news.map((n) => courseOf(n.link)));
+  const pinnedCourses = new Set(links.map(courseOf));
   const items = [
     ...(data.cards ?? []).flatMap((card) =>
       card.route && !card.live && inGeneralFeed(card) && !told.has(card.id)
@@ -259,6 +253,12 @@ export function latest(data: HomeData, news: News) {
   const rows = (data.allLatest ? items : items.slice(0, 7)).map((item) => {
     const { route, date } = item;
     const c = "card" in item ? item.card : item.course;
+    // Home marks unread items even after the catalogue's five-day "new" window.
+    const unread =
+      "card" in item
+        ? (item.card.unread ?? item.card.fresh)
+        : !progressOf(item.course).started &&
+          !data.openedCourses?.has(item.course.id);
     const [art, source] =
       "card" in item
         ? [
@@ -269,7 +269,7 @@ export function latest(data: HomeData, news: News) {
             cover(item.course.cover) + artBadge("Курс"),
             lessonsCount(item.course.lessons),
           ];
-    return `<a class="hm-row" href="${h(route)}"><span class="hm-pic">${art}</span><b>${c.fresh ? unseen : ""}${h(c.title)}</b><small>${h(source)}</small>${date ? `<time datetime="${date}">${shortDate(date)}</time>` : ""}</a>`;
+    return `<a class="hm-row" href="${h(route)}"><span class="hm-pic">${art}</span><b>${unread ? unseen : ""}${h(c.title)}</b><small>${h(source)}</small>${date ? `<time datetime="${date}">${shortDate(date)}</time>` : ""}</a>`;
   });
   const link =
     items.length <= 7
