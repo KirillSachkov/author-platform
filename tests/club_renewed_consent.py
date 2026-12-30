@@ -108,7 +108,6 @@ def renewed(author, checks):
     child = prepared(second)
     use_bank("await r.dispatchCharge(terminal,bank.chargeRenewal)")
     assert charges(child) == 1
-    checks.append("Согласие после отвязки включило продление.")
 
     # A payment is no proof of a binding: a wallet may name neither the card nor the mandate.
     _, who = account()
@@ -162,7 +161,6 @@ def renewed(author, checks):
     assert refused(second) == "cancelled|true"
     pay(second, ref, reused)
     assert refused(second) == "cancelled|true" and payments(stale_order) == "1"
-    checks.append("Повторный отказ остановил и новую подписку.")
 
     # The refusal comes while the new form is open. The form still opens, and the card decides:
     # the refused one is not charged again, another one keeps its own consent.
@@ -222,4 +220,4 @@ def renewed(author, checks):
     aid, ref = accept(stranger, again, view)
     pay(aid, ref, last)
     assert refused(aid) == "active|false"
-    checks.append("Без привязки, по прежней привязке и по чужому запрету списаний нет.")
+    checks.append("Согласие после отказа начинает только новую подписку.")
