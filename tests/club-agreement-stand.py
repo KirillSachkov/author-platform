@@ -600,9 +600,9 @@ def given_up():
     # Only the new agreement starts the renewal.
     assert call("subscription", who)["state"] == "cancelled"
     # Nothing has been paid, so the page of the subscription has none to show.
-    assert "Автопродление" not in opened("/club", who)
+    assert "renewal-name" not in opened("/club", who)
     fresh = agree(who, key)
-    assert "Автопродление" not in opened("/club", who)
+    assert "renewal-name" not in opened("/club", who)
     assert fresh != url and facts(key) == "2|1" and row(who, key)["formState"] == "agreed"
     close(who, key, 409)
     again, reference = fresh.split("/")[-2:]
@@ -610,7 +610,7 @@ def given_up():
     bound = dict(RebillId=reference, CardId="12345678", Pan="400000******4321")
     assert notify(payment, **bound) == (200, "OK")
     assert row(who, key)["issued"] and call("subscription", who)["state"] == "active"
-    assert "Автопродление" in opened("/club", who)
+    assert "renewal-name" in opened("/club", who)
     close(who, key, 409)
 
     # The money is on its way or already paid: the form is left to the bank.
