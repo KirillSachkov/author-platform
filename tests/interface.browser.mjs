@@ -1482,6 +1482,24 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
+test("studio home returns from a lesson to all releases and collapses back to seven", async t => {
+  const additionalCourses = [1, 2].map(n => ({
+    id: id(800+n), title: "Курс " + n, cover: "first", modules: 1, lessons: 4,
+    club: true, updated: false, stopped: null, publishedAt: "2026-03-0"+n+"T10:00:00.000Z",
+  }));
+  const { page, go } = await openCourse(t, {lessonCards:true, membership:true, additionalCourses});
+  page.setDefaultTimeout(4000);
+  await go("/");
+  const rows = page.locator(".hm-latest .hm-row");
+  assert.equal(await rows.count(), 7);
+  await page.getByRole("link", {name:"Все новинки"}).click();
+  await rows.nth(7).click();
+  await page.getByRole("link", {name:"Назад: К главной"}).click();
+  await page.getByRole("link", {name:"Свернуть",exact:true}).click();
+  await page.getByRole("link", {name:"Все новинки"}).waitFor();
+  assert.equal(await rows.count(), 7);
+});
+
 test("studio home shows the newest recordings and the reader's own lists", async t => {
   const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
@@ -1497,7 +1515,7 @@ test("studio home shows the newest recordings and the reader's own lists", async
     [4,3,2].map(n => "/lessons/" + id(400+n)),
   );
   // A recording is not repeated among the new materials.
-  assert.deepEqual(await page.locator(".hm-first b, .hm-latest .hm-row b").allTextContents(), lessonTitles.slice(4));
+  assert.deepEqual(await page.locator(".hm-latest .hm-row b").allTextContents(), lessonTitles.slice(4));
   // An empty list has no place on the page.
   assert.deepEqual(await page.locator(".hm-list h2").allTextContents(), ["Закладки"]);
   assert.deepEqual(await page.locator(".hm-list > a b").allTextContents(), [lessonTitles[0]]);
@@ -2876,7 +2894,7 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   await go("/");
   const title = await page.locator(".hm-study h2").boundingBox();
   const thumb = await page.locator(".hm-cover").boundingBox();
-  assert.ok(title.y >= thumb.y + thumb.height && title.width >= 315);
+  assert.ok(title.x >= thumb.x + thumb.width && thumb.width < title.width);
   assert.deepEqual(await page.locator(".hm .ccard .ctitle").allTextContents(),
     ["Курс 3", "Курс 2", "Подкаст и видео с нуля"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
@@ -3453,8 +3471,8 @@ test("studio headings of groups keep one size and a focused row of Home shows it
     }
     await go("/");
     await page.keyboard.press("Tab");
-    await page.locator(".hm-first").focus();
-    assert.equal(await page.locator(".hm-first").evaluate(e => getComputedStyle(e).outlineOffset), "-3px");
+    await page.locator(".hm-latest .hm-row").first().focus();
+    assert.equal(await page.locator(".hm-latest .hm-row").first().evaluate(e => getComputedStyle(e).outlineOffset), "-3px");
   }
 });
 
@@ -3482,16 +3500,17 @@ test("studio home puts the first steps first and then gives their place to the c
   assert.deepEqual(await page.locator(".railfoot > .term").evaluate(el => [el.tagName, getComputedStyle(el).display]), ["SPAN", "flex"]);
   community.linked = true;
   community.rows.push({id:id(552),kind:"group",title:"Чат клуба",state:"member",url:"https://t.me/c/12345/1"});
-  await ordered([".hm-study", ".hm-chat", ...rest]);
+  const withChat = [".hm-study", ".hm-latest", ".hm-pin", ".hm-chat", ".hm-air", ".hm .ccards"];
+  await ordered(withChat);
   assert.equal(await page.locator(".clubPanel").count(), 0);
   assert.equal(await page.locator(".hm-chat").getAttribute("href"), "https://t.me/c/12345/1");
   // A chat that cannot be checked right now does not bring the first steps back.
   Object.assign(community.rows[0], {state:"unavailable", url:undefined});
-  await ordered([".hm-study", ".hm-chat", ...rest]);
+  await ordered(withChat);
   // A course buyer outside the club has the chat of the course there.
   state.membership = false;
   Object.assign(community.rows[0], {title:"Группа курса", state:"outside"});
-  await ordered([".hm-study", ".hm-chat", ...rest]);
+  await ordered(withChat);
   assert.match(await page.locator(".hm-chat").innerText(), /Группа курса[^]*Вступить/);
 });
 
@@ -3512,7 +3531,10 @@ test("studio covers and progress fit the responsive home", async t => {
     assert.ok(await page.locator(".hm").evaluate(el=>el.scrollWidth<=el.clientWidth));
     const title=await hero.locator("h2").boundingBox();
     // On a tablet the lessons stand beside the cover, elsewhere below it.
-    if(width>=700 && width<1180) assert.ok(title.x>=cover.x+cover.width, String(width));
+    const lessons=await hero.locator(".hm-steps").boundingBox();
+    if(width>=640 && width<1180) assert.ok(lessons.x>=cover.x+cover.width, String(width));
+    else assert.ok(lessons.y>=cover.y+cover.height, String(width));
+    if(width<640) assert.ok(title.x>=cover.x+cover.width, String(width));
     else assert.ok(title.y>=cover.y+cover.height, String(width));
     const go=await hero.locator(".hm-go").boundingBox();
     assert.ok(go.height>=44 && await hero.locator('[aria-current="step"]').isVisible(), String(width));
