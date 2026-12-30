@@ -38,7 +38,7 @@ function home(): HomeData {
   };
 }
 
-test("Home mixes releases with lessons by date, omitting pins, unavailable and undated courses", () => {
+await test("Home mixes releases with lessons by date, omitting pins, unavailable and undated courses", () => {
   const data = home();
   data.cabinet.courses.push(course(7), { ...course(1), publishedAt: null });
   data.cards = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
@@ -98,7 +98,7 @@ test("Home mixes releases with lessons by date, omitting pins, unavailable and u
   ]);
 });
 
-test("Home shows the first four, then at most two neighbours each way within the current chapter", () => {
+await test("Home shows the first four, then at most two neighbours each way within the current chapter", () => {
   const data = home();
   const materials = Array.from({ length: 10 }, (_, i) => ({
     id: id(i + 10),

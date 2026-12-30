@@ -4,7 +4,11 @@ import { materialCategories } from "./adapters/database.js";
 import type { PublicationFact } from "../../../../packages/contracts/learning.js";
 
 // Callers pass only publications the reader may open.
-export async function factCards(ids: string[], account?: string) {
+export async function factCards(
+  ids: string[],
+  account?: string,
+  resumeBlocks?: ReadonlyMap<string, string | null>,
+) {
   const unique = [...new Set(ids)];
   if (!unique.length) return new Map<string, PublicationFact>();
   const [facts, topics] = await Promise.all([
@@ -19,8 +23,10 @@ export async function factCards(ids: string[], account?: string) {
     : new Map<string, number>();
   return new Map(
     facts.map((f): [string, PublicationFact] => {
-      const recording =
-        f.recordings.find((r) => stopped.get(r.id)) ?? f.recordings[0];
+      const block = resumeBlocks?.get(f.id);
+      const recording = block
+        ? f.recordings.find((r) => r.block === block)
+        : (f.recordings.find((r) => stopped.get(r.id)) ?? f.recordings[0]);
       return [
         f.id,
         {

@@ -42,6 +42,7 @@ export async function cabinet(account: AccountView): Promise<Cabinet> {
       view.progress.resume ? [view.progress.resume.id] : [],
     ),
     account.accountId,
+    new Map(history.lessons.map((m) => [m.material, m.last_block])),
   );
   const courses = readable.map(({ row, view }): CourseCard => {
     const { resume } = view.progress;
