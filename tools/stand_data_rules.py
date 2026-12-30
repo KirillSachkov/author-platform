@@ -107,6 +107,7 @@ KEPT = {
                           "binding_customer": Sql("NULL"), "payment_url": Sql("NULL"), "terminal": Sql("CASE WHEN terminal IS NOT NULL THEN 'copy' END"),
                           "discovered": Sql("'{}'"), "receipt_contact": EMAIL},
     "commerce_card_refusals": {"source": KEEP, "author_id": KEEP},
+    "commerce_resumptions": {"account_id": KEEP, "snapshot": Sql("'{}'::jsonb")},
     "commerce_club_agreements": {"action": KEEP, "consent": KEEP},
     "commerce_club_consents": {"account_id": KEEP, "terminal": Sql("'copy'"), "state": KEEP,
                                "parent_payment": PAYMENT, "rebill_id": PAYMENT, "mode": KEEP,

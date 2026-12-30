@@ -322,6 +322,16 @@ export type RenewalConsent = z.infer<typeof renewalConsent>;
 
 export const subscriptionView = z
   .object({
+    resume: z
+      .strictObject({
+        permission: z.string(),
+        next: z.string(),
+        limits: z.string(),
+        reminder: z.string(),
+        edition: z.int().positive(),
+        digest: z.hash("sha256"),
+      })
+      .optional(),
     id: z.uuid(),
     state: z.enum([
       "pending",

@@ -173,7 +173,7 @@ const serve: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:club-terms(?:\/\d+)?|offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/(?:status|club-agreement|close-form)|club-terms\/(?:current|\d+)|subscription\/(?:cancel|accept|refuse)|personal-links\/(?:disable|sources)|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/(?:test|prodamus))$/.test(
+    /^\/(?:club-terms(?:\/\d+)?|offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/(?:status|club-agreement|close-form)|club-terms\/(?:current|\d+)|subscription\/(?:cancel|accept|refuse|resume|resume-terms)|personal-links\/(?:disable|sources)|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/(?:test|prodamus))$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {

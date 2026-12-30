@@ -146,7 +146,9 @@ function matters(sub: Subscription) {
   return (
     (renews(sub)
       ? matter("Отключить автопродление", status, "/club/renewal", "renewal")
-      : matter("Автопродление", status, "", "renewal")) +
+      : sub.resume
+        ? matter("Включить автопродление", status, "/club/resume", "renewal")
+        : matter("Автопродление", status, "", "renewal")) +
     (sub.prohibited
       ? matter(
           "Способ оплаты",
@@ -275,7 +277,7 @@ export async function clubPage(cookie: string, followed?: string | null) {
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
     get("commerce/offers?enrollment=1" + noticeQuery(followed)),
-    get("commerce/subscription?paid=1"),
+    get("commerce/subscription?paid=1&resume=1"),
     cabinetOrNull(cookie),
     readOrders(cookie).catch(() => []),
   ]);
@@ -421,8 +423,10 @@ function clubScreen(
 }
 
 export const clubSteps = ["renewal", "card", "unlink"] as const;
-export type ClubStep = (typeof clubSteps)[number];
-export const clubStepRoute = new RegExp(`^/club/(${clubSteps.join("|")})$`);
+export type ClubStep = (typeof clubSteps)[number] | "resume";
+export const clubStepRoute = new RegExp(
+  `^/club/(resume|${clubSteps.join("|")})$`,
+);
 /** A question about the renewal or the card. Undefined when there is nothing to ask. */
 export function clubStepPage(
   step: ClubStep,
@@ -446,6 +450,22 @@ export function clubStepPage(
       `<section data-refusal><h1 class="h1">${title}</h1><p class="lead">${text.filter(Boolean).join(" ")}</p><div class="subask">${button}<a class="btn btn-line" href="${back.route}">Оставить</a></div><p class="ferr" data-sale-status role="status"></p></section>`,
     );
   const subscription = { label: "Подписка", route: "/club" };
+  if (step === "resume") {
+    const terms = sub.resume;
+    if (!terms || sub.state !== "cancelled") return;
+    return clubScreen(
+      cabinet,
+      "Включить автопродление",
+      backBar(subscription.label, subscription.route),
+      `<h1 class="h1">Включить автопродление</h1>
+    <form class="club-conditions subask" data-resumption="${sub.id}" data-digest="${terms.digest}">
+    <label class="pcons"><input type="checkbox" required autocomplete="off" name="agreed"><span>${h(terms.permission)}<small>${h(terms.next)}</small></span></label>
+    <details><summary>Подробнее</summary><p>${h(terms.limits)}</p><p>${h(terms.reminder)}</p><a class="link" href="/club-terms/${terms.edition}#renewal" target="_blank" rel="noopener">Условия автопродления</a></details>
+    <button class="btn btn-acc" disabled type="submit" data-done="/club">Включить</button>
+    <a class="btn btn-line" href="/club">Оставить выключенным</a>
+    <p role="status" class="ferr" data-club-status></p></form>`,
+    );
+  }
   if (step === "renewal")
     return ask(
       "Отключить автопродление?",
@@ -486,7 +506,7 @@ export async function clubStep(step: ClubStep, cookie: string) {
     });
   const [club, recurring, cabinet] = await Promise.all([
     get("courses/club"),
-    get("commerce/subscription?paid=1"),
+    get("commerce/subscription?paid=1&resume=1"),
     cabinetOrNull(cookie),
   ]);
   // A guest has no renewal: the subscription page offers to sign in.

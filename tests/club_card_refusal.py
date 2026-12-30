@@ -3,7 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from cabinet_fixture import account, expect, output, sql
+from cabinet_fixture import account, api, expect, output, sql
 from support_bank_fixture import container, notify, wait
 from stand_lock import hold_lock
 from club_terms_fixture import show, agreement
@@ -155,7 +155,28 @@ def protections(author, checks):
     assert commerce("subscription", who)["state"] == "active"
     commerce("subscription/cancel", who, dict(id=first))
     assert not commerce("subscription", who)["prohibited"]
+    def presentation():
+        terms = commerce("subscription?resume=1", who)["resume"]
+        assert "4321" in terms["permission"] and "531 ₽" in terms["permission"]
+        return commerce("subscription/resume-terms", who, dict(id=first, digest=terms["digest"]))
+
+    shown = presentation()
+    accept = dict(presentation=shown["id"], agreed=True)
+    commerce("subscription/resume", someone, accept, 409)
+    commerce("subscription/resume", who, dict(accept, agreed=False), 400)
+    before = commerce("subscription", who)
+    with ThreadPoolExecutor(2) as pool:
+        def submit(_):
+            return api( "commerce/subscription/resume", accept, who)[0]
+        assert sorted(pool.map(submit, range(2))) == [200, 409]
+    after = commerce("subscription", who)
+    assert after["state"] == "active" and after["next_due"] == before["next_due"]
+    assert sql("SELECT count(*) FROM commerce_resumptions WHERE parent_attempt=:'a' AND accepted_at>=shown_at", a=first) == "1"
+    commerce("subscription/cancel", who, dict(id=first))
+    commerce("subscription/resume", who, accept, 409)
+    stale = dict(accept, presentation=presentation()["id"])
     order2, second, _ = notification(author, who, "345678")
+    commerce("subscription/resume", who, stale, 409)
     child = prepared(second)
     assert not charges(child)
 

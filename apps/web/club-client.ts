@@ -20,7 +20,11 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
         button.disabled = false;
         return;
       }
-      if (response.status === 409 && path === "commerce/subscription/accept") {
+      if (
+        response.status === 409 &&
+        (path === "commerce/subscription/accept" ||
+          path === "commerce/subscription/resume")
+      ) {
         button.form!.querySelector("[data-club-status]")!.textContent =
           "График или условия изменились. Обнови страницу и проверь предложение.";
         return;
@@ -292,4 +296,40 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
       button,
     );
   });
+}
+
+const resumption = document.querySelector<HTMLFormElement>(
+  "form[data-resumption]",
+);
+if (resumption) {
+  const submit = resumption.querySelector<HTMLButtonElement>("button")!;
+  const agreed = resumption.querySelector<HTMLInputElement>("input")!;
+  agreed.checked = false;
+  let presentation: string | undefined;
+  resumption.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (presentation && agreed.checked && !submit.disabled)
+      command(
+        "commerce/subscription/resume",
+        { presentation, agreed: true },
+        submit,
+      );
+  });
+  fetch("/api/v1/commerce/subscription/resume-terms", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: resumption.dataset.resumption,
+      digest: resumption.dataset.digest,
+    }),
+  })
+    .then(async (response) => {
+      if (!response.ok) throw new Error();
+      presentation = (await response.json()).id;
+      submit.disabled = false;
+    })
+    .catch(() => {
+      resumption.querySelector("[data-club-status]")!.textContent =
+        "Не удалось подтвердить условия. Обнови страницу.";
+    });
 }
