@@ -201,6 +201,7 @@ export function permissionParts(
   // The exact moment of the next charge. The buyer reads its day in Moscow.
   due: string | null,
   change = false,
+  last4?: string,
 ) {
   if (!schedule || !due || club.months === null) return null;
   const each = perPeriod[club.months];
@@ -208,7 +209,11 @@ export function permissionParts(
   const allow = change
     ? "Разрешаю списывать"
     : "Разрешаю сохранить карту и списывать";
-  const card = change ? " с сохранённой карты" : "";
+  const card = last4
+    ? " с карты •••• " + last4
+    : change
+      ? " с сохранённой карты"
+      : "";
   const first = day(schedule.nextDate);
   const sum = price(schedule.nextAmount);
   const regular = `${price(schedule.regularAmount)} ${each}`;

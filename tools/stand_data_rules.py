@@ -109,7 +109,7 @@ KEPT = {
     "commerce_card_refusals": {"source": KEEP, "author_id": KEEP},
     "commerce_resumptions": {"account_id": KEEP, "snapshot": Sql("'{}'::jsonb")},
     "commerce_club_agreements": {"action": KEEP, "consent": KEEP},
-    "commerce_club_consents": {"account_id": KEEP, "terminal": Sql("'copy'"), "state": KEEP,
+    "commerce_club_consents": {"buyer_paused": Sql("false"), "account_id": KEEP, "terminal": Sql("'copy'"), "state": KEEP,
                                "parent_payment": PAYMENT, "rebill_id": PAYMENT, "mode": KEEP,
                                "card_key": Sql("NULL"), "last_four": Sql("NULL"), "declined_notified": Sql("true")},
     "commerce_club_editions": {"document": CONTENT, "author_id": KEEP},

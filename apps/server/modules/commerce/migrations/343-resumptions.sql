@@ -1,3 +1,7 @@
+-- Only an explicit stop of a live mandate is reversible. Older stops
+-- cannot be distinguished from conflicting bank notifications.
+ALTER TABLE commerce_club_consents ADD COLUMN buyer_paused boolean NOT NULL DEFAULT false;
+
 -- Keep each display and the prior cancellation even after a later stop.
 CREATE TABLE commerce_resumptions (
   id uuid PRIMARY KEY,

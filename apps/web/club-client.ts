@@ -1,4 +1,4 @@
-import { prepareAgreement } from "./club-agreement-client.js";
+import { prepareAgreement, whenVisible } from "./club-agreement-client.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
 bindWaitlist();
@@ -315,29 +315,33 @@ if (resumption) {
         submit,
       );
   });
-  fetch("/api/v1/commerce/subscription/resume-terms", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      id: resumption.dataset.resumption,
-      digest: resumption.dataset.digest,
-    }),
-  })
-    .then(async (response) => {
-      if (!response.ok) throw new Error();
-      const result: unknown = await response.json();
-      if (
-        !result ||
-        typeof result !== "object" ||
-        !("id" in result) ||
-        typeof result.id !== "string"
-      )
-        throw new Error();
-      presentation = result.id;
-      submit.disabled = false;
+  whenVisible(resumption.querySelector("small")!, () => {
+    fetch("/api/v1/commerce/subscription/resume-terms", {
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: resumption.dataset.resumption,
+        digest: resumption.dataset.digest,
+      }),
     })
-    .catch(() => {
-      resumption.querySelector("[data-club-status]")!.textContent =
-        "Не удалось подтвердить условия. Обнови страницу.";
-    });
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const result: unknown = await response.json();
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("id" in result) ||
+          typeof result.id !== "string"
+        )
+          throw new Error();
+        presentation = result.id;
+        submit.disabled = false;
+      })
+      .catch(() => {
+        resumption.querySelector("[data-club-status]")!.textContent =
+          "Не удалось подтвердить условия. Обнови страницу.";
+      });
+  });
 }

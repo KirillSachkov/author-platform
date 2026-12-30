@@ -38,18 +38,43 @@ async function quote(c: PoolClient, account: string, parent: string) {
  FROM commerce_club_consents s JOIN commerce_attempts a ON a.id=s.parent_attempt
  JOIN commerce_purchases u ON u.order_id=a.order_id
  WHERE s.account_id=$1 AND s.parent_attempt=$2 AND s.terminal=$3
- AND s.state='cancelled' AND s.stopped_at IS NOT NULL AND NOT s.date_moved AND NOT s.checkout_aborted
+ AND s.buyer_paused AND s.state='cancelled' AND s.stopped_at IS NOT NULL AND NOT s.date_moved AND NOT s.checkout_aborted
  AND s.next_due>clock_timestamp() AND s.rebill_id IS NOT NULL AND s.last_four IS NOT NULL
  AND commerce_refused_at(s) IS NULL AND a.terminal=s.terminal AND a.connection='tbank'
- AND a.status='paid' AND u.issued AND u.revoked_at IS NULL
- AND NOT EXISTS(SELECT FROM commerce_club_consents later WHERE later.account_id=$1 AND (later.agreed_on,later.parent_attempt)>(s.agreed_on,s.parent_attempt) AND NOT later.checkout_aborted)
+ AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=a.id AND m.connection=a.connection AND m.external_id=s.parent_payment)
+ AND NOT a.recheck_order AND a.status='paid' AND u.issued AND u.revoked_at IS NULL
+ AND NOT EXISTS(SELECT FROM commerce_club_consents later WHERE later.account_id=$1 AND (later.agreed_on,later.parent_attempt)>(s.agreed_on,s.parent_attempt) AND NOT later.checkout_aborted
+   AND (later.state<>'declined' OR later.next_due IS NOT NULL)
+   AND NOT (later.state='cancelled' AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=later.parent_attempt)))
  AND NOT EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND (r.stage NOT IN ('closed','deferred') OR r.due=s.next_due))
- AND NOT EXISTS(SELECT FROM commerce_refunds f WHERE f.attempt_id=s.parent_attempt AND f.status='confirmed')
- FOR UPDATE OF s`,
+
+ FOR UPDATE OF s SKIP LOCKED`,
       [account, parent, process.env.TBANK_TERMINAL],
     )
   ).rows[0];
   if (!s || s.due.getTime() !== rights.expires.getTime()) return;
+  // Refunds take purchase locks before recording their decision. Skip a busy
+  // purchase, then check committed refunds in a fresh statement.
+  const lineage =
+    "SELECT $1::uuid AS id UNION ALL SELECT attempt_id FROM commerce_club_renewals WHERE parent_attempt=$1";
+  const locked = await c.query<{ complete: boolean }>(
+    `WITH purchases AS (
+    SELECT a.order_id FROM commerce_attempts a JOIN commerce_purchases u USING(order_id)
+    WHERE a.id IN (${lineage})
+  ), held AS (SELECT FROM commerce_purchases WHERE order_id IN (SELECT order_id FROM purchases) FOR UPDATE SKIP LOCKED)
+  SELECT (SELECT count(*) FROM held)=(SELECT count(*) FROM purchases) AS complete`,
+    [parent],
+  );
+  if (
+    !locked.rows[0]?.complete ||
+    (
+      await c.query(
+        `SELECT FROM commerce_refunds WHERE attempt_id IN (${lineage}) AND status IN ('pending','confirmed')`,
+        [parent],
+      )
+    ).rowCount
+  )
+    return;
   const part = s.original?.parts.find((p) => p.kind === "club");
   if (!part || !s.original.reminder) return;
   const club = {
@@ -62,13 +87,10 @@ async function quote(c: PoolClient, account: string, parent: string) {
   const due = s.due.toISOString();
   const calendar = renewalCalendar(club, s.amount, due.slice(0, 10), true);
   if (!calendar) return;
-  const words = permissionParts(club, calendar, due, true);
+  const words = permissionParts(club, calendar, due, true, s.last4);
   if (!words) return;
   const terms = {
-    permission: words.main.replace(
-      "с сохранённой карты",
-      "с карты •••• " + s.last4,
-    ),
+    permission: words.main,
     next: words.next,
     limits: words.limits,
     reminder:
@@ -126,7 +148,7 @@ export function resume(account: string, id: string) {
  WHERE id=$1 AND account_id=$2 AND snapshot=$3 AND accepted_at IS NULL
  AND shown_at>clock_timestamp()-interval '30 minutes' AND (snapshot->>'due')::timestamptz>clock_timestamp()
  RETURNING parent_attempt)
- UPDATE commerce_club_consents SET state='active', stopped_at=NULL
+ UPDATE commerce_club_consents SET state='active', buyer_paused=false, stopped_at=NULL
  WHERE parent_attempt IN (SELECT parent_attempt FROM accepted)`,
       [id, account, q.snapshot],
     );

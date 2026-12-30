@@ -67,7 +67,7 @@ export async function cancelSubscription(account: string, parent: string) {
   return (
     (
       await db.query(
-        `UPDATE commerce_club_consents SET state='cancelled',stopped_at=coalesce(stopped_at,now())
+        `UPDATE commerce_club_consents SET buyer_paused=(state='active' OR buyer_paused), state='cancelled',stopped_at=coalesce(stopped_at,clock_timestamp())
     WHERE account_id=$1 AND parent_attempt=$2 AND state IN ('active','pending','cancelled')`,
         [account, parent],
       )
