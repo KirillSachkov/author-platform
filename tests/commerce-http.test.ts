@@ -166,7 +166,7 @@ await test("an issued historical course reports missing acceptance evidence", as
 
 await test("the club explains a renewal under reconciliation", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription?paid=1")
+    if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -622,7 +622,7 @@ for (const periods of [null, 2])
     const id = randomUUID(),
       proposal = randomUUID();
     const web = await startWebFixture((req, res) => {
-      if (req.url === "/api/v1/commerce/subscription?paid=1")
+      if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
         return json(res, 200, {
           id,
           state: "active",
@@ -676,7 +676,7 @@ await test("the buyer confirms a proposed tariff through the public web endpoint
 
 await test("the club keeps the UTC date agreed at checkout across Moscow midnight", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription?paid=1")
+    if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -702,7 +702,7 @@ async function clubWithLastDiscount(reconciling: boolean) {
         expires: "2028-07-14T23:10:00.000Z",
         items: [],
       });
-    if (req.url === "/api/v1/commerce/subscription?paid=1")
+    if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
       return json(res, 200, {
         id: randomUUID(),
         state: "active",
@@ -772,7 +772,7 @@ await test("an unpaid club order goes on from the order, the club and another pl
     if (req.url === "/api/v1/courses/club")
       return json(res, 200, { author: false, expires: null, items: [] });
     // The page asks for a paid subscription only, and there is none yet.
-    if (req.url === "/api/v1/commerce/subscription?paid=1")
+    if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
       return json(res, 200, null);
     if (req.url?.startsWith("/api/v1/commerce/offers"))
       return json(res, 200, { offers: [], methods: [] });

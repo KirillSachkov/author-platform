@@ -278,7 +278,7 @@ await test("turning the renewal off and unlinking the card are separate question
     if (req.headers.cookie !== "session=reader") return json(res, 401, {});
     if (req.url === "/api/v1/courses/club")
       return json(res, 200, { author: false, expires: until, items: [] });
-    if (req.url === "/api/v1/commerce/subscription?paid=1")
+    if (req.url === "/api/v1/commerce/subscription?paid=1&resume=1")
       return json(res, 200, answer);
     return json(res, 401, {});
   });
@@ -289,7 +289,12 @@ await test("turning the renewal off and unlinking the card are separate question
   assert.equal(asked.status, 200);
   assert.match(await asked.text(), /Отвязать карту •••• 4321\?/);
   answer = { ...sub, state: "cancelled", prohibited: true, next_due: null };
-  for (const path of ["/club/renewal", "/club/card", "/club/unlink"]) {
+  for (const path of [
+    "/club/renewal",
+    "/club/resume",
+    "/club/card",
+    "/club/unlink",
+  ]) {
     for (const cookie of ["session=reader", "session=nobody"]) {
       const reply = await open(path, cookie);
       assert.deepEqual(

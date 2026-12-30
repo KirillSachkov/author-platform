@@ -255,7 +255,7 @@ await test("a proposed future charge needs a fresh presentation and a separate d
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
     if (
-      req.url === "/api/v1/commerce/subscription?paid=1" &&
+      req.url === "/api/v1/commerce/subscription?paid=1&resume=1" &&
       req.headers["x-club-agreements"] === "1"
     )
       return json(res, 200, {
