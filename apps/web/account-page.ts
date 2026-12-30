@@ -6,7 +6,7 @@ import {
   accountView,
   type AccountView,
 } from "../../packages/contracts/identity.js";
-import { telegramLinkResult } from "../../packages/contracts/telegram.js";
+import { telegramProfileResult } from "../../packages/contracts/telegram.js";
 import { authorLinks } from "./author-links.js";
 import { buyerSupportLink, buyerSupportRow } from "./buyer-support.js";
 import {
@@ -199,7 +199,7 @@ interface Profile {
   account: AccountView;
   cabinet: Cabinet;
   orders: OrderView[] | null;
-  telegram: z.infer<typeof telegramLinkResult> | undefined;
+  telegram: z.infer<typeof telegramProfileResult> | undefined;
   choices: Record<string, boolean | null>;
   reminded: boolean;
   // False while the rights of the reader cannot be read.
@@ -423,17 +423,23 @@ const bareCabinet = (account: AccountView): Cabinet => ({
 export function accountPage() {
   return entryPage();
 }
-async function readAccount(cookie: string | undefined, path: string) {
+async function readAccount(
+  cookie: string | undefined,
+  path: string,
+  headers: Record<string, string> = {},
+) {
   return fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-    headers: { cookie: cookie ?? "" },
+    headers: { cookie: cookie ?? "", ...headers },
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
 }
 async function readTelegram(cookie: string) {
-  const reply = await readAccount(cookie, "auth/telegram/link");
+  const reply = await readAccount(cookie, "auth/telegram/link", {
+    "X-Profile-Name": "1",
+  });
   if (!reply.ok) throw new Error("Telegram linkage unavailable");
-  return telegramLinkResult.parse(await reply.json());
+  return telegramProfileResult.parse(await reply.json());
 }
 const preference = z.object({ enabled: z.boolean() });
 async function readPreference(cookie: string, route: string) {

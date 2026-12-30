@@ -69,6 +69,8 @@ start(other+1, token)
 update(other+1, "approve:" + linked["attemptId"], True, name={"first_name": "Ася", "username": "demo_reader"})
 reopened = cookie(expect(200, prefix + "complete", linked)[0])
 assert expect(200, "account", session=reopened)[1] == expect(200, "account", session=independent)[1]
+# The public link API still returns just the ID, even when the profile has a nickname.
+assert expect(200, prefix + "link", session=reopened)[1] == {"telegramId": str(other+1)}
 # Both browsers open the same profile. Only the Telegram sign-in should use the nickname.
 def profile(session):
     with urlopen(Request(web + "/account", headers={"Cookie": session}), timeout=10) as page:

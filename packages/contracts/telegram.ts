@@ -32,6 +32,8 @@ export const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
 const loginName = z.string().min(1).max(128);
 export const telegramLinkResult = z.strictObject({
   telegramId: telegramId.nullable(),
+});
+export const telegramProfileResult = telegramLinkResult.extend({
   // Only for a Telegram session. Null means the sender had no usable name.
   loginName: loginName.nullable().optional(),
 });

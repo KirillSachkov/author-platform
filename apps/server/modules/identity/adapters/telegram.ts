@@ -40,10 +40,7 @@ export async function linkedTelegram(accountId: string) {
   );
   return result.rows[0]?.telegram_id;
 }
-export async function profileTelegram(
-  accountId: string,
-  attempt: string | null,
-) {
+export async function profileTelegram(accountId: string, attempt: string) {
   const { rows } = await database.query<{
     telegram_id: string;
     login_name: string | null;
@@ -58,7 +55,7 @@ export async function profileTelegram(
   const link = rows[0];
   return {
     telegramId: link?.telegram_id ?? null,
-    ...(attempt ? { loginName: link?.login_name ?? null } : {}),
+    loginName: link?.login_name ?? null,
   };
 }
 export async function pinConflictingLink(

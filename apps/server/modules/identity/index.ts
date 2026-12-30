@@ -162,14 +162,15 @@ export async function handleIdentity(
   }
   if (request.method === "GET" && path === "/api/v1/auth/telegram/link") {
     const session = await currentSession(request.headers);
-    return session
-      ? Response.json(
-          await profileTelegram(
-            session.account.accountId,
-            session.telegramAttempt,
-          ),
-        )
-      : error(401, "sign_in_required");
+    if (!session) return error(401, "sign_in_required");
+    const { account, telegramAttempt } = session;
+    if (telegramAttempt && request.headers.get("x-profile-name") === "1")
+      return Response.json(
+        await profileTelegram(account.accountId, telegramAttempt),
+      );
+    return Response.json({
+      telegramId: (await linkedTelegram(account.accountId)) ?? null,
+    });
   }
   if (request.method === "GET" && path === "/api/v1/account") {
     const account = await resolveAccount(request.headers);
