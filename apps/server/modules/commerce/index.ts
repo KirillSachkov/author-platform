@@ -681,7 +681,11 @@ export async function handleCommerce(
     );
     return Response.json(
       subscriptionView.parse(
-        sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },
+        sub && {
+          ...sub,
+          dateMoved: sub.dateMoved ?? undefined,
+          next_due: sub.next_due?.toISOString() ?? null,
+        },
       ),
     );
   }

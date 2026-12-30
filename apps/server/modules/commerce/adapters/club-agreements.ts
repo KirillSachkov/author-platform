@@ -23,6 +23,7 @@ import type {
 } from "../../../../../packages/contracts/commerce.js";
 import { supportContacts } from "../../identity/index.js";
 import { clubTerm } from "../../access/index.js";
+import { exactTime, standingRefusals } from "./card-refusals.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer } from "./offer-sale.js";
 import { concealedOrder, linkStatus, readLink } from "./personal-links.js";
@@ -148,6 +149,7 @@ async function project(
   doc: ClubEdition,
   expires: string | null,
   change: ClubPresentation["change"],
+  refusedAt: string | null,
 ) {
   const next = (change?.due ?? expires)?.slice(0, 10) ?? null;
   const calendar = renewalCalendar(club, sale.amount, next, !!change);
@@ -183,6 +185,8 @@ async function project(
       change?.due ?? expires,
       !!change,
     ),
+    // An amendment keeps the binding it has: only a new subscription can follow a refusal.
+    ...(calendar && !change && refusedAt ? { refusedAt } : {}),
     document: doc,
   };
 }
@@ -218,7 +222,7 @@ async function matchesBankForm(
       account,
       document.edition,
       term.expires,
-      JSON.stringify({ ...terms, id: undefined }),
+      JSON.stringify({ ...terms, id: undefined, refusedAt: undefined }),
       projected.calendar?.nextDate ?? null,
       projected.calendar?.nextAmount ?? null,
       attempt ?? null,
@@ -249,7 +253,17 @@ export async function present(
   const expires =
     club.months === null || change ? null : term.projected.toISOString();
   const id = randomUUID();
-  const snapshot = await project(account, id, sale, club, doc, expires, change);
+  const refusals = await standingRefusals(c, account);
+  const snapshot = await project(
+    account,
+    id,
+    sale,
+    club,
+    doc,
+    expires,
+    change,
+    refusals.at,
+  );
   if (!snapshot) return;
   if (
     "order" in target &&
@@ -260,10 +274,10 @@ export async function present(
     .update(JSON.stringify(snapshot))
     .digest("hex");
   const view = clubPresentation.parse({ ...snapshot, digest });
-  const { document, ...stored } = view;
+  const { document, refusedAt, ...stored } = view;
   await c.query(
-    `INSERT INTO commerce_club_presentations(id,account_id,order_id,edition,snapshot,basis)
-   VALUES($1,$2,$3,$4,$5,$6)`,
+    `INSERT INTO commerce_club_presentations(id,account_id,order_id,edition,snapshot,basis,refused_at,refusals)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       id,
       account,
@@ -271,6 +285,8 @@ export async function present(
       document.edition,
       JSON.stringify(stored),
       term.expires,
+      refusedAt ?? null,
+      refusedAt ? refusals.parents : null,
     ],
   );
   return view;
@@ -290,6 +306,7 @@ export async function acknowledge(
 
 type ProofRow = {
   snapshot: Record<string, unknown>;
+  refused_at: string | null;
   document: unknown;
   basis: boolean;
   attempt_id: string | null;
@@ -315,7 +332,7 @@ export async function validateAgreement(
     return false;
   const row = (
     await c.query<ProofRow>(
-      `SELECT p.snapshot,e.document,p.basis IS NOT DISTINCT FROM $6::timestamptz AS basis,
+      `SELECT p.snapshot,${exactTime("p.refused_at")} AS refused_at,e.document,p.basis IS NOT DISTINCT FROM $6::timestamptz AS basis,
    a.attempt_id,a.proposal FROM commerce_club_presentations p JOIN commerce_club_editions e USING(edition)
    LEFT JOIN commerce_club_agreements a ON a.presentation_id=p.id
    WHERE p.id=$1 AND p.account_id=$2 AND p.edition=$3 AND p.snapshot->>'digest'=$4 AND p.shown_at IS NOT NULL
@@ -339,6 +356,7 @@ export async function validateAgreement(
     return false;
   const shown = clubPresentation.parse({
     ...row.snapshot,
+    ...(row.refused_at ? { refusedAt: row.refused_at } : {}),
     document: row.document,
   });
   // An active right has an exact end. A new term starts on confirmation, so
@@ -361,6 +379,7 @@ export async function validateAgreement(
     doc,
     shown.expires,
     change,
+    (await standingRefusals(c, order.account_id)).at,
   );
   if (!expected) return false;
   if (!isDeepStrictEqual(shown, { ...expected, digest: proof.digest }))
@@ -450,6 +469,7 @@ export async function agreementFor(
 ) {
   const result = await c.query<{
     view: Record<string, unknown>;
+    refused_at: string | null;
     document: unknown;
     shown_at: Date;
     acted_at: Date;
@@ -465,7 +485,7 @@ export async function agreementFor(
     WHERE o.id=$1 AND o.account_id=$2 AND (b.order_id IS NULL OR b.paid_attempt=t.id)
     ORDER BY t.created_at DESC,t.id LIMIT 1
  )
- SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,t.paid_at
+ SELECT p.snapshot AS view,${exactTime("p.refused_at")} AS refused_at,e.document,p.shown_at,a.acted_at,a.action,a.consent,t.paid_at
  FROM chosen t LEFT JOIN commerce_club_renewals r ON r.attempt_id=t.id
  JOIN commerce_club_agreements a ON a.attempt_id=t.id OR a.attempt_id=r.parent_attempt
     OR (a.parent_attempt=r.parent_attempt AND a.proposal=t.offer_id)
@@ -478,6 +498,7 @@ export async function agreementFor(
   return {
     presentation: clubPresentation.parse({
       ...row.view,
+      ...(row.refused_at ? { refusedAt: row.refused_at } : {}),
       document: row.document,
     }),
     shownAt: row.shown_at.toISOString(),

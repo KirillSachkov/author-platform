@@ -118,7 +118,7 @@ KEPT = {
     "commerce_club_messages": {"messages": CONTENT, "review_token": Sql("NULL"), "review_digest": Sql("NULL"),
                                "approved_at": Sql("NULL"), "approved_token": Sql("NULL"), "approved_by": Sql("NULL")},
     "commerce_club_notices": {"message": KEEP, "subject": SUBJECT, "state": KEEP},
-    "commerce_club_presentations": {"account_id": KEEP, "snapshot": CONTENT},
+    "commerce_club_presentations": {"account_id": KEEP, "snapshot": CONTENT, "refusals": KEEP},
     "commerce_club_reminders": {"sent": Sql("true")},
     "commerce_club_renewals": {"stage": KEEP},
     "commerce_club_sales": {"author_id": KEEP},

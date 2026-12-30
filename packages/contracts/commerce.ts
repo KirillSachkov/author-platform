@@ -352,6 +352,8 @@ export const subscriptionView = z
     discounted_remaining: z.int().nonnegative().nullish(),
     foreignOrder: z.uuid().nullish(),
     reconciling: z.boolean(),
+    // The renewal never began: its agreed date had passed before the payment. Only of a paid one.
+    dateMoved: z.literal(true).optional(),
     next_due: z.iso.datetime().nullable(),
   })
   .nullable();

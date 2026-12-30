@@ -241,5 +241,5 @@ def checkout(author, checks):
         browser("wait", "--text", "Списания запрещены")
         assert commerce("subscription", another)["prohibited"]
     checks.append(
-        "В браузере проверены редакции 1 и 4–6, отказ при смене условий, адрес поддержки и оба пути запрета."
+        "В браузере – редакции 1 и 4–6, смена условий, поддержка, оба запрета."
     )

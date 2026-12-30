@@ -9,6 +9,7 @@ from cabinet_fixture import account, api, expect, output, sql, web
 from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
+from club_renewed_consent import renewed
 from club_renewal_notices import reminders
 from club_alerts import purchase_recipient, telegram_alerts, independent_delivery
 from club_restoration import settled as reconcile_attempt
@@ -666,6 +667,7 @@ try:
     given_up()
     midnight()
     protections(author, checks)
+    renewed(author, checks)
     reminders(author, checks)
     purchase_recipient(author, checks)
     telegram_alerts(author, checks)

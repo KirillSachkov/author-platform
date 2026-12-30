@@ -283,4 +283,4 @@ def protections(author, checks):
     assert end["prohibited"] and not end["reconciling"] and end["state"] == "cancelled"
     use_bank("await processRenewal()")
     assert charges(child) == 1
-    checks.append("При потере ответа две сверки учли один период. Списание не повторилось.")
+    checks.append("Две сверки учли один период без повторного списания.")

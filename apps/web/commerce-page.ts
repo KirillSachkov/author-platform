@@ -22,6 +22,7 @@ import {
   extendedClubPlans,
   commerceBodyBytes,
   orderView,
+  subscriptionView,
   linkStatus,
   type LinkStatus,
   methods,
@@ -843,12 +844,50 @@ function help() {
   const support = buyerSupportLink();
   return support ? `<p class="order-help">${support}</p>` : "";
 }
+async function paidSubscription(cookie: string) {
+  const reply = await fetch(
+    new URL("/api/v1/commerce/subscription?paid=1", process.env.API_URL),
+    {
+      headers: { cookie, ...extendedClubPlans },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    },
+  );
+  return reply.ok ? subscriptionView.parse(await reply.json()) : null;
+}
+/** Whether the charges the buyer agreed to have begun, and why when they have not. */
+export function renewalOutcome(
+  sub: NonNullable<z.infer<typeof subscriptionView>>,
+) {
+  const off = "Новых списаний не будет, оплаченный срок сохранится.";
+  const text = sub.reconciling
+    ? renewalMessages.reconciling
+    : sub.state === "active"
+      ? sub.foreignOrder
+        ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
+        : sub.next_due
+          ? `Автопродление включено. Следующее списание ${price(sub.amount)} – ${membershipDate(sub.next_due)}.`
+          : ""
+      : sub.state === "binding_missing"
+        ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`
+        : sub.prohibited
+          ? `Автопродление выключено: карта отвязана, списания с неё запрещены. ${off}`
+          : sub.dateMoved
+            ? `Автопродление не включилось: ${renewalMessages.dateMoved}. ${off}`
+            : sub.state === "cancelled"
+              ? `Автопродление выключено. ${off}`
+              : "";
+  return text
+    ? `<p class="psub" data-renewal-outcome>${text}${sub.state === "cancelled" ? ' <a class="link" href="/club">Подписка</a>' : ""}</p>`
+    : "";
+}
 // A new member sees one next step.
 export function welcomePage(
   o: OrderView,
   cabinet: Cabinet | null,
   navigation: boolean,
   actions: string,
+  renewal = "",
 ) {
   const expires = cabinet?.club.expires;
   const term = cabinet?.club.lifetime
@@ -863,7 +902,7 @@ export function welcomePage(
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Ты в клубе</h1>${term ? `<p class="psub">${term}</p>` : ""}${renewal}<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a></div>${orderDetails(o, actions)}`,
   });
 }
 async function issuedOrder(
@@ -878,9 +917,22 @@ async function issuedOrder(
   const own = cabinet?.courses.find((c) => c.id === course?.id);
   const resume = own?.progress?.resume;
   if (club) {
-    const guides = await readGuides(cookie).catch(() => []);
+    const [guides, sub] = await Promise.all([
+      readGuides(cookie).catch(() => []),
+      paidSubscription(cookie).catch(() => null),
+    ]);
     const navigation = guides.some((g) => g.kind === "navigation");
-    return welcomePage(o, cabinet, navigation, actions);
+    // The answer is about one subscription, and it may belong to another order.
+    const own =
+      !o.automatic &&
+      o.clubControls?.bindings.some((b) => b.parent === sub?.id);
+    return welcomePage(
+      o,
+      cabinet,
+      navigation,
+      actions,
+      own && sub ? renewalOutcome(sub) : "",
+    );
   }
   const start =
     course && resume && own

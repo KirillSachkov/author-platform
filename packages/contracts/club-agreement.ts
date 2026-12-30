@@ -169,6 +169,9 @@ export const clubPresentation = z.strictObject({
     .nullable(),
   statement: required(100),
   permission: required(4000).nullable(),
+  // The buyer has forbidden charges before. Agreeing below this notice allows them again,
+  // for the new subscription alone.
+  refusedAt: z.iso.datetime().optional(),
   document: clubEdition,
 });
 export type ClubPresentation = z.infer<typeof clubPresentation>;
@@ -212,6 +215,14 @@ export function renewalPermission(
     ? `Платежей со скидкой – ${schedule.periods}${change ? ", начиная со следующего" : ", включая первый"}. С ${day(schedule.regularFrom)} – ${price(schedule.regularAmount)} ${period}.`
     : `Скидка действует до перерыва в подписке. Обычная цена – ${price(schedule.regularAmount)}.`;
   return [first, transition, stop].join(" ");
+}
+const refusalMoment = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Moscow",
+  dateStyle: "long",
+  timeStyle: "short",
+});
+export function refusalDisclosure(refusedAt: string) {
+  return `Карта отвязана ${refusalMoment.format(new Date(refusedAt))}, списания с неё запрещены. Новое согласие разрешит их только для этой подписки и карты, которой ты её оплатишь. Другие подписки не возобновятся.`;
 }
 export function reminderDisclosure(channel: "email" | "telegram") {
   return `Напомним за три дня до списания ${channel === "email" ? "на почту" : "в Telegram"} и в кабинете.`;
