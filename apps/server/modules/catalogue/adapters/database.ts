@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   resourceDraft,
   resourceRecord,
@@ -74,7 +75,7 @@ export async function changeCourse(
           [c.courseId, c.version, JSON.stringify(c.entries)],
         )
       : await db.query(
-          "UPDATE catalogue_programmes SET published=entries,title=coalesce(draft_title,title),draft_title=NULL,cover=coalesce(draft_cover,cover),draft_cover=NULL,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          "UPDATE catalogue_programmes SET first_published_at=CASE WHEN published IS NULL THEN now() ELSE first_published_at END,published=entries,title=coalesce(draft_title,title),draft_title=NULL,cover=coalesce(draft_cover,cover),draft_cover=NULL,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
           [c.courseId, c.version],
         );
   return r.rowCount ? course.parse(r.rows[0]) : null;
@@ -148,13 +149,16 @@ export async function publishedCoursesFor(materialId: string) {
     )
     .map((c) => c.id);
 }
+const publishedCourse = course.extend({
+  first_published_at: z.date().nullable(),
+});
 export async function publishedProgrammes(ids: string[] | null = null) {
   const programmes = await readOnce(["publishedProgrammes"], async () =>
     (
       await db.query(
         "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY title,id",
       )
-    ).rows.map((r) => course.parse(r)),
+    ).rows.map((r) => publishedCourse.parse(r)),
   );
   return ids ? programmes.filter((c) => ids.includes(c.id)) : programmes;
 }

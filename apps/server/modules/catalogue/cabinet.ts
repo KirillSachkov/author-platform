@@ -50,6 +50,7 @@ export async function cabinet(account: AccountView): Promise<Cabinet> {
       id: row.id,
       title: row.title,
       cover: row.cover,
+      publishedAt: row.first_published_at?.toISOString() ?? null,
       modules: view.entries.filter((e) => "lessons" in e).length,
       lessons: view.progress.total,
       club: access.clubCourses.has(row.id),

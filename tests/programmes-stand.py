@@ -81,6 +81,11 @@ def check():
     def pending(changes):
         assert changes+" · черновик" in page("/author/courses/"+framed["id"],author)
     first=command("publishProgramme",courseId=framed["id"],version=covered["version"])
+    def first_publication():
+        courses = expect(200, "courses/cabinet", session=reader)[1]["courses"]
+        return next(c for c in courses if c["id"] == framed["id"])["publishedAt"]
+    released = first_publication()
+    assert released
     assert first["cover"]==shown()=="light"
     pending("1 изменение")  # the unreleased lesson
     chosen=command("cover",courseId=framed["id"],version=first["version"],cover="free")
@@ -94,6 +99,7 @@ def check():
     pending("1 изменение")
     chosen=command("cover",courseId=framed["id"],version=returned["version"],cover="sound")
     covered=command("publishProgramme",courseId=framed["id"],version=chosen["version"])
+    assert first_publication() == released
     assert covered["cover"]==shown()=="sound"
     assert not command("read",courseId=framed["id"])["course"]["coverChanged"]
     assert not command("read",courseId=framed["id"])["course"]["renamed"]
