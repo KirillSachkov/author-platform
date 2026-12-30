@@ -1131,6 +1131,12 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         "restore",
         url.searchParams.get("restore") ?? "",
       );
+    if (
+      path === "/api/v1/commerce/subscription" &&
+      req.method === "GET" &&
+      url.searchParams.get("resume") === "1"
+    )
+      endpoint.searchParams.set("resume", "1");
     const plans = url.searchParams.get("plans");
     if (api && plans !== null) endpoint.searchParams.set("plans", plans);
     if (

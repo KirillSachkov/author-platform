@@ -71,7 +71,10 @@ async function quote(c: PoolClient, account: string, parent: string) {
     ),
     next: words.next,
     limits: words.limits,
-    reminder: s.original.reminder.text,
+    reminder:
+      s.due.getTime() - Date.now() <= 3 * 86400000
+        ? "До списания осталось не больше трёх дней. Проверь дату сейчас – отдельного напоминания может не быть."
+        : s.original.reminder.text,
     edition: s.original.edition,
   };
   const snapshot = {

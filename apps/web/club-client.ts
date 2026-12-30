@@ -325,7 +325,15 @@ if (resumption) {
   })
     .then(async (response) => {
       if (!response.ok) throw new Error();
-      presentation = (await response.json()).id;
+      const result: unknown = await response.json();
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("id" in result) ||
+        typeof result.id !== "string"
+      )
+        throw new Error();
+      presentation = result.id;
       submit.disabled = false;
     })
     .catch(() => {
