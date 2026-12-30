@@ -595,7 +595,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
     !o.nextAmount ||
     !o.nextDate
       ? ""
-      : `<p class="psub">${nextCharge(o.nextAmount, o.nextDate)}. Автопродление можно отключить после оплаты.</p>`;
+      : `<p class="psub">${nextCharge(o.nextAmount, o.clubExpiry ?? o.nextDate, club?.discount ? 1 : (club?.months ?? 1))}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view);
@@ -872,7 +872,7 @@ export function renewalOutcome(
       ? sub.foreignOrder
         ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
         : sub.next_due
-          ? `Автопродление включено. ${nextCharge(sub.amount, sub.next_due)}.`
+          ? `Автопродление включено. ${nextCharge(sub.amount, sub.next_due, sub.discounted_remaining ? 1 : sub.months)}.`
           : ""
       : sub.state === "binding_missing"
         ? `${renewalMessages.binding_missing}. Пока её нет, автопродление не работает и списаний не будет.`

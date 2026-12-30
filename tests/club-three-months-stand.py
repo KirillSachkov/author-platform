@@ -108,7 +108,7 @@ def bought_once(offer):
     _, buyer = account()
     shown = quote(buyer, offer)
     assert not {"nextDate", "nextAmount"} & shown.keys()
-    assert "3 месяца" in page("/offers/" + offer, buyer)[1]
+    assert "Клуб до " in page("/offers/" + offer, buyer)[1]
     payment = attempt(buyer, order(buyer, offer), regular, "test")
     for _ in range(2):
         assert notify(payment) == (200, "OK")
@@ -197,7 +197,7 @@ async def sold_by_link(seller):
     link = await request(seller, "sales", "createPersonalLink", link=command)
     assert link["title"] == "Клуб на 3 месяца"
     _, buyer = account()
-    assert "3 месяца" in page("/offers/" + link["id"], buyer)[1]
+    assert "Клуб до " in page("/offers/" + link["id"], buyer)[1]
     payment = attempt(buyer, order(buyer, link["id"]), first, "test")
     assert notify(payment) == (200, "OK")
     assert lasts(payment["order"])

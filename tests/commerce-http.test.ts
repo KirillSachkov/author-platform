@@ -803,10 +803,12 @@ await test("an unpaid club order goes on from the order, the club and another pl
     formOpen: "tbank",
     formState: "agreed",
     nextAmount: 47100,
+    // Past midnight in Moscow, the evening before in UTC: the buyer agreed to the 15th.
     nextDate: "2028-07-14",
+    clubExpiry: "2028-07-14T22:10:00.000Z",
   };
   const agreed = await page();
-  assert.match(agreed, /471\s₽ спишем 14 июля 2028/);
+  assert.match(agreed, /471\s₽ спишем 15 июля 2028/);
   assert.doesNotMatch(agreed, /data-once|автопродление не включится/);
   // A plan paid once says so too: the page of the bank does not.
   const single = [{ ...club, recurring: false }];

@@ -138,8 +138,8 @@ function matters(sub: Subscription) {
         ? nextCharge(
             sub.amount,
             sub.next_due,
-            // The rest of a discount names the period itself.
-            discount ? 1 : (sub.months ?? 1),
+            // The payments left at a discount are named with the period.
+            discount && sub.discounted_remaining ? 1 : sub.months,
           )
         : "";
   const status = [text, next, discount].filter(Boolean).join(". ");

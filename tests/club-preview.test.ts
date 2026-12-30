@@ -261,6 +261,17 @@ await test("turning the renewal off and unlinking the card are separate question
     lines({ state: "active", months: 3, next_due: until }),
     /10\s₽ спишем 15 июля 2028, дальше каждые 3 месяца/,
   );
+  // A discount without an end keeps the sum, so the period is still said.
+  assert.match(
+    lines({
+      state: "active",
+      months: 3,
+      next_due: until,
+      regular_amount: 2000,
+      discounted_remaining: null,
+    }),
+    /дальше каждые 3 месяца\. Скидка действует/,
+  );
 
   let answer: unknown = sub;
   const web = await startWebFixture((req, res) => {
