@@ -1,6 +1,8 @@
 import type { ServerResponse } from "node:http";
 import {
   libraryPath,
+  memberPath,
+  connectionList,
   libraryOverview,
   requestReply,
   type LibraryOverview,
@@ -83,6 +85,50 @@ function confirm(id: string, raw: unknown) {
  <button class="link" value="cancel" formnovalidate>Отменить запрос</button></form>
  <p role="status">${status === "approved" ? "Получение разрешено. Отменить можно до выдачи файлов." : ""}</p></section>`;
 }
+function connections(raw: unknown) {
+  const { active, connections } = connectionList.parse(raw);
+  const rights =
+    "Агент сможет искать решения, смотреть состав, получать выбранные файлы и сравнивать версии. Только чтение библиотеки клуба, до 8 часов. У агента нет прав автора. Клиент не отправляет проект и не сохраняет материалы.";
+  const rows = connections
+    .map(({ id, status, expiresAt }) => {
+      const pairing = status === "new" || status === "pending";
+      const until = new Date(expiresAt).toLocaleString("ru-RU", {
+        timeZone: "Europe/Moscow",
+      });
+      return `<form class="cl-stack" method="post" data-mcp="${id}">
+    <h2>${pairing ? "Запрос" : status === "active" ? "Подключено" : "Чтение разрешено"}</h2>
+    <small>№ ${id.slice(-8)} · до ${until} МСК</small>
+    ${
+      pairing && active
+        ? `
+    <p>${status === "new" ? "В папке с проверенным клиентом выполни команду и оставь терминал открытым." : "Введи код из терминала на своём устройстве."}</p>
+    ${status === "new" ? '<code class="mono" data-connect></code>' : ""}
+    <label>Код с устройства<input autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 цифр"></label>
+    <small>Вводи только код своего запроса. Не передавай его другим людям и в чат.</small>`
+        : ""
+    }
+    ${status === "approved" ? '<p>Дождись подтверждения в терминале и <a class="link" href="/club-library/mcp">обнови страницу</a>.</p>' : ""}
+    <div class="cl-row">${pairing && active ? '<button value="approve" class="btn btn-acc">Разрешить чтение</button>' : ""}
+    <button value="revoke" formnovalidate class="btn btn-sec">${pairing ? "Отменить запрос" : "Отозвать доступ"}</button></div>
+    <p role="status"></p></form>`;
+    })
+    .join("");
+  return `${back}<h1>Подключение MCP</h1>
+ <p>${active ? rights : "Членство в клубе не действует. Ты можешь отозвать прежние подключения."}</p>
+ ${rows || "<p>Нет активных подключений.</p>"}
+ ${
+   active
+     ? `<form class="cl-stack" method="post" data-mcp="">
+ <h2>Новое подключение</h2>
+ <p>Понадобятся Node.js 22 или новее и macOS или Linux. Скачай <a class="link" download href="/club-mcp.mjs">клиент</a> в отдельную папку. Сверь результат команды <code class="mono">shasum -a 256 club-mcp.mjs</code> с <a class="link" href="/club-mcp.mjs.sha256" target="_blank" rel="noopener">SHA-256</a>. Если значения отличаются, остановись.</p>
+ <div class="cl-row"><button class="btn btn-pri" value="create">Создать запрос</button></div><p role="status"></p></form>`
+     : ""
+ }
+ <h2>Как пользоваться</h2>
+ <p>После подтверждения добавь сервер MCP с транспортом stdio. Команда – <code>node</code>. Аргументы по порядку – полный путь к <code>club-mcp.mjs</code>, <code>serve</code> и <code class="mono" data-platform></code>. Ключи и пароли не нужны.</p>
+ <p>Для отключения на устройстве выполни в папке клиента <code class="mono" data-disconnect></code>. Если устройство недоступно, отзови доступ здесь. Разовое получение работает без MCP.</p>`;
+}
+
 export async function serveLibrary(
   res: ServerResponse,
   url: URL,
@@ -105,12 +151,15 @@ export async function serveLibrary(
   }
   const [, , , id, part] = path.split("/");
   const ticket = path.startsWith(home + "/confirm/") && id;
-  const response = ticket
-    ? await request(
-        libraryPath + "/request",
-        JSON.stringify({ action: "inspect", id: ticket }),
-      )
-    : await request(libraryPath);
+  const mcp = path === home + "/mcp";
+  const response = mcp
+    ? await request(memberPath + "/manage", JSON.stringify({ action: "list" }))
+    : ticket
+      ? await request(
+          libraryPath + "/request",
+          JSON.stringify({ action: "inspect", id: ticket }),
+        )
+      : await request(libraryPath);
   const title = "Библиотека клуба";
   const show = (body: string, name = title, status = 200) => {
     res.statusCode = status;
@@ -149,6 +198,10 @@ export async function serveLibrary(
     return;
   }
   const data: unknown = await response.json();
+  if (mcp) {
+    show(connections(data), "Подключение MCP");
+    return;
+  }
   if (ticket) {
     show(confirm(ticket, data), "Разовое получение");
     return;
@@ -159,6 +212,7 @@ export async function serveLibrary(
   if (!id) {
     show(
       hero(title, cabinet, "navigation") +
+        '<a href="/club-library/mcp" class="link">Подключение MCP</a>' +
         directory(
           bundles,
           (url.searchParams.get("q") ?? "").slice(0, 160).trim(),

@@ -1,5 +1,6 @@
 // Named Chromium check on the task-owned light stand. Sessions stay in memory.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -332,4 +333,255 @@ sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND ac
     await page.goto(firstEdition);
     await button("Снять с публикации").click();
     await button("Выпустить версию").waitFor();
+  });
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { readdirSync } from "node:fs";
+
+for (const width of [390, 1280])
+  test("club library member MCP at " + width, { timeout: 60000 }, async (t) => {
+    const { web, member, author, email } = JSON.parse(
+      fixture(`
+from cabinet_fixture import cookie
+if sql("SELECT count(*) FROM identity.author WHERE user_id='local-author'")=="1":
+    email=None
+    author=cookie(expect(200,"auth/local-role",dict(role="author"))[0])
+else:
+    email,author=account()
+_,member=account()
+uid=expect(200,"account",session=member)[1]["accountId"]
+sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES(gen_random_uuid(),:'u','club',gen_random_uuid(),now()+interval '1 month')",u=uid)
+if email: output(*role,"grant",data=email)
+print(json.dumps(dict(web=web,email=email,author=author,member=member)))
+`),
+    );
+    if (email)
+      t.after(() => {
+        fixture('output(*role,"revoke",data=sys.stdin.read())', email);
+      });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width, height: 844 },
+      locale: "ru-RU",
+    });
+    const errors = [];
+    page.on("pageerror", () => errors.push("page"));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push("console");
+    });
+    page.on("response", (r) => {
+      if (r.status() >= 400) errors.push(r.status());
+    });
+    page.setDefaultTimeout(5000);
+    const context = page.context();
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await page.goto(web + "/club-library/mcp");
+    assert.equal(new URL(page.url()).pathname, "/account");
+    await context.addCookies(cookies(member, web));
+    await page.goto(web + "/club-library");
+    await page
+      .getByRole("link", { name: "Подключение MCP", exact: true })
+      .click();
+    await page.waitForURL(web + "/club-library/mcp");
+    await fit(page);
+    await button("Создать запрос").click();
+    const command = page.locator("[data-connect]");
+    await command.waitFor();
+    await fit(page);
+    if (process.env.CLUB_MCP_EVIDENCE)
+      await page.screenshot({
+        path: join(process.env.CLUB_MCP_EVIDENCE, "connect-" + width + ".png"),
+      });
+    const home = mkdtempSync(join(tmpdir(), "library-mcp-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const file = join(home, "club-mcp.mjs");
+    const download = async (path) => {
+      const res = await fetch(web + path, { redirect: "error" });
+      assert.equal(res.status, 200);
+      return Buffer.from(await res.arrayBuffer());
+    };
+    const bytes = await download("/club-mcp.mjs");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    assert.equal(
+      hash,
+      (await download("/club-mcp.mjs.sha256")).toString().trim(),
+    );
+    assert.equal(
+      hash,
+      readFileSync("dist/browser/club-mcp.mjs.sha256", "utf8").trim(),
+    );
+    writeFileSync(file, bytes);
+    const args = (await command.innerText()).split(" ");
+    assert.deepEqual(args.slice(0, 4), [
+      "node",
+      "club-mcp.mjs",
+      "connect",
+      web,
+    ]);
+    const child = spawn(process.execPath, args.slice(1), {
+      env: { HOME: home },
+      cwd: home,
+    });
+    const end = once(child, "exit");
+    try {
+      const lines = createInterface({ input: child.stdout })[
+        Symbol.asyncIterator
+      ]();
+      assert.equal((await lines.next()).value, page.url());
+      const code = (await lines.next()).value.split(" ").at(-1);
+      assert.ok(/^\d{6}$/.test(code));
+      await page.getByLabel("Код с устройства").fill(code);
+      await button("Разрешить чтение").click();
+      assert.equal((await end)[0], 0);
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+    await page.reload();
+    await page.getByText("Подключено", { exact: true }).waitFor();
+    await fit(page);
+    if (process.env.CLUB_MCP_EVIDENCE)
+      await page.screenshot({
+        path: join(process.env.CLUB_MCP_EVIDENCE, "active-" + width + ".png"),
+      });
+    const client = new Client({ name: "club-library-test", version: "1" });
+    t.after(() => client.close());
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [file, "serve", web],
+        cwd: home,
+        env: { HOME: home },
+      }),
+    );
+    const call = (name, input) => client.callTool({ name, arguments: input });
+    const ok = async (name, input) => {
+      const response = await call(name, input);
+      assert.ok(!response.isError, name);
+      return JSON.parse(response.content[0].text);
+    };
+    const refused = async (name, input) => {
+      const response = await call(name, input);
+      assert.ok(response.isError, name);
+      assert.ok(!JSON.stringify(response).includes("notes.txt"));
+    };
+    await refused("club", { command: { action: "bundles" } });
+    await refused("author_context", {});
+    const bundle = JSON.parse(
+      readFileSync("tests/fixtures/club-library.json", "utf8"),
+    );
+    bundle.id = "sdk-" + randomUUID();
+    const key = { id: bundle.id, version: bundle.version };
+    const authorCall = async (input) => {
+      const res = await fetch(web + "/api/v1/courses/club-library/author", {
+        method: "POST",
+        headers: {
+          Cookie: author,
+          Origin: web,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+      });
+      assert.equal(res.status, 200);
+    };
+    const files = bundle.components[0].files;
+    const digest = (data) => createHash("sha256").update(data).digest("hex");
+    for (let i = 0; i < 4; i++) {
+      const data = "x".repeat(i < 3 ? 128 * 1024 : 1);
+      files.push({ path: "large/" + i + ".txt", data, sha256: digest(data) });
+    }
+    files.at(-1).data += "y".repeat(
+      512 * 1024 - Buffer.byteLength(JSON.stringify(bundle)),
+    );
+    files.at(-1).sha256 = digest(files.at(-1).data);
+    await authorCall({ action: "uploadBundle", bundle });
+    const query = { query: bundle.id + " ЗАМЕТКИ" };
+    assert.deepEqual((await ok("club_search", query)).bundles, []);
+    await refused("club_inspect", key);
+    await authorCall({ action: "publishBundle", ...key, expectedRevision: 0 });
+    assert.equal((await ok("club_search", query)).bundles[0].id, key.id);
+    const outline = await ok("club_inspect", key);
+    assert.equal(outline.components.length, 6);
+    assert.ok(!JSON.stringify(outline).includes("notes.txt"));
+    const all = await ok("club_get", {
+      ...key,
+      choice: { optional: bundle.optional },
+    });
+    assert.equal(Buffer.byteLength(JSON.stringify(all)), 512 * 1024);
+    assert.ok(isDeepStrictEqual(all, bundle));
+    const input = { ...key, choice: { componentId: "review", optional: [] } };
+    const selected = await ok("club_get", input);
+    assert.deepEqual(
+      selected.components.map((c) => c.id),
+      ["notes", "summary", "review"],
+    );
+    await refused("club_get", {
+      ...key,
+      choice: { componentId: "notes", optional: ["agenda"] },
+    });
+    const previous = {
+      ...key,
+      components: selected.components.map(({ id, version, files }) => ({
+        id,
+        version,
+        files: files.map(({ path, sha256 }) => ({ path, sha256 })),
+      })),
+    };
+    const next = { id: key.id, version: "2.0.0" };
+    const newer = structuredClone(bundle);
+    newer.version = next.version;
+    newer.components[0].version = "2.0.0";
+    const changed = newer.components[0].files[0];
+    changed.data = "updated";
+    changed.sha256 = digest(changed.data);
+    await authorCall({ action: "uploadBundle", bundle: newer });
+    await authorCall({ action: "publishBundle", ...next, expectedRevision: 1 });
+    await refused("club_inspect", key);
+    await refused("club_compare", { ...input, previous });
+    await refused("club_get", input);
+    const diff = await ok("club_compare", { ...input, ...next, previous });
+    assert.deepEqual(diff.components.changed, ["notes"]);
+    assert.deepEqual(diff.files.changed, ["week/notes.txt"]);
+    for (const name of ["agenda", "chart", "scale", "updated"])
+      assert.ok(!JSON.stringify(diff).includes(name));
+    await authorCall({ action: "hideBundle", ...next, expectedRevision: 2 });
+    await refused("club_compare", { ...input, ...next, previous });
+    assert.deepEqual((await ok("club_search", query)).bundles, []);
+    assert.deepEqual(readdirSync(home), [".club-library-mcp", "club-mcp.mjs"]);
+    if (width === 390) {
+      await button("Отозвать доступ").click();
+      await page
+        .getByText("Нет активных подключений.", { exact: true })
+        .waitFor();
+      await refused("club_search", query);
+    } else {
+      fixture(
+        `
+uid=expect(200,"account",session=sys.stdin.read())[1]["accountId"]
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND account_id=:'u'",u=uid)
+`,
+        member,
+      );
+      await refused("club_search", query);
+      fixture(
+        `
+uid=expect(200,"account",session=sys.stdin.read())[1]["accountId"]
+sql("UPDATE access_purchase_rights SET expires_at=now()+interval '1 day' WHERE kind='club' AND account_id=:'u'",u=uid)
+`,
+        member,
+      );
+      await refused("club_search", query);
+    }
+    execFileSync(process.execPath, [file, "revoke", web], {
+      env: { HOME: home },
+    });
+    assert.deepEqual(readdirSync(join(home, ".club-library-mcp")), []);
+    await page.reload();
+    await page
+      .getByText("Нет активных подключений.", { exact: true })
+      .waitFor();
+    await page.getByRole("link", { name: /← Библиотека клуба/ }).click();
+    await page.waitForURL(web + "/club-library");
+    assert.deepEqual(errors, []);
   });

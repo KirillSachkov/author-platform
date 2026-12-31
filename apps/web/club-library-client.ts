@@ -290,3 +290,67 @@ if (confirmationForm) confirmation(confirmationForm);
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
+
+function manageConnections() {
+  const origin = location.origin;
+  const address = document.querySelector<HTMLElement>("[data-platform]");
+  if (!address) return;
+  if (
+    !/^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/127\.0\.0\.1(:\d+)?$/.test(
+      origin,
+    )
+  ) {
+    address.textContent = "Проверь адрес платформы.";
+    return;
+  }
+  address.textContent = origin;
+  document.querySelector<HTMLElement>("[data-disconnect]")!.textContent =
+    "node club-mcp.mjs revoke " + origin;
+  for (const form of document.querySelectorAll<HTMLFormElement>(
+    "form[data-mcp]",
+  )) {
+    const id = form.dataset.mcp;
+    const command = form.querySelector<HTMLElement>("[data-connect]");
+    if (command)
+      command.textContent = "node club-mcp.mjs connect " + origin + " " + id;
+    const note = form.querySelector<HTMLElement>('[role="status"]')!;
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const action = (event.submitter as HTMLButtonElement | null)?.value;
+      if (!action) return;
+      const input = form.querySelector("input");
+      const body =
+        action === "create"
+          ? { action: "create" }
+          : action === "approve"
+            ? { action: "approve", id, code: input!.value }
+            : { action: "revoke", id };
+      const buttons = form.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      note.textContent = "Проверяем…";
+      void post("/mcp/manage", body)
+        .then(async (response) => {
+          if (response.ok) {
+            location.reload();
+            return;
+          }
+          const { error } = (await response.json()) as { error?: string };
+          if (error === "invalid_code") {
+            note.textContent = "Код не подошёл. Сверь шесть цифр с терминалом.";
+            input?.select();
+          } else if (response.status === 409)
+            note.textContent = "Запусти клиент и проверь номер запроса.";
+          else if (response.status === 429)
+            note.textContent =
+              "Лимит попыток или подключений исчерпан. Обнови страницу и отзови лишние подключения.";
+          else note.textContent = libraryFailure(response.status);
+        })
+        .catch(() => {
+          note.textContent =
+            "Не удалось проверить подключение. Обнови страницу.";
+        })
+        .finally(() => buttons.forEach((b) => (b.disabled = false)));
+    });
+  }
+}
+manageConnections();
