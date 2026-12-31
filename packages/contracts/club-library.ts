@@ -292,7 +292,13 @@ export type ComponentLink = z.infer<typeof componentLinks>[number];
 const editionKey = { id, version };
 const singleTarget = z.strictObject({ ...editionKey, componentId: id });
 const wholeTarget = z.strictObject({ ...editionKey, whole: z.literal(true) });
-export const libraryTarget = z.union([singleTarget, wholeTarget]);
+const collectionTarget = z.strictObject({ ...editionKey, collectionId: id });
+const bookmarkTarget = z.union([singleTarget, wholeTarget]);
+export const libraryTarget = z.union([
+  singleTarget,
+  wholeTarget,
+  collectionTarget,
+]);
 export type LibraryTarget = z.infer<typeof libraryTarget>;
 export const libraryBookmark = z.union([
   singleTarget.extend({ saved: z.boolean() }),
@@ -354,10 +360,10 @@ export const librarySelection = z.strictObject({
   choice: clubChoice,
 });
 export type LibrarySelection = z.infer<typeof librarySelection>;
-export const libraryIntent = z.strictObject({
-  ...editionKey,
-  componentId: id.optional(),
-});
+const focus = { componentId: id.optional(), collectionId: id.optional() };
+export const libraryIntent = z
+  .strictObject({ ...editionKey, ...focus })
+  .refine((intent) => !(intent.componentId && intent.collectionId));
 export type LibraryIntent = z.infer<typeof libraryIntent>;
 export const libraryOverview = edition.extend({
   components: z
@@ -367,7 +373,7 @@ export const libraryOverview = edition.extend({
 });
 export const libraryFeed = z.strictObject({
   bundles: z.array(libraryOverview),
-  bookmarks: z.array(libraryTarget),
+  bookmarks: z.array(bookmarkTarget),
 });
 export type LibraryOverview = z.infer<typeof libraryOverview>;
 
@@ -382,7 +388,7 @@ export const selectionReply = z.strictObject({
 });
 export const intentReply = selectionReply
   .pick({ selectionId: true, bundle: true, expiresAt: true })
-  .extend({ componentId: id.optional() });
+  .extend(focus);
 const requestMode = z.union([libraryMode, z.literal("dialog")]);
 export const requestReply = selectionReply.extend({
   mode: requestMode,

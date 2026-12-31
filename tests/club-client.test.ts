@@ -356,3 +356,48 @@ await test("client requires explicit roots, pins the start hash and rejects extr
     choice: { components: ["review"] },
   });
 });
+
+await test("client accepts only the named collection with exactly its dependency closure", async (t) => {
+  const choice = { collectionId: "reading" };
+  const bundle = {
+    ...delivery.bundle,
+    collections: [
+      {
+        id: "reading",
+        title: "Чтение",
+        purpose: "Сверить",
+        components: ["review"],
+      },
+    ],
+  };
+  for (const [data, ok] of [
+    [bundle, true],
+    [delivery.bundle, false],
+    [
+      {
+        ...bundle,
+        collections: [{ ...bundle.collections[0], components: ["notes"] }],
+      },
+      false,
+    ],
+  ] as const) {
+    const body = JSON.stringify(data);
+    const result = await run(
+      t,
+      [
+        [
+          200,
+          JSON.stringify({
+            ...started(),
+            sha256: createHash("sha256").update(body).digest("hex"),
+          }),
+        ],
+        [200, body],
+      ],
+      { intent: true, args: ["--collection=reading"] },
+    );
+    assert.equal(result.ok, ok, result.stderr);
+    assert.deepEqual(result.calls[0]?.body, { selectionId: "sel_123", choice });
+    assert.equal(existsSync(result.output), ok);
+  }
+});

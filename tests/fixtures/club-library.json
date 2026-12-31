@@ -39,6 +39,10 @@
           "data": "Заметки\nСреда – проверили три макета.\n",
           "sha256": "2306998da2b4d743ffc52eece5a3824910b0ce2f0b3e36cf3272601b346c1ba5"
         }
+      ],
+      "tags": [
+        "skill",
+        "template"
       ]
     },
     {
@@ -66,6 +70,9 @@
           "data": "Сводка\nМакеты – два готовы.\n",
           "sha256": "52b11d3c410a0b1010bfe20443eb7b2b121bf488295a1402179e18a1ab4b593c"
         }
+      ],
+      "tags": [
+        "pipeline"
       ]
     },
     {
@@ -95,6 +102,10 @@
           "data": "Разбор\nКак закончить третий макет?\n",
           "sha256": "00c6551a561c35430306b9c5fb785f8a724b89ba419ea53ee84228ffadb72e84"
         }
+      ],
+      "tags": [
+        "skill",
+        "pipeline"
       ]
     },
     {
@@ -147,6 +158,9 @@
           "data": "Диаграмма\nГотовность – ++.\n",
           "sha256": "4c114f28a1f724f7f39b6009e3673b411160d5edb7b4ba39125edca8db7ef0da"
         }
+      ],
+      "tags": [
+        "tool"
       ]
     },
     {
@@ -172,6 +186,38 @@
           "data": "Шкала\n+ означает один готовый макет.\n",
           "sha256": "31f35f27e06fe3ff7e7d1822f41ee0157e2b61c25bc87dc32aef7c61e0455b07"
         }
+      ],
+      "tags": [
+        "template"
+      ]
+    }
+  ],
+  "introComponentId": "summary",
+  "guideComponentId": "agenda",
+  "collections": [
+    {
+      "id": "reading",
+      "title": "Разбор заметок",
+      "purpose": "Сверить итоги по записям.",
+      "components": [
+        "review"
+      ]
+    },
+    {
+      "id": "progress",
+      "title": "Оценка готовности",
+      "purpose": "Подготовить диаграмму к встрече.",
+      "components": [
+        "chart"
+      ]
+    },
+    {
+      "id": "meeting",
+      "title": "Встреча команды",
+      "purpose": "Собрать записи и оценить готовность.",
+      "components": [
+        "notes",
+        "chart"
       ]
     }
   ]

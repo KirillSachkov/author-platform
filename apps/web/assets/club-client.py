@@ -214,6 +214,7 @@ def main():
     parser.add_argument("--bundle")
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--component", action="append")
+    scope.add_argument("--collection", action="append")
     scope.add_argument("--whole", action="store_true")
     scope.add_argument("--sha256")  # Legacy exact selections only.
     parser.add_argument("--output", type=Path, required=True)
@@ -233,7 +234,12 @@ def main():
             require(len(set(args.component)) == len(args.component) <= 64 and
                     all(matches("[a-z][a-z0-9-]{0,47}", key) for key in args.component),
                     "Проверьте список компонентов.")
-        choice = {"whole": True} if args.whole else {"components": args.component}
+        if args.collection:
+            require(len(args.collection) == 1 and matches("[a-z][a-z0-9-]{0,47}", args.collection[0]),
+                    "Проверьте идентификатор подборки.")
+            choice = {"collectionId": args.collection[0]}
+        else:
+            choice = {"whole": True} if args.whole else {"components": args.component}
     require(args.output.parent.is_dir() and not args.output.is_symlink() and
             not args.output.exists(), "Укажите новую папку в существующем каталоге.")
     previous = previous_snapshot(args.previous, args.output) if args.previous else None
@@ -241,10 +247,18 @@ def main():
     bundle, files = unpack(raw)
     if choice:
         require(bundle["id"] + "@" + bundle["version"] == args.bundle, "Другой комплект или версия.")
-    if args.component:
+    roots = args.component
+    if args.collection:
+        items = bundle.get("collections")
+        require(isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
+                and items[0].get("id") == args.collection[0], "Другая подборка.")
+        roots = items[0].get("components")
+        require(isinstance(roots, list) and 1 <= len(roots) <= 64
+                and all(isinstance(key, str) for key in roots) and len(set(roots)) == len(roots))
+    if roots:
         parts = {c["id"]: c for c in bundle["components"]}
         needed = set()
-        pending = list(args.component)
+        pending = list(roots)
         while pending:
             key = pending.pop()
             require(isinstance(key, str) and key in parts)

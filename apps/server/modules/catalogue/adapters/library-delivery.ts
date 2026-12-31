@@ -22,7 +22,12 @@ import {
 import { savedResources, saveResourceBookmark } from "../../learning/index.js";
 import { clubArchive } from "../club-archive.js";
 import { catalogueTransaction } from "./database.js";
-import { edition, editionDocument, lockTitle } from "./library.js";
+import {
+  edition,
+  editionDocument,
+  partPresentation,
+  lockTitle,
+} from "./library.js";
 
 const denied = () =>
   Response.json({ error: "membership_required" }, { status: 403 });
@@ -54,7 +59,7 @@ function bookmarkId(target: LibraryTarget) {
 
 // Do not transfer every file, instruction and example from PostgreSQL to
 // render the grid. The original feed remains available to older clients.
-const outlineDocument = `jsonb_set(bundle-'access'-'format','{components}',
+const outlineDocument = `presentation || jsonb_set(bundle-'access'-'format','{components}',
  (SELECT jsonb_agg((c-'files'-'instructions'-'examples') ||
  CASE WHEN cardinality($1::text[])=0 THEN '{}'::jsonb
  ELSE jsonb_build_object('matched',ARRAY(
@@ -63,9 +68,7 @@ const outlineDocument = `jsonb_set(bundle-'access'-'format','{components}',
     c->'instructions'->>'adapt',c->'instructions'->>'diagnose',c->'instructions'->>'update',
     (SELECT string_agg(example,' ') FROM jsonb_array_elements_text(c->'examples') example))),word)>0
  )) END ||
- CASE WHEN component_overviews ? (c->>'id')
- THEN jsonb_build_object('overview',component_overviews->(c->>'id'))
- ELSE '{}'::jsonb END ORDER BY n)
+ ${partPresentation} ORDER BY n)
  FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) AS bundle`;
 
 export function browseLibrary(account: string, compact = false, query = "") {
@@ -112,6 +115,11 @@ export function libraryAction(
       !bundle.components.some((c) => c.id === target.componentId)
     )
       return missing();
+    if (
+      "collectionId" in target &&
+      !bundle.collections?.some((c) => c.id === target.collectionId)
+    )
+      return missing();
     if ("saved" in target) {
       const written = await saveResourceBookmark(
         account,
@@ -124,7 +132,10 @@ export function libraryAction(
     if (operation === "files" || typeof operation === "object") {
       const selected = projectClubBundle(
         bundle,
-        scope("componentId" in target ? target.componentId : undefined),
+        scope(
+          "componentId" in target ? target.componentId : undefined,
+          "collectionId" in target ? target.collectionId : undefined,
+        ),
       );
       const files = selected.components.flatMap((c) => c.files);
       if (!(await clubRights(account, client)).active) return denied();
@@ -145,7 +156,11 @@ export function libraryAction(
     const name =
       "club-" +
       id +
-      ("componentId" in target ? "-" + target.componentId : "") +
+      ("componentId" in target
+        ? "-" + target.componentId
+        : "collectionId" in target
+          ? "-collection-" + target.collectionId
+          : "") +
       "-" +
       version +
       ".zip";
@@ -170,7 +185,9 @@ export function selectLibrary(
     const { id, version } = input;
     const legacy = "choice" in input;
     const mode = legacy ? input.mode : "dialog";
-    const choice = legacy ? input.choice : { componentId: input.componentId };
+    const choice = legacy
+      ? input.choice
+      : { componentId: input.componentId, collectionId: input.collectionId };
     const state = await lockTitle(client, id);
     if (state?.active !== version) return changed();
     const bundle = await edition(client, id, version);
@@ -179,7 +196,7 @@ export function selectLibrary(
     try {
       delivery = prepareClubDelivery(
         bundle,
-        legacy ? choice : scope(input.componentId),
+        legacy ? choice : scope(input.componentId, input.collectionId),
         true,
       );
     } catch {
@@ -213,6 +230,7 @@ export function selectLibrary(
       return Response.json({
         selectionId,
         componentId: input.componentId,
+        collectionId: input.collectionId,
         bundle: overview(delivery.bundle),
         expiresAt: result.rows[0]!.expires_at,
       });
@@ -232,11 +250,18 @@ const gone = () => Response.json({ error: "expired" }, { status: 410 });
 const refused = () => Response.json({ error: "denied" }, { status: 403 });
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
-const scope = (root?: string): ExplicitChoice =>
-  root ? { components: [root] } : { whole: true };
+const scope = (root?: string, collectionId?: string): ExplicitChoice =>
+  collectionId
+    ? { collectionId }
+    : root
+      ? { components: [root] }
+      : { whole: true };
 type Selection = (
   | LibrarySelection
-  | (LibraryIntent & { mode: "dialog"; choice: { componentId?: string } })
+  | (LibraryIntent & {
+      mode: "dialog";
+      choice: { componentId?: string; collectionId?: string };
+    })
 ) & {
   selection_id: string;
   account_id: string;
@@ -256,7 +281,13 @@ function projectIntent(
   bundle: ClubBundle,
   choice: ExplicitChoice,
 ) {
-  const root = s.choice.componentId;
+  if (s.mode !== "dialog") return null;
+  const { componentId: root, collectionId } = s.choice;
+  if (
+    collectionId &&
+    (!("collectionId" in choice) || choice.collectionId !== collectionId)
+  )
+    return null;
   if (
     root &&
     (!("components" in choice) ||
@@ -264,7 +295,7 @@ function projectIntent(
       choice.components[0] !== root)
   )
     return null;
-  const source = prepareClubDelivery(bundle, scope(root), true);
+  const source = prepareClubDelivery(bundle, scope(root, collectionId), true);
   if (!source || source.sha256 !== s.sha256) return null;
   return prepareClubDelivery(source.bundle, choice, true);
 }

@@ -5,11 +5,15 @@ import { verifiedClubBundle } from "./club-library-bundle.js";
 
 export async function clubArchive(
   source: unknown,
-  target: { componentId: string } | { whole: true },
+  target: { componentId: string } | { whole: true } | { collectionId: string },
 ) {
   const bundle = projectClubBundle(
     verifiedClubBundle.parse(source),
-    "componentId" in target ? { components: [target.componentId] } : target,
+    "componentId" in target
+      ? { components: [target.componentId] }
+      : "collectionId" in target
+        ? { collectionId: target.collectionId }
+        : { whole: true },
   );
   const zip = new JSZip();
   const sums: string[] = [];
@@ -23,9 +27,10 @@ export async function clubArchive(
     "componentId" in target
       ? bundle.components.find((c) => c.id === target.componentId)
       : undefined;
+  const object = "collectionId" in target ? bundle.collections![0]! : bundle;
   const readme = root
     ? []
-    : [bundle.title + " · " + bundle.version, bundle.purpose];
+    : [object.title + " · " + bundle.version, object.purpose];
   function describe(c: (typeof bundle.components)[number]) {
     const { setup, explain, adapt, diagnose, update } = c.instructions;
     if (readme.length) readme.push("");

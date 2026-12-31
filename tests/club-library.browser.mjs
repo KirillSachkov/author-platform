@@ -797,6 +797,14 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     assert.equal((await ok("club_search", query)).bundles[0].id, key.id);
     const outline = await ok("club_inspect", key);
     assert.equal(outline.components.length, 6);
+    assert.deepEqual(outline.collections, bundle.collections);
+    assert.deepEqual(outline.components[0].tags, bundle.components[0].tags);
+    const collection = { ...key, filesApproved:true, choice:{collectionId:"reading"} };
+    const subset = await ok("club_get", collection);
+    assert.deepEqual(subset.components.map(c=>c.id),["notes","summary","review"]);
+    assert.deepEqual(subset.collections,[bundle.collections[0]]);
+    for (const change of [{whole:true},{components:["notes"]},{collectionId:"missing"}])
+      await refused("club_get",{...collection, choice:{...collection.choice,...change}});
     assert.ok(!JSON.stringify(outline).includes("notes.txt"));
     assert.match(client.getInstructions(), /цель/);
     await refused("club_get", { ...key, choice: { whole: true } });

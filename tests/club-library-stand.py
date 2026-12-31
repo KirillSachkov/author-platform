@@ -99,6 +99,12 @@ def editions():
     saved = author("uploadBundle", bundle=bundle)
     assert saved["active"] is None and saved["revision"] == 0
     assert author("previewBundle", **key)["bundle"] == bundle
+    assert sql("""SELECT (bundle ?| array['collections','introComponentId','guideComponentId']) OR
+               ((bundle->'components'->0) ? 'tags') FROM catalogue_library_editions
+               WHERE id=:'id' AND version='1.2.0'""",id=key["id"]) == "f"
+    retagged = dict(deepcopy(bundle),version="1.2.1")
+    retagged["components"][0]["tags"] = ["tool"]
+    author("uploadBundle",409,bundle=retagged)
     assert saved in author("bundles")["editions"]
     author("uploadBundle", 409, bundle=dict(bundle, title="Замена"))
     first = author("publishBundle", **key, expectedRevision=0)
@@ -282,6 +288,35 @@ def approve(chosen, request, expected=200, **changes):
 
 def poll(request, expected):
     return call("/receive", dict(id=request["id"], secret=request["secret"]), expected=expected)
+
+
+def collection_intent():
+    target = dict(**key, collectionId="reading")
+    call("/select", dict(target, componentId="notes"),member,400)
+    call("/select", dict(target, collectionId="unknown"),member,400)
+    chosen = call("/select", target,member)
+    assert chosen["collectionId"] == "reading"
+    choice = dict(collectionId="reading")
+    assert chosen["bundle"]["collections"] == bundle["collections"][:1]
+    assert [c["id"] for c in chosen["bundle"]["components"]] == ["notes","summary","review"]
+    for bad in [dict(whole=True),dict(collectionId="meeting"),dict(components=["notes"]),
+                dict(components=["review"]),dict(components=["review","chart"]),dict(choice,whole=True)]:
+        call("/start",dict(selectionId=chosen["selectionId"],choice=bad),expected=400)
+    ticket = call("/start",dict(selectionId=chosen["selectionId"],choice=choice))
+    view = call("/request",dict(action="inspect",id=ticket["id"]),member)
+    assert view["choice"] == choice and view["bundle"] == chosen["bundle"]
+    approve(view,ticket)
+    data = call("/receive",client_request(ticket),raw=True)
+    poll(ticket,409)
+    with ZipFile(BytesIO(call("/download",target,member,raw=True))) as archive:
+        assert data == archive.read("bundle.json")
+        assert not any("agenda" in f or "chart" in f for f in archive.namelist())
+    assert call("/files",target,member)["bundle"] == chosen["bundle"]
+    call("/file",dict(target=target,path="week/agenda.txt"),member,404)
+    call("/download",dict(target,whole=True),member,400)
+    call("/download",dict(target,version="1.3.0"),member,409)
+    call("/download",target,other,403)
+    call("/download",target,expected=401,headers={"Origin":web})
 
 
 def intents():
@@ -562,6 +597,7 @@ try:
     user, chosen = choose()
     browsing()
     downloads()
+    collection_intent()
     restrictions(call("/select", selection, member))
     bookmarks()
     intents()

@@ -3640,6 +3640,10 @@ for(const width of [390,1280,1440]) test("resource cards separate link, advice, 
   await page.setViewportSize({width,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
   const bundle=JSON.parse((await import("node:fs")).readFileSync("tests/fixtures/club-library.json","utf8"));
+  // Legacy v1 without role metadata still lists every distinct title.
+  delete bundle.collections;
+  delete bundle.guideComponentId;
+  delete bundle.introComponentId;
   for (const c of bundle.components) delete c.files;
   bundle.components[0].overview={
     summary:"Наблюдения за днём",diagram:{kind:"layers",nodes:["Итог","События","Наблюдение"],caption:"Уровни заметки"},

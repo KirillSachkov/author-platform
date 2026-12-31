@@ -91,7 +91,11 @@ async function action(button: HTMLButtonElement, kind: string) {
         throw new Error();
       const filename =
         target.id +
-        ("componentId" in target ? "-" + target.componentId : "") +
+        ("componentId" in target
+          ? "-" + target.componentId
+          : "collectionId" in target
+            ? "-collection-" + target.collectionId
+            : "") +
         "-" +
         target.version +
         ".zip";

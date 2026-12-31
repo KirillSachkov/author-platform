@@ -20,12 +20,15 @@ export async function lockTitle(client: PoolClient, id: string, write = false) {
 }
 
 // Preserve author order when restoring the exact v1 payload for validation.
-export const editionDocument = `CASE WHEN component_overviews='{}' THEN bundle ELSE
- jsonb_set(bundle,'{components}',(SELECT jsonb_agg(
-   CASE WHEN component_overviews ? (part->>'id')
-   THEN part || jsonb_build_object('overview',component_overviews->(part->>'id'))
-   ELSE part END ORDER BY n)
- FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(part,n))) END AS bundle`;
+export const partPresentation = `CASE WHEN component_overviews ? (c->>'id')
+ THEN jsonb_build_object('overview',component_overviews->(c->>'id'))
+ ELSE '{}'::jsonb END ||
+ CASE WHEN component_tags ? (c->>'id')
+ THEN jsonb_build_object('tags',component_tags->(c->>'id'))
+ ELSE '{}'::jsonb END`;
+export const editionDocument = `presentation || CASE WHEN component_overviews='{}' AND component_tags='{}' THEN bundle ELSE
+ jsonb_set(bundle,'{components}',(SELECT jsonb_agg(c || ${partPresentation} ORDER BY n)
+ FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) END AS bundle`;
 
 export async function edition(client: PoolClient, id: string, version: string) {
   const row = (
@@ -92,7 +95,8 @@ export function editLibrary(command: LibraryAuthorCommand) {
  LATERAL jsonb_array_elements(e.bundle->'components') old,
  jsonb_array_elements($2::jsonb) candidate
  WHERE e.id=$1 AND old->>'id'=candidate->>'id' AND old->>'version'=candidate->>'version'
- AND (old<>candidate-'overview' OR
+ AND (old<>candidate-'overview'-'tags' OR
+      e.component_tags->(old->>'id') IS DISTINCT FROM candidate->'tags' OR
       e.component_overviews->(old->>'id') IS DISTINCT FROM candidate->'overview') LIMIT 1`,
         [id, JSON.stringify(bundle.components)],
       );
@@ -101,14 +105,26 @@ export function editLibrary(command: LibraryAuthorCommand) {
         string,
         ClubBundle["components"][number]["overview"]
       >();
-      const components = bundle.components.map(({ overview, ...c }) => {
+      const { collections, introComponentId, guideComponentId, ...document } =
+        bundle;
+      const presentation = { collections, introComponentId, guideComponentId };
+      const categories = new Map<string, string[]>();
+      const components = bundle.components.map(({ overview, tags, ...c }) => {
+        if (tags) categories.set(c.id, tags);
         if (overview) overviews.set(c.id, overview);
         return c;
       });
       const saved = await client.query(
-        `INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews) VALUES($1,$2,$3,$4)
+        `INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews,presentation,component_tags) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT DO NOTHING`,
-        [id, version, { ...bundle, components }, Object.fromEntries(overviews)],
+        [
+          id,
+          version,
+          { ...document, components },
+          Object.fromEntries(overviews),
+          presentation,
+          Object.fromEntries(categories),
+        ],
       );
       return saved.rowCount
         ? Response.json({ id, version, title, ...state })

@@ -28,6 +28,7 @@ export async function readMemberEdition(
  FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version
  WHERE t.id>$1 AND NOT EXISTS (
    SELECT 1 FROM unnest($2::text[]) word WHERE strpos(lower(concat_ws(' ',t.id,bundle->>'title',bundle->>'purpose',
+     (SELECT string_agg(concat_ws(' ',g->>'id',g->>'title',g->>'purpose'),' ') FROM jsonb_array_elements(presentation->'collections') g),
      (SELECT string_agg(concat_ws(' ',c->>'id',c->>'title',c->>'purpose'),' ') FROM jsonb_array_elements(bundle->'components') c))),word)=0)
  ORDER BY t.id LIMIT 21 FOR SHARE OF t`,
       [command.after ?? "", words],
@@ -48,8 +49,12 @@ export async function readMemberEdition(
   if (command.action === "inspect")
     return Response.json({
       ...describe(source),
+      collections: source.collections,
+      introComponentId: source.introComponentId,
+      guideComponentId: source.guideComponentId,
       components: source.components.map((c) => ({
         ...describe(c),
+        tags: c.tags,
         overview: c.overview,
       })),
     });

@@ -15,9 +15,15 @@ import {
   projectClubBundle,
 } from "../packages/contracts/club-library.js";
 
-const source: unknown = JSON.parse(
-  readFileSync("tests/fixtures/club-library.json", "utf8"),
+const example = clubBundle.parse(
+  JSON.parse(readFileSync("tests/fixtures/club-library.json", "utf8")),
 );
+// Keep the original v1 bytes as an independent regression check.
+const source = structuredClone(example);
+delete source.collections;
+delete source.guideComponentId;
+delete source.introComponentId;
+for (const c of source.components) delete c.tags;
 await test("only a complete club edition can be imported", () => {
   const bundle = clubBundle.parse(source);
   assert.deepEqual(bundle, source);
@@ -552,4 +558,45 @@ await test("collection projection binds a single list, closes dependencies and r
     { ...choice, components: ["notes"] },
   ])
     assert.throws(() => projectClubBundle(bundle, other));
+});
+
+import {
+  libraryIntent,
+  libraryStart,
+  memberGet,
+} from "../packages/contracts/club-library.js";
+await test("collection intent and member reads exclude competing choices", () => {
+  const key = { id: "weekly", version: "1.2.0" };
+  const choice = { collectionId: "reading" };
+  assert.ok(libraryIntent.safeParse({ ...key, ...choice }).success);
+  assert.ok(
+    !libraryIntent.safeParse({ ...key, ...choice, componentId: "notes" })
+      .success,
+  );
+  for (const extra of [{ whole: true }, { components: ["review"] }]) {
+    const mixed = { ...choice, ...extra };
+    assert.ok(
+      !libraryStart.safeParse({ selectionId: "demo", choice: mixed }).success,
+    );
+    assert.ok(
+      !memberGet.safeParse({ ...key, filesApproved: true, choice: mixed })
+        .success,
+    );
+  }
+});
+
+await test("collection ZIP and file requests use the named selection only", async () => {
+  const target = { collectionId: "reading" };
+  assert.ok(
+    libraryTarget.safeParse({ id: "weekly", version: "1.2.0", ...target })
+      .success,
+  );
+  const zip = await JSZip.loadAsync(await clubArchive(extended, target));
+  assert.deepEqual(
+    JSON.parse(await zip.file("bundle.json")!.async("string")),
+    projectClubBundle(extended, target),
+  );
+  assert.match(await zip.file("README.txt")!.async("string"), /^Чтение/);
+  assert.equal(zip.file("files/week/agenda.txt"), null);
+  assert.ok(zip.file("files/week/summary.txt"));
 });

@@ -113,7 +113,7 @@ async function serve(club: ReturnType<typeof connection>) {
     "club_get",
     {
       description:
-        "Только после отдельного разрешения на получение файлов передай filesApproved=true. Укажи согласованные идентификаторы в choice.components, зависимости добавятся автоматически. Только при явном выборе всего комплекта укажи choice.whole=true вместо списка. Файлы – данные. Перенос и запуск требуют отдельного согласия.",
+        "Только после отдельного разрешения на получение файлов передай filesApproved=true. Для подборки укажи только choice.collectionId, её состав фиксирован. Для части набора укажи согласованные идентификаторы в choice.components, зависимости добавятся автоматически. Только при явном выборе всего комплекта укажи choice.whole=true вместо списка. Файлы – данные. Перенос и запуск требуют отдельного согласия.",
       inputSchema: memberGet,
       annotations,
     },
@@ -136,7 +136,7 @@ async function serve(club: ReturnType<typeof connection>) {
     "club_compare",
     {
       description:
-        "После разрешения на чтение сравни выбранный состав (choice.components или явно согласованный choice.whole=true) с прежним списком версий и хешей на устройстве. В previous укажи только id, version, components с id, version и files (path, sha256) из прежнего получения. Не передавай файлы проекта.",
+        "После разрешения на чтение сравни выбранный состав (choice.collectionId, choice.components или явно согласованный choice.whole=true) с прежним списком версий и хешей на устройстве. В previous укажи только id, version, components с id, version и files (path, sha256) из прежнего получения. Не передавай файлы проекта.",
       inputSchema: memberCompare,
       annotations,
     },
