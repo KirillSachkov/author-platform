@@ -22,9 +22,34 @@ const description = {
   required: ids,
   optional: ids,
 };
+const unique = (keys: string[]) => new Set(keys).size === keys.length;
+const collection = z.strictObject({
+  id,
+  title: description.title,
+  purpose: description.purpose,
+  components: ids.min(1).refine(unique),
+});
+const presentation = {
+  collections: z
+    .array(collection)
+    .max(64)
+    .refine((items) => unique(items.map((item) => item.id)))
+    .optional(),
+  introComponentId: id.optional(),
+  guideComponentId: id.optional(),
+};
+export const resourceTag = z.enum([
+  "skill",
+  "pipeline",
+  "tool",
+  "template",
+  "bundle",
+]);
+const tags = z.array(resourceTag).max(5).refine(unique).optional();
 const step = text(8000);
 const component = z.strictObject({
   ...description,
+  tags,
   overview: resourceOverview.optional(),
   instructions: z.strictObject({
     explain: step,
@@ -50,6 +75,7 @@ const edition = z.strictObject({
   format: z.literal(1),
   access: z.literal("club"),
   ...description,
+  ...presentation,
   required: ids.min(1),
   components: z.array(component).min(1).max(64),
 });
@@ -59,6 +85,13 @@ function validGraph(bundle: ClubBundle) {
   const { components, required, optional } = bundle;
   const byId = new Map(components.map((c) => [c.id, c]));
   if (
+    (bundle.introComponentId && !required.includes(bundle.introComponentId)) ||
+    (bundle.guideComponentId &&
+      (!required.includes(bundle.guideComponentId) ||
+        bundle.guideComponentId === bundle.introComponentId)) ||
+    bundle.collections?.some((item) =>
+      item.components.some((key) => !byId.has(key)),
+    ) ||
     components.length > 64 ||
     byId.size !== components.length ||
     required.length + optional.length !== byId.size
@@ -185,9 +218,10 @@ export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
 
 export const explicitChoice = z.union([
   z.strictObject({
-    components: ids.min(1).refine((keys) => new Set(keys).size === keys.length),
+    components: ids.min(1).refine(unique),
   }),
   z.strictObject({ whole: z.literal(true) }),
+  z.strictObject({ collectionId: id }),
 ]);
 export type ExplicitChoice = z.infer<typeof explicitChoice>;
 
@@ -197,6 +231,11 @@ function explicitComposition(bundle: ClubBundle, choice: ExplicitChoice) {
       required: bundle.required,
       selected: new Set(bundle.components.map((c) => c.id)),
     };
+  if ("collectionId" in choice) {
+    const item = bundle.collections?.find((c) => c.id === choice.collectionId);
+    if (!item) throw new Error("Неизвестная подборка");
+    return requiredParts(bundle, item.components);
+  }
   return requiredParts(bundle, choice.components);
 }
 
@@ -212,6 +251,17 @@ export function projectClubBundle(
       : explicitComposition(bundle, parsed);
   if ("optional" in parsed && parsed.optional.some((key) => !selected.has(key)))
     throw new Error("Недоступное дополнение");
+  if ("collectionId" in parsed) {
+    bundle.collections = bundle.collections!.filter(
+      (c) => c.id === parsed.collectionId,
+    );
+  } else if (selected.size !== bundle.components.length) {
+    delete bundle.collections;
+  }
+  for (const key of ["introComponentId", "guideComponentId"] as const) {
+    const ref = bundle[key];
+    if (ref && !required.includes(ref)) delete bundle[key];
+  }
   return {
     ...bundle,
     required,
@@ -427,9 +477,14 @@ export const memberResults = z.strictObject({
 });
 export const memberOutline = memberInspect.extend({
   ...description,
+  ...presentation,
   components: z
     .array(
-      z.strictObject({ ...description, overview: resourceOverview.optional() }),
+      z.strictObject({
+        ...description,
+        tags,
+        overview: resourceOverview.optional(),
+      }),
     )
     .min(1)
     .max(64),

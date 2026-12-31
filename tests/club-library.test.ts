@@ -470,3 +470,86 @@ await test("whole archive keeps bundle title, purpose and original manifest orde
     prepareClubDelivery(bundle, { whole: true }, true)?.body,
   );
 });
+
+const reading = {
+  id: "reading",
+  title: "Чтение",
+  purpose: "Сверить итоги",
+  components: ["review"],
+};
+const extended = {
+  ...clubBundle.parse(source),
+  introComponentId: "notes",
+  guideComponentId: "agenda",
+  collections: [
+    reading,
+    { ...reading, id: "plots", title: "Графики", components: ["chart"] },
+  ],
+};
+await test("v1 author import accepts bounded collections, required presentation roles and unique resource categories", () => {
+  const bundle = structuredClone(extended);
+  Object.assign(bundle.components[0]!, {
+    tags: ["skill", "tool", "pipeline", "template", "bundle"],
+  });
+  const accepts = (value: unknown) =>
+    authorCall.safeParse({
+      tool: "club",
+      command: { action: "uploadBundle", bundle: value },
+    }).success;
+  assert.ok(accepts(bundle));
+  assert.deepEqual(verifiedClubBundle.parse(bundle), bundle);
+  for (const change of [
+    { introComponentId: "scale" },
+    { guideComponentId: "missing" },
+    { guideComponentId: "notes" },
+    { collections: [reading, reading] },
+    {
+      collections: Array.from({ length: 65 }, (_, i) => ({
+        ...reading,
+        id: "c" + i,
+      })),
+    },
+    ...[
+      { components: [] },
+      { components: ["agenda", "agenda"] },
+      { components: ["unknown"] },
+      { id: "A" },
+      { id: "a".repeat(49) },
+      { purpose: " " },
+      { purpose: "a".repeat(1001) },
+      { title: "a".repeat(161) },
+    ].map((p) => ({ collections: [{ ...reading, ...p }] })),
+  ])
+    assert.equal(accepts({ ...bundle, ...change }), false);
+  for (const tags of [["skill", "skill"], ["unknown"]]) {
+    Object.assign(bundle.components[0]!, { tags });
+    assert.equal(accepts(bundle), false);
+  }
+});
+
+await test("collection projection binds a single list, closes dependencies and removes omitted metadata", () => {
+  const bundle = structuredClone(extended);
+  Object.assign(bundle.components[0]!, { tags: ["skill", "tool"] });
+  const choice = { collectionId: "reading" };
+  const selected = projectClubBundle(bundle, choice);
+  assert.deepEqual(selected.required, ["notes", "summary", "review"]);
+  assert.deepEqual(selected.collections, [reading]);
+  assert.equal(selected.introComponentId, "notes");
+  assert.deepEqual(memberView(selected).components[0]!.tags, ["skill", "tool"]);
+  assert.doesNotMatch(
+    JSON.stringify(selected),
+    /guideComponentId|agenda|plots|chart|Графики/,
+  );
+  assert.deepEqual(projectClubBundle(selected, choice), selected);
+  assert.deepEqual(projectClubBundle(bundle, { whole: true }), bundle);
+  assert.doesNotMatch(
+    JSON.stringify(projectClubBundle(bundle, { components: ["scale"] })),
+    /reading|plots|introComponentId|guideComponentId/,
+  );
+  for (const other of [
+    { collectionId: "missing" },
+    { ...choice, whole: true },
+    { ...choice, components: ["notes"] },
+  ])
+    assert.throws(() => projectClubBundle(bundle, other));
+});
