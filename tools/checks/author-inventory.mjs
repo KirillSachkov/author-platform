@@ -81,7 +81,15 @@ function browserFamily(file, action) {
     case "resource-editor-client.ts":
     case "club-client.ts":
     case "club-guides-client.ts":
+    case "club-library-editor.ts":
+    case "club-library-editor-client.ts":
       return "club";
+    case "club-library-page.ts":
+      if (["inspect", "list"].includes(action)) return null;
+      break;
+    case "club-library-client.ts":
+      if (["create", "approve", "revoke"].includes(action)) return null;
+      break;
     case "admin-sales-page.ts":
       return action === "sales" ? "analytics" : "support";
     case "support-client.ts":
@@ -109,7 +117,9 @@ function browserFamily(file, action) {
         ? "club"
         : "material_draft";
     case "materials-page.ts":
-      return ["list", "resources"].includes(action) ? "club" : "material_draft";
+      return ["list", "resources", "components"].includes(action)
+        ? "club"
+        : "material_draft";
     case "video-client.ts":
     case "annotation-editor.ts":
       return "material_draft";
@@ -170,6 +180,9 @@ function pagesFor(file, command) {
       return ["/author/courses/:course"];
     case "admin-sales-page.ts":
       return ["/author/payments"];
+    case "club-library-editor.ts":
+    case "club-library-editor-client.ts":
+      return ["/author/club-library"];
     case "resource-editor-page.ts":
     case "resource-editor-client.ts":
       return ["/author/resources"];
@@ -260,6 +273,17 @@ for (const file of files) {
     for (const page of pagesFor("support-client.ts", command))
       pair(page, command);
   }
+  if (file === "apps/web/club-library-editor.ts") {
+    const toggle = source.match(
+      /data-action="\$\{current \? "([a-zA-Z_]+)" : "([a-zA-Z_]+)"\}"/,
+    );
+    if (!toggle) throw new Error("Не найден выбор действия с версией");
+    for (const action of toggle.slice(1)) {
+      const command = "club." + action;
+      browserActions.add(command);
+      for (const page of pagesFor(file, command)) pair(page, command);
+    }
+  }
   if (file === "apps/web/support-page.ts") {
     const chooser = source.match(
       /data-list="\$\{students \? "([a-z]+)" : "([a-z]+)"\}"/,
@@ -338,6 +362,9 @@ for (const [page, list] of pairs) {
       missingOnPage.push({ page, name });
 }
 const extraOnPage = [];
+for (const name of registry.routes["/author/club-library"] ?? [])
+  if (!pairs.get("/author/club-library")?.has(name))
+    extraOnPage.push({ page: "/author/club-library", name });
 for (const page of routes.filter((page) => page.startsWith("/author/support")))
   for (const name of registry.routes[page]) {
     if (name.startsWith("support.") && !pairs.get(page)?.has(name))

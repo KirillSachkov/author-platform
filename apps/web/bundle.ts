@@ -133,12 +133,30 @@ store(
 );
 
 const asset = (name: string) => readFileSync(here("assets/" + name));
-const clubClient = asset("club-client.py");
-store("/club-client.py", "application/octet-stream", clubClient);
-store(
-  "/club-client.py.sha256",
-  "text/plain; charset=utf-8",
-  Buffer.from(createHash("sha256").update(clubClient).digest("hex") + "\n"),
+const memberClient = await build({
+  entryPoints: [here("../mcp/club.js")],
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  bundle: true,
+  minify: true,
+  write: false,
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
+});
+function downloadable(path: string, bytes: Buffer) {
+  store(path, "application/octet-stream", bytes);
+  store(
+    path + ".sha256",
+    "text/plain; charset=utf-8",
+    Buffer.from(createHash("sha256").update(bytes).digest("hex") + "\n"),
+  );
+}
+downloadable("/club-client.py", asset("club-client.py"));
+downloadable(
+  "/club-mcp.mjs",
+  Buffer.from(memberClient.outputFiles[0]!.contents),
 );
 for (const name of [
   "manrope",

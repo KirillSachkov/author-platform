@@ -3,6 +3,9 @@ import {
   componentLinks,
   libraryCommandBytes,
   libraryClientPath,
+  memberClientPath,
+  memberBearerPath,
+  memberPath,
 } from "../../packages/contracts/club-library.js";
 import { serveLibrary } from "./club-library-page.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
@@ -308,9 +311,15 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (url.pathname.startsWith("/api/v1/")) {
     let body;
-    if (req.method === "POST" && req.url && libraryClientPath(req.url)) {
+    if (
+      req.method === "POST" &&
+      req.url &&
+      (libraryClientPath(req.url) || memberClientPath(req.url))
+    ) {
       if (
-        ["cookie", "origin", "authorization", "sec-fetch-site"].some(
+        (req.headers.authorization !== undefined &&
+          !memberBearerPath(req.url)) ||
+        ["cookie", "origin", "sec-fetch-site"].some(
           (key) => req.headers[key] !== undefined,
         )
       ) {
@@ -321,6 +330,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         return;
       }
       headers.delete("cookie");
+      if (req.headers.authorization)
+        headers.set("Authorization", req.headers.authorization);
       body = await readJsonBody(req, res, 4096);
       if (body === undefined) {
         req.resume();
@@ -332,6 +343,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
         req.url === libraryPath + "/author" ||
+        req.url === memberPath + "/manage" ||
         req.url === libraryPath + "/select" ||
         req.url === libraryPath + "/request" ||
         url.pathname === api + "/resources" ||

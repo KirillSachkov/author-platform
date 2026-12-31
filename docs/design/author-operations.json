@@ -1,5 +1,12 @@
 {
   "routes": {
+    "/author/club-library": [
+      "club.bundles",
+      "club.uploadBundle",
+      "club.previewBundle",
+      "club.publishBundle",
+      "club.hideBundle"
+    ],
     "/author/resources": ["club.resources", "club.saveResource", "club.publishResource", "club.hideResource"],
     "/author": ["analytics.overview"],
     "/author/bot": ["analytics.bot"],
@@ -70,6 +77,7 @@
       "material_draft.move",
       "material_draft.removeResource",
       "club.resources",
+      "club.components",
       "material_draft.rename",
       "material_draft.upload",
       "material_draft.video_start",
@@ -156,6 +164,7 @@
       "material_draft.move",
       "material_draft.removeResource",
       "club.resources",
+      "club.components",
       "material_draft.edit",
       "material_draft.rename",
       "material_draft.upload",
@@ -275,11 +284,6 @@
     }
   ],
   "programmatic": {
-    "club.bundles": "Все версии закрытой библиотеки",
-    "club.uploadBundle": "Проверка и сохранение комплекта",
-    "club.previewBundle": "Просмотр редакции с файлами",
-    "club.publishBundle": "Выпуск или возврат версии",
-    "club.hideBundle": "Снятие версии с публикации",
     "support.grant": "Повторное получение сохранённого результата одиночной выдачи. Для новой выдачи обязательны предварительная проверка и подтверждение.",
     "sales.clubTerms": "Чтение действующей редакции условий клуба",
     "sales.setClubTerms": "Публикация полной новой редакции условий клуба",

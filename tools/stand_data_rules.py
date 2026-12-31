@@ -24,6 +24,7 @@ class Sql(str):
 
 # Emptied tables. The listed identifiers are still collected to search the copy for them.
 WIPED = {
+    "catalogue_library_connections": {},
     "catalogue_library_requests": {},
     "catalogue_library_selections": {},
     "catalogue_library_editions": {},
@@ -197,8 +198,8 @@ KEPT = {
     "learning_course_visits": {"account_id": KEEP},
     "learning_lessons": {"account_id": KEEP},
     "learning_positions": {"account_id": KEEP},
-    "materials_drafts": {"title": CONTENT, "blocks": CONTENT},
-    "materials_publications": {"title": CONTENT, "blocks": CONTENT},
+    "materials_drafts": {"title": CONTENT, "blocks": CONTENT, "component_links": Sql("'{}'::jsonb")},
+    "materials_publications": {"title": CONTENT, "blocks": CONTENT, "component_links": Sql("'{}'::jsonb")},
     "materials_published_videos": {"annotations": CONTENT},
     "materials_video_uploads": {"filename": CONTENT, "bytes": KEEP, "fingerprint": KEEP, "state": KEEP,
                                 "endpoint": Sql("NULL"), "embed": KEEP, "embed_privacy_state": KEEP,

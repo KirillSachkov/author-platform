@@ -298,3 +298,91 @@ export type LibraryDecision = z.infer<typeof libraryDecision>;
 export function libraryClientPath(path: string) {
   return path === libraryPath + "/start" || path === libraryPath + "/receive";
 }
+
+export const memberSearch = z.strictObject({
+  query: unicode.max(160),
+  after: id.optional(),
+});
+export const memberInspect = z.strictObject(editionKey);
+export const memberGet = memberInspect.extend({ choice: clubChoice });
+export const memberSnapshot = memberInspect.extend({
+  components: z
+    .array(
+      z.strictObject({
+        ...editionKey,
+        files: z
+          .array(
+            z.strictObject({
+              path: component.shape.files.element.shape.path,
+              sha256: z.hash("sha256"),
+            }),
+          )
+          .min(1)
+          .max(64),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export const memberCompare = memberGet.extend({ previous: memberSnapshot });
+export const memberPath = libraryPath + "/mcp";
+export const memberStart = z.strictObject({ id: publicId });
+export const memberToken = z.strictObject({
+  deviceCode: libraryReceive.shape.secret,
+});
+export const memberChallenge = memberToken.extend({
+  code: z.string().regex(/^\d{6}$/),
+  expiresAt: z.iso.datetime(),
+});
+export const memberCredential = z.strictObject({
+  accessToken: z.string().regex(/^clm_[\w-]{43}$/),
+  expiresAt: z.iso.datetime(),
+});
+export const memberResults = z.strictObject({
+  bundles: z
+    .array(
+      memberInspect.extend({
+        title: description.title,
+        purpose: description.purpose,
+      }),
+    )
+    .max(20),
+  next: id.nullable(),
+});
+export const memberOutline = memberInspect.extend({
+  ...description,
+  components: z.array(z.strictObject(description)).min(1).max(64),
+});
+export const memberRead = z.discriminatedUnion("action", [
+  memberSearch.extend({ action: z.literal("search") }),
+  memberInspect.extend({ action: z.literal("inspect") }),
+  memberGet.extend({ action: z.enum(["get", "snapshot"]) }),
+]);
+export type MemberRead = z.infer<typeof memberRead>;
+export const memberManagement = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create") }),
+  z.strictObject({ action: z.literal("list") }),
+  memberStart.extend({
+    action: z.literal("approve"),
+    code: memberChallenge.shape.code,
+  }),
+  memberStart.extend({ action: z.literal("revoke") }),
+]);
+export type MemberManagement = z.infer<typeof memberManagement>;
+export const connectionList = z.strictObject({
+  active: z.boolean(),
+  connections: z.array(
+    memberStart.extend({
+      status: z.enum(["new", "pending", "approved", "active"]),
+      expiresAt: z.iso.datetime(),
+    }),
+  ),
+});
+export function memberClientPath(path: string) {
+  return ["/device", "/token", "/read", "/revoke"].some(
+    (route) => memberPath + route === path,
+  );
+}
+export function memberBearerPath(path: string) {
+  return path === memberPath + "/read" || path === memberPath + "/revoke";
+}

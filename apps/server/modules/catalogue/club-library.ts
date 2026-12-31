@@ -1,3 +1,16 @@
+import { z } from "zod";
+import {
+  memberPath,
+  memberClientPath,
+  memberBearerPath,
+  memberStart,
+  memberToken,
+  memberRead,
+  memberCredential,
+  memberManagement,
+} from "../../../../packages/contracts/club-library.js";
+import { memberOperation } from "./adapters/library-connections.js";
+
 import { catalogueAccount } from "./catalogue-account.js";
 import {
   browseLibrary,
@@ -33,6 +46,8 @@ export async function handleClubLibrary(req: Request) {
   if (req.method !== "POST") return fail(405, "method");
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
     return fail(415, "json_required");
+  if (memberClientPath(url.pathname) || url.pathname === memberPath + "/manage")
+    return handleMember(req, url.pathname);
   if (url.pathname === libraryPath + "/author") {
     const account = await authorizeAuthor(req.headers);
     if (account instanceof Response) return account;
@@ -80,4 +95,49 @@ export async function handleClubLibrary(req: Request) {
       : fail(400, "invalid_command");
   }
   return fail(404, "not_found");
+}
+
+async function handleMember(req: Request, path: string) {
+  const invalid = () =>
+    Response.json({ error: "invalid_command" }, { status: 400 });
+  const denied = () => Response.json({ error: "forbidden" }, { status: 403 });
+  if (!memberBearerPath(path) && req.headers.has("authorization"))
+    return denied();
+  if (path === memberPath + "/manage") {
+    const account = await catalogueAccount(req.headers);
+    if (!account)
+      return Response.json({ error: "sign_in_required" }, { status: 401 });
+    const op = memberManagement.safeParse(await readJson(req));
+    return op.success
+      ? memberOperation({ ...op.data, account: account.accountId })
+      : invalid();
+  }
+  if (["origin", "cookie", "sec-fetch-site"].some((h) => req.headers.has(h)))
+    return denied();
+  const input = await readJson(req);
+  if (path === memberPath + "/device") {
+    const start = memberStart.safeParse(input);
+    return start.success
+      ? memberOperation({ action: "device", ...start.data })
+      : invalid();
+  }
+  if (path === memberPath + "/token") {
+    const exchange = memberToken.safeParse(input);
+    return exchange.success
+      ? memberOperation({ action: "token", ...exchange.data })
+      : invalid();
+  }
+  const bearer = req.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+  const parsed = memberCredential.shape.accessToken.safeParse(bearer);
+  if (!parsed.success)
+    return Response.json({ error: "invalid_token" }, { status: 401 });
+  const token = parsed.data;
+  if (path === memberPath + "/revoke")
+    return z.strictObject({}).safeParse(input).success
+      ? memberOperation({ action: "disconnect", token })
+      : invalid();
+  const command = memberRead.safeParse(input);
+  return command.success
+    ? memberOperation({ action: "read", token, command: command.data })
+    : invalid();
 }
