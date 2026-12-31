@@ -1,5 +1,6 @@
 import {
   libraryPath,
+  componentLinks,
   libraryCommandBytes,
   libraryClientPath,
 } from "../../packages/contracts/club-library.js";
@@ -760,6 +761,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         programme: learnerProgrammeReply.nullable().default(null),
         material: draft,
         resources: z.array(publishedResource).default([]),
+        components: componentLinks.default([]),
         author: z.boolean(),
         completed: z.boolean().nullable(),
         saved: z.boolean().nullable().optional(),
@@ -791,6 +793,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             reply.sizes,
             "delivery",
             reply.resources,
+            reply.components,
           ),
           text: deliveryText(material),
           hasResources: reply.resources.length > 0,
@@ -875,6 +878,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           reply.sizes,
           "reader",
           reply.resources,
+          reply.components,
         ),
         signIn,
         completed: reply.completed,

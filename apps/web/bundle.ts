@@ -40,6 +40,7 @@ function store(
 const version = (route: string) => route + "?v=" + manifest[route]!.version;
 
 const entries = {
+  "club-library-editor": "club-library-editor-client",
   "resource-editor": "resource-editor-client",
   resources: "resources-client",
   "local-roles": "local-roles-client",
@@ -179,6 +180,7 @@ style(
   "club-window.css",
   "material.css",
   "resources.css",
+  "club-library.css",
   "safe-area.css",
   "scrollbar.css",
 );
@@ -193,6 +195,7 @@ style(
   "local-roles.css",
   "mist.css",
   "crm.css",
+  "club-library.css",
   "safe-area.css",
   "scrollbar.css",
 );

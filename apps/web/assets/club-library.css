@@ -1,0 +1,33 @@
+.cl-editor,
+.cl-editor > *,
+.cl-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cl-editor summary,
+.cl-page summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.cl-editor small,
+.cl-page small {
+  color: var(--mfg);
+}
+.cl-editor .row[aria-current] {
+  background: var(--sec);
+}
+.cl-editor .cl-text,
+.cl-page .cl-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+  line-height: 1.6;
+}
+.cl-editor pre.cl-text {
+  background: var(--ink);
+  color: var(--inkfg);
+  max-height: min(480px, 60vh);
+  overflow: auto;
+  padding: 12px;
+}

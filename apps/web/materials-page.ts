@@ -1,3 +1,8 @@
+import {
+  componentLinks,
+  libraryPath,
+  type ComponentLink,
+} from "../../packages/contracts/club-library.js";
 import { resourceTile, resourceBundle } from "./resource-tile.js";
 import {
   resourceWorkspace,
@@ -154,6 +159,7 @@ export function lessonContent(
   sizes: Record<string, number | null> = {},
   mode: "reader" | "delivery" | "preview" = "reader",
   resources: PublishedResource[] = [],
+  components: ComponentLink[] = [],
 ) {
   const cards = new Map(resources.map((r) => [r.id, r]));
   const placements: { resource: PublishedResource; note: string }[] = [];
@@ -178,6 +184,22 @@ export function lessonContent(
   };
   for (const { id, body } of material.blocks) {
     if (body.kind === "image" && body.cover) continue;
+    if (body.kind === "clubComponent") {
+      const link = components.find(
+        (c) =>
+          c.bundleId === body.bundleId && c.componentId === body.componentId,
+      );
+      if (link) {
+        flush();
+        const href = preview
+          ? `/author/club-library?id=${link.bundleId}&amp;version=${link.bundleVersion}`
+          : `/club-library/set/${link.bundleId}/${link.componentId}`;
+        out.push(
+          `<div class="rows" id="${id}"><a class="row" href="${href}"><span class="ic ic-mut">${icon("template", 18)}</span><span class="rt"><span class="rtitle">${h(link.title)} · ${link.version}</span><span class="rsub">Только клуб · ${h(link.bundleTitle)} · ${link.bundleVersion}</span><span class="rsub">${h(body.text)}</span></span>${icon("chevron", 18)}</a></div>`,
+        );
+      }
+      continue;
+    }
     if (body.kind === "resource") {
       const resource = cards.get(body.resourceId);
       if (resource) {
@@ -440,6 +462,26 @@ export async function serveMaterials(
       .catch(() => null);
   const preview = origin.searchParams.get("preview") === "1";
   const hasResources = row.blocks.some((b) => b.body.kind === "resource");
+  const hasComponents = row.blocks.some((b) => b.body.kind === "clubComponent");
+  const components =
+    preview && !hasComponents
+      ? []
+      : z
+          .object({ components: componentLinks })
+          .safeParse(
+            await post(libraryPath + "/author", { action: "components" }),
+          ).data?.components;
+  if (!components && hasComponents) {
+    res.statusCode = 503;
+    res.setHeader("Content-Security-Policy", workPolicy);
+    res.end(
+      closedPage(
+        "Не удалось загрузить компоненты клуба",
+        "Обнови страницу перед публикацией.",
+      ),
+    );
+    return;
+  }
   const cards =
     preview && !hasResources
       ? []
@@ -487,6 +529,7 @@ export async function serveMaterials(
       {},
       "preview",
       resources,
+      components,
     );
     res.end(
       lessonPage({
@@ -526,6 +569,7 @@ export async function serveMaterials(
   res.end(
     materialEditor({
       resources,
+      components: components ?? [],
       material: row,
       publication,
       usages,

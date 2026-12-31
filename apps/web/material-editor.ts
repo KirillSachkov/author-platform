@@ -1,3 +1,4 @@
+import type { ComponentLink } from "../../packages/contracts/club-library.js";
 import type { PublishedResource } from "../../packages/contracts/resources.js";
 import type { BlockBody, Draft } from "../../packages/contracts/materials.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
@@ -34,6 +35,7 @@ interface Used {
 export interface MaterialEditor {
   material: Draft;
   resources?: PublishedResource[];
+  components?: ComponentLink[];
   publication: z.infer<typeof lessonInfo> | undefined;
   usages: Used[];
   courses: Used[];
@@ -65,6 +67,7 @@ const kinds = {
   interactive: "Вопрос с ответом",
   reference: "Ссылка на материал",
   resource: "Ресурс",
+  clubComponent: "Компонент клуба",
 };
 const styles = {
   markdown: "Markdown",
@@ -109,8 +112,11 @@ function editorForm(material: string, b?: Block) {
   ${field("Поиск по названию или типу", '<input class="inp" type="search" data-resource-search>')}
   ${field("Опубликованный ресурс", select("resourceId", ""))}
   <p class="fine">Карточку и пояснение увидят все читатели материала. <a class="link" href="/author/resources">Управлять ресурсами</a></p></div>`;
+  const clubPicker = `<div data-kind="clubComponent" data-component="${body?.kind === "clubComponent" ? body.bundleId + "/" + body.componentId : ""}">
+  ${field("Компонент из библиотеки клуба", select("component", ""))}
+  <p class="fine">Ссылку и пояснение увидят только участники клуба. При смене версии ссылка обновится. <a class="link" href="/author/club-library">Библиотека клуба</a></p></div>`;
   const style = body?.kind === "text" ? body.style : "paragraph";
-  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-portrait="${body?.kind === "image" ? (body.portraitAssetId ?? "") : ""}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${picker}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG, WebP или SVG до 2 МБ", file("file", "image/png,image/jpeg,image/webp,image/svg+xml"))}${part("image", "Обложка карточки и видео. Скрыть в тексте", `<input type="checkbox" name="cover" ${body?.kind === "image" && body.cover ? "checked" : ""}>`)}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
+  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-portrait="${body?.kind === "image" ? (body.portraitAssetId ?? "") : ""}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${picker}${clubPicker}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG, WebP или SVG до 2 МБ", file("file", "image/png,image/jpeg,image/webp,image/svg+xml"))}${part("image", "Обложка карточки и видео. Скрыть в тексте", `<input type="checkbox" name="cover" ${body?.kind === "image" && body.cover ? "checked" : ""}>`)}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
 }
 function moveControls(material: Draft, b: Block) {
   const { blocks } = material;
@@ -131,8 +137,9 @@ function editorPanel(page: MaterialEditor, b: Block) {
     ? `<section class="card" style="margin-top: 10px"><h3 class="h2">Конфликт версий</h3><p class="fine">Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => `<div class="edc">${view(alt, material.id)}</div>${editorForm(material.id, { ...b, body: alt })}`).join("")}</section>`
     : "";
   const remove =
-    b.body.kind === "resource" && !b.alternatives.length
-      ? `<form data-material="${material.id}" data-remove-resource data-block="${b.id}" data-version="${b.version}"><button class="btn sm sec">Убрать ресурс</button></form>`
+    (b.body.kind === "resource" || b.body.kind === "clubComponent") &&
+    !b.alternatives.length
+      ? `<form data-material="${material.id}" data-remove-resource data-block="${b.id}" data-version="${b.version}"><button class="btn sm sec">${b.body.kind === "clubComponent" ? "Убрать компонент" : "Убрать ресурс"}</button></form>`
       : "";
   const moves = moveControls(material, b) + remove;
   return `${conflict}<div class="edpanel" id="edit-${b.id}" hidden>${editorForm(material.id, b)}${moves ? `<div class="edlgb">${moves}</div>` : ""}</div>`;
@@ -156,6 +163,13 @@ function blockView(page: MaterialEditor, b: Block) {
     const name = b.body.text;
     const extension = /\.([\p{L}\d]{1,5})$/u.exec(name)?.[1]?.toUpperCase();
     return `<div class="row" id="${b.id}"><span class="pl">${workIcon("clip", 18)}</span><a class="rt" download="${h(name)}" href="/api/v1/materials/${material.id}/assets/${b.body.assetId}"><span class="rtt">${h(name)}</span><span class="rts">${extension ? h(extension) : "Файл"}</span></a>${toggleEdit(b, "ib small", "more", 18)}</div>${editorPanel(page, b)}`;
+  }
+  if (b.body.kind === "clubComponent") {
+    const { bundleId, componentId, text } = b.body;
+    const c = page.components?.find(
+      (r) => r.bundleId === bundleId && r.componentId === componentId,
+    );
+    return `<article class="ed" id="${b.id}"><span class="edl">Только клуб</span><div class="edc"><a class="link" href="/author/club-library${c ? "?id=" + bundleId + "&amp;version=" + c.bundleVersion : ""}">${c ? h(c.bundleTitle + " · " + c.title + " " + c.version) : "Снят с публикации · " + bundleId + "/" + componentId}</a><p>${h(text)}</p></div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
   }
   if (b.body.kind === "resource") {
     const { resourceId, text } = b.body;
@@ -205,7 +219,23 @@ function content(page: MaterialEditor, lesson: boolean) {
   const choices = (page.resources ?? [])
     .map((r) => option(r.id, r.type + " · " + r.title))
     .join("");
-  const panel = `<template id="resource-choices"><select>${choices}</select></template><button type="button" class="addb wide" data-add-block="resource">${workIcon("plus", 16)}Добавить ресурс</button><div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
+  const components = (page.components ?? [])
+    .map((c) =>
+      option(
+        c.bundleId + "/" + c.componentId,
+        c.bundleTitle +
+          " · " +
+          c.title +
+          " " +
+          c.version +
+          " · " +
+          c.bundleId +
+          "/" +
+          c.componentId,
+      ),
+    )
+    .join("");
+  const panel = `<template id="component-choices"><select>${option("", components ? "Выбери компонент" : "Нет опубликованных компонентов")}${components}</select></template><button type="button" class="addb wide" data-add-block="clubComponent">${workIcon("plus", 16)}Добавить компонент клуба</button><template id="resource-choices"><select>${choices}</select></template><button type="button" class="addb wide" data-add-block="resource">${workIcon("plus", 16)}Добавить ресурс</button><div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
   const add = lesson
     ? `<button type="button" class="addb wide" style="margin-top: 12px" data-toggle="new-block" aria-expanded="false" aria-controls="new-block">${workIcon("plus", 16)}Добавить блок</button>`
     : "";

@@ -218,3 +218,33 @@ await test("a programme lesson references a club component by two IDs, with a pr
     ["read"],
   );
 });
+
+import { lessonContent } from "../apps/web/materials-page.js";
+import type { Draft } from "../packages/contracts/materials.js";
+await test("a lesson shows only a resolved club link and never adds it to ordinary resources", () => {
+  const block = {
+    id: "ref",
+    version: 1,
+    alternatives: [],
+    body: {
+      kind: "clubComponent" as const,
+      bundleId: "weekly",
+      componentId: "review",
+      text: "Закрытое пояснение",
+    },
+  };
+  const lesson: Draft = { id: "lesson", title: "Урок", blocks: [block] };
+  assert.equal(lessonContent(lesson, "/"), "");
+  const link = {
+    bundleId: "weekly",
+    componentId: "review",
+    title: "Разбор",
+    version: "1.0.0",
+    bundleTitle: "Неделя",
+    bundleVersion: "1.2.0",
+  };
+  const html = lessonContent(lesson, "/", undefined, {}, "reader", [], [link]);
+  assert.match(html, /href="\/club-library\/set\/weekly\/review"/);
+  assert.match(html, /Закрытое пояснение/);
+  assert.doesNotMatch(html, /data-resource-bundle/);
+});
