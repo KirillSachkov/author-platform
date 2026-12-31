@@ -29,7 +29,13 @@ export function withoutPersonalLinks(text: string) {
         /^(?:\/account|\/auth|\/orders|\/checkout)(?:\/|$)/i.test(url.pathname)
       )
         return "";
-      for (const key of url.searchParams.keys()) {
+      // Hash-based routes can carry the same private parameters as the query.
+      if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash)) return "";
+      const hash = url.hash.slice(1);
+      const fragment = new URLSearchParams(
+        hash.includes("=") ? hash.replace(/[?;]/g, "&") : "",
+      );
+      for (const key of [...url.searchParams.keys(), ...fragment.keys()]) {
         if (
           /delivery|token|key|signature|secret|credential|session|auth|password|recipient|^sig$|^start$/i.test(
             key,
@@ -37,7 +43,6 @@ export function withoutPersonalLinks(text: string) {
         )
           return "";
       }
-      if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash)) return "";
       return link;
     } catch {
       // Preserve source comments such as // and //#region. Fail closed
