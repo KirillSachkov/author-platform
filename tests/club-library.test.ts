@@ -770,6 +770,40 @@ await test("preview uses the chosen edition and prompt without issuing a command
   );
 });
 
+await test("whole prompts distinguish the base of the set from each component's own options", () => {
+  const edition = structuredClone(example);
+  edition.components.find((c) => c.id === "chart")!.optional.push("notes");
+  edition.components.find((c) => c.id === "review")!.optional.push("notes");
+  const target = { id: edition.id, version: edition.version };
+  for (const ticket of [
+    undefined,
+    { selectionId: "sel_example", expiresAt: "2030-01-01T10:00:00Z" },
+  ]) {
+    const text = clubTask(
+      target,
+      memberView(edition),
+      "",
+      "https://example.org",
+      ticket,
+    );
+    assert.match(text, /Основа набора – notes, summary, review, agenda/);
+    assert.match(text, /chart@.*Нужны – scale.*По выбору – notes/);
+    assert.match(text, /review@.*Нужны – summary.*По выбору – chart/);
+    assert.match(text, /review@.*уже обязательные по цепочке – notes/);
+    assert.doesNotMatch(text, /review@.*По выбору – chart, notes/);
+    const collection = { collectionId: "reading" };
+    const fixed = clubTask(
+      { ...target, ...collection },
+      memberView(projectClubBundle(edition, collection)),
+      "",
+      "https://example.org",
+      ticket,
+    );
+    assert.match(fixed, /summary@.*Нужны – notes/);
+    assert.doesNotMatch(fixed, /По выбору|chart@|scale@|agenda@/);
+  }
+});
+
 await test("required transitive dependencies never appear as optional in preview or clipboard", () => {
   const edition = structuredClone(example);
   const review = edition.components.find((c) => c.id === "review")!;

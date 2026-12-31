@@ -443,7 +443,11 @@ function restorePlace() {
     // Browser storage may be disabled.
   }
 }
-restorePlace();
+// The resource module fills the file tree above the description. Restoring
+// earlier lets browser scroll anchoring shift the saved position by a row.
+if (document.querySelector(".rs-files[data-files]"))
+  document.addEventListener("DOMContentLoaded", restorePlace, { once: true });
+else restorePlace();
 document.addEventListener("cabinet:visit", restorePlace);
 
 // The chosen tab of a course and the one in focus stay in sight; the page keeps its place.

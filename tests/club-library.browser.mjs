@@ -696,7 +696,7 @@ assert json.loads(raw)["code"]==200
       await page
         .getByRole("link", { name: /Памятка комплекта/ })
         .getAttribute("href"),
-      "/club-library/set/" + bundle.id + "/agenda",
+      "/club-library/set/" + bundle.id + "/agenda" + new URL(page.url()).search,
     );
     assert.ok(
       await page.locator("[data-included] .rs-parts").first().isVisible(),

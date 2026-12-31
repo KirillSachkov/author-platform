@@ -33,7 +33,7 @@ function choose(
   returnTo: string,
   note: string,
   outline: ReturnType<typeof libraryCatalogue.parse>["bundles"][number],
-  fromCollection?: string,
+  parent?: { id: string; selected: Set<string> },
 ) {
   const { bundle, files } = listing;
   const part = "componentId" in target ? target.componentId : undefined;
@@ -52,13 +52,14 @@ function choose(
   const cardParams = new URLSearchParams(
     returnTo.includes("/lessons/") ? "" : returnTo.split("?")[1],
   );
-  const parentId = collection?.id ?? fromCollection;
-  if (parentId) {
-    cardParams.set("fromCollection", parentId);
+  const filters = catalogueQuery(cardParams);
+  if (parent) {
+    cardParams.set("fromCollection", parent.id);
     cardParams.set("edition", bundle.version);
   }
+  const context = cardParams.size ? "?" + cardParams.toString() : "";
   const componentLink = (id: string) =>
-    path + "/" + id + (cardParams.size ? "?" + cardParams.toString() : "");
+    path + "/" + id + (parent?.selected.has(id) ? context : filters);
   const links = (ids: string[]) =>
     ids
       .map(
@@ -142,7 +143,7 @@ function choose(
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
   ${heading(object.title, returnTo, saved, note)}
   <div class="rs-facts"><span>${collection ? "Подборка" : primary ? resourceKind(primary.tags, "Компонент") : "Набор"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
-  <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
+  <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${h(path + context)}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
   <p class="rs-lead">${h(withoutPersonalLinks(object.purpose))}</p>
   <div class="rs-toolbar"><form id="cl-choice" method="post">
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
@@ -154,7 +155,7 @@ function choose(
   ${overview && overview.summary !== object.purpose ? `<p>${h(withoutPersonalLinks(overview.summary))}</p>` : ""}
   ${diagram(illustration)}
   <p>${scope} Агент сохранит файлы и инструкции в новой папке. Установку и запуск согласуй с ним, если они понадобятся.</p>
-  ${guide && guide.id !== part ? `<a class="link rs-guide" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}
+  ${guide && guide.id !== part ? `<a class="link rs-guide" href="${h(componentLink(guide.id))}">Памятка комплекта – ${h(guide.title)}</a>` : ""}
   ${external ? `<div><p>Внешние источники открываются отдельно. Их содержимое не входит в архив.</p>${external}</div>` : ""}</section>
   <section data-included><h2 tabindex="-1" id="composition">Полный состав (${bundle.components.length})</h2>
   ${collection ? (cards?.length ? `<div class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</div>` : "") : group(primary ? "Ресурс" : "Основа", roots)}
@@ -336,19 +337,18 @@ export async function serveLibrary(
   )
     return missing();
   const params = url.searchParams;
-  let fromCollection: string | undefined;
   let returnTo = "/courses/resources" + catalogueQuery(params),
     note = "";
-  const parent = bundle.collections?.find(
-    (c) => c.id === params.get("fromCollection"),
-  );
-  if (
-    part &&
-    parent &&
-    params.get("edition") === bundle.version &&
-    requiredParts(bundle, parent.components).selected.has(part)
-  ) {
-    fromCollection = parent.id;
+  const origin =
+    collection ??
+    bundle.collections?.find((c) => c.id === params.get("fromCollection"));
+  // Navigation context never changes the target sent to /files or /select.
+  let parent;
+  if (origin && (collection || params.get("edition") === bundle.version)) {
+    const { selected } = requiredParts(bundle, origin.components);
+    if (!part || selected.has(part)) parent = { id: origin.id, selected };
+  }
+  if (parent && !collection) {
     returnTo =
       home +
       "/collection/" +
@@ -371,7 +371,7 @@ export async function serveLibrary(
       params.has("received")
     )
       return missing();
-    fromCollection = undefined;
+    parent = undefined;
     returnTo = ref.back;
     note = ref.note;
   }
@@ -412,15 +412,7 @@ export async function serveLibrary(
           icon: "mark",
         },
       ],
-      body: choose(
-        listing,
-        target,
-        saved,
-        returnTo,
-        note,
-        bundle,
-        fromCollection,
-      ),
+      body: choose(listing, target, saved, returnTo, note, bundle, parent),
     }),
   );
 }

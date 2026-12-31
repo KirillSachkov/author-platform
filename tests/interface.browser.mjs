@@ -3638,13 +3638,27 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
   page.setDefaultTimeout(3500);
   await page.setViewportSize({width,height:640});
-  const {projectClubBundle}=await import("../dist/packages/contracts/club-library.js");
   const source=JSON.parse(await readFile("tests/fixtures/club-library.json","utf8"));
+  source.guideComponentId="notes";
   source.components.find(c=>c.id==="review").optional.push("notes");
   const overview=b=>({...b,components:b.components.map(({files,...c})=>c)});
   state.bundles=[overview(source)];
-  state.libraryFiles=({componentId,collectionId})=>{
-    const edition=projectClubBundle(source,componentId?{components:[componentId]}:{collectionId});
+  // Known /files responses for this fixture, independent of the product build.
+  const requiredByTarget={
+    reading:["notes","summary","review"],review:["notes","summary","review"],
+    summary:["notes","summary"],notes:["notes"],chart:["chart","scale"],
+  };
+  state.libraryFiles=({componentId,collectionId,whole})=>{
+    const required=requiredByTarget[componentId??collectionId];
+    const edition=whole?source:{
+      ...source,required,optional:[],
+      introComponentId:required.includes(source.introComponentId)?source.introComponentId:undefined,
+      guideComponentId:required.includes(source.guideComponentId)?source.guideComponentId:undefined,
+      collections:collectionId?source.collections.filter(c=>c.id===collectionId):undefined,
+      components:source.components.filter(c=>required.includes(c.id)).map(c=>({...c,
+        optional:c.id==="review"?["notes"]:[],
+      })),
+    };
     return {bundle:overview(edition),files:edition.components.flatMap(c=>c.files.map(({data,...f})=>f))};
   };
   const filter="?q=weekly&expanded=1&group=skills%2Cpipelines";
@@ -3667,10 +3681,32 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   await page.getByRole("link",{name:"Назад к подборке"}).click();
   await page.waitForURL(u=>u.pathname+u.search===address);
   assert.ok(Math.abs((await top())-before)<4);
+  const guide=page.getByRole("link",{name:/Памятка комплекта/});
+  await guide.scrollIntoViewIfNeeded();
+  const guideTop=await top();
+  assert.ok(guideTop>0);
+  await guide.click();
+  const context=filter+"&fromCollection=reading&edition=1.2.0";
+  assert.equal(new URL(page.url()).pathname+new URL(page.url()).search,set+"notes"+context);
+  const target=()=>page.locator("[data-target]").evaluate(el=>JSON.parse(el.dataset.target));
+  assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",componentId:"notes"});
+  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===address);
+  assert.ok(Math.abs((await top())-guideTop)<4);
+  const bundle=page.getByRole("link",{name:/Набор «Итоги недели»/});
+  await bundle.click();
+  assert.equal(new URL(page.url()).search,context);
+  assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",whole:true});
+  assert.equal(await guide.getAttribute("href"),set+"notes"+context);
+  assert.equal(await page.locator('[data-included] a[href*="/chart"]').getAttribute("href"),set+"chart"+filter);
+  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===address);
   await page.locator("a[data-return]").click();
   await page.waitForURL(u=>u.pathname+u.search==="/courses/resources"+filter);
   await go(set+"chart?fromCollection=reading&edition=1.2.0");
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources");
+  await go(set+"notes"+filter+"&fromCollection=reading&edition=1.1.0");
+  assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources"+filter);
 });
 
 for(const width of [390,1280,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
@@ -3766,7 +3802,7 @@ for (const width of [390,1280]) test("resource links in preview and clipboard at
   page.setDefaultTimeout(4000);
   await page.setViewportSize({width,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
-  const command="cp src/auth/config.ts dist/auth/config.ts";
+  const command="import auth from './auth/config.js';\ncp src/auth/config.ts dist/auth/config.ts";
   const url="https://example.org/search?keyword=club&author=Ivan";
   const link="[Получить](?delivery=00000000-0000-4000-8000-000000000001)";
   state.lessonResources=[{id:id(890),title:"Поиск",description:"Открыть результаты",topics:["Дизайн"],type:"Шаблон",url,example:command,instruction:link}];
@@ -3776,6 +3812,8 @@ for (const width of [390,1280]) test("resource links in preview and clipboard at
   const button=name=>page.getByRole("button",{name,exact:true});
   await button("Только ссылку").click();
   await page.waitForFunction(value=>window.copied===value,url);
+  await button("Скопировать пример").click();
+  await page.waitForFunction(value=>window.copied===value,command);
   await button("Ещё действия").click();
   await button("Текст для агента").click();
   await page.locator("dialog[open]").waitFor();

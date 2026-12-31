@@ -11,10 +11,32 @@ export function personalPath(path: string) {
 // the query check, separating a Markdown label from its destination.
 // Include the first segment of a relative path: src/auth is a directory,
 // whereas /auth is a private route. A query alone is also a relative URL.
-const address = /(?:https?:\/\/|[/?#]|\b[\w.-]+\/)(?:(?!\]\()[^\s<>"`])+/gi;
+const address =
+  /(?:https?:\/\/|\.{1,2}\/|[/?#]|\b[\w.-]+\/)(?:(?!\]\()[^\s<>"`])+/gi;
+
+// Resolving a relative import against the site root would turn a local
+// ./auth directory into the private /auth route. Only recognise plain paths
+// in code. Markdown destinations, URLs and query strings stay in the URL check.
+function localSourcePath(link: string, before: string) {
+  if (!/^[\w.-]+\/[\w./-]+$/.test(link)) return false;
+  return (
+    /\b(?:from|import|(?:require|import)\s*\()\s*['"]$/.test(before) ||
+    /(?:^|[\s|`;&])(?:cp|mv|cd|ls|cat|tee|mkdir|node|python3?|bash|sh)\b[ \t][\w./"' \t-]*$/.test(
+      before,
+    )
+  );
+}
+
+// Only ASCII escapes can encode a private route. A literal percent in
+// a shell command or ordinary file name is not a malformed URL.
+function decodeAscii(path: string) {
+  return path.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
+    String.fromCharCode(parseInt(hex, 16)),
+  );
+}
 
 export function withoutPersonalLinks(text: string) {
-  return text.replace(address, (match) => {
+  return text.replace(address, (match, offset: number) => {
     let end = match.length;
     let balance = 0;
     for (const char of match) {
@@ -34,14 +56,9 @@ export function withoutPersonalLinks(text: string) {
       if (
         url.username ||
         url.password ||
-        personalPath(url.pathname) ||
-        // Only ASCII escapes can encode an offer path. A literal percent in
-        // a shell command or ordinary file name is not a malformed URL.
-        personalOffer.test(
-          link.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
-            String.fromCharCode(parseInt(hex, 16)),
-          ),
-        )
+        personalOffer.test(decodeAscii(link)) ||
+        (personalPath(decodeAscii(url.pathname)) &&
+          !localSourcePath(link, text.slice(Math.max(0, offset - 512), offset)))
       )
         return suffix;
       // Hash-based routes can carry the same private parameters as the query.

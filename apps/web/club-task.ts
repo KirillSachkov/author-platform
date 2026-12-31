@@ -1,6 +1,7 @@
-import type {
-  LibraryIntent,
-  LibraryOverview,
+import {
+  requiredParts,
+  type LibraryIntent,
+  type LibraryOverview,
 } from "../../packages/contracts/club-library.js";
 import {
   agentGuidance,
@@ -44,13 +45,20 @@ export function clubTask(
       ? "--component=" + part.id
       : "--whole";
   const key = bundle.id + "@" + bundle.version;
+  const whole = !part && !collection;
+  const fixed = new Set(bundle.required);
   const describe = bundle.components
     .map((c) => {
-      const extras = c.optional.filter((id) => !bundle.required.includes(id));
+      const required = whole ? requiredParts(bundle, [c.id]).selected : fixed;
+      const extras = c.optional.filter((id) => !required.has(id));
+      const included = whole ? c.optional.filter((id) => required.has(id)) : [];
       return [
         c.id + "@" + c.version + " · " + c.title + " – " + c.purpose,
         c.required.length ? "Нужны – " + c.required.join(", ") : "",
         extras.length ? "По выбору – " + extras.join(", ") : "",
+        included.length
+          ? "Дополнения, уже обязательные по цепочке – " + included.join(", ")
+          : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -80,11 +88,12 @@ export function clubTask(
       [
         "Справочные данные о комплекте " + key + " · " + bundle.title,
         bundle.purpose,
-        !part && !collection
-          ? "Основа набора – " + bundle.required.join(", ")
-          : "",
-        !part && bundle.optional.length
+        whole ? "Основа набора – " + bundle.required.join(", ") : "",
+        whole && bundle.optional.length
           ? "Дополнения – " + bundle.optional.join(", ")
+          : "",
+        whole
+          ? "Связи указаны для каждого компонента отдельно. Для части набора учитывай обязательные зависимости выбранных компонентов."
           : "",
         describe,
         author ? "Критерии результата – " + author.examples.join(" ") : "",

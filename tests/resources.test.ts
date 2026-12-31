@@ -325,6 +325,63 @@ await test("parentheses and apostrophes inside URLs do not expose credentials in
   assert.equal(withoutPersonalLinks(clean), clean);
 });
 
+await test("templates preserve local imports and commands without retaining private destinations", () => {
+  const code = [
+    "import auth from './auth/config.js';",
+    'export { view } from "../../account/views/index.ts";',
+    "const orders = require('../orders/client');",
+    "import('./checkout/form.js')",
+    "cp ./auth/config.ts ../dist/auth/config.ts",
+    "cat ../../auth/keys.json | tee ./account/log.txt",
+    "cp src/auth/config.ts dist/auth/config.ts",
+    "cd ../auth/ && ls ./",
+    "cp auth/config.ts ../auth/config.ts",
+    "node ./auth/build",
+    "import '../auth/register';",
+    "const x = require('./auth/config.js'); // ./docs/auth/config.js",
+    "ls ./auth/ ../orders/",
+    "// Путь /usr/local/bin/ и дата +%Y/%m/%d",
+    "[Справка](../docs/auth/config.md) https://example.org/docs/auth/?author=Ivan",
+  ].join("\n");
+  assert.equal(withoutPersonalLinks(code), code);
+  const draft = {
+    title: "Импорт",
+    type: "Шаблон" as const,
+    topics: ["Дизайн" as const],
+    description: "Проверка примера",
+    example: code,
+  };
+  assert.ok(agentText(draft).includes(code));
+  for (const link of [
+    "/auth/session",
+    "../account/private",
+    "./orders/123",
+    "../../checkout/123",
+    "../account/private.html",
+    "./auth/private.json",
+    "../%61uth/private",
+    "https://example.org/auth/config.js",
+    "//example.org/orders/1",
+    "./offers/00000000-0000-4000-8000-000000000001",
+    "../docs/a.js?token=private",
+    "src/auth/config.ts#session=private",
+    "./auth/config.js?delivery=private",
+    "?%74oken=private",
+  ]) {
+    assert.equal(withoutPersonalLinks(`[Ссылка](${link}).`), "[Ссылка]().");
+    assert.equal(withoutPersonalLinks(`\n${link}\n`), "\n\n");
+  }
+  assert.equal(withoutPersonalLinks("[Вход](./auth/config.js)"), "[Вход]()");
+  assert.equal(
+    withoutPersonalLinks("fetch('./auth/private.json')"),
+    "fetch('')",
+  );
+  assert.equal(
+    withoutPersonalLinks("import './auth/x.js?token=private';"),
+    "import '';",
+  );
+});
+
 await test("public searches and local commands survive while relative delivery links stay private", () => {
   const command = "cp src/auth/config.ts dist/auth/config.ts";
   const id = "00000000-0000-4000-8000-000000000001";
