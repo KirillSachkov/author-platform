@@ -99,6 +99,15 @@ async function send(command: ProgrammeCommand) {
         failure &&
         typeof failure === "object" &&
         "error" in failure &&
+        failure.error === "confirm_public_resources"
+      )
+        throw new Error(
+          "Открой урок и подтверди показ ресурсов гостям перед публикацией.",
+        );
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
         failure.error === "embed_privacy_unconfirmed"
       )
         throw new Error(
@@ -434,6 +443,20 @@ if (root)
   });
 
 const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
+const guestNotice = releaseForm?.querySelector<HTMLElement>("[data-guests]");
+if (guestNotice && releaseForm) {
+  const confirm = guestNotice.querySelector("input")!;
+  function audience() {
+    const open = releaseForm?.querySelector<HTMLInputElement>(
+      '[name="open"]:checked',
+    );
+    guestNotice!.hidden = !!open && open.value !== "1";
+    confirm.required = !guestNotice!.hidden;
+    if (!confirm.required) confirm.checked = false;
+  }
+  releaseForm.addEventListener("change", audience);
+  audience();
+}
 if (releaseForm)
   form("release-lesson", (data) => {
     void saveAnnotationDrafts()
@@ -443,6 +466,9 @@ if (releaseForm)
           action: "publishLessons",
           lessons: [
             {
+              ...(data.has("showResourcesToGuests")
+                ? { showResourcesToGuests: true }
+                : {}),
               materialId: releaseForm.dataset.materialId ?? "",
               version: Number(releaseForm.dataset.version),
               ...(data.get("open") !== "1"

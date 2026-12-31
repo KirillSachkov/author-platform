@@ -17,6 +17,7 @@ try {
     if (
       command.startsWith("{") ||
       command.startsWith("funnel {") ||
+      command.startsWith("material_draft {") ||
       command.startsWith("club {") ||
       command.startsWith("programme {")
     ) {

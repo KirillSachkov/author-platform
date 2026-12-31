@@ -39,6 +39,7 @@ import {
   handleCourses,
   coursesReady,
   courseUsages,
+  resourcePublished,
   publicationTopics,
   publicationCourses,
   supportMaterials,
@@ -76,7 +77,7 @@ const funnels = toNodeHandler((request: Request) =>
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
-  handleMaterials(request, courseUsages),
+  handleMaterials(request, courseUsages, resourcePublished),
 );
 const courses = toNodeHandler(handleCourses);
 import { dispatchAuthorCall } from "./owner-commands.js";

@@ -47,6 +47,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
           return ["media"];
         case "rename":
         case "create":
+        case "removeResource":
         case "append":
         case "edit":
         case "move":

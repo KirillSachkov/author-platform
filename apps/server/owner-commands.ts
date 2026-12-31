@@ -35,6 +35,7 @@ import {
   handleCourses,
   coursesReady,
   courseUsages,
+  resourcePublished,
   publicationTopics,
   publicationCourses,
   supportMaterials,
@@ -133,7 +134,11 @@ export const dispatchAuthorCall: Dispatch = async (
     case "material_draft":
       if (call.command.action === "library")
         return handleCourses(request("/api/v1/courses/knowledge?author=1"));
-      return handleMaterials(request(materialPath, call.command), courseUsages);
+      return handleMaterials(
+        request(materialPath, call.command),
+        courseUsages,
+        resourcePublished,
+      );
     case "club":
       switch (call.command.action) {
         case "bundles":

@@ -83,6 +83,7 @@ export function alonePage(view: {
   about: string;
   content: string;
   text: string;
+  hasResources: boolean;
   // The link of the bot reports that its material was shown.
   delivered?: boolean;
   own?: boolean;
@@ -95,8 +96,8 @@ export function alonePage(view: {
     cabinet: null,
     screen: "solo",
     bars: reading,
-    body: `<div class="lwrap"><article class="lpad alone"${view.delivered ? " data-delivered" : ""}${view.own ? " data-visit" : ""}><div class="acts">${place}<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>Скопировать для агента</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
-    scripts: ["/learning.js", "/delivery.js"],
+    body: `<div class="lwrap"><article class="lpad alone"${view.delivered ? " data-delivered" : ""}${view.own ? " data-visit" : ""}><div class="acts">${place}<button type="button" class="ab go" data-copy-delivery>${copyIcon}<span>${view.hasResources ? "Скопировать текст" : "Скопировать для агента"}</span></button></div>${heading(view.title, view.about ? `<p class="mabout"><span>${view.about}</span></p>` : "")}<textarea class="dtext" data-delivery-text hidden readonly rows="10" aria-label="Текст для агента">${h(view.text)}</textarea><div class="prose">${view.content}</div></article></div>`,
+    scripts: ["/learning.js", "/delivery.js", "/resources.js"],
   });
 }
 
@@ -176,6 +177,7 @@ function ending(view: LessonView, kicker: string, title: string, on = "") {
     : "";
 }
 const scripts = (view: LessonView) => [
+  "/resources.js",
   view.preview ? "/video-client.js" : "/learning.js",
   "/knowledge.js",
   "/learning-sign-in.js",

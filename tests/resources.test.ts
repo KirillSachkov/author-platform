@@ -68,3 +68,146 @@ await test("sign-in returns to the group that a letter leads to", () => {
   for (const other of ["/communities", group + "/more", "/" + group])
     assert.equal(learningDestination(other), undefined);
 });
+
+await test("templates copy the complete example verbatim, without a URL or setup", () => {
+  const example =
+    "  Пример ".repeat(700) + "Собери план.\n\n1. Цель\n2. Срок <дата>\n";
+  const save = (type: string, example?: string) =>
+    authorCall.safeParse({
+      tool: "club",
+      command: {
+        action: "saveResource",
+        draft: {
+          title: "План",
+          description: "План работы",
+          topics: ["Обучение"],
+          type,
+          example,
+        },
+      },
+    });
+  const result = save("Шаблон", example);
+  assert.ok(result.success);
+  const { data } = result;
+  assert.ok(data.tool === "club" && data.command.action === "saveResource");
+  assert.equal(agentText(data.command.draft), example);
+  assert.equal(save("Шаблон", "  ").success, false);
+  assert.equal(save("CLI", example).success, false);
+});
+await test("placement belongs to a material draft, public exposure to publication", () => {
+  const materialId = "00000000-0000-4000-8000-000000000001";
+  const resourceId = "00000000-0000-4000-8000-000000000002";
+  const afterVideoId = "00000000-0000-4000-8000-000000000003";
+  const append = {
+    tool: "material_draft",
+    command: {
+      action: "append",
+      materialId,
+      afterVideoId,
+      body: { kind: "resource", text: "Для второго шага", resourceId },
+    },
+  };
+  assert.deepEqual(requiredPermissions(authorCall.parse(append)), ["draft"]);
+  assert.deepEqual(
+    requiredPermissions(
+      authorCall.parse({
+        tool: "material_draft",
+        command: {
+          action: "removeResource",
+          materialId,
+          blockId: afterVideoId,
+          version: 1,
+        },
+      }),
+    ),
+    ["draft"],
+  );
+  assert.deepEqual(
+    requiredPermissions(
+      authorCall.parse({
+        tool: "programme",
+        command: {
+          action: "publishLessons",
+          lessons: [{ materialId, version: 1, showResourcesToGuests: true }],
+        },
+      }),
+    ),
+    ["publish"],
+  );
+  assert.equal(
+    authorCall.safeParse({
+      ...append,
+      command: {
+        ...append.command,
+        body: { ...append.command.body, instruction: "подмена" },
+      },
+    }).success,
+    false,
+  );
+});
+
+import { lessonContent } from "../apps/web/materials-page.js";
+import type { Draft } from "../packages/contracts/materials.js";
+await test("only visible placements contribute to the combined instructions, in lesson order", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const lesson: Draft = {
+    id,
+    title: "Практика",
+    blocks: [
+      "Первый шаг https://example.test/?token=private",
+      "Скрытый шаг",
+      "Второй шаг https://example.test/#session=private https://example.test/#password=private https://example.test/#/go?%73ig=private https://example.test/#steps https://example.test/#/authors?page=2",
+    ].map((text, i) => ({
+      id: id.slice(0, -1) + String(i + 2),
+      version: 1,
+      alternatives: [],
+      body: { kind: "resource", resourceId: i === 1 ? "hidden" : id, text },
+    })),
+  };
+  const html = lessonContent(
+    lesson,
+    "/api/v1/lessons",
+    undefined,
+    {},
+    "reader",
+    [
+      {
+        id,
+        title: "Образец",
+        type: "Шаблон",
+        example: "Пример <разметки>",
+        description: "Описание",
+        topics: ["Обучение"],
+      },
+    ],
+  );
+  assert.doesNotMatch(html, /Скрытый шаг|undefined|data-rs="save"/);
+  assert.match(html, /Всё для агента/);
+  const bundle = html.split("data-resource-bundle")[1]!;
+  assert.doesNotMatch(bundle, /private/);
+  assert.match(bundle, /#steps/);
+  assert.ok(bundle.includes("https://example.test/#/authors?page=2"));
+  assert.match(
+    html,
+    /data-resource-bundle[^>]*>[^<]*Первый шаг[^<]*Пример &lt;разметки&gt;[^<]*Второй шаг[^<]*Пример &lt;разметки&gt;/,
+  );
+});
+await test("legacy linked templates retain their instruction and advice when renamed", () => {
+  const draft = {
+    title: "План",
+    description: "Собрать план",
+    url: "https://example.test/plan",
+    type: "Шаблон" as const,
+    topics: ["Дизайн" as const],
+  };
+  const current = { id: "00000000-0000-4000-8000-000000000001", version: 1 };
+  assert.ok(
+    authorCall.safeParse({
+      tool: "club",
+      command: { action: "saveResource", current, draft },
+    }).success,
+  );
+  const text = agentText({ ...draft, instruction: "Шаг", tip: "Совет" });
+  for (const part of [draft.url, "Шаг", "Совет"])
+    assert.ok(text.includes(part));
+});

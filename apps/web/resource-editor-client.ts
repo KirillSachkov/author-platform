@@ -8,6 +8,23 @@ const form = document.querySelector<HTMLFormElement>("#resource-editor")!;
 const status = form.querySelector<HTMLElement>('[role="status"]')!;
 const id = form.dataset.id!;
 const current = { id, version: Number(form.dataset.version) };
+const type = form.querySelector<HTMLSelectElement>('[name="type"]')!;
+function fields() {
+  const template = type.value === "Шаблон";
+  form.querySelector<HTMLInputElement>('[name="url"]')!.required = !template;
+  const instruction = form.querySelector<HTMLTextAreaElement>(
+    '[name="instruction"]',
+  )!;
+  const example = form.querySelector<HTMLTextAreaElement>('[name="example"]')!;
+  const legacy = form.dataset.legacy === "true";
+  example.disabled = !template;
+  example.required = template && !legacy;
+  example.closest("label")!.hidden = !template;
+  instruction.disabled = template && !legacy && !instruction.defaultValue;
+  instruction.closest("label")!.hidden = instruction.disabled;
+}
+fields();
+type.onchange = fields;
 let busy = false;
 form.oninput = () => {
   for (const button of form.querySelectorAll<HTMLButtonElement>(
@@ -54,6 +71,8 @@ async function submit(command: ResourceCommand) {
 form.onsubmit = (e) => {
   e.preventDefault();
   const values = new FormData(form);
+  if (!values.get("example")) values.delete("example");
+  if (!values.get("url")) values.delete("url");
   const draft = {
     ...Object.fromEntries(values),
     topics: values.getAll("topics"),
@@ -65,7 +84,7 @@ form.onsubmit = (e) => {
   });
   if (!command.success) {
     status.textContent =
-      "Укажи ссылку HTTPS без логина и пароля, название, описание и хотя бы одну тему.";
+      "Проверь название, описание, тему и длину инструкции. Для шаблона нужен полный пример, для других ресурсов – ссылка HTTPS без логина и пароля.";
     return;
   }
   send(command.data);

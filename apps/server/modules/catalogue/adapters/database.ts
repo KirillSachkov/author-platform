@@ -243,9 +243,10 @@ export async function publishedProgrammeIds() {
   ).rows.map((r) => r.id);
 }
 
-export async function publishedResources() {
+export async function publishedResources(ids?: string[]) {
   const { rows } = await db.query<{ id: string; published: unknown }>(
-    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL ORDER BY published_at DESC,id",
+    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY published_at DESC,id",
+    [ids ?? null],
   );
   return rows.map(({ id, published }) => ({
     id,
@@ -278,8 +279,18 @@ export async function writeResource(
     cmd.action === "saveResource"
       ? cmd.current
         ? await db.query(
-            "UPDATE catalogue_resources SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,version,draft,published",
-            [cmd.current.id, cmd.current.version, cmd.draft],
+            // Older linked templates can be renamed without adding an example.
+            // A stale client must never silently discard a complete example.
+            `UPDATE catalogue_resources SET draft=$3,version=version+1
+             WHERE id=$1 AND version=$2
+               AND (NOT $4 OR (draft->>'type'='Шаблон' AND NOT draft ? 'example'))
+             RETURNING id,version,draft,published`,
+            [
+              cmd.current.id,
+              cmd.current.version,
+              cmd.draft,
+              cmd.draft.type === "Шаблон" && !cmd.draft.example,
+            ],
           )
         : await db.query(
             "INSERT INTO catalogue_resources(draft) VALUES($1) RETURNING id,version,draft,published",

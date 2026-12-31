@@ -3694,6 +3694,68 @@ for(const width of [390,1440]) test("resource cards separate link, advice, copy 
   await card.click({position:{x:18,y:70}});
   assert.equal(await page.evaluate(()=>window.destination),"https://example.test/lamp");
 });
+for (const width of [390,1280]) test("lesson resources copy the example and all steps at "+width,async t=>{
+  const {state,go,path,page}=await openCourse(t,{membership:true});
+  page.setDefaultTimeout(4000);
+  await page.setViewportSize({width,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  const example="//#region\n// runDemo()\n"+"Задача <цель>\n".repeat(400)+"Итог";
+  state.lessonResources=[
+    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example,instruction:"Уточни цель."},
+    {id:id(891),title:"Макет",description:"Собрать макет",topics:["Дизайн"],type:"CLI",url:"https://example.test/layout"},
+  ];
+  state.lessonBlocks=state.lessonResources.map(({id:resourceId},i)=>({
+    id:id(510+i),version:1,alternatives:[],body:{kind:"resource",resourceId,text:i?"Затем макет":"Сначала план"}
+  }));
+  await go(path(1));
+  await page.getByRole("button",{name:/Посмотреть готовый пример/}).click();
+  assert.equal(await page.locator("dialog[open] .rs-text").textContent(),example);
+  assert.match(await page.locator("dialog[open]").innerText(),/Уточни цель/);
+  await page.locator("dialog[open]").getByRole("button",{name:"Скопировать пример"}).click();
+  await page.waitForFunction(text=>window.copied===text,example);
+  await page.getByRole("button",{name:"Всё для агента"}).click();
+  await page.waitForFunction(()=>window.copied.includes("Затем макет"));
+  const text=await page.evaluate(()=>window.copied);
+  assert.ok(text.includes(example));
+  assert.match(text,/Уточни цель/);
+  assert.match(text,/Сначала план[\s\S]*Итог[\s\S]*Затем макет[\s\S]*example.test\/layout/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+});
+
+test("lesson resources retain a replacement after clearing search and report catalogue outages",async t=>{
+  const {state,go,page}=await openCourse(t,{author:true});
+  page.setDefaultTimeout(3500);
+  state.cards=["Первый","Второй"].map((title,i)=>{
+    const draft={title,type:"Шаблон",description:"Задача",topics:["Дизайн"],example:"Образец"};
+    return {id:id(890+i),draft,published:draft,version:2};
+  });
+  state.draft={id:id(401),title:"Практика",blocks:[{id:id(505),version:1,alternatives:[],body:{kind:"resource",text:"Начни здесь",resourceId:id(890)}}]};
+  const path="/author/materials/"+state.draft.id;
+  await go(path);
+  await page.locator('[data-toggle="edit-'+id(505)+'"]').first().click();
+  const form=page.locator('form.blockform[data-block="'+id(505)+'"]');
+  await form.locator("[data-resource-search]").fill("Втор");
+  await form.locator("[name=resourceId]").selectOption(id(891));
+  await form.locator("[data-resource-search]").fill("");
+  await Promise.all([page.waitForEvent("domcontentloaded"),page.locator("[data-save-draft]").first().click()]);
+  assert.equal(state.draft.blocks[0].body.resourceId,id(891));
+  state.catalogueDown=true;
+  for(const url of [path,path+"?preview=1"]){
+    assert.equal((await go(url)).status(),503);
+    assert.match(await page.locator("body").innerText(),/загрузить ресурсы/);
+  }
+});
+test("author retains instructions while editing a template with an example",async t=>{
+  const {state,page,web}=await open(t,{desktop:true});
+  page.setDefaultTimeout(3500);
+  const draft={title:"Схема",type:"Шаблон",description:"Задача",topics:["Дизайн"],url:"https://example.test/plan",instruction:"Сохрани",example:"  Пример\n"};
+  state.resources=[{id:id(890),version:2,published:null,draft}];
+  await page.goto(web.url+"/author/resources?id="+id(890));
+  await page.getByLabel("Название",{exact:true}).fill("Другая схема");
+  await Promise.all([page.waitForEvent("domcontentloaded"),page.getByRole("button",{name:"Сохранить черновик"}).click()]);
+  assert.equal(state.resources[0].draft.instruction,draft.instruction);
+  assert.equal(state.resources[0].draft.example,draft.example);
+});
 test("author manages resources and explicitly publishes a saved version",async t=>{
  const {web,page}=await open(t,{desktop:true});
  page.setDefaultTimeout(2800);
