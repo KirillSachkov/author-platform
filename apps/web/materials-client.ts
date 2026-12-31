@@ -54,6 +54,16 @@ async function save(form: HTMLFormElement, reload = true) {
     if (reload) location.reload();
     return;
   }
+  if (form.hasAttribute("data-remove-resource")) {
+    await call({
+      action: "removeResource",
+      materialId,
+      blockId: form.dataset.block ?? "",
+      version: Number(form.dataset.version),
+    });
+    location.reload();
+    return;
+  }
   if (form.dataset.before !== undefined) {
     await call({
       action: "move",
@@ -74,6 +84,11 @@ async function save(form: HTMLFormElement, reload = true) {
       break;
     case "interactive":
       body = { kind, text, answer: field("answer") };
+      break;
+    case "resource":
+      if (!field("resourceId"))
+        throw new Error("Выбери опубликованный ресурс.");
+      body = { kind, text, resourceId: field("resourceId") };
       break;
     case "reference":
       body = { kind, text, target: field("target") };
@@ -138,7 +153,14 @@ async function save(form: HTMLFormElement, reload = true) {
           version: Number(form.dataset.version),
           body,
         }
-      : { action: "append", materialId, body },
+      : {
+          action: "append",
+          materialId,
+          body,
+          ...(kind === "resource" && form.dataset.afterVideo
+            ? { afterVideoId: form.dataset.afterVideo }
+            : {}),
+        },
   );
   if (reload) location.reload();
 }
@@ -146,7 +168,51 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   "form[data-material],form[data-create]",
 )) {
   const select = form.querySelector<HTMLSelectElement>('select[name="kind"]');
+  const picker = form.querySelector<HTMLElement>("[data-placement]");
+  const choices = picker?.querySelector("select");
+  const search = picker?.querySelector("input");
+  function fill() {
+    const template =
+      document.querySelector<HTMLTemplateElement>("#resource-choices");
+    if (!choices || !template) return;
+    const selected = choices.value || picker?.dataset.placement;
+    const query = search?.value.trim().toLowerCase() ?? "";
+    const options = [...template.content.querySelectorAll("option")]
+      .filter((o) => o.text.toLowerCase().includes(query))
+      .map(
+        (o) =>
+          new Option(
+            o.text,
+            o.value,
+            o.value === selected,
+            o.value === selected,
+          ),
+      );
+    const empty = !options.some((o) => o.selected);
+    choices.replaceChildren(
+      new Option(
+        options.length ? "Выбери ресурс" : "Нет подходящих ресурсов",
+        "",
+        empty,
+        empty,
+      ),
+      ...options,
+    );
+  }
+  search?.addEventListener("input", fill);
   function fields() {
+    if (choices) {
+      choices.required = select?.value === "resource";
+      if (choices.required && !choices.options.length) fill();
+      const label = form
+        .querySelector('[name="text"]')
+        ?.closest("label")
+        ?.querySelector(".flab");
+      if (label)
+        label.textContent = choices.required
+          ? "Как использовать ресурс"
+          : "Текст или подпись";
+    }
     const hint = form.querySelector<HTMLElement>("[data-format-help]");
     if (hint)
       hint.hidden =
@@ -185,6 +251,12 @@ for (const tool of document.querySelectorAll<HTMLElement>("[data-add-block]"))
     if (!added || !form || !kind) return;
     const [value = "text", style] = (tool.dataset.addBlock ?? "").split(":");
     kind.value = value;
+    form.dataset.afterVideo = tool.dataset.afterVideo ?? "";
+    const notice = form.querySelector("[data-placement] .fine");
+    if (notice)
+      notice.firstChild!.textContent = tool.dataset.afterVideo
+        ? "Под выбранным видео. Карточку увидят все читатели. "
+        : "В конце материала. Карточку увидят все читатели. ";
     const styles = form.querySelector<HTMLSelectElement>('[name="style"]');
     if (styles && style) styles.value = style;
     kind.dispatchEvent(new Event("change", { bubbles: true }));
@@ -192,7 +264,11 @@ for (const tool of document.querySelectorAll<HTMLElement>("[data-add-block]"))
     for (const button of document.querySelectorAll('[data-toggle="new-block"]'))
       button.setAttribute("aria-expanded", "true");
     added.scrollIntoView({ block: "nearest" });
-    form.querySelector<HTMLTextAreaElement>('[name="text"]')?.focus();
+    form
+      .querySelector<HTMLElement>(
+        value === "resource" ? "[data-resource-search]" : '[name="text"]',
+      )
+      ?.focus();
   });
 // Saves every changed form of the draft before one reload.
 const draftButton =

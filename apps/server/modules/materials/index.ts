@@ -65,7 +65,12 @@ function summary(row: Draft) {
   return { id: row.id, title: row.title, route: route(row.id) };
 }
 
-async function run(command: MaterialCommand, courseUsages: CourseUsages) {
+type ResourceLookup = (id: string) => Promise<boolean>;
+async function run(
+  command: MaterialCommand,
+  courseUsages: CourseUsages,
+  resourcePublished?: ResourceLookup,
+) {
   if (command.action === "create") {
     const row = await createDraft(command.title);
     return Response.json({ ...summary(row), draft: row });
@@ -187,6 +192,19 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
       return error(400, "invalid_image");
     return Response.json({ assetId: await storeObject(materialId, data) });
   }
+  if (command.action === "removeResource") {
+    const { row, status } = await changeDraft(materialId, (draft) => {
+      const index = draft.blocks.findIndex((b) => b.id === command.blockId);
+      const block = draft.blocks[index];
+      if (block?.body.kind !== "resource") return 404;
+      if (block.version !== command.version || block.alternatives.length)
+        return 412;
+      draft.blocks.splice(index, 1);
+      return 200;
+    });
+    if (status === 412) return error(409, "edition_conflict");
+    return status === 404 ? missing() : Response.json({ draft: row });
+  }
   if (command.action === "move") {
     const { row, status } = await changeDraft(materialId, (draft) => {
       const current = draft.blocks.find(
@@ -207,6 +225,14 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     return status === 404 ? missing() : Response.json({ draft: row });
   }
   const body = command.body;
+  if (
+    command.action === "append" &&
+    command.afterVideoId &&
+    body.kind !== "resource"
+  )
+    return error(400, "invalid_command");
+  if (body.kind === "resource" && !(await resourcePublished?.(body.resourceId)))
+    return missing();
   if (body.kind === "file" && !(await objectExists(materialId, body.assetId)))
     return missing();
   if (body.kind === "image") {
@@ -233,7 +259,16 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     )
       return 400;
     if (command.action === "append") {
-      draft.blocks.push({
+      let position = draft.blocks.length;
+      if (command.afterVideoId) {
+        const video = draft.blocks.findIndex(
+          (b) => b.id === command.afterVideoId && b.body.kind === "video",
+        );
+        if (video < 0) return 404;
+        position = video + 1;
+        while (draft.blocks[position]?.body.kind === "resource") position++;
+      }
+      draft.blocks.splice(position, 0, {
         id: randomUUID(),
         version: 1,
         body,
@@ -263,6 +298,7 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
 export async function handleMaterials(
   request: Request,
   courseUsages: CourseUsages = () => Promise.resolve([]),
+  resourcePublished?: ResourceLookup,
 ) {
   const auth = await authorizeAuthor(request.headers);
   if (auth instanceof Response) return auth;
@@ -291,7 +327,7 @@ export async function handleMaterials(
         });
     }
     return command.success
-      ? run(command.data, courseUsages)
+      ? run(command.data, courseUsages, resourcePublished)
       : error(400, "invalid_command");
   }
   const parts = path.slice(materialPath.length + 1).split("/");

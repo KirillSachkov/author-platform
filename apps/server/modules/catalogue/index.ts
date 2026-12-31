@@ -1,3 +1,5 @@
+export { resourcePublished } from "./adapters/database.js";
+import { publishedResources } from "./adapters/database.js";
 import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
@@ -571,6 +573,16 @@ async function readLesson(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
+  // Only resolve placements from this authorized publication. A hidden card
+  // removes its local note as well, including from delivery text.
+  const ids = material.blocks.flatMap(({ body }) =>
+    body.kind === "resource" ? [body.resourceId] : [],
+  );
+  const resources = ids.length ? await publishedResources(ids) : [];
+  const visible = new Set(resources.map((r) => r.id));
+  material.blocks = material.blocks.filter(
+    ({ body }) => body.kind !== "resource" || visible.has(body.resourceId),
+  );
   const targets = material.blocks.flatMap(({ body }) =>
     body.kind === "reference" ? [body.target] : [],
   );
@@ -638,36 +650,42 @@ async function readLesson(
       );
     }
   }
-  return Response.json({
-    programme,
-    material,
-    fact: (await factCards([mid], account?.accountId)).get(mid),
-    club:
-      edition.access.clubMaterials.has(mid) ||
-      edition.access.clubRecordings.has(mid),
-    received: edition.access.received
-      .filter((r) => r.material_id === mid)
-      .map((r) => ({
-        at: r.received_at.toISOString(),
-        personal: r.direct,
-      }))
-      .slice(0, 1),
-    sizes: await attachmentSizes(material),
-    inCourse: edition.courses.length > 0,
-    author: account?.role === "author",
-    ...(sessionTickets() && !edition.info.open ? { deferPlayback: true } : {}),
-    saved:
-      account && edition.allowed
-        ? (await bookmarks(account.accountId)).some(
-            (row) => row.material_id === mid,
-          )
-        : null,
-    completed: programme
-      ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
-      : account && edition.allowed
-        ? await completed(account.accountId, mid)
-        : null,
-  });
+  return Response.json(
+    {
+      programme,
+      material,
+      ...(resources.length ? { resources } : {}),
+      fact: (await factCards([mid], account?.accountId)).get(mid),
+      club:
+        edition.access.clubMaterials.has(mid) ||
+        edition.access.clubRecordings.has(mid),
+      received: edition.access.received
+        .filter((r) => r.material_id === mid)
+        .map((r) => ({
+          at: r.received_at.toISOString(),
+          personal: r.direct,
+        }))
+        .slice(0, 1),
+      sizes: await attachmentSizes(material),
+      inCourse: edition.courses.length > 0,
+      author: account?.role === "author",
+      ...(sessionTickets() && !edition.info.open
+        ? { deferPlayback: true }
+        : {}),
+      saved:
+        account && edition.allowed
+          ? (await bookmarks(account.accountId)).some(
+              (row) => row.material_id === mid,
+            )
+          : null,
+      completed: programme
+        ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
+        : account && edition.allowed
+          ? await completed(account.accountId, mid)
+          : null,
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 export function providerAuthorization(req: Request) {
   return authorizePlayback(req, async (ticket) => {

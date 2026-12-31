@@ -40,6 +40,11 @@ export const blockBody = z.discriminatedUnion("kind", [
     portraitAssetId: id.optional(),
     cover: z.literal(true).optional(),
   }),
+  z.strictObject({
+    kind: z.literal("resource"),
+    resourceId: id.toLowerCase(),
+    text,
+  }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
 const fileCommand = {
@@ -107,7 +112,14 @@ export const materialCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),
   z.strictObject({ action: z.literal("read"), materialId: id }),
   z.strictObject({
+    action: z.literal("removeResource"),
+    materialId: id,
+    blockId: id,
+    version: z.int().positive(),
+  }),
+  z.strictObject({
     action: z.literal("append"),
+    afterVideoId: id.optional(),
     materialId: id,
     body: blockBody,
   }),

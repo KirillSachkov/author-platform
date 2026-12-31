@@ -202,3 +202,24 @@ document.addEventListener(
   },
   true,
 );
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const field = event.target
+    .closest("[data-copy-resources]")
+    ?.parentElement?.querySelector<HTMLTextAreaElement>(
+      "[data-resource-bundle]",
+    );
+  if (!field) return;
+  copyText(field.value)
+    .then((ok) => {
+      if (ok) toast("Инструкции скопированы");
+      else {
+        field.hidden = false;
+        field.focus();
+        field.select();
+        toast("Скопируй выделенный текст вручную.");
+      }
+    })
+    .catch(() => toast("Не удалось скопировать текст."));
+});

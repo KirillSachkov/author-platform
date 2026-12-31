@@ -1,3 +1,4 @@
+import { publishedResource } from "../../packages/contracts/resources.js";
 import { resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
@@ -724,6 +725,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       .object({
         programme: learnerProgrammeReply.nullable().default(null),
         material: draft,
+        resources: z.array(publishedResource).default([]),
         author: z.boolean(),
         completed: z.boolean().nullable(),
         saved: z.boolean().nullable().optional(),
@@ -754,6 +756,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             fact,
             reply.sizes,
             "delivery",
+            reply.resources,
           ),
           text: deliveryText(material),
           delivered: Boolean(received),
@@ -835,6 +838,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           reply.programme?.materials.find((m) => m.id === material.id)?.fact ??
             fact,
           reply.sizes,
+          "reader",
+          reply.resources,
         ),
         signIn,
         completed: reply.completed,

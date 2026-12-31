@@ -31,14 +31,15 @@ export async function resourceEditor(cookie: string, id: string | null) {
   const current = item && published(item);
   const form = `<form class="card adm-form" id="resource-editor" data-id="${item?.id ?? ""}" data-version="${item?.version ?? ""}">
  <h2 class="h2">${item ? (current ? "Опубликовано" : item.published ? "Есть неопубликованные изменения" : "Черновик") : "Новый ресурс"}</h2>
- <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" required name="url" maxlength="2048" placeholder="https://" value="${h(d?.url ?? "")}"></label>
+ <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" name="url" maxlength="2048" placeholder="HTTPS · для шаблона необязательно" value="${h(d?.url ?? "")}"></label>
  <label class="field"><span class="flab">Название</span><input class="inp" required name="title" maxlength="100" value="${h(d?.title ?? "")}"></label>
  <label class="field"><span class="flab">Краткое описание</span><input class="inp" required name="description" maxlength="280" value="${h(d?.description ?? "")}"></label>
  <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${resourceTypes.map((t) => `<option ${t === (d?.type ?? "Репозиторий") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
  <fieldset class="adm-stack"><legend class="flab">Темы</legend><div class="adm-actions">${resourceTopics.map((t) => `<label class="chip"><input type="checkbox" name="topics" value="${t}" ${d?.topics.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div></fieldset>
- <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
+ <label class="field"><span class="flab"><span data-instruction>Инструкция для агента</span></span><textarea rows="4" class="inp" name="instruction" maxlength="16000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
  <label class="field"><span class="flab">Совет участнику и агенту</span><textarea rows="3" class="inp" name="tip" maxlength="1500" placeholder="Необязательно">${h(d?.tip ?? "")}</textarea></label>
  ${d ? `<details><summary>Текст для агента в сохранённой версии</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">${h(agentText(d))}</p></details>` : ""}
+ <p class="fine">Опубликованную версию увидят участники клуба и читатели материалов, куда добавлен ресурс, включая гостей открытых материалов.</p>
  <p role="status"></p><div class="adm-actions"><button class="btn pri" type="submit">Сохранить черновик</button>
  ${item && !current ? '<button class="btn acc" type="button" data-publish>Опубликовать</button>' : ""}
  ${item?.published ? '<button class="btn sec" type="button" data-hide>Снять с публикации</button>' : ""}</div></form>`;

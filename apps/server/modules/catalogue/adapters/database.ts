@@ -243,9 +243,10 @@ export async function publishedProgrammeIds() {
   ).rows.map((r) => r.id);
 }
 
-export async function publishedResources() {
+export async function publishedResources(ids?: string[]) {
   const { rows } = await db.query<{ id: string; published: unknown }>(
-    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL ORDER BY published_at DESC,id",
+    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY published_at DESC,id",
+    [ids ?? null],
   );
   return rows.map(({ id, published }) => ({
     id,

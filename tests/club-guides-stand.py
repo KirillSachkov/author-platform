@@ -174,13 +174,59 @@ def check_resources(mcp):
     expect(200, path, dict(id=key,saved=False),member)
     assert not read()["saved"]
 
+def resource_placements(mcp, closed, course_id):
+    example = "Составь план.\n" * 400 + "Итог"
+    card = dict(title="План", type="Шаблон", topics=["Обучение"],
+                instruction=example, description="Начало работы")
+    created = mcp("saveResource", draft=card)
+    key = created["id"]
+    anchor = dict(kind="resource", resourceId=key, text="Сначала заполни")
+    mid = mcp("create", tool="material_draft", title="Первые шаги")["id"]
+    def change(action, **fields):
+        return mcp(action, tool="material_draft", materialId=mid, **fields)
+    def publish(code, **fields):
+        edition = change("read")["publication"]
+        lesson = dict(materialId=mid, version=edition["version"], **fields)
+        return expect(code, "courses", dict(action="publishLessons", lessons=[lesson]), author)[1]
+    def guest():
+        return expect(200, "lessons/"+mid)[1]
+    expect(404, "materials", dict(action="append", materialId=mid, body=anchor), author)
+    public = mcp("publishResource", id=key, version=created["version"])
+    expect(404, "materials", dict(action="append", materialId=mid, body=anchor,
+                                  afterVideoId=str(uuid4())), author)
+    first = change("append", body=anchor)["draft"]["blocks"][0]
+    publish(200)
+    expect(401, "lessons/"+mid)
+    expect(403, "lessons/"+mid, session=visitor)
+    open_to_all = dict(open=True, expectedGeneration=change("read")["publication"]["generation"])
+    assert publish(409, visibility=open_to_all)["error"] == "confirm_public_resources"
+    expect(401, "lessons/"+mid)
+    publish(200, visibility=open_to_all, showResourcesToGuests=True)
+    assert guest()["resources"] == [dict(card, id=key)]
+    expect(404, f"courses/{course_id}/lessons/{mid}")
+    expect(401, "courses/resources")
+    expect(401, "lessons/"+closed)
+    expect(404, "lessons/"+mid+"/resources/"+key)
+    next_card = dict(card, instruction="Новый план")
+    edited = mcp("saveResource", current=dict(id=key, version=public["version"]), draft=next_card)
+    assert guest()["resources"] == [dict(card, id=key)]
+    updated = mcp("publishResource", id=key, version=edited["version"])
+    assert guest()["resources"] == [dict(next_card, id=key)]
+    change("removeResource", blockId=first["id"], version=first["version"])
+    assert guest()["material"]["blocks"] == [first]
+    mcp("hideResource", id=key, version=updated["version"])
+    assert not guest()["material"]["blocks"] and not guest().get("resources")
+    mcp("publishResource", id=key, version=updated["version"]+1)
+    publish(200)
+    assert not guest()["material"]["blocks"] and not guest().get("resources")
+
 def verify(directory):
     env={**os.environ,"XDG_CONFIG_HOME":directory}
     fingerprint=output("env","XDG_CONFIG_HOME="+directory,"./author-mcp","setup",status["project"])
     expect(200,"delegation/connect",{"fingerprint":fingerprint},author)
     client=subprocess.Popen(["node","dist/tests/mcp-sdk-client.js"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env)
-    def mcp(action,**fields):
-        client.stdin.write("club "+json.dumps(dict(action=action,**fields))+"\n");client.stdin.flush()
+    def mcp(action,tool="club",**fields):
+        client.stdin.write(tool+" "+json.dumps(dict(action=action,**fields))+"\n");client.stdin.flush()
         result=json.loads(client.stdout.readline())
         assert not result.get("isError"),result["content"]
         return result["structuredContent"]
@@ -203,6 +249,7 @@ def verify(directory):
         purchase=str(uuid4())
         sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES (:'p',:'u','club','00000000-0000-4000-8000-000000000040',now()+interval '1 month')",p=purchase,u=user)
         check_resources(mcp)
+        resource_placements(mcp, private, cid)
         mcp("include",items=[{"kind":"course","id":cid},{"kind":"course","id":second},{"kind":"material","id":manual}])
         mcp("categorize",ids=[manual],category="Звук")
         assert next(i for i in expect(200,"courses/club",session=member)[1]["items"] if i["id"]==manual)["category"]=="Звук"
