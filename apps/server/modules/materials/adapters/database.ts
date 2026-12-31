@@ -1,3 +1,4 @@
+import { storedDraft, storeBlocks, restoreDraft } from "./component-links.js";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { playbackAvailable } from "../protection.js";
@@ -30,33 +31,39 @@ export async function createDraft(title: string) {
 }
 export async function renameDraft(id: string, version: number, title: string) {
   const result = await database.query(
-    "UPDATE materials_drafts SET title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,title,blocks",
+    "UPDATE materials_drafts SET title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,title,blocks,component_links",
     [id, version, title],
   );
-  return result.rowCount ? draft.parse(result.rows[0]) : null;
+  return result.rowCount
+    ? restoreDraft(storedDraft.parse(result.rows[0]))
+    : null;
 }
 export async function getDraft(id: string) {
   const result = await database.query(
-    "SELECT id,title,blocks FROM materials_drafts WHERE id=$1",
+    "SELECT id,title,blocks,component_links FROM materials_drafts WHERE id=$1",
     [id],
   );
-  return result.rowCount ? draft.parse(result.rows[0]) : undefined;
+  return result.rowCount
+    ? restoreDraft(storedDraft.parse(result.rows[0]))
+    : undefined;
 }
 export async function authorEdition(id: string) {
   const result = await database.query(
-    'SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_pending_embed_privacy u WHERE u.material=d.id OR u.embed_privacy_request=d.id) AS "privacyPending" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1',
+    'SELECT d.id,d.title,d.blocks,d.component_links,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_pending_embed_privacy u WHERE u.material=d.id OR u.embed_privacy_request=d.id) AS "privacyPending" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1',
     [id],
   );
   if (!result.rowCount) return null;
-  const { version, released, generation, open, privacyPending, ...row } = draft
-    .extend({
-      version: z.int(),
-      released: z.int().nullable(),
-      generation: z.int(),
-      open: z.boolean(),
-      privacyPending: z.boolean(),
-    })
-    .parse(result.rows[0]);
+  const { version, released, generation, open, privacyPending, ...stored } =
+    storedDraft
+      .extend({
+        version: z.int(),
+        released: z.int().nullable(),
+        generation: z.int(),
+        open: z.boolean(),
+        privacyPending: z.boolean(),
+      })
+      .parse(result.rows[0]);
+  const row = restoreDraft(stored);
   return {
     row,
     publication: {
@@ -73,24 +80,26 @@ export async function authorEdition(id: string) {
 export async function listDrafts() {
   return (
     await database.query(
-      "SELECT id,title,blocks FROM materials_drafts ORDER BY title,id",
+      "SELECT id,title,blocks,component_links FROM materials_drafts ORDER BY title,id",
     )
-  ).rows.map((row) => draft.parse(row));
+  ).rows.map((row) => restoreDraft(storedDraft.parse(row)));
 }
 export async function changeDraft(id: string, apply: (row: Draft) => number) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
     const result = await client.query(
-      "SELECT id,title,blocks FROM materials_drafts WHERE id=$1 FOR UPDATE",
+      "SELECT id,title,blocks,component_links FROM materials_drafts WHERE id=$1 FOR UPDATE",
       [id],
     );
-    const row = result.rowCount ? draft.parse(result.rows[0]) : undefined;
+    const row = result.rowCount
+      ? restoreDraft(storedDraft.parse(result.rows[0]))
+      : undefined;
     const status = row ? apply(row) : 404;
     if (row && (status === 200 || status === 409)) {
       await client.query(
-        "UPDATE materials_drafts SET blocks=$2,version=version+1 WHERE id=$1",
-        [id, JSON.stringify(row.blocks)],
+        "UPDATE materials_drafts SET blocks=$2,component_links=$3,version=version+1 WHERE id=$1",
+        [id, ...storeBlocks(row)],
       );
       const videoBlocks = row.blocks
         .filter(
@@ -233,7 +242,7 @@ function excerpt(block: { style: string; text: string } | null) {
 const textFacts = keptByGeneration(async (ids, query) => {
   const { rows } = await query(
     `SELECT p.id, p.generation,
-       coalesce((SELECT jsonb_agg(b->'body'->>'kind' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n) WHERE b->'body'->>'kind'<>'clubComponent' AND b->'body'->>'cover' IS DISTINCT FROM 'true'),'[]') AS kinds,
+       coalesce((SELECT jsonb_agg(b->'body'->>'kind' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n) WHERE NOT coalesce(p.component_links ? (b->'body'->>'resourceId'),false) AND b->'body'->>'kind'<>'clubComponent' AND b->'body'->>'cover' IS DISTINCT FROM 'true'),'[]') AS kinds,
        (SELECT jsonb_build_object('text',left(b->'body'->>'text',400),'style',b->'body'->>'style') FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='text' AND b->'body'->>'style'<>'heading' ORDER BY n LIMIT 1) AS excerpt,
        (SELECT b->'body'->>'assetId' FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
@@ -341,11 +350,11 @@ export async function publishLessons(
       a.materialId.localeCompare(b.materialId),
     )) {
       const r = await client.query(
-        "SELECT id,title,blocks,version FROM materials_drafts WHERE id=$1 FOR UPDATE",
+        "SELECT id,title,blocks,component_links,version FROM materials_drafts WHERE id=$1 FOR UPDATE",
         [lesson.materialId],
       );
       const snapshot = r.rows[0] as unknown;
-      const row = draft.extend({ version: z.int() }).safeParse(snapshot);
+      const row = storedDraft.extend({ version: z.int() }).safeParse(snapshot);
       const current = (
         await client.query<{
           open: boolean;
@@ -402,7 +411,7 @@ export async function publishLessons(
       if (
         open &&
         !lesson.showResourcesToGuests &&
-        row.data.blocks.some((b) => b.body.kind === "resource")
+        restoreDraft(row.data).blocks.some((b) => b.body.kind === "resource")
       ) {
         await client.query("ROLLBACK");
         return "confirm_public_resources" as const;
@@ -435,13 +444,14 @@ export async function publishLessons(
           [retained, lesson.materialId],
         );
       await client.query(
-        "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
+        "INSERT INTO materials_publications(id,title,blocks,version,open,component_links) VALUES($1,$2,$3,$4,coalesce($5,false),$6) ON CONFLICT(id) DO UPDATE SET component_links=excluded.component_links,generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
         [
           lesson.materialId,
           row.data.title,
           JSON.stringify(row.data.blocks),
           lesson.version,
           lesson.visibility?.open ?? null,
+          row.data.component_links,
         ],
       );
       await client.query(
@@ -472,10 +482,10 @@ export async function publishLessons(
 }
 export async function publishedMaterial(id: string, generation: number) {
   const r = await database.query(
-    "SELECT id,title,blocks FROM materials_publications WHERE id=$1 AND generation=$2",
+    "SELECT id,title,blocks,component_links FROM materials_publications WHERE id=$1 AND generation=$2",
     [id, generation],
   );
-  return r.rowCount ? draft.parse(r.rows[0]) : null;
+  return r.rowCount ? restoreDraft(storedDraft.parse(r.rows[0])) : null;
 }
 
 export type LessonTransaction = Pick<PoolClient, "query">;

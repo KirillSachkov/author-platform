@@ -14,6 +14,10 @@ export function imageWidth(value: string): ImageWidth | undefined {
 }
 const id = z.uuid();
 const text = z.string().trim().min(1).max(16000);
+export const clubComponent = componentRef.extend({
+  kind: z.literal("clubComponent"),
+  text,
+});
 export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("text"),
@@ -46,7 +50,7 @@ export const blockBody = z.discriminatedUnion("kind", [
     resourceId: id.toLowerCase(),
     text,
   }),
-  componentRef.extend({ kind: z.literal("clubComponent"), text }),
+  clubComponent,
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
 const fileCommand = {

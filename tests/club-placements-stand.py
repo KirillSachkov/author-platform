@@ -48,6 +48,14 @@ def run():
                 assert len(result["components"]) == 1
                 assert result["components"][0]["componentId"] == "review"
     publish(False)
+    # cedd639b reads a strict resource body, then drops it unless its UUID
+    # resolves to a published resource. Check both snapshots before any filtering.
+    for table in ["materials_drafts","materials_publications"]:
+        raw = json.loads(sql(f"SELECT blocks FROM {table} WHERE id=:'mid'",mid=mid))
+        stored = raw[-1]["body"]
+        assert set(stored) == {"kind","resourceId","text"} and stored["kind"] == "resource" and stored["text"]
+        assert key["id"] not in str(raw) and link["text"] not in str(raw)
+        assert not sql("SELECT id FROM catalogue_resources WHERE published IS NOT NULL AND id=:'ref'::uuid",ref=stored["resourceId"])
     check(buyer,False)
     publish(True)
     check(None,False,False)
