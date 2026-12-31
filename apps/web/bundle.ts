@@ -131,6 +131,13 @@ store(
 );
 
 const asset = (name: string) => readFileSync(here("assets/" + name));
+const clubClient = asset("club-client.py");
+store("/club-client.py", "application/octet-stream", clubClient);
+store(
+  "/club-client.py.sha256",
+  "text/plain; charset=utf-8",
+  Buffer.from(createHash("sha256").update(clubClient).digest("hex") + "\n"),
+);
 for (const name of [
   "manrope",
   "manrope-rest",

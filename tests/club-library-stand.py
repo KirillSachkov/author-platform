@@ -1,4 +1,5 @@
 """Synthetic club library via the public web proxy. Never log codes, sessions or payloads."""
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -10,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, sql, output, revision, status, web
+from cabinet_fixture import account, db, expect, sql, output, revision, status, web
 
 root = "courses/club-library"
 email, owner = account()
@@ -48,7 +49,7 @@ def call(path="", body=None, cookie=None, expected=200, headers=None, raw=False)
     except HTTPError as error:
         response = error
     with response:
-        assert response.status == expected, (path, response.status, expected)
+        assert response.status in (expected if isinstance(expected, tuple) else (expected,)), (path, response.status, expected)
         assert "no-store" in response.headers["Cache-Control"]
         data = response.read()
         return data if raw else json.loads(data)
@@ -56,6 +57,23 @@ def call(path="", body=None, cookie=None, expected=200, headers=None, raw=False)
 
 def author(action, expected=200, **fields):
     return call("/author", dict(action=action, **fields), owner, expected)
+
+
+def upload_limit():
+    large = dict(deepcopy(bundle), id="limit-" + uuid4().hex)
+    files = large["components"][0]["files"]
+    for i in range(3):
+        data = "x" * (128 * 1024 if i < 2 else 1)
+        files.append(dict(path=f"extra/{i}.txt", data=data, sha256=sha256(data.encode()).hexdigest()))
+    last = files[-1]
+    last["data"] += "x" * (512 * 1024 - len(compact(large)))
+    last["sha256"] = sha256(last["data"].encode()).hexdigest()
+    assert len(compact(large)) == 512 * 1024
+    author("uploadBundle", bundle=large)
+    last["data"] += "x"
+    last["sha256"] = sha256(last["data"].encode()).hexdigest()
+    author("uploadBundle", 400, bundle=large)
+    author("uploadBundle", 413, bundle=large, extra="x" * 4096)
 
 
 def editions():
@@ -76,13 +94,15 @@ def editions():
     author("uploadBundle", 409, bundle=newer)
     newer["components"][0]["version"] = "1.0.1"
     assert author("uploadBundle", bundle=newer)["active"] == key["version"]
+    relinked = dict(deepcopy(newer), version="1.4.0")
+    review = next(part for part in relinked["components"] if part["id"] == "review")
+    review["optional"] = []
+    author("uploadBundle", 409, bundle=relinked)
     author("publishBundle", 409, id=key["id"], version="1.3.0", expectedRevision=0)
     author("publishBundle", id=key["id"], version="1.3.0", expectedRevision=1)
     assert author("hideBundle", id=key["id"], version="1.3.0", expectedRevision=2)["active"] is None
     assert author("publishBundle", **key, expectedRevision=3)["active"] == key["version"]
     assert author("previewBundle", **key)["bundle"] == bundle
-
-
 
 
 selection = dict(**key, mode="adapt", choice=dict(componentId="review", optional=["chart"]))
@@ -117,8 +137,6 @@ def choose():
     return user, result
 
 
-
-
 def start(chosen):
     return call("/start", dict(selectionId=chosen["selectionId"]))
 
@@ -136,7 +154,14 @@ def poll(request, expected):
 def real_client(chosen):
     with TemporaryDirectory() as folder:
         destination = Path(folder) / "snapshot"
-        with Popen([sys.executable, "-I", "apps/web/assets/club-client.py", "--output", str(destination),
+        script = Path(folder) / "club-client.py"
+        with urlopen(web + "/club-client.py", timeout=10) as response:
+            script.write_bytes(response.read())
+        with urlopen(web + "/club-client.py.sha256", timeout=10) as response:
+            digest = response.read().decode().strip()
+        assert script.read_bytes() == Path("apps/web/assets/club-client.py").read_bytes()
+        assert sha256(script.read_bytes()).hexdigest() == digest
+        with Popen([sys.executable, "-I", str(script), "--output", str(destination),
                     "--origin", web, "--selection-id", chosen["selectionId"], "--sha256", chosen["sha256"]],
                    stdout=PIPE, stderr=PIPE, text=True) as client:
             try:
@@ -155,16 +180,127 @@ def real_client(chosen):
         snapshot = (destination / "bundle.json").read_bytes()
         assert sha256(snapshot).hexdigest() == chosen["sha256"]
         assert not (destination / "files/week/agenda.txt").exists()
-        for part in json.loads(snapshot)["components"]:
+        parts = json.loads(snapshot)["components"]
+        assert [p["id"] for p in parts] == [p["id"] for p in chosen["bundle"]["components"]]
+        assert parts[0]["files"] == bundle["components"][0]["files"]
+        for part in parts:
             for item in part["files"]:
                 assert (destination / "files" / item["path"]).read_bytes() == item["data"].encode()
 
 
+def client_request(request):
+    return dict(id=request["id"], secret=request["secret"])
+
+
+def restrictions(chosen):
+    selected = dict(selectionId=chosen["selectionId"])
+    issued = start(chosen)
+    for path, body in [("/start", selected), ("/receive", client_request(issued))]:
+        for headers in [{"Cookie": owner}, {"Origin": web}, {"Authorization": "Bearer synthetic"},
+                        {"Sec-Fetch-Site": "same-origin"}]:
+            call(path, body, expected=403, headers=headers)
+        call(path, dict(body, choice=selection["choice"]), expected=400)
+        call(path + "?extra=1", body, expected=405, raw=True)
+    call("/author", dict(action="bundles"), expected=403, headers={"Cookie": owner})
+    call("/select", selection, expected=403, headers={"Cookie": member})
+    call("/request", dict(action="inspect", id=issued["id"]), expected=403, headers={"Cookie": member})
+    call("/start", {"selectionId": "unknown"}, expected=404)
+    poll(dict(issued, secret="a" * 43), 404)
+    assert poll(issued, 202) == {"status": "pending"}
+    grant(other, "club")
+    for action in ["inspect", "deny", "cancel"]:
+        call("/request", dict(action=action, id=issued["id"]), other, 404)
+    call("/request", dict(action="approve", id=issued["id"], code=issued["code"],
+                          sha256=chosen["sha256"], mode=chosen["mode"]), other, 404)
+    approve(chosen, issued, 409, sha256="0" * 64)
+    approve(chosen, issued, 409, mode="diagnose")
+    approve(chosen, issued, 400, choice={"optional": []})
+    wrong = "111111" if issued["code"] != "111111" else "000000"
+    for expected in [403] * 4 + [429]:
+        approve(chosen, issued, expected, code=wrong)
+    approve(chosen, issued, 403)
+    poll(issued, 403)
+    for action, expected in [("deny", 403), ("cancel", 410)]:
+        issued = start(chosen)
+        if action == "cancel":
+            approve(chosen, issued)
+        call("/request", dict(action=action, id=issued["id"]), member)
+        approve(chosen, issued, expected)
+        poll(issued, expected)
+    issued = start(chosen)
+    sql("UPDATE catalogue_library_requests SET expires_at=now() WHERE request_id=:'id'", id=issued["id"])
+    approve(chosen, issued, 410)
+    poll(issued, 410)
+    issued = start(chosen)
+    call("/start", selected, expected=429)
+    approve(chosen, issued)
+    sql("UPDATE catalogue_library_requests SET expires_at=now() WHERE request_id=:'id'", id=issued["id"])
+    poll(issued, 410)
+    sql("UPDATE catalogue_library_selections SET expires_at=now() WHERE selection_id=:'id'", id=selected["selectionId"])
+    call("/start", selected, expected=410)
+
+
+def redemption():
+    chosen = call("/select", selection, member)
+    issued = start(chosen)
+    approve(chosen, issued)
+    approve(chosen, issued, 409)
+    def receive(_):
+        return call("/receive", client_request(issued), expected=(200, 409), raw=True)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(receive, range(2)))
+    assert sum(sha256(data).hexdigest() == chosen["sha256"] for data in replies) == 1
+    poll(issued, 409)
+    call("/request", dict(action="cancel", id=issued["id"]), member, 409)
+    issued = start(chosen)
+    approve(chosen, issued)
+    sql("UPDATE catalogue_library_selections SET choice='{\"optional\":[]}' WHERE selection_id=:'id'",
+        id=chosen["selectionId"])
+    poll(issued, 409)
+
+
+def revoke(user):
+    chosen = call("/select", selection, member)
+    issued, pending = start(chosen), start(chosen)
+    approve(chosen, issued)
+    author("publishBundle", id=key["id"], version="1.3.0", expectedRevision=4)
+    poll(issued, 409)
+    approve(chosen, pending, 409)
+    author("publishBundle", **key, expectedRevision=5)
+    poll(issued, 409)
+    chosen = call("/select", selection, member)
+    issued, pending = start(chosen), start(chosen)
+    approve(chosen, issued)
+    # Interleave a redemption with an uncommitted revocation on the shared membership lock.
+    with Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                "-U", "platform", "-v", "u=" + user], stdin=PIPE, stdout=PIPE, text=True) as db_session:
+        db_session.stdin.write("""BEGIN;
+            SELECT pg_advisory_xact_lock(hashtextextended(:'u',40));
+            UPDATE access_purchase_rights SET expires_at=now() WHERE account_id=:'u' AND kind='club';
+            SELECT 'locked';
+        """)
+        db_session.stdin.flush()
+        assert db_session.stdout.readline().strip() == ""
+        assert db_session.stdout.readline().strip() == "locked"
+        poll(issued, 409)
+        db_session.stdin.write("COMMIT;\n")
+        db_session.stdin.close()
+        assert db_session.wait(timeout=10) == 0
+    poll(issued, 403)
+    approve(chosen, pending, 403)
+    call(cookie=member, expected=403)
+    grant(member, "club")
+    poll(issued, 403)
+
 output(*role, "grant", data=email)
 try:
+    upload_limit()
     editions()
     user, chosen = choose()
+    restrictions(call("/select", selection, member))
+    redemption()
     real_client(chosen)
+    revoke(user)
 finally:
     output(*role, "revoke", data=email)
 print(json.dumps(dict(revision=revision, passed=True)))
