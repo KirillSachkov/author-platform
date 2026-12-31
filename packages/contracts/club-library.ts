@@ -130,12 +130,8 @@ export const clubChoice = z.strictObject({
 });
 export type ClubChoice = z.infer<typeof clubChoice>;
 
-export function projectClubBundle(
-  source: unknown,
-  choice: unknown,
-): ClubBundle {
-  const bundle = clubBundle.parse(source);
-  const { componentId, optional } = clubChoice.parse(choice);
+export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
+  const { componentId, optional } = choice;
   const byId = new Map(bundle.components.map((c) => [c.id, c]));
   const selected = new Set<string>();
   function include(key: string) {
@@ -163,14 +159,29 @@ export function projectClubBundle(
         if (requested.has(dep)) include(dep);
     }
   }
-  if (optional.some((key) => !selected.has(key)))
+  const available = new Set(
+    componentId
+      ? [...selected].flatMap((key) => byId.get(key)!.optional)
+      : bundle.optional,
+  );
+  return { required, selected, available };
+}
+
+export function projectClubBundle(
+  source: unknown,
+  choice: unknown,
+): ClubBundle {
+  const bundle = clubBundle.parse(source);
+  const parsed = clubChoice.parse(choice);
+  const { required, selected } = clubComposition(bundle, parsed);
+  if (parsed.optional.some((key) => !selected.has(key)))
     throw new Error("Недоступное дополнение");
   return {
     ...bundle,
     required,
-    optional: [...byId.keys()].filter(
-      (key) => selected.has(key) && !required.includes(key),
-    ),
+    optional: bundle.components
+      .map((c) => c.id)
+      .filter((key) => selected.has(key) && !required.includes(key)),
     components: bundle.components
       .filter((c) => selected.has(c.id))
       .map((c) => ({
@@ -247,11 +258,26 @@ export const librarySelection = z.strictObject({
   choice: clubChoice,
 });
 export type LibrarySelection = z.infer<typeof librarySelection>;
-export type LibraryOverview = Omit<ClubBundle, "components"> & {
-  components: Omit<ClubBundle["components"][number], "files">[];
-};
+export const libraryOverview = edition.extend({
+  components: z
+    .array(component.omit({ files: true }))
+    .min(1)
+    .max(64),
+});
+export type LibraryOverview = z.infer<typeof libraryOverview>;
 
 const publicId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const selectionReply = z.strictObject({
+  selectionId: publicId,
+  mode: libraryMode,
+  choice: clubChoice,
+  sha256: z.hash("sha256"),
+  bundle: libraryOverview,
+  expiresAt: z.iso.datetime(),
+});
+export const requestReply = selectionReply.extend({
+  status: z.enum(["pending", "approved"]),
+});
 export const libraryStart = z.strictObject({ selectionId: publicId });
 export const libraryReceive = z.strictObject({
   id: publicId,

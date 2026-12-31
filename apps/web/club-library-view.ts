@@ -29,3 +29,22 @@ export function relations(
     .map((line) => `<small>${line}</small>`)
     .join("");
 }
+
+export function libraryFailure(status: number) {
+  switch (status) {
+    case 401:
+      return "Войди в кабинет и повтори запрос.";
+    case 403:
+      return "Доступ закрыт. Проверь членство в клубе и разрешение.";
+    case 404:
+      return "Запрос не найден в этом аккаунте.";
+    case 409:
+      return "Состав изменился или запрос уже использован. Выбери комплект заново.";
+    case 410:
+      return "Срок истёк или запрос отменён. Скопируй новое поручение.";
+    case 429:
+      return "Слишком много попыток. Начни заново позже.";
+    default:
+      return "Не удалось проверить запрос. Обнови страницу.";
+  }
+}

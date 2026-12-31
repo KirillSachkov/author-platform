@@ -248,3 +248,17 @@ await test("a lesson shows only a resolved club link and never adds it to ordina
   assert.match(html, /Закрытое пояснение/);
   assert.doesNotMatch(html, /data-resource-bundle/);
 });
+
+import { learningDestination } from "../apps/web/entry-route.js";
+await test("a club request returns from sign-in only to the exact public request path", () => {
+  const target = "/club-library/confirm/R-42_x";
+  assert.equal(learningDestination(target), target);
+  for (const other of [
+    "//club-library",
+    target + "/file",
+    target + "?secret=1",
+    target + "#token",
+    "/club-library/confirm/..",
+  ])
+    assert.equal(learningDestination(other), undefined);
+});

@@ -6,7 +6,7 @@ import {
   type ResourceCard,
 } from "../../packages/contracts/resources.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { cabinetPage, hero } from "./cabinet-shell.js";
+import { cabinetPage, hero, isMember } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { libraryControls } from "./library-tools.js";
@@ -128,6 +128,9 @@ export function resourcesPage(
         count: String(resources.filter((r) => r.saved).length),
         icon: "mark",
       },
+      ...(isMember(cabinet)
+        ? [{ label: "Библиотека клуба", route: "/club-library", icon: "book" }]
+        : []),
     ],
     body: `<div class="page kp rs-page">${hero(title, cabinet, "navigation")}${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}${resources.length ? `<div class="kf-layout">${filters(params)}${results}</div>` : results}</div>`,
   });

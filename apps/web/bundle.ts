@@ -40,6 +40,7 @@ function store(
 const version = (route: string) => route + "?v=" + manifest[route]!.version;
 
 const entries = {
+  "club-library": "club-library-client",
   "club-library-editor": "club-library-editor-client",
   "resource-editor": "resource-editor-client",
   resources: "resources-client",

@@ -29,7 +29,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
   return `<section class="adm-stack" data-preview>
  <div class="card adm-stack"><h2 class="h2">${h(bundle.title)} · ${bundle.version}</h2><small>${bundle.id} · Только клуб</small><p>${h(bundle.purpose)}</p>
  ${relations(bundle, bundle)}
- <p>Проверены состав, связи и контрольные суммы файлов. ${current ? "Эта версия доступна участникам." : active ? "Сейчас доступна версия " + active + ". При выпуске ссылки в уроках перейдут на выбранную версию." : "Комплект ещё не доступен участникам."}</p>
+ <p>Компонентов – ${bundle.components.length}, файлов – ${bundle.components.reduce((n, c) => n + c.files.length, 0)}. Проверены состав, связи и контрольные суммы файлов. ${current ? "Эта версия доступна участникам." : active ? "Сейчас доступна версия " + active + ". При выпуске ссылки в уроках перейдут на выбранную версию." : "Комплект ещё не доступен участникам."}</p>
  <form data-switch data-id="${bundle.id}" data-version="${bundle.version}" data-revision="${revision}" data-action="${current ? "hideBundle" : "publishBundle"}">
  <button class="btn ${current ? "sec" : "acc"}">${current ? "Снять с публикации" : "Выпустить версию"}</button><p role="status"></p></form></div>
  ${parts}</section>`;
@@ -84,7 +84,7 @@ export async function libraryEditor(cookie: string, params: URLSearchParams) {
       scripts: ["/club-library-editor.js"],
       body: `${adminHead(title, '<a class="link" href="/author/materials">К материалам</a>')}
  ${params.has("conflict") ? '<p role="alert">Версия уже занята или публикация изменилась. Список обновлён. Сверь версии комплекта и компонентов.</p>' : ""}
- <div class="g2 adm-after cl-editor"><div class="adm-stack">${upload}<div class="rows">${entries || '<p class="fine">Здесь появятся проверенные комплекты.</p>'}</div></div>
+ <div class="adm-after cl-editor">${upload}<div class="rows cl-editions">${entries || '<p class="fine">Здесь появятся проверенные комплекты.</p>'}</div>
  ${result && "bundle" in result ? preview(result.bundle, result.active, result.revision) : '<p class="fine">Выбери версию для просмотра, выпуска или возврата к ней.</p>'}</div>`,
     }),
   };

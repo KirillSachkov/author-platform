@@ -4,6 +4,7 @@ import {
   libraryCommandBytes,
   libraryClientPath,
 } from "../../packages/contracts/club-library.js";
+import { serveLibrary } from "./club-library-page.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
 import { resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
@@ -387,6 +388,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
+  if (url.pathname.startsWith("/club-library"))
+    return serveLibrary(res, url, cabinet, request);
   const elsewhere = outsideSite(cabinet, url.pathname);
   if (elsewhere) {
     res.writeHead(303, { Location: elsewhere }).end();

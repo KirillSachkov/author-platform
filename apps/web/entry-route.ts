@@ -4,10 +4,13 @@ const learningRoute = new RegExp(
   "i",
 );
 
+export const clubRoute =
+  /^\/club-library(?:\/confirm\/[a-zA-Z0-9_-]{1,128}|\/set\/[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})?)?$/;
 export function learningDestination(value: string | null) {
   return value &&
     (value === "/courses/library?filter=received" ||
       value === "/courses/resources" ||
+      clubRoute.test(value) ||
       learningRoute.test(value) ||
       /^\/courses\/library(?:\?filter=received)?#file-[a-f0-9]{64}$/.test(
         value,
