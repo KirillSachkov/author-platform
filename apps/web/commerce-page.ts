@@ -2,7 +2,7 @@ import {
   agreementForm,
   more,
   orderAgreement,
-  currentDocument,
+  clubDocumentLink,
   noDocument,
   serveDocument,
   forCheckout,
@@ -135,7 +135,7 @@ function clubName(sale: Sale) {
     return "Клуб до " + membershipDate(sale.clubExpiry);
   return "Клуб на " + clubTerm(club.months).toLowerCase();
 }
-// The order beside the form: what it is and how much. A phone shows it as one line above.
+// The order beside the form: what it is and how much. On a phone it sits between sign-in and payment.
 // A line leads to what the reader can open already. Before the payment the door is closed.
 function saleCard(
   sale: Sale,
@@ -143,7 +143,12 @@ function saleCard(
   {
     open,
     hidePeriod,
-  }: { open?: boolean | undefined; hidePeriod?: boolean } = {},
+    details = "",
+  }: {
+    open?: boolean | undefined;
+    hidePeriod?: boolean;
+    details?: string;
+  } = {},
 ) {
   const club = clubPart(sale.parts);
   const line = (p: Part) => {
@@ -163,7 +168,7 @@ function saleCard(
   const mark = club
     ? crown
     : `<span class="pcov">${cover(sale, cabinet)}</span>`;
-  return `<aside class="paya" aria-label="Заказ">${mark}<span class="rt"><b>${h(club ? clubName(sale) : sale.title)}</b>${club ? "" : `<span>${saleSummary(sale)}</span>`}</span><strong>${price(sale.amount)}${every}</strong>${contents}</aside>`;
+  return `<aside class="paya" aria-label="Заказ">${mark}<span class="rt"><b>${h(club ? clubName(sale) : sale.title)}</b>${club ? "" : `<span>${saleSummary(sale)}</span>`}</span><strong>${price(sale.amount)}${every}</strong>${contents}${details}</aside>`;
 }
 interface Checkout {
   title: string;
@@ -171,16 +176,20 @@ interface Checkout {
   back: { label: string; route: string };
   main: string;
   aside?: string;
+  entryFirst?: boolean;
   scripts?: string[];
 }
 // One card with one matter. The order stands beside it only while it helps.
 function checkoutPage(page: Checkout) {
+  // Follow the phone reading and tab order. The wide grid places the form on the left.
+  const main = `<section class="paym">${page.main}</section>`;
+  const aside = page.aside ?? "";
   return cabinetPage({
     title: page.title,
     cabinet: page.cabinet,
     screen: "solo",
     bars: backBar(page.back.label, page.back.route),
-    body: `<div class="page cpage pay"><div class="paygrid${page.aside ? "" : " one"}">${page.aside ?? ""}<section class="paym">${page.main}</section></div></div>`,
+    body: `<div class="page cpage pay"><div class="paygrid${page.aside ? "" : " one"}">${page.entryFirst ? main + aside : aside + main}</div></div>`,
     scripts: page.scripts ?? scripts,
   });
 }
@@ -232,25 +241,33 @@ const lifetimeNote =
 // Said before the bank: its page does not tell a single payment from the first of many.
 const onceNote = (amount: number) =>
   `Спишем ${price(amount)} один раз, автопродление не включится.`;
-// The choices a payment needs besides the order itself.
-function terms(o: Payable, view?: ClubPresentation) {
+function clubDescription(o: Payable, view?: ClubPresentation) {
   const club = clubPart(o.parts);
   const recurring = recurringClub(o.parts);
   const once = more("once-more", "Разовая оплата", [
     "<p>Если автопродление клуба уже включено, после подтверждения оплаты оно отключится. Уже отправленный платёж будет учтён по результату банка.</p>",
   ]);
+  const switching =
+    club?.months === null
+      ? lifetimeNote
+      : club && view && !recurring
+        ? `<p class="fine">${onceNote(o.amount)} ${once.button}</p>${once.text}`
+        : "";
+  return (
+    (club?.discount && !view?.calendar
+      ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
+      : "") + switching
+  );
+}
+// An order repeats the description here. On an offer it already sits beside the price.
+function terms(o: Payable, view?: ClubPresentation, description = "") {
+  const club = clubPart(o.parts);
   const [only] = o.methods;
   const method =
     o.methods.length > 1
       ? `<label class="field"><span class="flab">Способ оплаты</span><select class="inp" name="method">${o.methods.map((m) => `<option value="${m}">${methodNames[m]}</option>`).join("")}</select></label>`
       : only
         ? `<input type="hidden" name="method" value="${only}">`
-        : "";
-  const switching =
-    club?.months === null
-      ? lifetimeNote
-      : club && !recurring
-        ? `<p class="fine">${onceNote(o.amount)} ${once.button}</p>${once.text}`
         : "";
   const q = o.purchaseQuote;
   const purchase = q
@@ -285,12 +302,9 @@ function terms(o: Payable, view?: ClubPresentation) {
           ? '<p class="fine">Открытая ссылка Prodamus приостановит автосписание до сверки. Чтобы закрыть неоплаченную ссылку, обратитесь в поддержку.</p>'
           : "")
       : "") +
-    (club?.discount && !view?.calendar
-      ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
-      : "") +
-    switching +
+    description +
     purchase +
-    (view ? agreementForm(view) : club ? currentDocument : "")
+    (view ? agreementForm(view) : club ? clubDocumentLink() : "")
   );
 }
 const payButton = (label: string) =>
@@ -395,17 +409,8 @@ function closedLinkPage(
 function entryHere(title: string, text: string, chosen = "", details = "") {
   return `<div class="entry-here">${entryScreens({ title, intro: `${text ? `<p class="lead">${text}</p>` : ""}${chosen}`, details })}</div>`;
 }
-// What a guest should know of the offer beside its card. The consents are asked at the payment.
 function guestDetails(o: Offer) {
-  const club = clubPart(o.parts);
-  if (club)
-    return (
-      (club.discount
-        ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
-        : "") +
-      (club.months === null ? lifetimeNote : "") +
-      currentDocument
-    );
+  if (clubPart(o.parts)) return "";
   const q = o.purchaseQuote;
   return q ? purchaseSummary(q) : offerTerms();
 }
@@ -486,6 +491,10 @@ export function offerPage(
   const course = courses[0];
   // Only an account has a renewal that stands in the way.
   const guest = !cabinet && !o.renewalBlocked;
+  const details =
+    club && (guest || view)
+      ? `<div class="club-summary">${clubDescription(o, view)}${clubDocumentLink(view?.edition)}</div>`
+      : "";
   return checkoutPage({
     title,
     cabinet,
@@ -512,7 +521,8 @@ export function offerPage(
                 : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
               : '<p class="empty">Способы оплаты пока недоступны.</p>'
           }</form>`,
-    aside: saleCard(o, cabinet),
+    aside: saleCard(o, cabinet, { details }),
+    entryFirst: guest && !!club,
     ...(guest ? { scripts: entryScripts } : {}),
   });
 }
@@ -598,7 +608,7 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
       : `<p class="psub">${nextCharge(o.nextAmount, o.clubExpiry ?? o.nextDate, club?.discount ? 1 : (club?.months ?? 1))}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
-    : terms(o, view);
+    : terms(o, view, clubDescription(o, view));
   return `${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${once ? startAnew(o, "btn-line") : ""}${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 // Two forms of one order could both be paid, so the old one is closed before the terms are shown.

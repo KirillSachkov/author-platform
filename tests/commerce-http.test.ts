@@ -611,7 +611,7 @@ await test("six month checkout distinguishes initial payment, next amount and ca
     /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
   );
   // A guest signs in here first: there is nothing to fill in or to pay before that.
-  assert.match(html, /Клуб на 6 месяцев[\s\S]*470\s₽[\s\S]*Вход</);
+  assert.match(html, /Вход<[\s\S]*Клуб на 6 месяцев[\s\S]*470\s₽/);
   assert.ok(html.indexOf("telegram-login") < html.indexOf("email-login"));
   assert.match(html, /470\s₽/);
   assert.doesNotMatch(html, /Оплатить|receiptContact|data-offer=/);

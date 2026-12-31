@@ -8,6 +8,7 @@ from club_restoration import settled
 from club_tariff_browser import tariff_browser
 from club_terms_fixture import edition
 from support_bank_fixture import notify, wait
+from stand_browser import wait_for_layout
 
 
 def on_screen(browser, selector):
@@ -68,9 +69,35 @@ def exposed_link(browser, *, covered):
     )
 
 
+def guest_entry(browser, offer):
+    def adjacent(first, second):
+        wait_for_layout(browser)
+        gap = json.loads(browser("eval", f"""
+            document.querySelector('{second}').getBoundingClientRect().top -
+            document.querySelector('{first}').getBoundingClientRect().bottom
+        """))
+        assert 0 < gap <= 24, (first, second, gap)
+        visible = json.loads(browser("eval", "document.querySelector('.entry-here').innerText"))
+        assert "или" not in visible.splitlines()
+
+    for width in (390, 1280):
+        browser("set", "viewport", str(width), "844")
+        browser("open", web + "/offers/" + offer)
+        browser("wait", "#telegram-login:enabled")
+        adjacent("#telegram-login", "#email-login")
+        press(browser, "#email-login")
+        browser("wait", "#email:focus")
+        adjacent("#email-form button[type=submit]", "#telegram-alternate:enabled")
+        browser("press", "Tab")
+        browser("wait", "#email-form button[type=submit]:focus")
+        browser("press", "Tab")
+        browser("wait", "#telegram-alternate:focus")
+
+
 def early_offer(author, offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
+        guest_entry(browser, offer)
         # Short enough to leave the conditions of the compact form below the edge.
         browser("set", "viewport", "390", "200")
         login(who, "/offers/" + offer)
