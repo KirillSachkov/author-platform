@@ -2,6 +2,10 @@
 from pathlib import Path
 from uuid import uuid4
 import json
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from cabinet_fixture import web
+from club_library_fixture import expire_while_loading
 from cabinet_fixture import account, expect, sql, output, revision, status
 
 from cabinet_fixture import cookie
@@ -66,6 +70,29 @@ def run():
     check(buyer,False)
     grant("club")
     check(buyer,True)
+    expire_while_loading(user, lambda: check(buyer,False,False))
+    grant("club")
+    def visits():
+        return sql("SELECT count(*) FROM activity.event WHERE kind='lesson.opened' AND objects->>'account'=:'u' AND objects->>'lesson'=:'mid'", u=user,mid=mid)
+    before = int(visits())
+    expect(200, "lessons/"+mid, session=buyer)
+    assert int(visits()) == before+1
+    for target, code in [(block["id"],200),(block["id"],200),(str(uuid4()),404)]:
+        path = f"/club-library/set/{key['id']}/review?course={cid}&lesson={mid}&block={target}"
+        try:
+            response = urlopen(Request(web+path,headers={"Cookie":buyer}),timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == code, response.status
+            assert (link["text"] in response.read().decode()) == (code==200)
+    assert int(visits()) == before+1, "Resource checks recorded lesson visits"
+    # Publish a newer draft as cedd639b did, updating blocks but not component_links.
+    command("materials","append",materialId=mid,body=dict(kind="text",style="paragraph",text="Дополнение"))
+    sql("""UPDATE materials_publications p SET generation=p.generation+1,blocks=d.blocks,version=d.version
+          FROM materials_drafts d WHERE p.id=d.id AND p.id=:'mid'""",mid=mid)
+    check(buyer,True)
+    check(None,False,False)
     command(library, "hideBundle", **key, expectedRevision=1)
     check(buyer,False)
     command(library, "publishBundle", **key, expectedRevision=2)

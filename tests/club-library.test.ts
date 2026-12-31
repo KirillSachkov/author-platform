@@ -626,6 +626,13 @@ await test("only bounded display metadata from SKILL.md reaches the file listing
     name: "Weekly",
     description: "Собрать неделю",
   });
+  for (const field of ["name", "description"]) {
+    const data = file.data.replace(
+      new RegExp(field + ": [^\\n]+(?:\\n  [^\\n]+)*"),
+      field + ': "a\\0b"',
+    );
+    assert.equal(skillInfo({ ...file, data }), undefined);
+  }
   assert.equal(skillInfo({ ...file, path: "README.md" }), undefined);
   assert.equal(
     skillInfo({ ...file, data: "---\nname: [invalid\n---" }),

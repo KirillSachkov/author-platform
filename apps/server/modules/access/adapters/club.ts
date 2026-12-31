@@ -18,15 +18,14 @@ export async function lockClub(
 }
 // Readers may overlap each other. A membership change still excludes every
 // reader until commit, including a revocation already in progress.
-export async function tryReadClub(
+export async function lockClubRead(
   client: { query: TransactionQuery },
   account: string,
 ) {
-  const result = await client.query<{ locked: boolean }>(
-    "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1,40)) AS locked",
+  await client.query(
+    "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,40))",
     [account],
   );
-  return result.rows[0]!.locked;
 }
 // A renewal already holds the consent row. Never wait here in reverse lock order.
 export async function tryLockClub(

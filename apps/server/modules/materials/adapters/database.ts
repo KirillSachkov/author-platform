@@ -92,14 +92,15 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
       "SELECT id,title,blocks,component_links FROM materials_drafts WHERE id=$1 FOR UPDATE",
       [id],
     );
-    const row = result.rowCount
-      ? restoreDraft(storedDraft.parse(result.rows[0]))
+    const stored = result.rowCount
+      ? storedDraft.parse(result.rows[0])
       : undefined;
+    const row = stored && restoreDraft(stored);
     const status = row ? apply(row) : 404;
-    if (row && (status === 200 || status === 409)) {
+    if (stored && row && (status === 200 || status === 409)) {
       await client.query(
         "UPDATE materials_drafts SET blocks=$2,component_links=$3,version=version+1 WHERE id=$1",
-        [id, ...storeBlocks(row)],
+        [id, ...storeBlocks(row, stored.component_links)],
       );
       const videoBlocks = row.blocks
         .filter(

@@ -4,7 +4,7 @@ import type {
   MemberManagement,
   MemberRead,
 } from "../../../../../packages/contracts/club-library.js";
-import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
+import { clubRights, lockClubRead } from "../../access/index.js";
 import { catalogueTransaction } from "./database.js";
 import { readMemberEdition } from "./library-member.js";
 
@@ -50,6 +50,18 @@ async function find(
               "token_hash=$1 AND status='active'",
               [digest(op.token)],
             ] as const);
+  // Always take the membership lock before a connection row. The list
+  // operation may need to remove every connection after a lapse.
+  if (op.action !== "disconnect" && op.action !== "revoke") {
+    const owner = (
+      await client.query<{ account_id: string }>(
+        `SELECT account_id FROM catalogue_library_connections WHERE ${condition}`,
+        [...values],
+      )
+    ).rows[0];
+    if (!owner) return;
+    await lockClubRead(client, owner.account_id);
+  }
   return (
     await client.query<RecordRow>(
       `SELECT * FROM catalogue_library_connections WHERE ${condition} AND expires_at>clock_timestamp() FOR UPDATE`,
@@ -59,18 +71,30 @@ async function find(
 }
 
 async function setup(client: PoolClient, account: string, create: boolean) {
-  if (!(await (create ? tryLockClub : tryReadClub)(client, account)))
-    return conflict();
-  const { active } = await clubRights(account, client);
+  if (create)
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,3551))",
+      [account],
+    );
+  await lockClubRead(client, account);
   if (!create) {
     const result = await client.query(
       `SELECT id,status,expires_at AS "expiresAt" FROM catalogue_library_connections
   WHERE account_id=$1 AND expires_at>clock_timestamp() ORDER BY expires_at DESC`,
       [account],
     );
-    return Response.json({ active, connections: result.rows });
+    if ((await clubRights(account, client)).active)
+      return Response.json({ active: true, connections: result.rows });
   }
-  if (!active) return denied();
+  if (!create || !(await clubRights(account, client)).active) {
+    await client.query(
+      "DELETE FROM catalogue_library_connections WHERE account_id=$1",
+      [account],
+    );
+    return create
+      ? denied()
+      : Response.json({ active: false, connections: [] });
+  }
   await client.query(
     "DELETE FROM catalogue_library_connections WHERE expires_at<=clock_timestamp()",
   );
@@ -103,7 +127,6 @@ export function memberOperation(op: Operation) {
       await remove();
       return Response.json({ revoked: true });
     }
-    if (!(await tryReadClub(client, account))) return conflict();
     const rights = await clubRights(account, client);
     if (!rights.active) {
       await remove();
@@ -165,8 +188,10 @@ export function memberOperation(op: Operation) {
     }
     const response = await readMemberEdition(client, op.command);
     if (row.expires_at.getTime() <= Date.now()) return invalid();
-    if (rights.expires && rights.expires.getTime() <= Date.now())
+    if (!(await clubRights(account, client)).active) {
+      await remove();
       return denied();
+    }
     return response;
   });
 }

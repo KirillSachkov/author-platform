@@ -41,6 +41,14 @@ export async function withdrawRosterPlace(
   query: TransactionQuery,
   basis: string,
 ) {
+  // Like issueRosterPlace, take the account lock after the roster lock,
+  // before locking rights rows. A concurrent merge can move the grant.
+  const owner = await rosterPlaceHolder(query, basis);
+  if (owner) {
+    await lockClub({ query }, owner);
+    const current = await rosterPlaceHolder(query, basis);
+    if (current && current !== owner) throw new Error("Roster holder changed");
+  }
   await query(
     "UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=$1 AND revoked_at IS NULL",
     [basis],

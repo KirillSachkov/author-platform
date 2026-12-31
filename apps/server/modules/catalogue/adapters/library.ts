@@ -1,3 +1,4 @@
+import { clubRights, lockClubRead } from "../../access/index.js";
 import type { PoolClient } from "pg";
 import {
   componentLinks,
@@ -56,13 +57,22 @@ async function links(client: PoolClient, refs?: ComponentRef[]) {
  FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version,
  LATERAL jsonb_array_elements(bundle->'components') c
  WHERE ($1::text[] IS NULL OR (t.id || '/' || (c->>'id'))=ANY($1))
- ORDER BY t.id, title`,
+ ORDER BY t.id, title FOR SHARE OF t`,
     [refs?.map((r) => r.bundleId + "/" + r.componentId) ?? null],
   );
   return componentLinks.parse(rows.rows);
 }
 export function publishedComponents(refs: ComponentRef[]) {
   return catalogueTransaction((client) => links(client, refs));
+}
+
+// Authoring uses publishedComponents independently of reader membership.
+export function lessonComponents(account: string, refs: ComponentRef[]) {
+  return catalogueTransaction(async (client) => {
+    await lockClubRead(client, account);
+    const items = await links(client, refs);
+    return (await clubRights(account, client)).active ? items : [];
+  });
 }
 
 export function editLibrary(command: LibraryAuthorCommand) {

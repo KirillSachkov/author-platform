@@ -4,6 +4,9 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import sys
+import time
+from club_library_fixture import expire_while_loading
+from stand_lock import hold_lock
 from io import BytesIO
 from zipfile import ZipFile
 from subprocess import PIPE, Popen
@@ -441,6 +444,48 @@ def restrictions(chosen):
     call("/start", selected, expected=410)
 
 
+def roster_withdrawal(user):
+    # The same public operation backs "Это не я" and a late group join.
+    basis = str(uuid4())
+    server = status["project"] + "-api-1"
+    output("docker","exec","-i",server,"node","--input-type=module","-",user,basis,data="""
+        import {Client} from 'pg';
+        import {issueRosterPlace} from './dist/apps/server/modules/access/index.js';
+        const [account,id] = process.argv.slice(2);
+        const db = new Client();
+        await db.connect();
+        await db.query('BEGIN');
+        await issueRosterPlace(db.query.bind(db),account,id,[]);
+        await db.query('COMMIT');
+        await db.end();
+    """)
+    result = output("docker","exec","-i",server,"node","--input-type=module","-",user,basis,data="""
+        import {Client} from 'pg';
+        import {withdrawRosterPlace} from './dist/apps/server/modules/access/index.js';
+        const [account,id] = process.argv.slice(2);
+        const db = new Client(), reader = new Client();
+        await db.connect();
+        await reader.connect();
+        await db.query('BEGIN');
+        await withdrawRosterPlace(db.query.bind(db),id);
+        console.log((await reader.query('SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1,40)) AS locked',[account])).rows[0].locked);
+        await db.query('COMMIT');
+        await db.end();
+        await reader.end();
+    """)
+    assert result == "false", "A library read entered during roster withdrawal"
+    assert sql("SELECT revoked_at IS NOT NULL FROM access_purchase_rights WHERE purchase_id=:'id'",id=basis)=="t"
+
+
+def expires_during_read(user):
+    ticket = start(call("/select", selection, member))
+    for path, body in [("/select", selection), ("/catalogue", None),
+                       ("/request", dict(action="inspect",id=ticket["id"]))]:
+        expire_while_loading(user, lambda: call(path, body, member, 403))
+        grant(member,"club")
+    poll(ticket,403)
+
+
 def concurrent_inspection(chosen):
     # A running client and an open confirmation in a second tab only read membership.
     a, b = start(chosen), start(chosen)
@@ -504,7 +549,7 @@ def revoke(user):
     part = call("/start", dict(selectionId=intent["selectionId"], choice={"components":["review"]}))
     approve(call("/request", dict(action="inspect", id=part["id"]), member), part)
     # Interleave a redemption with an uncommitted revocation on the shared membership lock.
-    with Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+    with ThreadPoolExecutor(max_workers=2) as pool, Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
                 "-U", "platform", "-v", "u=" + user], stdin=PIPE, stdout=PIPE, text=True) as db_session:
         db_session.stdin.write("""BEGIN;
             SELECT pg_advisory_xact_lock(hashtextextended(:'u',40));
@@ -514,11 +559,17 @@ def revoke(user):
         db_session.stdin.flush()
         assert db_session.stdout.readline().strip() == ""
         assert db_session.stdout.readline().strip() == "locked"
-        poll(issued, 409)
-        call("/download", single, member, 403)
+        delivery = pool.submit(poll,issued,403)
+        download = pool.submit(call,"/download",single,member,403)
+        deadline = time.monotonic()+5
+        while int(sql("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted")) < 2:
+            assert not delivery.done() and not download.done() and time.monotonic()<deadline
+            time.sleep(.04)
         db_session.stdin.write("COMMIT;\n")
         db_session.stdin.close()
         assert db_session.wait(timeout=10) == 0
+        delivery.result()
+        download.result()
     poll(issued, 403)
     poll(part, 403)
     approve(chosen, pending, 403)
@@ -595,6 +646,24 @@ try:
     upload_limit()
     editions()
     user, chosen = choose()
+    roster_withdrawal(user)
+    with hold_lock(f"DO $$ BEGIN PERFORM pg_advisory_xact_lock_shared(hashtextextended('{user}',40)); END $$"):
+        call("/select", selection, member)
+    expires_during_read(user)
+    # Back up selection creation at the quota write. Other readers must still proceed.
+    running = start(call("/select",selection,member))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with hold_lock("LOCK TABLE catalogue_library_selections IN SHARE MODE"):
+            writes = [pool.submit(call,"/select",selection,member) for _ in range(2)]
+            deadline = time.monotonic()+5
+            while sql("""SELECT count(*) FROM pg_locks WHERE relation='catalogue_library_selections'::regclass
+                         AND NOT granted""") == "0":
+                assert time.monotonic()<deadline
+                time.sleep(.04)
+            poll(running,202)
+            call("/download",single,member,raw=True)
+            call("/files",single,member)
+        assert len({write.result()["selectionId"] for write in writes}) == 2
     browsing()
     downloads()
     collection_intent()

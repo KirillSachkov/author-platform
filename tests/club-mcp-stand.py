@@ -103,4 +103,16 @@ sql("UPDATE access_purchase_rights SET expires_at=now() WHERE account_id=:'u' AN
 device("/read", search, 403, token)
 grant("club")
 device("/read", search, 401, token)
+# Even a list-only visit during a gap must terminate every old grant.
+_, first = connect()
+_, second = connect()
+approved, exchange = begin()
+manage("approve",member,**approved)
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE account_id=:'u' AND kind='club'",u=uid)
+assert not manage("list", member)["active"]
+grant("club")
+for previous in (first, second):
+    device("/read",search,401,previous)
+device("/token",exchange,401)
+assert not manage("list",member)["connections"]
 print(json.dumps(dict(revision=revision, passed=True)))

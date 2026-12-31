@@ -40,7 +40,7 @@ export async function readPlacement(
   )
     return;
   const path = (course ? "/courses/" + course : "") + "/lessons/" + lesson;
-  const response = await request("/api/v1" + path);
+  const response = await request("/api/v1" + path + "?placement=" + block);
   if (!response.ok) return;
   const data = material.parse(await response.json());
   if (data.material.id !== lesson) return;

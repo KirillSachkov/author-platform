@@ -4,6 +4,7 @@ import {
   type ClubBundle,
   type LibraryOverview,
   clubBundle,
+  libraryFiles,
   projectClubBundle,
 } from "../../../../packages/contracts/club-library.js";
 
@@ -75,18 +76,10 @@ export function skillInfo({ path, data }: { path: string; data: string }) {
       logLevel: "silent",
     });
     if (doc.errors.length) return;
-    const name = doc.get("name");
-    const description = doc.get("description");
-    if (
-      typeof name === "string" &&
-      name.trim() &&
-      name.length <= 160 &&
-      typeof description === "string" &&
-      description.trim() &&
-      description.length <= 4096
-    )
-      return { name, description };
-    return;
+    return libraryFiles.shape.files.element.shape.skill.safeParse({
+      name: doc.get("name"),
+      description: doc.get("description"),
+    }).data;
   } catch {
     return;
   }

@@ -21,12 +21,18 @@ function remap(blocks: Draft["blocks"], map: (body: BlockBody) => BlockBody) {
   }));
 }
 
-export function storeBlocks(row: Draft) {
+export function storeBlocks(row: Draft, previous: z.infer<typeof links>) {
+  // restoreDraft shares the original objects. Edits replace bodies, so keep
+  // the exact UUID of each untouched block or alternative across rollback.
+  const prior = new Map(
+    Object.entries(previous).map(([id, body]) => [body, id] as const),
+  );
   const refs: z.infer<typeof links> = {};
   const blocks = remap(row.blocks, (body) => {
     if (body.kind !== "clubComponent") return body;
     const uuid = randomUUID();
-    const resourceId = uuid.slice(0, 14) + "8" + uuid.slice(15);
+    const resourceId =
+      prior.get(body) ?? uuid.slice(0, 14) + "8" + uuid.slice(15);
     refs[resourceId] = body;
     return { kind: "resource", resourceId, text: "Компонент клуба" };
   });

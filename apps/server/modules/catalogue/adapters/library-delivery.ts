@@ -13,7 +13,8 @@ import type {
   ExplicitChoice,
   LibraryDecision,
 } from "../../../../../packages/contracts/club-library.js";
-import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
+import { lockCurrentAccount } from "../../identity/index.js";
+import { clubRights, lockClubRead } from "../../access/index.js";
 import {
   overview,
   skillInfo,
@@ -36,10 +37,18 @@ const changed = () =>
   Response.json({ error: "selection_changed" }, { status: 409 });
 const limited = () => Response.json({ error: "rate_limit" }, { status: 429 });
 const randomId = () => randomBytes(24).toString("base64url");
-async function member(client: PoolClient, account: string, lock = tryReadClub) {
-  return (
-    (await lock(client, account)) && (await clubRights(account, client)).active
-  );
+async function member(client: PoolClient, account: string) {
+  await lockClubRead(client, account);
+  return (await clubRights(account, client)).active;
+}
+
+// Serialize first, then check the current term just before returning private data.
+async function checked(
+  client: PoolClient,
+  account: string,
+  response: Response,
+) {
+  return (await clubRights(account, client)).active ? response : denied();
 }
 
 // Stable across editions. The UUIDv8 namespace is separate from ordinary
@@ -94,8 +103,7 @@ export function browseLibrary(account: string, compact = false, query = "") {
       for (const target of targets)
         if (saved.has(bookmarkId(target))) bookmarks.push(target);
     }
-    if (!(await clubRights(account, client)).active) return denied();
-    return Response.json({ bundles, bookmarks });
+    return checked(client, account, Response.json({ bundles, bookmarks }));
   });
 }
 
@@ -105,6 +113,13 @@ export function libraryAction(
   operation: "download" | "bookmark" | "files" | { path: string },
 ) {
   return catalogueTransaction(async (client) => {
+    // A write also locks the account in learning. Match the user → club
+    // order of account merge and roster release before taking the shared lock.
+    if (
+      "saved" in target &&
+      !(await lockCurrentAccount(client.query.bind(client), account))
+    )
+      return denied();
     if (!(await member(client, account))) return denied();
     const { id, version } = target;
     const state = await lockTitle(client, id);
@@ -139,19 +154,22 @@ export function libraryAction(
         ),
       );
       const files = selected.components.flatMap((c) => c.files);
-      if (!(await clubRights(account, client)).active) return denied();
       if (operation === "files")
-        return Response.json({
-          bundle: overview(selected),
-          files: files.map((f) => ({
-            path: f.path,
-            sha256: f.sha256,
-            skill: skillInfo(f),
-          })),
-        });
+        return checked(
+          client,
+          account,
+          Response.json({
+            bundle: overview(selected),
+            files: files.map((f) => ({
+              path: f.path,
+              sha256: f.sha256,
+              skill: skillInfo(f),
+            })),
+          }),
+        );
       // Exact lookup in the authorised projection. Never open a filesystem path.
       const file = files.find((f) => f.path === operation.path);
-      return file ? Response.json(file) : missing();
+      return file ? checked(client, account, Response.json(file)) : missing();
     }
     const bytes = await clubArchive(
       bundle,
@@ -185,8 +203,12 @@ export function selectLibrary(
   input: LibrarySelection | LibraryIntent,
 ) {
   return catalogueTransaction(async (client) => {
-    // Only selection creation serializes the per-account quota.
-    if (!(await member(client, account, tryLockClub))) return denied();
+    // Quotas serialize writers without excluding concurrent membership reads.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,355))",
+      [account],
+    );
+    if (!(await member(client, account))) return denied();
     const { id, version } = input;
     const legacy = "choice" in input;
     const mode = legacy ? input.mode : "dialog";
@@ -210,7 +232,7 @@ export function selectLibrary(
     if (!delivery) return denied();
     // Requests are bounded by their selection. Keep a short grace period for expired replies.
     await client.query(
-      "DELETE FROM catalogue_library_selections WHERE expires_at<clock_timestamp()-interval '1 hour'",
+      "DELETE FROM catalogue_library_selections WHERE selection_id IN (SELECT selection_id FROM catalogue_library_selections WHERE expires_at<statement_timestamp()-interval '1 hour' LIMIT 100 FOR UPDATE SKIP LOCKED)",
     );
     const selectionId = randomId();
     const result = await client.query<{ expires_at: Date }>(
@@ -231,22 +253,20 @@ export function selectLibrary(
       ],
     );
     if (!result.rowCount) return limited();
-    if (!legacy)
-      return Response.json({
-        selectionId,
-        componentId: input.componentId,
-        collectionId: input.collectionId,
-        bundle: overview(delivery.bundle),
-        expiresAt: result.rows[0]!.expires_at,
-      });
-    return Response.json({
+    const response = Response.json({
       selectionId,
-      mode,
-      choice,
-      sha256: delivery.sha256,
+      ...(legacy
+        ? { mode, choice, sha256: delivery.sha256 }
+        : { componentId: input.componentId, collectionId: input.collectionId }),
       bundle: overview(delivery.bundle),
       expiresAt: result.rows[0]!.expires_at,
     });
+    if ((await clubRights(account, client)).active) return response;
+    await client.query(
+      "DELETE FROM catalogue_library_selections WHERE selection_id=$1",
+      [selectionId],
+    );
+    return denied();
   });
 }
 
@@ -314,8 +334,8 @@ export function startLibrary(selectionId: string, choice?: ExplicitChoice) {
       )
     ).rows[0];
     if (!s) return missing();
-    if (!(await current(client, s))) return changed();
     if (!(await member(client, s.account_id))) return denied();
+    if (!(await current(client, s))) return changed();
     const invalid = () =>
       Response.json({ error: "invalid_choice" }, { status: 400 });
     let hash: string | undefined;
@@ -405,16 +425,17 @@ export function processLibraryRequest(op: Operation) {
       return Response.json({ status });
     }
     if (action === "receive" && s.polls >= 180) return limited();
+    await lockClubRead(client, s.account_id);
     if (!(await current(client, s))) return changed();
-    if (!(await tryReadClub(client, s.account_id))) return changed();
     const rights = await clubRights(s.account_id, client);
-    if (!rights.active) {
+    const revoke = async () => {
       await client.query(
         "UPDATE catalogue_library_requests SET status='denied' WHERE request_id=$1",
         [id],
       );
       return denied();
-    }
+    };
+    if (!rights.active) return revoke();
     if (action === "receive" && s.status === "pending") {
       await client.query(
         "UPDATE catalogue_library_requests SET polls=polls+1 WHERE request_id=$1",
@@ -439,7 +460,7 @@ export function processLibraryRequest(op: Operation) {
     const sha256 = s.request_hash ?? s.sha256;
     if (!delivery || delivery.sha256 !== sha256) return changed();
     if (action === "inspect") {
-      return Response.json({
+      const response = Response.json({
         status: s.status,
         expiresAt: s.deadline,
         selectionId: s.selection_id,
@@ -448,6 +469,8 @@ export function processLibraryRequest(op: Operation) {
         choice: s.request_choice ?? s.choice,
         bundle: overview(delivery.bundle),
       });
+      if (!(await clubRights(s.account_id, client)).active) return revoke();
+      return s.deadline.getTime() <= Date.now() ? gone() : response;
     }
     if (action === "approve") {
       if (s.status !== "pending" || op.sha256 !== sha256 || op.mode !== s.mode)
@@ -471,7 +494,7 @@ export function processLibraryRequest(op: Operation) {
       [id, status, rights.expires],
     );
     if (!result.rowCount)
-      return s.deadline.getTime() <= Date.now() ? gone() : denied();
+      return s.deadline.getTime() <= Date.now() ? gone() : revoke();
     return action === "approve"
       ? Response.json({ status })
       : new Response(delivery.body, {

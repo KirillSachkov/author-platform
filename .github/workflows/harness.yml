@@ -127,6 +127,7 @@ jobs:
               "$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > "$out/materials.json"
               python3 tests/programmes-stand.py > "$out/programmes.json"
               python3 tests/club-library-stand.py > "$out/club-library.json"
+              python3 tests/club-placements-stand.py > "$out/club-placements.json"
               python3 tests/club-mcp-stand.py > "$out/club-mcp.json"
               ;;
             grants)
