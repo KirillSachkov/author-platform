@@ -1,0 +1,189 @@
+import { createHash } from "node:crypto";
+import {
+  verifiedClubBundle,
+  prepareClubDelivery,
+} from "../apps/server/modules/catalogue/club-library-bundle.js";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  clubBundle,
+  projectClubBundle,
+} from "../packages/contracts/club-library.js";
+
+const source: unknown = JSON.parse(
+  readFileSync("tests/fixtures/club-library.json", "utf8"),
+);
+await test("only a complete club edition can be imported", () => {
+  const bundle = clubBundle.parse(source);
+  assert.deepEqual(bundle, source);
+  const component = bundle.components[0]!;
+  for (const change of [
+    { format: 2 },
+    { access: "course" },
+    { id: "../x" },
+    { version: "01.2.0" },
+    { title: " " },
+    { purpose: "" },
+    { public: true },
+    { required: [] },
+    { components: [] },
+  ])
+    assert.equal(clubBundle.safeParse({ ...bundle, ...change }).success, false);
+  for (const change of [
+    { instructions: { ...component.instructions, diagnose: "" } },
+    { examples: [] },
+    { version: "latest" },
+    { files: [] },
+    { access: "public" },
+  ])
+    assert.equal(
+      clubBundle.safeParse({
+        ...bundle,
+        components: [
+          { ...component, ...change },
+          ...bundle.components.slice(1),
+        ],
+      }).success,
+      false,
+    );
+});
+
+await test("composition covers every component once and both kinds of links form one DAG", () => {
+  const b = clubBundle.parse(source);
+  const links = (required: string[], optional: string[]) => ({
+    components: [
+      { ...b.components[0], required, optional },
+      ...b.components.slice(1),
+    ],
+  });
+  for (const change of [
+    { optional: ["scale"] },
+    { optional: ["chart", "scale", "notes"] },
+    { required: [...b.required, "unknown"] },
+    { components: [...b.components, b.components[0]] },
+    links(["unknown"], []),
+    links([], ["agenda", "agenda"]),
+    links(["agenda"], ["agenda"]),
+    links(["notes"], []),
+    links([], ["review"]),
+    links(["scale"], []),
+  ])
+    assert.equal(clubBundle.safeParse({ ...b, ...change }).success, false);
+});
+
+const badPaths = [
+  "",
+  "/tmp/file",
+  "../file",
+  "dir/../x",
+  "dir/./x",
+  "d//x",
+  "d/",
+  "C:/file",
+  "a\\b",
+  "x:y",
+  "a\0b",
+  "dir/aux.tar.gz",
+  "lPt1",
+  "con.txt",
+  ".git/config",
+  "x.",
+  "x ",
+  "x~1",
+  "é",
+  "week/summary.txt",
+  "week/SUMMARY.TXT",
+  "Week/other",
+  "week",
+  "week/summary.txt/sub",
+];
+await test("portable file names must not collide with another file or directory", () => {
+  for (const path of badPaths) {
+    const b = clubBundle.parse(source);
+    b.components[0]!.files[0]!.path = path;
+    assert.equal(clubBundle.safeParse(b).success, false, path);
+  }
+});
+
+await test("size limits count UTF-8 bytes and JSON escaping, strings are lossless", () => {
+  for (const data of ["", "a\0b", "\ud800", "я".repeat(65537)]) {
+    const b = clubBundle.parse(source);
+    b.components[0]!.files[0]!.data = data;
+    assert.equal(clubBundle.safeParse(b).success, false);
+  }
+  const b = clubBundle.parse(source);
+  for (const c of b.components) c.files[0]!.data = "\n".repeat(50000);
+  assert.equal(clubBundle.safeParse(b).success, false);
+});
+
+await test("a standalone component includes transitive requirements and no traces of omitted parts", () => {
+  const b = projectClubBundle(source, { componentId: "review", optional: [] });
+  assert.deepEqual(b.required, ["notes", "summary", "review"]);
+  assert.deepEqual(b.optional, []);
+  assert.deepEqual(
+    b.components.map((c) => c.id),
+    b.required,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(b),
+    /agenda|chart|scale|Повестка|Диаграмма|Шкала/,
+  );
+  assert.deepEqual(clubBundle.parse(b), b);
+});
+
+await test("extras require a reachable optional link and bring their own requirements", () => {
+  const b = projectClubBundle(source, {
+    componentId: "review",
+    optional: ["chart"],
+  });
+  assert.deepEqual(b.optional, ["chart", "scale"]);
+  assert.deepEqual(
+    b.components.map((c) => c.id),
+    ["notes", "summary", "review", "chart", "scale"],
+  );
+  assert.deepEqual(clubBundle.parse(b), b);
+  assert.deepEqual(projectClubBundle(source, { optional: ["chart"] }), source);
+  assert.deepEqual(projectClubBundle(source, { optional: [] }).required, [
+    "notes",
+    "summary",
+    "review",
+    "agenda",
+  ]);
+  for (const optional of [
+    ["agenda"],
+    ["unknown"],
+    ["scale"],
+    ["notes"],
+    ["chart", "chart"],
+  ])
+    assert.throws(() =>
+      projectClubBundle(source, { componentId: "review", optional }),
+    );
+  assert.throws(() =>
+    projectClubBundle(source, { componentId: "missing", optional: [] }),
+  );
+  assert.throws(() => projectClubBundle(source, { optional: ["notes"] }));
+  assert.throws(() =>
+    projectClubBundle(source, { optional: [], access: true }),
+  );
+});
+
+await test("the server verifies all files before projecting and binds exact bytes to the member's selection", () => {
+  const choice = { componentId: "review", optional: [] };
+  assert.equal(prepareClubDelivery(source, choice, false), null);
+  const delivery = prepareClubDelivery(source, choice, true);
+  assert.ok(delivery);
+  assert.equal(
+    delivery.sha256,
+    createHash("sha256").update(delivery.body).digest("hex"),
+  );
+  assert.deepEqual(
+    JSON.parse(delivery.body),
+    projectClubBundle(source, choice),
+  );
+  const b = verifiedClubBundle.parse(source);
+  b.components.at(-1)!.files[0]!.data += "\n";
+  assert.equal(verifiedClubBundle.safeParse(b).success, false);
+  assert.throws(() => prepareClubDelivery(b, choice, true));
+});
