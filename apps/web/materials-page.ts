@@ -1,3 +1,4 @@
+import { placementQuery } from "./resource-placement.js";
 import {
   componentLinks,
   libraryPath,
@@ -160,6 +161,7 @@ export function lessonContent(
   mode: "reader" | "delivery" | "preview" = "reader",
   resources: PublishedResource[] = [],
   components: ComponentLink[] = [],
+  source = "/lessons/" + material.id,
 ) {
   const cards = new Map(resources.map((r) => [r.id, r]));
   const placements: { resource: PublishedResource; note: string }[] = [];
@@ -193,9 +195,10 @@ export function lessonContent(
         flush();
         const href = preview
           ? `/author/club-library?id=${link.bundleId}&amp;version=${link.bundleVersion}`
-          : `/club-library/set/${link.bundleId}/${link.componentId}`;
+          : `/club-library/set/${link.bundleId}/${link.componentId}` +
+            h(placementQuery(source, id));
         out.push(
-          `<div class="rows" id="${id}"><a class="row" href="${href}"><span class="ic ic-mut">${icon("template", 18)}</span><span class="rt"><span class="rtitle">${h(link.title)} · ${link.version}</span><span class="rsub">Только клуб · ${h(link.bundleTitle)} · ${link.bundleVersion}</span><span class="rsub">${h(body.text)}</span></span>${icon("chevron", 18)}</a></div>`,
+          `<div class="rows" id="${id}"><a class="row" href="${href}"><span class="ic ic-mut">${icon("template", 18)}</span><span class="rt"><span class="rtitle">${h(link.title)} · ${link.version}</span><span class="rsub">${h(link.bundleTitle)} · ${link.bundleVersion}</span><span class="rsub">${h(body.text)}</span></span>${icon("chevron", 18)}</a></div>`,
         );
       }
       continue;
@@ -206,7 +209,7 @@ export function lessonContent(
         flush();
         placements.push({ resource, note: body.text });
         out.push(
-          `<section class="lesson-resource" id="${id}">${resourceTile(resource, id, "", body.text)}</section>`,
+          `<section class="lesson-resource" id="${id}">${resourceTile(resource, preview ? "/author/resources?id=" + resource.id : "/courses/resources/" + resource.id + placementQuery(source, id), body.text)}</section>`,
         );
       }
       continue;

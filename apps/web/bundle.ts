@@ -200,6 +200,7 @@ style(
   "material.css",
   "resources.css",
   "club-library.css",
+  "resource-overview.css",
   "safe-area.css",
   "scrollbar.css",
 );
@@ -215,6 +216,7 @@ style(
   "mist.css",
   "crm.css",
   "club-library.css",
+  "resource-overview.css",
   "safe-area.css",
   "scrollbar.css",
 );

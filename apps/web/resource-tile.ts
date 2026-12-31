@@ -1,15 +1,21 @@
+import type { LibraryTarget } from "../../packages/contracts/club-library.js";
 import { agentGuidance } from "../../packages/contracts/agent-guidance.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import {
-  agentText,
   resourceInfo,
-  resourceTypes,
   type PublishedResource,
   type ResourceCard,
 } from "../../packages/contracts/resources.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-const symbols: Record<ResourceCard["type"], string> = {
+export type Tile = Pick<PublishedResource, "title" | "id" | "description"> & {
+  type: ResourceCard["type"] | "Набор" | "Компонент";
+  saved?: boolean;
+  target?: LibraryTarget;
+};
+const symbols: Record<Tile["type"], string> = {
+  Набор: "M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5",
+  Компонент: "M12 2L2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10",
   CLI: "M5 6l6 6-6 6m8 0h6",
   MCP: "M2 5h20v14H2zM2 10h20M6 7.5h.1M9 7.5h.1M11 13l6 2-3 1-1 3z",
   Приложение: "M7 6l-6 6 6 6M17 6l6 6-6 6M14 4l-4 16",
@@ -24,44 +30,31 @@ const symbols: Record<ResourceCard["type"], string> = {
 function line(d: string, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 }
-const copy = line("M9 9h12v12H9zM15 5V3H3v12h2", 16);
-export function resourceTile(
-  r: PublishedResource & { saved?: boolean },
-  placement: string,
-  topic = "",
-  note = "",
-) {
-  const url = h(r.url ?? ""),
-    name = h(r.title);
-  const link = `href="${url}" target="_blank" rel="noopener noreferrer"`;
-  const glyph = `<span class="rs-icon tone-${resourceTypes.indexOf(r.type) % 6}">${line(symbols[r.type], 21)}</span>`;
-  const mark =
-    r.saved === undefined
-      ? ""
-      : `<button type="button" class="rs-mark" data-rs="save" aria-pressed="${r.saved}" aria-label="${r.saved ? "Убрать из закладок" : "В закладки"} · ${name}">${icon("mark", 18)}</button>`;
-  const meta = r.topics.includes("Инструменты автора")
-    ? "<em>От автора</em>"
-    : (r.topics.find((t) => t === topic) ?? r.topics[0]);
-  const tip = r.tip
-    ? `<button class="rs-help" data-rs="tip" aria-label="Совет Кирилла · ${name}" aria-expanded="false" aria-controls="tip-${placement}">${line("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4h.01", 19)}</button>
-<div popover="auto" id="tip-${placement}" class="rs-tip"><div><b>Совет Кирилла</b><button popovertarget="tip-${placement}" popovertargetaction="hide" aria-label="Закрыть совет">${icon("cross", 16)}</button></div><p>${h(r.tip)}</p></div>`
-    : "";
-  const template = r.type === "Шаблон" && !!r.example;
-  const source = r.url ? h(new URL(r.url).hostname) : "Пример в карточке";
-  const title = url ? `<a ${link}>${name}</a>` : name;
-  const label = "Скопировать для агента";
-  const preview = template ? "Готовый пример" : "Текст для агента";
-  return `<article class="rs-card" data-resource="${r.id}" data-url="${url}">
-<div class="rs-head">${glyph}<div><h3>${title}</h3><small>${r.type} · ${meta} · ${source}</small></div>${mark}</div>
-${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><footer><div class="rs-copy"><button data-rs="copy" aria-label="${label} · ${name}">${copy}${label}</button><button data-rs="preview" aria-label="Посмотреть ${preview.toLowerCase()} · ${name}" aria-haspopup="dialog">${icon("down", 15)}</button></div>${tip}</footer>
-<dialog class="rs-dialog" aria-label="Ресурс · ${name}"><div class="rs-inner">
-<div class="rs-row"><b>${r.type}</b><button data-rs="close" aria-label="Закрыть">${icon("cross", 20)}</button></div>
-<div class="rs-head">${glyph}<div><h3>${title}</h3><small>${url || source}</small></div>${mark}</div>
-<p>${h(r.description)}</p>${template && r.instruction ? `<p class="rs-note">${h(r.instruction)}</p>` : ""}<div class="rs-row"><h3>${preview}</h3>${url ? `<button data-rs="link">${icon("clip", 16)} Только ссылку</button>` : ""}</div>
-${template ? `<div class="rs-text" tabindex="0">${h(r.example!)}</div><button data-rs="example">${copy}Скопировать пример</button><details><summary>Текст для агента</summary>` : ""}
-<div class="rs-text" data-agent tabindex="0">${h(withoutPersonalLinks(agentText(r, note)))}</div>${template ? "</details>" : ""}
-<button data-rs="copy">${copy}${label}</button>${url ? `<a ${link}>${source === "github.com" ? "Открыть на GitHub" : "Открыть источник"} ↗</a>` : ""}
-<div role="status"></div></div></dialog></article>`;
+export function bookmark(title: string, saved?: boolean) {
+  return saved === undefined
+    ? ""
+    : `<button type="button" class="rs-mark" data-rs="save" aria-pressed="${saved}" aria-label="${saved ? "Убрать из закладок" : "В закладки"} · ${h(title)}">${icon("mark", 18)}</button>`;
+}
+
+export function resourceTile(r: Tile, href: string, note = "") {
+  const tone = {
+    Набор: 0,
+    Компонент: 3,
+    Шаблон: 2,
+    CLI: 1,
+    MCP: 4,
+    Приложение: 0,
+    Библиотека: 1,
+    Скиллы: 5,
+    Видео: 5,
+    Книга: 1,
+    Сайт: 4,
+    Репозиторий: 3,
+  }[r.type];
+  return `<article class="rs-card" data-resource="${r.id}" ${r.target ? `data-target="${h(JSON.stringify(r.target))}"` : ""}>
+<div class="rs-head"><span class="rs-icon tone-${tone}">${line(symbols[r.type], 21)}</span>
+<div><h3><a href="${h(href)}">${h(r.title)}</a></h3><small>${r.type}</small></div>${bookmark(r.title, r.saved)}</div>
+${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p></article>`;
 }
 
 export function resourceBundle(

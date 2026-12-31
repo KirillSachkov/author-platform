@@ -3634,51 +3634,66 @@ test("studio standalone material stays in received and uses a full-width title",
   await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
 });
 
-for(const width of [390,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
-  const {page,go}=await openCourse(t,{membership:true,hasTouch:width===390});
-  page.setDefaultTimeout(2600);
+for(const width of [390,1280,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
+  const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
+  page.setDefaultTimeout(3500);
   await page.setViewportSize({width,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  const bundle=JSON.parse((await import("node:fs")).readFileSync("tests/fixtures/club-library.json","utf8"));
+  for (const c of bundle.components) delete c.files;
+  bundle.components[0].overview={
+    summary:"Наблюдения за днём",diagram:{kind:"layers",nodes:["Итог","События","Наблюдение"],caption:"Уровни заметки"},
+    repository:"https://example.org/repository",website:"https://example.org/docs"
+  };
+  state.bundles=[bundle];
   await go("/courses/resources");
   const card=page.locator("article").filter({hasText:"Студия света"});
   await card.waitFor();
+  assert.equal(await page.locator("article:visible").count(),9);
+  assert.doesNotMatch(await page.locator("#materials").innerText(),/клуб|Скопировать/i);
+  assert.equal(await card.locator("small").innerText(),"Приложение");
+  await page.getByRole("link",{name:"Заметки",exact:true}).click();
+  await page.getByRole("heading",{level:1,name:"Заметки"}).waitFor();
+  await page.getByText("Уровни заметки",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("link",{name:/Репозиторий/}).getAttribute("href"),"https://example.org/repository");
+  assert.equal(await page.getByRole("link",{name:/Сайт/}).getAttribute("href"),"https://example.org/docs");
+  await page.getByRole("button",{name:"Скачать всё",exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.getByRole("link",{name:/Назад/}).click();
+  await page.waitForURL(/courses\/resources$/);
+  await page.getByRole("button",{name:"Наборы",exact:true}).click();
+  await page.waitForURL(/group=/);
+  assert.equal(await page.locator("article:visible").count(),1);
+  await page.getByRole("button",{name:"Все",exact:true}).click();
+  await page.waitForURL(u=>!u.searchParams.has("group"));
+  await page.getByRole("button",{name:"Фильтры",exact:true}).click();
   await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
   await page.waitForURL(/topic=/);
   assert.equal(await page.locator("article:visible").count(),1);
-  const advice=card.getByRole("button",{name:/Совет/});
-  if(width>500) await advice.hover(); else await advice.tap();
+  await card.getByRole("link").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL(u=>u.pathname==="/courses/resources/"+id(890));
+  assert.equal(await page.locator("dialog[open]").count(),0);
   await page.getByText("Проверь свет.",{exact:true}).first().waitFor();
-  await page.keyboard.press("Escape");
-  await card.getByRole("button",{name:/Скопировать для агента/}).click();
+  await page.getByRole("button",{name:/Скопировать для агента/}).click();
+  await page.waitForFunction(()=>window.copied);
   const copied=await page.evaluate(()=>window.copied);
   assert.match(copied,/https:\/\/example.test\/lamp/);
   assert.match(copied,/Проверь свет/);
-  await card.getByRole("button",{name:/Посмотреть текст/}).click();
-  const dialog=page.locator("dialog[open]");
-  await dialog.getByText("Текст для агента").click();
-  assert.ok(await dialog.isVisible());
-  const textBox=await dialog.locator(".rs-text").boundingBox();
-  await page.mouse.move(textBox.x+20,textBox.y+15);
-  await page.mouse.down();
-  await page.mouse.move(5,5);
-  await page.mouse.up();
-  assert.ok(await dialog.isVisible());
-  await dialog.getByRole("button",{name:"Только ссылку"}).click();
+  await page.getByText("Текст для агента",{exact:true}).click();
+  assert.equal(await page.locator("[data-agent]").innerText(),copied);
+  assert.equal(await page.getByRole("link",{name:/Сайт/}).getAttribute("href"),"https://example.test/lamp");
+  await page.getByRole("button",{name:"Только ссылку"}).click();
   await page.waitForFunction(()=>window.copied==="https://example.test/lamp");
-  if(!await dialog.isVisible())await card.getByRole("button",{name:/Посмотреть текст/}).click();
-  await page.mouse.click(5,5);
-  await dialog.waitFor({state:"hidden"});
-  await card.getByRole("button",{name:/Посмотреть текст/}).focus();
-  await page.keyboard.press("Enter");
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({state:"hidden"});
-  assert.ok(await card.locator('[data-rs="preview"]:focus').count());
+  await page.getByRole("link",{name:/Назад/}).click();
+  await page.waitForURL(/topic=/);
+  if(!await page.getByRole("button",{name:"Инструменты автора",exact:true}).isVisible())
+    await page.getByRole("button",{name:"Фильтры",exact:true}).click();
   await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
   await page.waitForURL(url=>!url.searchParams.has("topic"));
   await page.getByText("Сценарии",{exact:true}).first().waitFor();
   await go("/courses/resources?source=repo");
-  assert.equal(await page.locator("article:visible").count(),1);
+  assert.deepEqual(await page.locator("article:visible h3").allTextContents(),["Сценарии","Заметки"]);
   assert.match(await page.locator("article:visible h3").first().innerText(),/Сценарии/);
   await go("/courses/resources");
   await card.getByRole("button",{name:/В закладки/}).click();
@@ -3692,7 +3707,7 @@ for(const width of [390,1440]) test("resource cards separate link, advice, copy 
   assert.equal(await page.locator("article:visible").count(),1);
   await page.evaluate(()=>document.addEventListener("click",event=>{event.preventDefault();window.destination=event.target.closest("a")?.href},{once:true}));
   await card.click({position:{x:18,y:70}});
-  assert.equal(await page.evaluate(()=>window.destination),"https://example.test/lamp");
+  assert.equal(new URL(await page.evaluate(()=>window.destination)).pathname,"/courses/resources/"+id(890));
 });
 for (const width of [390,1280]) test("lesson resources copy the example and all steps at "+width,async t=>{
   const {state,go,path,page}=await openCourse(t,{membership:true});
@@ -3704,22 +3719,46 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
     {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example,instruction:"Уточни цель."},
     {id:id(891),title:"Макет",description:"Собрать макет",topics:["Дизайн"],type:"CLI",url:"https://example.test/layout"},
   ];
+  state.lessonResources[0].overview={
+    summary:"Собери этапы и ответственных в одном документе.",
+    diagram:{kind:"flow",nodes:["Задача","План","Срок"],caption:"Шаги планирования"},
+    website:"https://example.org/plan"
+  };
   state.lessonBlocks=state.lessonResources.map(({id:resourceId},i)=>({
     id:id(510+i),version:1,alternatives:[],body:{kind:"resource",resourceId,text:i?"Затем макет":"Сначала план"}
   }));
   await go(path(1));
-  await page.locator("article").filter({hasText:"Сначала план"}).getByRole("button",{name:/Скопировать для агента/}).first().click();
+  await page.getByRole("link",{name:"План",exact:true}).click();
+  await page.waitForURL(u=>u.pathname==="/courses/resources/"+id(890));
+  await page.reload();
+  await page.getByRole("heading",{level:1,name:"План"}).waitFor();
+  await page.getByText("Шаги планирования",{exact:true}).waitFor();
+  assert.equal(await page.locator("figure li").count(),3);
+  assert.equal(await page.getByRole("link",{name:/Сайт/}).getAttribute("href"),"https://example.org/plan");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const forged=await page.request.get(page.url().replace(id(890),id(891)));
+  assert.equal(forged.status(),404);
+  assert.doesNotMatch(await forged.text(),/Сначала план|Затем макет|Настроить проект/);
+  await page.getByRole("button",{name:"Скопировать для агента"}).click();
   await page.waitForFunction(()=>window.copied?.includes("Сначала план"));
   const task=await page.evaluate(()=>window.copied);
   assert.ok(task.includes(example) && !task.includes("Затем макет"));
   assert.match(task,/разрешение на чтение проекта/);
-  await page.getByRole("button",{name:/Посмотреть готовый пример/}).click();
-  assert.equal(await page.locator("dialog[open] .rs-text").first().textContent(),example);
-  assert.match(await page.locator("dialog[open]").innerText(),/Уточни цель/);
-  await page.locator("dialog[open]").getByRole("button",{name:"Скопировать пример"}).click();
+  assert.equal(await page.locator("[data-example]").textContent(),example);
+  assert.match(await page.locator("main").innerText(),/Уточни цель/);
+  await page.getByRole("button",{name:"Скопировать пример"}).click();
   await page.waitForFunction(text=>window.copied===text,example);
+  const download=page.waitForEvent("download");
+  await page.getByRole("button",{name:/Скачать/}).click();
+  const exported=await (await download).createReadStream();
+  let content="";
+  exported.setEncoding("utf8");
+  for await (const chunk of exported) content+=chunk;
+  assert.ok(content.includes(example) && content.includes("Сначала план") && !content.includes("Затем макет"));
+  await page.getByRole("link",{name:/Назад/}).click();
+  await page.waitForURL(u=>u.pathname===path(1));
   await page.getByRole("button",{name:"Всё для агента"}).click();
-  await page.waitForFunction(()=>window.copied.includes("Затем макет"));
+  await page.waitForFunction(()=>window.copied?.includes("Затем макет"));
   const text=await page.evaluate(()=>window.copied);
   assert.ok(text.includes(example));
   assert.equal(text.split("разрешение на чтение проекта").length,2);
@@ -3758,10 +3797,27 @@ test("author retains instructions while editing a template with an example",asyn
   const draft={title:"Схема",type:"Шаблон",description:"Задача",topics:["Дизайн"],url:"https://example.test/plan",instruction:"Сохрани",example:"  Пример\n"};
   state.resources=[{id:id(890),version:2,published:null,draft}];
   await page.goto(web.url+"/author/resources?id="+id(890));
+  await page.getByText("Обзор и схема",{exact:true}).click();
+  await page.getByLabel("Описание для страницы").fill("Краткий обзор");
+  await page.getByLabel("Вид схемы").selectOption("hub");
+  for (const [i,text] of ["Главная","Список","План"].entries())
+    await page.getByLabel("Блок "+(i+1)).fill(text);
+  await page.getByLabel("Подпись под схемой").fill("Страницы");
+  await page.getByLabel("Открытый репозиторий").fill("https://example.org/demo");
   await page.getByLabel("Название",{exact:true}).fill("Другая схема");
   await Promise.all([page.waitForEvent("domcontentloaded"),page.getByRole("button",{name:"Сохранить черновик"}).click()]);
   assert.equal(state.resources[0].draft.instruction,draft.instruction);
   assert.equal(state.resources[0].draft.example,draft.example);
+  assert.deepEqual(state.resources[0].draft.overview,{
+    summary:"Краткий обзор",diagram:{kind:"hub",nodes:["Главная","Список","План"],caption:"Страницы"},
+    repository:"https://example.org/demo"
+  });
+  await page.getByText("Обзор и схема",{exact:true}).click();
+  assert.equal(await page.getByLabel("Блок 2").inputValue(),"Список");
+  await page.getByLabel("Удалить обзор").check();
+  await Promise.all([page.waitForEvent("domcontentloaded"),page.getByRole("button",{name:"Сохранить черновик"}).click()]);
+  assert.equal(state.resourceCommand.clearOverview,true);
+  assert.equal(state.resources[0].draft.overview,undefined);
 });
 test("author manages resources and explicitly publishes a saved version",async t=>{
  const {web,page}=await open(t,{desktop:true});

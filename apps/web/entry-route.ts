@@ -10,6 +10,7 @@ export function learningDestination(value: string | null) {
   return value &&
     (value === "/courses/library?filter=received" ||
       value === "/courses/resources" ||
+      new RegExp(`^/courses/resources/${id}$`).test(value) ||
       clubRoute.test(value) ||
       learningRoute.test(value) ||
       /^\/courses\/library(?:\?filter=received)?#file-[a-f0-9]{64}$/.test(

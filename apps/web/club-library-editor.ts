@@ -1,3 +1,4 @@
+import { previewOverview } from "./resource-overview.js";
 import {
   libraryPath,
   libraryAuthorCommand,
@@ -15,7 +16,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
     .map(
       (c) => `<details class="card">
  <summary>${h(c.title)} · ${c.version} · файлов ${c.files.length}</summary>
- <div class="adm-stack adm-after"><small>${c.id}</small><p>${h(c.purpose)}</p>${relations(bundle, c)}
+ <div class="adm-stack adm-after"><small>${c.id}</small><p>${h(c.purpose)}</p>${previewOverview(c.overview)}${relations(bundle, c)}
  ${Object.entries(modes)
    .map(
      ([key, title]) =>

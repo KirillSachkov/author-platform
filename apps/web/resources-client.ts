@@ -1,96 +1,36 @@
-import { bindDialog } from "./dialog-client.js";
+import {
+  libraryPath,
+  libraryTarget,
+} from "../../packages/contracts/club-library.js";
+import { libraryFailure } from "./club-library-view.js";
+import { mountFiles } from "./resource-files-client.js";
+import { fresh } from "./resource-fresh.js";
 import { copyText } from "./copy-text.js";
 
 const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
-function openTip(button: HTMLButtonElement, tip: HTMLElement) {
-  if (tip.matches(":popover-open")) return;
-  tip.showPopover();
-  button.setAttribute("aria-expanded", "true");
-  const rect = button.getBoundingClientRect();
-  const scale =
-    document.body.getBoundingClientRect().width / document.body.offsetWidth;
-  const above = rect.top / scale - tip.offsetHeight - 6;
-  tip.style.left =
-    Math.max(
-      8,
-      Math.min(
-        innerWidth / scale - tip.offsetWidth - 8,
-        rect.right / scale - tip.offsetWidth + 6,
-      ),
-    ) + "px";
-  tip.style.top =
-    (above > 8
-      ? above
-      : Math.max(
-          8,
-          Math.min(
-            innerHeight / scale - tip.offsetHeight - 8,
-            rect.bottom / scale + 6,
-          ),
-        )) + "px";
-}
-function bindTip(button: HTMLButtonElement, tip: HTMLElement) {
-  let timer = 0,
-    pinned = false,
-    dismiss = false;
-  const cancel = () => window.clearTimeout(timer);
-  const close = () => {
-    if (!pinned)
-      timer = window.setTimeout(() => {
-        if (
-          !pinned &&
-          !button.matches(":hover,:focus-visible") &&
-          !tip.matches(":hover,:focus-within")
-        )
-          tip.hidePopover();
-      }, 150);
-  };
-  tip.onbeforetoggle = (event) => {
-    if (event.newState === "closed") {
-      pinned = false;
-      button.setAttribute("aria-expanded", "false");
-      cancel();
-    }
-  };
-  tip.onpointerenter = cancel;
-  tip.onpointerleave = close;
-  button.onpointerenter = (e) => {
-    if (e.pointerType === "mouse") {
-      cancel();
-      openTip(button, tip);
-    }
-  };
-  button.onpointerleave = close;
-  button.onfocus = () => {
-    if (button.matches(":focus-visible")) openTip(button, tip);
-  };
-  button.onblur = close;
-  button.onpointerdown = () => {
-    dismiss = pinned;
-  };
-  button.onclick = (e) => {
-    if (pinned || (dismiss && e.detail)) {
-      dismiss = false;
-      tip.hidePopover();
-      return;
-    }
-    openTip(button, tip);
-    pinned = true;
-  };
-}
-
 async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
   const controls = card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]');
   if (button.disabled) return;
   controls.forEach((b) => (b.disabled = true));
   const saved = button.getAttribute("aria-pressed") !== "true";
   try {
-    const response = await fetch("/api/v1/courses/resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: card.dataset.resource, saved }),
-    });
+    const target = card.dataset.target
+      ? libraryTarget.parse(JSON.parse(card.dataset.target))
+      : null;
+    const response = await fetch(
+      target ? libraryPath + "/bookmark" : "/api/v1/courses/resources",
+      {
+        redirect: "error",
+        cache: "no-store",
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(target ?? { id: card.dataset.resource }),
+          saved,
+        }),
+      },
+    );
     const result: unknown = await response.json();
     if (
       !response.ok ||
@@ -106,136 +46,121 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
         "aria-label",
         (saved ? "Убрать из закладок" : "В закладки") +
           " · " +
-          card.querySelector("h3")!.textContent,
+          card.querySelector("h1,h3")!.textContent,
       );
     });
     button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
-    if (
-      !saved &&
-      new URLSearchParams(location.search).get("filter") === "saved"
-    )
-      card.querySelector("dialog")?.close();
   } catch {
     toast("Не удалось изменить закладку. Попробуй ещё раз.");
   } finally {
     controls.forEach((b) => (b.disabled = false));
   }
 }
-async function copyResource(
-  card: HTMLElement,
-  dialog: HTMLDialogElement,
-  kind: "copy" | "link" | "example",
-) {
-  const link = kind === "link";
-  const text = card.querySelector<HTMLElement>(
-    kind === "example" ? ".rs-text" : "[data-agent]",
-  )!;
-  const url = card.dataset.url!;
-  if (await copyText(link ? url : text.textContent)) {
-    const preview = !dialog.open;
-    dialog.close();
-    toast(
-      link
-        ? "Ссылка скопирована"
-        : kind === "example"
-          ? "Пример скопирован"
-          : "Текст для агента скопирован",
-    );
-    if (preview && !link) {
-      const action = document.createElement("button");
-      action.className = "rs-view";
-      action.textContent = "Посмотреть";
-      action.onclick = () => {
-        if (dialog.isConnected && !dialog.open) {
-          const details = text.closest("details");
-          if (details) details.open = true;
-          dialog.showModal();
-        }
-        action.remove();
-      };
-      document.querySelector("[data-toasts] .toast")?.append(action);
-    }
-  } else {
-    if (!dialog.open) dialog.showModal();
-    const target = link ? dialog.querySelector<HTMLElement>("small")! : text;
-    if (link) target.textContent = url;
-    const details = target.closest("details");
-    if (details) details.open = true;
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    dialog.querySelector('[role="status"]')!.textContent =
-      "Скопируй выделенный текст вручную.";
-  }
+function download(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = URL.createObjectURL(blob);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
-function bindCards() {
-  for (const card of document.querySelectorAll<HTMLElement>(".rs-card")) {
-    const dialog = card.querySelector("dialog")!;
-    bindDialog(dialog);
-    const help = card.querySelector<HTMLButtonElement>(".rs-help");
-    if (help) bindTip(help, card.querySelector<HTMLElement>(".rs-tip")!);
-    card.onclick = (e) => {
-      const b =
-        e.target instanceof Element
-          ? e.target.closest<HTMLButtonElement>("button[data-rs]")
-          : null;
-      if (!b) return;
-      switch (b.dataset.rs) {
-        case "preview":
-          dialog.showModal();
-          break;
-        case "close":
-          dialog.close();
-          break;
-        case "save":
-          toggleSaved(card, b).catch(() =>
-            toast("Не удалось изменить закладку."),
-          );
-          break;
-        case "link":
-        case "example":
-        case "copy":
-          copyResource(card, dialog, b.dataset.rs).catch(() =>
-            toast("Не удалось скопировать текст."),
-          );
-          break;
+
+async function action(button: HTMLButtonElement, kind: string) {
+  const card = button.closest<HTMLElement>("[data-resource]");
+  if (kind === "save" && card) return toggleSaved(card, button);
+  button.disabled = true;
+  const status = card?.querySelector<HTMLElement>('[role="status"]');
+  const message = (s: string) => {
+    if (status) status.textContent = s;
+    else toast(s);
+  };
+  try {
+    if (kind === "archive" && card) {
+      const target = libraryTarget.parse(JSON.parse(card.dataset.target!));
+      const response = await fetch(libraryPath + "/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(target),
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) {
+        message(libraryFailure(response.status));
+        return;
       }
-    };
+      if (response.headers.get("Content-Type") !== "application/zip")
+        throw new Error();
+      const filename =
+        target.id +
+        ("componentId" in target ? "-" + target.componentId : "") +
+        "-" +
+        target.version +
+        ".zip";
+      const blob = await response.blob();
+      if (button.isConnected) download(blob, filename);
+      return;
+    }
+    const selector =
+      kind === "all"
+        ? "[data-resource-bundle]"
+        : kind === "example"
+          ? "[data-example]"
+          : kind === "link"
+            ? "[data-link]"
+            : "[data-agent]";
+    const field = await fresh(selector);
+    if (!button.isConnected) return;
+    if (kind === "export") {
+      download(
+        new Blob([field.textContent], { type: "text/plain;charset=utf-8" }),
+        "resource.txt",
+      );
+      return;
+    }
+    if (await copyText(field.textContent)) {
+      message(
+        kind === "link"
+          ? "Ссылка скопирована"
+          : kind === "example"
+            ? "Пример скопирован"
+            : kind === "all"
+              ? "Инструкции скопированы"
+              : "Текст для агента скопирован",
+      );
+      return;
+    }
+    field.hidden = false;
+    const details = field.closest("details");
+    if (details) details.open = true;
+    if (field instanceof HTMLTextAreaElement) {
+      field.focus();
+      field.select();
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      field.scrollIntoView({ block: "center" });
+    }
+    message("Скопируй выделенный текст вручную.");
+  } catch {
+    message("Не удалось подтвердить доступ и актуальность. Обнови страницу.");
+  } finally {
+    button.disabled = false;
   }
 }
-bindCards();
-document.addEventListener("cabinet:visit", bindCards);
-document.addEventListener("cabinet:filter", bindCards);
-document.addEventListener(
-  "scroll",
-  (e) => {
-    if (!(e.target instanceof Element && e.target.closest(".rs-tip")))
-      document
-        .querySelector<HTMLElement>(".rs-tip:popover-open")
-        ?.hidePopover();
-  },
-  true,
-);
 
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
-  const field = event.target
-    .closest("[data-copy-resources]")
-    ?.parentElement?.querySelector<HTMLTextAreaElement>(
-      "[data-resource-bundle]",
-    );
-  if (!field) return;
-  copyText(field.value)
-    .then((ok) => {
-      if (ok) toast("Инструкции скопированы");
-      else {
-        field.hidden = false;
-        field.focus();
-        field.select();
-        toast("Скопируй выделенный текст вручную.");
-      }
-    })
-    .catch(() => toast("Не удалось скопировать текст."));
+  const button = event.target.closest<HTMLButtonElement>(
+    "button[data-rs],button[data-copy-resources]",
+  );
+  if (button) void action(button, button.dataset.rs ?? "all");
 });
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && document.querySelector("[data-resource]"))
+    location.reload();
+});
+
+const browser = document.querySelector<HTMLElement>("[data-files]");
+if (browser) mountFiles(browser);

@@ -434,6 +434,21 @@ export const memberOutline = memberInspect.extend({
     .min(1)
     .max(64),
 });
+export const libraryCatalogue = libraryFeed.extend({
+  bundles: z.array(memberOutline),
+});
+export const libraryFile = component.shape.files.element;
+export const readLibraryFile = z.strictObject({
+  target: libraryTarget,
+  path: libraryFile.shape.path,
+});
+export const libraryFiles = z.strictObject({
+  bundle: libraryOverview,
+  files: z
+    .array(libraryFile.omit({ data: true }))
+    .min(1)
+    .max(256),
+});
 export const memberRead = z.discriminatedUnion("action", [
   memberSearch.extend({ action: z.literal("search") }),
   memberInspect.extend({ action: z.literal("inspect") }),

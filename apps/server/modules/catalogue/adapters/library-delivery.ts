@@ -1,3 +1,7 @@
+import {
+  memberOutline,
+  projectClubBundle,
+} from "../../../../../packages/contracts/club-library.js";
 import { randomBytes, randomInt, createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
@@ -48,14 +52,25 @@ function bookmarkId(target: LibraryTarget) {
   ].join("-");
 }
 
-export function browseLibrary(account: string) {
+// Do not transfer every file, instruction and example from PostgreSQL to
+// render the grid. The original feed remains available to older clients.
+const outlineDocument = `jsonb_set(bundle-'access'-'format','{components}',
+ (SELECT jsonb_agg((c-'files'-'instructions'-'examples') ||
+ CASE WHEN component_overviews ? (c->>'id')
+ THEN jsonb_build_object('overview',component_overviews->(c->>'id'))
+ ELSE '{}'::jsonb END ORDER BY n)
+ FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) AS bundle`;
+
+export function browseLibrary(account: string, compact = false) {
   return catalogueTransaction(async (client) => {
     if (!(await member(client, account))) return denied();
     const result = await client.query<{ bundle: unknown }>(
-      `SELECT ${editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id`,
+      `SELECT ${compact ? outlineDocument : editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id FOR SHARE OF t`,
     );
     const bundles = result.rows.map((row) =>
-      overview(verifiedClubBundle.parse(row.bundle)),
+      compact
+        ? memberOutline.parse(row.bundle)
+        : overview(verifiedClubBundle.parse(row.bundle)),
     );
     const saved = await savedResources(account);
     const bookmarks: LibraryTarget[] = [];
@@ -67,6 +82,7 @@ export function browseLibrary(account: string) {
       for (const target of targets)
         if (saved.has(bookmarkId(target))) bookmarks.push(target);
     }
+    if (!(await clubRights(account, client)).active) return denied();
     return Response.json({ bundles, bookmarks });
   });
 }
@@ -74,6 +90,7 @@ export function browseLibrary(account: string) {
 export function libraryAction(
   account: string,
   target: LibraryTarget | LibraryBookmark,
+  operation: "download" | "bookmark" | "files" | { path: string },
 ) {
   return catalogueTransaction(async (client) => {
     if (!(await member(client, account))) return denied();
@@ -95,6 +112,22 @@ export function libraryAction(
         client.query.bind(client),
       );
       return written ? Response.json(target) : denied();
+    }
+    if (operation === "files" || typeof operation === "object") {
+      const selected = projectClubBundle(
+        bundle,
+        scope("componentId" in target ? target.componentId : undefined),
+      );
+      const files = selected.components.flatMap((c) => c.files);
+      if (!(await clubRights(account, client)).active) return denied();
+      if (operation === "files")
+        return Response.json({
+          bundle: overview(selected),
+          files: files.map(({ path, sha256 }) => ({ path, sha256 })),
+        });
+      // Exact lookup in the authorised projection. Never open a filesystem path.
+      const file = files.find((f) => f.path === operation.path);
+      return file ? Response.json(file) : missing();
     }
     const bytes = await clubArchive(
       bundle,

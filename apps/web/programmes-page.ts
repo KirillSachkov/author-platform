@@ -1,3 +1,4 @@
+import { serveResource } from "./resource-detail.js";
 import {
   libraryPath,
   componentLinks,
@@ -273,12 +274,18 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     Cookie: req.headers.cookie ?? "",
     "Content-Type": "application/json",
   });
-  const mid = /^\/(?:api\/v1\/)?lessons\/([0-9a-f-]{36})(?:\/|$)/.exec(
+  const detail = /^\/courses\/resources\/([0-9a-f-]{36})$/.exec(
     url.pathname,
   )?.[1];
+  const mid =
+    detail && url.searchParams.has("received")
+      ? url.searchParams.get("lesson")
+      : /^\/(?:api\/v1\/)?lessons\/([0-9a-f-]{36})(?:\/|$)/.exec(
+          url.pathname,
+        )?.[1];
   const received =
     mid &&
-    url.pathname === "/lessons/" + mid &&
+    (url.pathname === "/lessons/" + mid || detail) &&
     url.searchParams.has("received");
   const token =
     mid &&
@@ -348,6 +355,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/club/guides" ||
         req.url === libraryPath + "/author" ||
         req.url === memberPath + "/manage" ||
+        req.url === libraryPath + "/file" ||
+        req.url === libraryPath + "/files" ||
         req.url === libraryPath + "/download" ||
         req.url === libraryPath + "/select" ||
         req.url === libraryPath + "/request" ||
@@ -405,6 +414,20 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
+  if (detail) {
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (
+      url.searchParams.has("received") &&
+      (!received ||
+        !token ||
+        !z.uuid().safeParse(mid).success ||
+        url.searchParams.has("course"))
+    ) {
+      res.writeHead(404).end();
+      return;
+    }
+    return serveResource(res, url, detail, received ? null : cabinet, request);
+  }
   if (url.pathname.startsWith("/club-library"))
     return serveLibrary(res, url, cabinet, request);
   const elsewhere = outsideSite(cabinet, url.pathname);
@@ -427,7 +450,19 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       return;
     }
     if (!response.ok) throw new Error("Resources unavailable");
-    res.end(resourcesPage(cabinet, url.searchParams, await response.json()));
+    const library = isMember(cabinet)
+      ? await request(libraryPath + "/catalogue")
+      : null;
+    if (library && library.status >= 500)
+      throw new Error("Library unavailable");
+    res.end(
+      resourcesPage(
+        cabinet,
+        url.searchParams,
+        await response.json(),
+        library?.ok ? await library.json() : null,
+      ),
+    );
     return;
   }
   if (
@@ -814,6 +849,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             "delivery",
             reply.resources,
             reply.components,
+            url.pathname + (received ? "?received=1" : ""),
           ),
           text: deliveryText(material),
           hasResources: reply.resources.length > 0,
@@ -899,6 +935,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           "reader",
           reply.resources,
           reply.components,
+          url.pathname,
         ),
         signIn,
         completed: reply.completed,

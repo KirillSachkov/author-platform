@@ -147,6 +147,35 @@ single = dict(**key, componentId="review")
 whole = dict(**key, whole=True)
 
 
+def browsing():
+    feed = call("/catalogue", cookie=member)
+    index = next(b for b in feed["bundles"] if b["id"] == key["id"])
+    assert all(not {"files", "instructions", "examples"}.intersection(c) for c in index["components"])
+    for target, parts in [(single, bundle["components"][:3]), (whole, bundle["components"])]:
+        listing = call("/files", target, member)
+        assert [c["id"] for c in listing["bundle"]["components"]] == [c["id"] for c in parts]
+        assert all("files" not in c for c in listing["bundle"]["components"])
+        files = [f for c in parts for f in c["files"]]
+        assert listing["files"] == [dict(path=f["path"], sha256=f["sha256"]) for f in files]
+        for f in files:
+            assert call("/file", dict(target=target, path=f["path"]), member) == f
+        for path, body in [("/files", target), ("/file", dict(target=target, path=files[0]["path"]))]:
+            call(path, body, expected=401, headers={"Origin": web})
+            call(path, body, expected=403, headers={"Cookie": member})
+            call(path, body, member, 403, {"Authorization":"Bearer synthetic"})
+            call(path, body, member, 403, {"Origin":"https://example.org"})
+            call(path, dict(body, extra=True), member, 400)
+    for path in ["../secret","week/../notes.txt","week/NOTES.txt","week/chart.txt","week/agenda.txt"]:
+        call("/file",dict(target=single,path=path),member,404)
+    call("/files",dict(single,componentId="absent"),member,404)
+    call("/file",dict(target=dict(single,componentId="absent"),path="week/notes.txt"),member,404)
+
+
+def browsing_denied(code):
+    call("/files",single,member,code)
+    call("/file",dict(target=single,path="week/notes.txt"),member,code)
+
+
 def downloads():
     call("/download", single, expected=401, headers={"Origin": web})
     call("/download", single, expected=403, headers={"Cookie": member})
@@ -224,6 +253,7 @@ def choose():
     call(cookie=member, expected=403)
     call("/select", selection, member, 403)
     call("/select", key, member, 403)
+    browsing_denied(403)
     user = grant(member, "club")
     bundles = call(cookie=member)["bundles"]
     overview = next(item for item in bundles if item["id"] == key["id"])
@@ -425,6 +455,7 @@ def revoke(user):
     approve(view, part)
     author("publishBundle", id=key["id"], version="1.3.0", expectedRevision=4)
     call("/download", whole, member, 409)
+    browsing_denied(409)
     poll(issued, 409)
     approve(chosen, pending, 409)
     author("publishBundle", **key, expectedRevision=5)
@@ -458,6 +489,7 @@ def revoke(user):
     approve(chosen, pending, 403)
     call(cookie=member, expected=403)
     call("/download", whole, member, 403)
+    browsing_denied(403)
     call("/bookmark", dict(single, saved=True), member, 403)
     grant(member, "club")
     poll(issued, 403)
@@ -528,6 +560,7 @@ try:
     upload_limit()
     editions()
     user, chosen = choose()
+    browsing()
     downloads()
     restrictions(call("/select", selection, member))
     bookmarks()

@@ -1,4 +1,5 @@
 // Named Chromium check on the task-owned light stand. Sessions stay in memory.
+import JSZip from "jszip";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { test } from "node:test";
@@ -90,6 +91,25 @@ except:
     );
     bundle.id = "ui-" + randomUUID();
     bundle.title = "Рабочая неделя " + bundle.id.slice(-8);
+    const reviewed = bundle.components.find((c) => c.id === "review");
+    reviewed.overview = {
+      summary: "Выдели важные решения и сверь их с записями перед встречей.",
+      diagram: {
+        kind: "flow",
+        nodes: ["Заметки", "Сводка", "Разбор"],
+        caption: "От записей к выводам",
+      },
+      repository: "https://example.org/review",
+      website: "https://example.org/guide",
+    };
+    bundle.components.find((c) => c.id === "agenda").title = bundle.title;
+    const source =
+      '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n';
+    reviewed.files.push({
+      path: "week/examples/check.mjs",
+      data: source,
+      sha256: createHash("sha256").update(source).digest("hex"),
+    });
     const button = (name) => page.getByRole("button", { name, exact: true });
     const upload = async () => {
       await page.locator("input[type=file]").setInputFiles({
@@ -148,6 +168,25 @@ except:
       );
       return response.json();
     };
+    const createResource = async (title) => {
+      const saved = await api("courses/resources", {
+        action: "saveResource",
+        draft: {
+          title,
+          type: "Шаблон",
+          topics: ["Обучение"],
+          example: "Проверка " + title,
+          description: "Подготовить заметки для встречи.",
+        },
+      });
+      return api("courses/resources", {
+        action: "publishResource",
+        id: saved.id,
+        version: saved.version,
+      });
+    };
+    const plan = await createResource("План обсуждения");
+    const privatePlan = await createResource("Другая встреча");
     const { publication, draft } = await api("materials", {
       action: "read",
       materialId: mid,
@@ -157,12 +196,23 @@ except:
         draft.blocks.slice(-3).map((b) => b.body.kind),
         ["video", "clubComponent", "text"],
       );
+    await api("materials", {
+      action: "append",
+      materialId: mid,
+      body: {
+        kind: "resource",
+        resourceId: plan.id,
+        text: "Заполни перед встречей",
+      },
+    });
+    const latest = await api("materials", { action: "read", materialId: mid });
     const publish = {
       action: "publishLessons",
       lessons: [
         {
           materialId: mid,
-          version: publication.version,
+          version: latest.publication.version,
+          showResourcesToGuests: true,
           visibility: {
             open: true,
             expectedGeneration: publication.generation,
@@ -193,11 +243,97 @@ assert json.loads(raw)["code"]==200
       await page.content(),
       new RegExp("Сверь выводы|" + bundle.id),
     );
+    await page
+      .getByRole("link", { name: "План обсуждения", exact: true })
+      .click();
+    await page.waitForURL((u) => u.pathname.endsWith(plan.id));
+    await page.getByText("Заполни перед встречей", { exact: true }).waitFor();
+    assert.equal(
+      await page.locator("[data-example]").innerText(),
+      "Проверка План обсуждения",
+    );
+    const guestPage = page.url();
+    const forged = await context.request.get(
+      guestPage.replace(plan.id, privatePlan.id),
+    );
+    assert.equal(forged.status(), 404);
+    assert.ok(!(await forged.text()).includes("Другая встреча"));
+    await fit(page);
+    await context.addCookies(cookies(author, web));
+    for (const r of [plan, privatePlan])
+      await api("courses/resources", {
+        action: "hideResource",
+        id: r.id,
+        version: r.version,
+      });
+    await context.clearCookies();
+    await button("Скачать всё").click();
+    await page.getByText(/Не удалось подтвердить доступ/).waitFor();
+    assert.equal((await page.reload()).status(), 404);
+    assert.ok(!(await page.content()).includes("Проверка План обсуждения"));
     await context.addCookies(cookies(member, web));
     await page.goto(web + "/lessons/" + mid);
     const target = "/club-library/set/" + bundle.id + "/review";
-    await page.locator('a[href="' + target + '"]').click();
-    await page.waitForURL(web + target);
+    await page.locator('a[href^="' + target + '?"]').click();
+    await page.waitForURL(
+      (u) => u.pathname === target && u.searchParams.get("lesson") === mid,
+    );
+    await page.getByText("Сверь выводы", { exact: true }).waitFor();
+    assert.equal(
+      (
+        await context.request.get(page.url().replace("/review?", "/notes?"))
+      ).status(),
+      404,
+    );
+    const archive = async (whole) => {
+      const event = page.waitForEvent("download");
+      await button("Скачать всё").click();
+      const zip = await JSZip.loadAsync(
+        readFileSync(await (await event).path()),
+      );
+      assert.equal(
+        await zip.file("files/week/examples/check.mjs").async("string"),
+        source,
+      );
+      assert.equal(!!zip.file("files/week/chart.txt"), whole);
+      const manifest = JSON.parse(
+        await zip.file("bundle.json").async("string"),
+      );
+      assert.deepEqual(
+        manifest.components.map((c) => c.id),
+        bundle.components.slice(0, whole ? 6 : 3).map((c) => c.id),
+      );
+    };
+    const opened = [];
+    const leaks = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/file")) opened.push(r.postDataJSON().path);
+      if (r.url().includes("invalid.example.org")) leaks.push("request");
+    });
+    page.on("console", (m) => {
+      if (m.text().includes("invalid.example.org")) leaks.push("console");
+    });
+    assert.ok(!(await page.content()).includes("invalid.example.org"));
+    await button("week").click();
+    assert.equal(await button("chart.txt").count(), 0);
+    await button("examples").click();
+    assert.deepEqual(opened, []);
+    await button("check.mjs").click();
+    const pre = page.locator("[data-files] pre, .rs-files pre");
+    await pre.waitFor();
+    assert.equal(await pre.textContent(), source);
+    assert.equal(await pre.locator("*").count(), 0);
+    assert.equal(await page.evaluate(() => window.injected), undefined);
+    assert.deepEqual(leaks, []);
+    assert.deepEqual(opened, ["week/examples/check.mjs"]);
+    await button("week").click();
+    await button("notes.txt").click();
+    await pre.waitFor();
+    assert.equal(await pre.textContent(), bundle.components[0].files[0].data);
+    assert.ok(!(await page.content()).includes("invalid.example.org"));
+    await button("Файлы").click();
+    await button("week").click();
+    await archive(false);
     await fit(page);
     const copy = async () => {
       assert.equal(
@@ -237,6 +373,10 @@ assert json.loads(raw)["code"]==200
     };
     const direct = await copy();
     assert.match(direct, /--component=review/);
+    assert.match(direct, /Сверь выводы/);
+    assert.doesNotMatch(direct, /ВЫБОР|invalid.example.org/);
+    await page.locator(".rs-mark").click();
+    await page.locator('.rs-mark[aria-pressed="true"]').waitFor();
     assert.ok(
       direct.includes(
         bundle.components.find((c) => c.id === "review").instructions.setup,
@@ -264,15 +404,24 @@ assert json.loads(raw)["code"]==200
       await page.waitForLoadState("networkidle");
       assert.deepEqual(errors, []);
     } else await page.goto(web + "/courses/resources");
-    await page.locator('a[href="/club-library"]:visible').first().click();
-    const search = page.getByRole("searchbox", { name: "Поиск по библиотеке" });
+    await page.goto(web + "/courses/resources?filter=saved");
+    assert.equal(await page.locator('a[href^="' + target + '?"]').count(), 1);
+    await page.goto(web + "/courses/resources");
+    const search = page.getByRole("searchbox", { name: "Поиск ресурсов" });
     await search.fill(bundle.title);
     await search.press("Enter");
+    await page.waitForURL((u) => u.searchParams.get("q") === bundle.title);
+    assert.equal(
+      await page.getByRole("link", { name: bundle.title, exact: true }).count(),
+      2,
+    );
+    assert.ok(!(await page.content()).includes("invalid.example.org"));
     await page
-      .locator('a[href="/club-library/set/' + bundle.id + '"]')
+      .locator('a[href^="/club-library/set/' + bundle.id + '?"]')
       .first()
       .click();
     await fit(page);
+    await archive(true);
     const task = await copy();
     for (const c of bundle.components)
       for (const label of [c.title, c.purpose, c.id, c.version, ...c.required])
@@ -285,7 +434,10 @@ assert json.loads(raw)["code"]==200
       .find((line) => line.startsWith("python3 -I club-client.py "));
     const args = command.split(" ");
     assert.equal(args.shift(), "python3");
-    assert.equal(args.pop(), "ВЫБОР");
+    assert.equal(args.pop(), "--whole");
+    assert.doesNotMatch(task, /ВЫБОР|--component=ID|invalid.example.org/);
+    for (const c of bundle.components)
+      assert.ok(task.includes("--component=" + c.id));
     assert.equal(args[3], web);
     assert.deepEqual(args.slice(-2), ["--output", "./club-new"]);
     let digest;
@@ -300,18 +452,25 @@ assert json.loads(raw)["code"]==200
     assert.equal(createHash("sha256").update(bytes).digest("hex"), checksum);
     assert.deepEqual(bytes, readFileSync("apps/web/assets/club-client.py"));
     writeFileSync(join(dir, "club-client.py"), bytes, { flag: "wx" });
-    for (const action of ["deny", "cancel", "approve"]) {
+    for (const action of ["deny", "cancel", "whole", "single", "approve"]) {
+      const approve = ["approve", "whole", "single"].includes(action);
+      const full = ["deny", "whole"].includes(action);
+      const one = ["cancel", "single"].includes(action);
+      const run = action === "approve" ? dir : mkdtempSync(join(dir, "case-"));
+      if (run !== dir) writeFileSync(join(run, "club-client.py"), bytes);
+      const exact = direct
+        .split("\n")
+        .find((line) => line.startsWith("python3 -I club-client.py "))
+        .split(" ")
+        .slice(1);
       const client = spawn(
         "python3",
-        [
-          ...args,
-          ...(action === "deny"
-            ? ["--whole"]
-            : action === "cancel"
-              ? ["--component=review"]
-              : ["--component=review", "--component=chart"]),
-        ],
-        { cwd: dir },
+        one
+          ? exact
+          : full
+            ? command.split(" ").slice(1)
+            : [...args, "--component=review", "--component=chart"],
+        { cwd: run },
       );
       const end = once(client, "exit");
       try {
@@ -358,12 +517,12 @@ for _ in range(50):
         );
         assert.equal(
           await page.locator(".cl-card li").count(),
-          action === "deny" ? 6 : action === "cancel" ? 3 : 5,
+          full ? 6 : one ? 3 : 5,
         );
         const shown = await page.locator("main").innerText();
-        assert.equal(shown.includes("Шкала"), action !== "cancel");
-        assert.equal(shown.includes("Повестка"), action === "deny");
-        if (action === "approve") {
+        assert.equal(shown.includes("Шкала"), !one);
+        assert.equal(shown.includes("agenda"), full);
+        if (approve) {
           await page
             .getByLabel("Код из клиента")
             .fill(code === "000000" ? "000001" : "000000");
@@ -386,7 +545,25 @@ for _ in range(50):
             )
             .waitFor();
         }
-        assert.equal((await end)[0], action === "approve" ? 0 : 1);
+        assert.equal((await end)[0], approve ? 0 : 1);
+        if (approve && action !== "approve") {
+          const payload = readFileSync(join(run, "club-new/bundle.json"));
+          assert.equal(
+            createHash("sha256").update(payload).digest("hex"),
+            digest,
+          );
+          assert.deepEqual(
+            JSON.parse(payload).components.map((c) => c.id),
+            bundle.components.slice(0, full ? 6 : 3).map((c) => c.id),
+          );
+          assert.equal(
+            readFileSync(
+              join(run, "club-new/files/week/examples/check.mjs"),
+              "utf8",
+            ),
+            source,
+          );
+        }
       } finally {
         if (client.exitCode === null) client.kill();
       }
@@ -403,6 +580,9 @@ for _ in range(50):
     );
     await page.goto(web + target);
     await page.locator("[data-included] li").first().waitFor();
+    await button("week").click();
+    await button("examples").click();
+    await button("check.mjs").waitFor();
     fixture(
       `
 uid=expect(200,"account",session=sys.stdin.read())[1]["accountId"]
@@ -410,8 +590,22 @@ sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND ac
 `,
       member,
     );
+    await button("check.mjs").click();
+    await page
+      .locator(".rs-files")
+      .getByText(/Доступ закрыт/)
+      .waitFor();
+    assert.ok(!(await page.content()).includes("invalid.example.org"));
+    await button("Скачать всё").click();
+    await page
+      .locator(".rs-detail > [role=status]")
+      .filter({ hasText: /Доступ закрыт/ })
+      .waitFor();
     await button("Скопировать для агента").click();
-    await page.getByText(/Доступ закрыт/).waitFor();
+    await page
+      .locator(".rs-detail > [role=status]")
+      .filter({ hasText: /Доступ закрыт/ })
+      .waitFor();
     for (const path of [target, "/club-library?q=" + bundle.id]) {
       const reply = await page.goto(web + path);
       assert.equal(reply.status(), 403);
@@ -471,9 +665,7 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     assert.equal(new URL(page.url()).pathname, "/account");
     await context.addCookies(cookies(member, web));
     await page.goto(web + "/club-library");
-    await page
-      .getByRole("link", { name: "Подключение MCP", exact: true })
-      .click();
+    await page.locator('a[href="/club-library/mcp"]:visible').first().click();
     await page.waitForURL(web + "/club-library/mcp");
     await fit(page);
     const home = mkdtempSync(join(tmpdir(), "library-mcp-"));
