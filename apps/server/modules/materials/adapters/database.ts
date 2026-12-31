@@ -399,6 +399,14 @@ export async function publishLessons(
         [lesson.materialId, videos],
       );
       const open = lesson.visibility?.open ?? current?.open ?? false;
+      if (
+        open &&
+        !lesson.showResourcesToGuests &&
+        row.data.blocks.some((b) => b.body.kind === "resource")
+      ) {
+        await client.query("ROLLBACK");
+        return "confirm_public_resources" as const;
+      }
       const unavailable =
         recordings.rows.length !== videos.length ||
         recordings.rows.some((r) => !playbackAvailable(r, open));

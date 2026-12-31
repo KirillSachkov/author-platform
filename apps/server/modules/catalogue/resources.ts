@@ -22,7 +22,7 @@ export async function handleResources(req: Request) {
   if (req.method === "POST") {
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
       return fail(415, "json_required");
-    const body = await readJson(req, 64000);
+    const body = await readJson(req, 160000);
     const command = resourceCommand.safeParse(body);
     if (command.success) {
       const auth = await authorizeAuthor(req.headers);

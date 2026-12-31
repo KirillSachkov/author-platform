@@ -39,19 +39,26 @@ const destination = line(2048).refine((value) => {
     !/[\s\\]/.test(value)
   );
 });
-export const resourceDraft = z.strictObject({
-  title: line(100),
-  url: destination,
-  description: line(280),
-  type: z.enum(resourceTypes),
-  topics: z
-    .array(z.enum(resourceTopics))
-    .min(1)
-    .max(resourceTopics.length)
-    .refine((ts) => new Set(ts).size === ts.length),
-  instruction: z.string().trim().max(4000).optional(),
-  tip: z.string().trim().max(1500).optional(),
-});
+export const resourceDraft = z
+  .strictObject({
+    title: line(100),
+    url: destination.optional(),
+    description: line(280),
+    type: z.enum(resourceTypes),
+    topics: z
+      .array(z.enum(resourceTopics))
+      .min(1)
+      .max(resourceTopics.length)
+      .refine((ts) => new Set(ts).size === ts.length),
+    instruction: z.string().trim().max(4000).optional(),
+    example: z.string().max(16000).regex(/\S/u).optional(),
+    tip: z.string().trim().max(1500).optional(),
+  })
+  .refine((r) =>
+    r.type === "Шаблон"
+      ? Boolean(r.example || r.url)
+      : Boolean(r.url) && r.example === undefined,
+  );
 export type ResourceDraft = z.infer<typeof resourceDraft>;
 const revision = { id: z.uuid(), version: z.int().positive() };
 export const resourceRecord = z.strictObject({
@@ -62,8 +69,9 @@ export const resourceRecord = z.strictObject({
 export const resourceWorkspace = z.strictObject({
   resources: z.array(resourceRecord),
 });
-export const resourceCard = resourceDraft.extend({
-  id: z.uuid(),
+export const publishedResource = resourceDraft.safeExtend({ id: z.uuid() });
+export type PublishedResource = z.infer<typeof publishedResource>;
+export const resourceCard = publishedResource.safeExtend({
   saved: z.boolean(),
 });
 export const resourceFeed = z.strictObject({
@@ -72,11 +80,16 @@ export const resourceFeed = z.strictObject({
 export type ResourceCard = z.infer<typeof resourceCard>;
 export const resourceCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("resources") }),
-  z.strictObject({
-    action: z.literal("saveResource"),
-    current: z.strictObject(revision).optional(),
-    draft: resourceDraft,
-  }),
+  z
+    .strictObject({
+      action: z.literal("saveResource"),
+      current: z.strictObject(revision).optional(),
+      draft: resourceDraft,
+    })
+    .refine(
+      ({ current, draft }) =>
+        draft.type !== "Шаблон" || !!draft.example || !!current,
+    ),
   z.strictObject({ action: z.literal("publishResource"), ...revision }),
   z.strictObject({ action: z.literal("hideResource"), ...revision }),
 ]);
@@ -85,6 +98,7 @@ export const resourceBookmark = z.strictObject({
   saved: z.boolean(),
 });
 export function agentText(r: ResourceDraft) {
+  if (r.type === "Шаблон" && r.example) return r.example;
   const install = !["Видео", "Книга", "Сайт", "Шаблон"].includes(r.type);
   const task = install
     ? "Проверь, что уже установлено. Сверь шаги с документацией по ссылке, помоги установить и настроить инструмент под мою ОС. Перед заменой моих настроек спроси разрешение."

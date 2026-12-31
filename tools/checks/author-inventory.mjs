@@ -109,7 +109,7 @@ function browserFamily(file, action) {
         ? "club"
         : "material_draft";
     case "materials-page.ts":
-      return action === "list" ? "club" : "material_draft";
+      return ["list", "resources"].includes(action) ? "club" : "material_draft";
     case "video-client.ts":
     case "annotation-editor.ts":
       return "material_draft";

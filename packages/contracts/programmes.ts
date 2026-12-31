@@ -38,6 +38,7 @@ export function placements(entries: Outline) {
 export const edition = z.strictObject({
   materialId: id,
   version: z.int().positive(),
+  showResourcesToGuests: z.literal(true).optional(),
   visibility: z
     .strictObject({
       open: z.boolean(),

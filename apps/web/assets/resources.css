@@ -367,3 +367,26 @@
     padding-top: 14px;
   }
 }
+.lesson-resource, .rs-bundle {
+  margin-block: 20px;
+}
+.lesson-resource .rs-card > p {
+  min-height: 0;
+  margin: 0;
+}
+.lesson-resource .rs-card > .rs-note {
+  color: var(--fg);
+  font-weight: 700;
+  white-space: pre-wrap;
+}
+.rs-bundle {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.rs-bundle small {
+  color: var(--mfg);
+}
+.rs-bundle textarea {
+  width: 100%;
+}

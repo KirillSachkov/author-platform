@@ -1,3 +1,4 @@
+import type { PublishedResource } from "../../packages/contracts/resources.js";
 import type { BlockBody, Draft } from "../../packages/contracts/materials.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import type {
@@ -32,6 +33,7 @@ interface Used {
 }
 export interface MaterialEditor {
   material: Draft;
+  resources?: PublishedResource[];
   publication: z.infer<typeof lessonInfo> | undefined;
   usages: Used[];
   courses: Used[];
@@ -62,6 +64,7 @@ const kinds = {
   image: "Изображение или графика",
   interactive: "Вопрос с ответом",
   reference: "Ссылка на материал",
+  resource: "Ресурс",
 };
 const styles = {
   markdown: "Markdown",
@@ -88,6 +91,7 @@ function blockLabel(body: BlockBody) {
     image: body.kind === "image" && body.cover ? "обложка" : "картинка",
     interactive: "вопрос",
     reference: "ссылка",
+    resource: "ресурс",
   }[body.kind];
 }
 function editorForm(material: string, b?: Block) {
@@ -100,8 +104,12 @@ function editorForm(material: string, b?: Block) {
     `<label class="field" data-kind="${kind}"><span class="flab">${label}</span>${control}</label>`;
   const file = (name: string, accept = "") =>
     `<input class="inp file" type="file" name="${name}"${accept ? ` accept="${accept}"` : ""}>`;
+  const picker = `<div data-kind="resource" data-placement="${body?.kind === "resource" ? body.resourceId : ""}">
+  ${field("Поиск по названию или типу", '<input class="inp" type="search" data-resource-search>')}
+  ${field("Опубликованный ресурс", select("resourceId", ""))}
+  <p class="fine">Карточку и пояснение увидят все читатели материала. <a class="link" href="/author/resources">Управлять ресурсами</a></p></div>`;
   const style = body?.kind === "text" ? body.style : "paragraph";
-  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-portrait="${body?.kind === "image" ? (body.portraitAssetId ?? "") : ""}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG, WebP или SVG до 2 МБ", file("file", "image/png,image/jpeg,image/webp,image/svg+xml"))}${part("image", "Обложка карточки и видео. Скрыть в тексте", `<input type="checkbox" name="cover" ${body?.kind === "image" && body.cover ? "checked" : ""}>`)}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
+  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-portrait="${body?.kind === "image" ? (body.portraitAssetId ?? "") : ""}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${picker}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG, WebP или SVG до 2 МБ", file("file", "image/png,image/jpeg,image/webp,image/svg+xml"))}${part("image", "Обложка карточки и видео. Скрыть в тексте", `<input type="checkbox" name="cover" ${body?.kind === "image" && body.cover ? "checked" : ""}>`)}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
 }
 function moveControls(material: Draft, b: Block) {
   const { blocks } = material;
@@ -121,7 +129,11 @@ function editorPanel(page: MaterialEditor, b: Block) {
   const conflict = b.alternatives.length
     ? `<section class="card" style="margin-top: 10px"><h3 class="h2">Конфликт версий</h3><p class="fine">Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => `<div class="edc">${view(alt, material.id)}</div>${editorForm(material.id, { ...b, body: alt })}`).join("")}</section>`
     : "";
-  const moves = moveControls(material, b);
+  const remove =
+    b.body.kind === "resource" && !b.alternatives.length
+      ? `<form data-material="${material.id}" data-remove-resource data-block="${b.id}" data-version="${b.version}"><button class="btn sm sec">Убрать ресурс</button></form>`
+      : "";
+  const moves = moveControls(material, b) + remove;
   return `${conflict}<div class="edpanel" id="edit-${b.id}" hidden>${editorForm(material.id, b)}${moves ? `<div class="edlgb">${moves}</div>` : ""}</div>`;
 }
 const toggleEdit = (b: Block, cls: string, mark: string, size: number) =>
@@ -137,12 +149,17 @@ function blockView(page: MaterialEditor, b: Block) {
       ...(caption === material.title ? {} : { caption }),
       ...(single && fact?.seconds ? { duration: clock(fact.seconds) } : {}),
       edit: `<button type="button" data-toggle="edit-${b.id}" aria-expanded="false" aria-controls="edit-${b.id}">Подпись и место</button>`,
-    })}${editorPanel(page, b)}</article>`;
+    })}<button type="button" class="btn sm sec" data-add-block="resource" data-after-video="${b.id}">Добавить ресурс под видео</button>${editorPanel(page, b)}</article>`;
   }
   if (b.body.kind === "file") {
     const name = b.body.text;
     const extension = /\.([\p{L}\d]{1,5})$/u.exec(name)?.[1]?.toUpperCase();
     return `<div class="row" id="${b.id}"><span class="pl">${workIcon("clip", 18)}</span><a class="rt" download="${h(name)}" href="/api/v1/materials/${material.id}/assets/${b.body.assetId}"><span class="rtt">${h(name)}</span><span class="rts">${extension ? h(extension) : "Файл"}</span></a>${toggleEdit(b, "ib small", "more", 18)}</div>${editorPanel(page, b)}`;
+  }
+  if (b.body.kind === "resource") {
+    const { resourceId, text } = b.body;
+    const r = page.resources?.find((r) => r.id === resourceId);
+    return `<article class="ed" id="${b.id}"><span class="edl">Ресурс</span><div class="edc"><a class="link" href="/author/resources?id=${resourceId}">${r ? h(r.type + " · " + r.title) : "Снят с публикации"}</a><p>${h(text)}</p></div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
   }
   const callout = b.body.kind === "text" && b.body.style === "quote";
   return `<article class="ed" style="margin-top: 14px" id="${b.id}"><span class="edl">${blockLabel(b.body)}</span><div class="edc${callout ? " imp" : ""}" data-edit-block="edit-${b.id}">${page.view(b.body, material.id)}</div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
@@ -184,7 +201,10 @@ function content(page: MaterialEditor, lesson: boolean) {
   const rows = attached.length
     ? `<div class="rows"${lesson ? "" : ' style="margin-top: 14px"'}>${attached.map((b) => blockView(page, b)).join("")}</div>`
     : "";
-  const panel = `<div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
+  const choices = (page.resources ?? [])
+    .map((r) => option(r.id, r.type + " · " + r.title))
+    .join("");
+  const panel = `<template id="resource-choices"><select>${choices}</select></template><button type="button" class="addb wide" data-add-block="resource">${workIcon("plus", 16)}Добавить ресурс</button><div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
   const add = lesson
     ? `<button type="button" class="addb wide" style="margin-top: 12px" data-toggle="new-block" aria-expanded="false" aria-controls="new-block">${workIcon("plus", 16)}Добавить блок</button>`
     : "";
@@ -227,8 +247,11 @@ function access(page: MaterialEditor, closed: string, open: string) {
 }
 function releaseForm(page: MaterialEditor, inner: string) {
   const { publication, material } = page;
+  const notice = material.blocks.some((b) => b.body.kind === "resource")
+    ? `<p class="fine">Все читатели материала увидят пояснения и последние опубликованные версии прикреплённых ресурсов, даже без доступа к каталогу.</p><div data-guests ${publication?.open ? "" : "hidden"}>${toggle("showResourcesToGuests", "Показывать ресурсы всем, включая гостей")}</div>`
+    : "";
   return publication
-    ? `<form id="release-lesson" class="sideform" data-generation="${publication.generation}" data-material-id="${material.id}" data-version="${publication.version}">${inner}</form>`
+    ? `<form id="release-lesson" class="sideform" data-generation="${publication.generation}" data-material-id="${material.id}" data-version="${publication.version}">${inner}${notice}</form>`
     : "";
 }
 const telegram = toggle("notifyReaders", "Анонс в Telegram", {

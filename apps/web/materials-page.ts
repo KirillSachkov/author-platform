@@ -1,3 +1,8 @@
+import { resourceTile, resourceBundle } from "./resource-tile.js";
+import {
+  resourceWorkspace,
+  type PublishedResource,
+} from "../../packages/contracts/resources.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
@@ -148,7 +153,10 @@ export function lessonContent(
   fact?: PublicationFact,
   sizes: Record<string, number | null> = {},
   mode: "reader" | "delivery" | "preview" = "reader",
+  resources: PublishedResource[] = [],
 ) {
+  const cards = new Map(resources.map((r) => [r.id, r]));
+  const placements: { resource: PublishedResource; note: string }[] = [];
   const preview = mode === "preview";
   const renderMarkdown = lessonMarkdownRenderer(
     material.blocks.flatMap(({ body }) =>
@@ -170,6 +178,17 @@ export function lessonContent(
   };
   for (const { id, body } of material.blocks) {
     if (body.kind === "image" && body.cover) continue;
+    if (body.kind === "resource") {
+      const resource = cards.get(body.resourceId);
+      if (resource) {
+        flush();
+        placements.push({ resource, note: body.text });
+        out.push(
+          `<section class="lesson-resource" id="${id}">${resourceTile(resource, id, "", body.text)}</section>`,
+        );
+      }
+      continue;
+    }
     if (preview || body.kind !== "file") flush();
     const wrap = preview && !(body.kind === "text" && body.style === "step");
     if (wrap) out.push(`<section id="${id}">`);
@@ -249,7 +268,7 @@ export function lessonContent(
     }
   }
   flush();
-  return out.join("");
+  return out.join("") + resourceBundle(placements);
 }
 
 export function view(
@@ -281,6 +300,8 @@ ${text}</pre>`;
       return `<figure>${lessonImage(body, `${assetBase}/${material}/assets`)}<figcaption>${text}</figcaption></figure>`;
     case "interactive":
       return `<details><summary>${text}</summary><p>${h(body.answer)}</p></details>`;
+    case "resource":
+      return `<p>${text}</p>`;
     case "reference":
       return `<a href="${lessonBase}/${body.target}${referenceQuery}">${text}</a>`;
   }
@@ -407,7 +428,37 @@ export async function serveMaterials(
     res.writeHead(404).end("Материал не найден в программе");
     return;
   }
+  const post = (path: string, body: unknown) =>
+    fetch(new URL(path, process.env.API_URL), {
+      headers,
+      method: "POST",
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    })
+      .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
+      .catch(() => null);
   const preview = origin.searchParams.get("preview") === "1";
+  const hasResources = row.blocks.some((b) => b.body.kind === "resource");
+  const cards =
+    preview && !hasResources
+      ? []
+      : resourceWorkspace.safeParse(
+          await post("/api/v1/courses/resources", { action: "resources" }),
+        ).data?.resources;
+  if (!cards && hasResources) {
+    res.statusCode = 503;
+    res.setHeader("Content-Security-Policy", workPolicy);
+    res.end(
+      closedPage(
+        "Не удалось загрузить ресурсы",
+        "Обнови страницу перед публикацией.",
+      ),
+    );
+    return;
+  }
+  const resources = (cards ?? []).flatMap(({ id, published }) =>
+    published ? [{ ...published, id }] : [],
+  );
   if (preview) {
     let programme = null;
     if (courseId) {
@@ -428,7 +479,14 @@ export async function serveMaterials(
     }
     const cabinet = await cabinetOrNull(req.headers.cookie);
     res.setHeader("Content-Security-Policy", lessonPolicy);
-    const content = lessonContent(row, materialPath, undefined, {}, "preview");
+    const content = lessonContent(
+      row,
+      materialPath,
+      undefined,
+      {},
+      "preview",
+      resources,
+    );
     res.end(
       lessonPage({
         title: row.title,
@@ -445,15 +503,6 @@ export async function serveMaterials(
     );
     return;
   }
-  const post = (path: string, body: unknown) =>
-    fetch(new URL(path, process.env.API_URL), {
-      headers,
-      method: "POST",
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
-    })
-      .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
-      .catch(() => null);
   const [programme, workspace, reader] = await Promise.all([
     courseId
       ? post("/api/v1/courses", { action: "read", courseId }).then(
@@ -475,6 +524,7 @@ export async function serveMaterials(
   res.setHeader("Content-Security-Policy", workVideoPolicy);
   res.end(
     materialEditor({
+      resources,
       material: row,
       publication,
       usages,

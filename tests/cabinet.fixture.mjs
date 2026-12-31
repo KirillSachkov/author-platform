@@ -304,7 +304,8 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       return json(res, 200, []);
     if (url === "/api/v1/courses/resources") {
       if(req.method==="POST"){
-        const {id:key,saved}=await readJson(req);
+        const {action,id:key,saved}=await readJson(req);
+        if(action==="resources")return state.catalogueDown?json(res,503,{}):json(res,200,{resources:state.cards??[]});
         state.resourceSaved=saved?key:null;
         return json(res,200,{id:key,saved});
       }
@@ -346,12 +347,13 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
     }
     if (lesson)
       return json(res, 200, {
+        resources: state.lessonResources,
         programme: funnel ? null : programme(),
         received: funnel ? [{at:"2026-03-01",personal:false}] : [],
         material: {
           id: id(400 + lesson),
           title: funnel ? "Как записать первый выпуск подкаста дома" : lessonTitles[lesson - 1],
-          blocks: rich ? [
+          blocks: state.lessonBlocks ?? (rich ? [
             {kind:"text", style:"markdown", text:"> [!note]+ О занятии\n> Введение\n\n[К заданию](#задание)"},
             {kind:"text",style:"markdown",text:"Запись урока"},
             {kind:"text", style:"step", text:"Как записать звук?"},
@@ -369,7 +371,7 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
               ),
             },
             alternatives: [],
-          })),
+          }))),
         },
         author: false,
         completed: state.done.has(lesson),
