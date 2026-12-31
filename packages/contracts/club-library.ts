@@ -516,7 +516,15 @@ export const readLibraryFile = z.strictObject({
 export const libraryFiles = z.strictObject({
   bundle: libraryOverview,
   files: z
-    .array(libraryFile.omit({ data: true }))
+    .array(
+      libraryFile
+        .omit({ data: true })
+        .extend({
+          skill: z
+            .strictObject({ name: text(160), description: text(4096) })
+            .optional(),
+        }),
+    )
     .min(1)
     .max(256),
 });

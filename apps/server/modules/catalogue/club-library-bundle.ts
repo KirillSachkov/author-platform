@@ -1,3 +1,4 @@
+import { parseDocument } from "yaml";
 import { createHash } from "node:crypto";
 import {
   type ClubBundle,
@@ -59,4 +60,34 @@ export function overview(bundle: ClubBundle): LibraryOverview {
       }),
     ),
   };
+}
+
+// Only display scalar front matter. Do not resolve aliases or render the document.
+export function skillInfo({ path, data }: { path: string; data: string }) {
+  if (!/(^|\/)SKILL\.md$/i.test(path)) return;
+  const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(
+    data.slice(0, 16384),
+  )?.[1];
+  if (!header) return;
+  try {
+    const doc = parseDocument(header, {
+      schema: "failsafe",
+      logLevel: "silent",
+    });
+    if (doc.errors.length) return;
+    const name = doc.get("name");
+    const description = doc.get("description");
+    if (
+      typeof name === "string" &&
+      name.trim() &&
+      name.length <= 160 &&
+      typeof description === "string" &&
+      description.trim() &&
+      description.length <= 4096
+    )
+      return { name, description };
+    return;
+  } catch {
+    return;
+  }
 }

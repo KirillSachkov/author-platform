@@ -102,7 +102,28 @@ except:
       repository: "https://example.org/review",
       website: "https://example.org/guide",
     };
-    bundle.components.find((c) => c.id === "agenda").title = bundle.title;
+    const intro = bundle.components.find((c) => c.id === "summary");
+    intro.title = bundle.title;
+    intro.overview = {
+      ...reviewed.overview,
+      summary: "Система для встречи",
+      repository: undefined,
+    };
+    intro.instructions.setup += " Разбери записи к встрече.";
+    bundle.collections[0].title += " " + bundle.id.slice(-8);
+    bundle.collections.push(
+      ...["Сводка дня", "Подготовка встречи", "Работа со шкалой"].map(
+        (title, i) => ({ ...bundle.collections[1], id: "set-" + i, title }),
+      ),
+    );
+    const skill =
+      "---\nname: Weekly\ndescription: Собрать итоги встречи\n---\nPrivate instructions";
+    reviewed.files.push({
+      path: "sample/SKILL.md",
+      data: skill,
+      sha256: createHash("sha256").update(skill).digest("hex"),
+    });
+    if (width === 390) delete bundle.introComponentId;
     const source =
       '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n';
     reviewed.files.push({
@@ -111,6 +132,26 @@ except:
       sha256: createHash("sha256").update(source).digest("hex"),
     });
     const button = (name) => page.getByRole("button", { name, exact: true });
+    const shots = async (name) => {
+      if (!process.env.CLUB_LIBRARY_EVIDENCE) return;
+      for (const detail of ["dark", "light"]) {
+        await page.evaluate(
+          (detail) =>
+            document.dispatchEvent(
+              new CustomEvent("cabinet-theme", { detail }),
+            ),
+          detail,
+        );
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({
+          path: join(
+            process.env.CLUB_LIBRARY_EVIDENCE,
+            name + "-" + width + "-" + detail + ".png",
+          ),
+          animations: "disabled",
+        });
+      }
+    };
     const upload = async () => {
       await page.locator("input[type=file]").setInputFiles({
         name: "case.json",
@@ -383,7 +424,14 @@ assert json.loads(raw)["code"]==200
       ),
     );
     assert.doesNotMatch(direct, /--whole|agenda|chart/);
-    assert.equal(await page.locator("[data-included] li").count(), 3);
+    assert.equal(
+      await page
+        .locator(
+          "[data-included] .rs-parts:first-of-type li, [data-included] .rs-parts:nth-of-type(2) li",
+        )
+        .count(),
+      3,
+    );
     if (width === 1280) {
       const errors = [];
       const record = (message) => {
@@ -419,20 +467,88 @@ assert json.loads(raw)["code"]==200
     await page.waitForURL((u) => u.searchParams.get("q") === bundle.title);
     assert.equal(
       await page.getByRole("link", { name: bundle.title, exact: true }).count(),
-      2,
+      1,
+    );
+    assert.equal(
+      await page.locator('#materials a[href*="/agenda"]').count(),
+      0,
     );
     assert.ok(!(await page.content()).includes("invalid.example.org"));
+    await fit(page);
+    const shelf = page.locator(".rs-collections");
+    const count = await shelf.locator("a").count();
+    const expand = button("Все подборки (" + count + ")");
+    await expand.waitFor();
+    assert.ok((await shelf.locator("a:visible").count()) < count);
+    await shots("catalogue");
+    await expand.click();
+    assert.equal(await shelf.locator("a:visible").count(), count);
+    await button("Свернуть").click();
+    await expand.click();
+    await button("Скиллы").click();
+    await page.waitForURL((u) => u.searchParams.get("group") === "skills");
+    await button("Пайплайны").click();
+    await page.waitForURL(
+      (u) => u.searchParams.get("group") === "skills,pipelines",
+    );
+    assert.ok(await page.locator('#materials a[href*="/review"]').count());
+    assert.equal(await page.locator('#materials a[href*="/chart"]').count(), 0);
+    const first = shelf.getByRole("link", {
+      name: bundle.collections[0].title,
+      exact: true,
+    });
+    await first.scrollIntoViewIfNeeded();
+    const scroll = () =>
+      page.locator(".main > .view").evaluate((el) => el.scrollTop);
+    const before = await scroll();
+    await first.click();
+    await page.waitForURL((u) =>
+      u.pathname.endsWith("/" + bundle.id + "/" + bundle.version + "/reading"),
+    );
+    await fit(page);
+    await page
+      .locator(".rs-grid")
+      .getByRole("link", { name: "Разбор", exact: true })
+      .waitFor();
+    await shots("collection");
+    await archive(false);
+    const collectionTask = await copy();
+    assert.match(collectionTask, /--collection=reading/);
+    assert.doesNotMatch(
+      collectionTask,
+      /--whole|--component|agenda|chart|ВЫБОР/,
+    );
+    await page.locator("a[data-return]").first().click();
+    await button("Свернуть").waitFor();
+    assert.equal(await search.inputValue(), bundle.title);
+    assert.equal(await button("Скиллы").getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await button("Пайплайны").getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.ok(Math.abs((await scroll()) - before) < 4);
+    await button("Все").click();
+    await page.waitForURL((u) => !u.searchParams.has("group"));
     await page
       .locator('a[href^="/club-library/set/' + bundle.id + '?"]')
       .first()
       .click();
     await fit(page);
+    await page.getByText("Система для встречи", { exact: true }).waitFor();
+    await shots("bundle");
+    await page.getByText("Как это работает", { exact: true }).click();
+    await page.locator(".rs-help a").waitFor();
+    await page.locator("[data-included] summary").click();
+    await page.getByText("Собрать итоги встречи", { exact: true }).waitFor();
+    await page.locator("[data-included]").scrollIntoViewIfNeeded();
+    await shots("composition");
     await archive(true);
     const task = await copy();
     for (const c of bundle.components)
       for (const label of [c.title, c.purpose, c.id, c.version, ...c.required])
         assert.ok(task.includes(label));
     assert.match(task, /--whole/);
+    assert.ok(task.includes(intro.instructions.setup));
     assert.match(task, /Основа набора – notes, summary, review, agenda/);
     assert.match(task, /Дополнения – chart, scale/);
     const command = task
@@ -458,13 +574,22 @@ assert json.loads(raw)["code"]==200
     assert.equal(createHash("sha256").update(bytes).digest("hex"), checksum);
     assert.deepEqual(bytes, readFileSync("apps/web/assets/club-client.py"));
     writeFileSync(join(dir, "club-client.py"), bytes, { flag: "wx" });
-    for (const action of ["deny", "cancel", "whole", "single", "approve"]) {
-      const approve = ["approve", "whole", "single"].includes(action);
+    for (const action of [
+      "deny",
+      "cancel",
+      "whole",
+      "single",
+      "collection",
+      "approve",
+    ]) {
+      const approve = ["approve", "whole", "single", "collection"].includes(
+        action,
+      );
       const full = ["deny", "whole"].includes(action);
-      const one = ["cancel", "single"].includes(action);
+      const one = ["cancel", "single", "collection"].includes(action);
       const run = action === "approve" ? dir : mkdtempSync(join(dir, "case-"));
       if (run !== dir) writeFileSync(join(run, "club-client.py"), bytes);
-      const exact = direct
+      const exact = (action === "collection" ? collectionTask : direct)
         .split("\n")
         .find((line) => line.startsWith("python3 -I club-client.py "))
         .split(" ")
@@ -526,6 +651,8 @@ for _ in range(50):
           full ? 6 : one ? 3 : 5,
         );
         const shown = await page.locator("main").innerText();
+        if (action === "collection")
+          assert.ok(shown.includes(bundle.collections[0].title));
         assert.equal(shown.includes("Шкала"), !one);
         assert.equal(shown.includes("agenda"), full);
         if (approve) {
@@ -585,7 +712,13 @@ for _ in range(50):
       bundle.components.find((c) => c.id === "chart").files[0].data,
     );
     await page.goto(web + target);
-    await page.locator("[data-included] li").first().waitFor();
+    await page.locator("[data-included] summary").click();
+    await page
+      .locator(
+        "[data-included] .rs-parts:first-of-type li, [data-included] .rs-parts:nth-of-type(2) li",
+      )
+      .first()
+      .waitFor();
     await button("week").click();
     await button("examples").click();
     await button("check.mjs").waitFor();
@@ -799,12 +932,26 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     assert.equal(outline.components.length, 6);
     assert.deepEqual(outline.collections, bundle.collections);
     assert.deepEqual(outline.components[0].tags, bundle.components[0].tags);
-    const collection = { ...key, filesApproved:true, choice:{collectionId:"reading"} };
+    const collection = {
+      ...key,
+      filesApproved: true,
+      choice: { collectionId: "reading" },
+    };
     const subset = await ok("club_get", collection);
-    assert.deepEqual(subset.components.map(c=>c.id),["notes","summary","review"]);
-    assert.deepEqual(subset.collections,[bundle.collections[0]]);
-    for (const change of [{whole:true},{components:["notes"]},{collectionId:"missing"}])
-      await refused("club_get",{...collection, choice:{...collection.choice,...change}});
+    assert.deepEqual(
+      subset.components.map((c) => c.id),
+      ["notes", "summary", "review"],
+    );
+    assert.deepEqual(subset.collections, [bundle.collections[0]]);
+    for (const change of [
+      { whole: true },
+      { components: ["notes"] },
+      { collectionId: "missing" },
+    ])
+      await refused("club_get", {
+        ...collection,
+        choice: { ...collection.choice, ...change },
+      });
     assert.ok(!JSON.stringify(outline).includes("notes.txt"));
     assert.match(client.getInstructions(), /цель/);
     await refused("club_get", { ...key, choice: { whole: true } });

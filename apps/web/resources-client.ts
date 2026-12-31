@@ -1,3 +1,4 @@
+import { catalogueQuery } from "./resource-links.js";
 import {
   libraryPath,
   libraryTarget,
@@ -171,3 +172,49 @@ window.addEventListener("pageshow", (event) => {
 
 const browser = document.querySelector<HTMLElement>("[data-files]");
 if (browser) mountFiles(browser);
+
+let shelfSize: ResizeObserver | undefined;
+function syncLinks() {
+  const query = catalogueQuery(new URL(location.href).searchParams);
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    ".rs-collections a, .rs-page #materials .rs-card a",
+  )) {
+    link.search = query;
+  }
+}
+function mountCollections() {
+  shelfSize?.disconnect();
+  const shelf = document.querySelector<HTMLElement>(".rs-collections");
+  if (!shelf) return;
+  const cards = shelf.querySelector<HTMLElement>("#rs-sets")!;
+  const button = shelf.querySelector("button")!;
+  const items = [...cards.querySelectorAll<HTMLElement>(".kc-item")];
+  let expanded = button.getAttribute("aria-expanded") === "true";
+  function layout() {
+    const columns =
+      getComputedStyle(cards).gridTemplateColumns.split(" ").length;
+    button.hidden = items.length <= columns;
+    button.setAttribute("aria-expanded", String(expanded));
+    button.querySelector("span")!.textContent = expanded
+      ? "Свернуть"
+      : `Все подборки (${items.length})`;
+    items.forEach((card, i) => {
+      card.hidden = !expanded && i >= columns;
+    });
+  }
+  button.onclick = () => {
+    expanded = !expanded;
+    const url = new URL(location.href);
+    if (expanded) url.searchParams.set("expanded", "1");
+    else url.searchParams.delete("expanded");
+    history.replaceState(history.state, "", url);
+    layout();
+    syncLinks();
+  };
+  layout();
+  shelfSize = new ResizeObserver(layout);
+  shelfSize.observe(cards);
+}
+mountCollections();
+document.addEventListener("cabinet:visit", mountCollections);
+document.addEventListener("cabinet:filter", syncLinks);

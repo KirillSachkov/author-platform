@@ -1,3 +1,6 @@
+import { collectionCard } from "./knowledge-page.js";
+import { introPart } from "./club-library-view.js";
+import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { catalogueQuery, legacyRepository } from "./resource-links.js";
 import {
   libraryCatalogue,
@@ -26,12 +29,17 @@ type Listing = Tile &
     topics: string[];
     href: string;
     keywords?: string;
+    groups: string[];
   };
-function libraryCards(raw: unknown): Listing[] {
-  const { bundles, bookmarks } = libraryCatalogue.parse(raw);
+type Catalogue = ReturnType<typeof libraryCatalogue.parse>;
+function libraryCards({ bundles, bookmarks }: Catalogue): Listing[] {
   return bundles.flatMap((b) => {
     const about = [b.id, b.version, b.title, b.purpose];
-    return [b, ...b.components].map((item) => {
+    const intro = introPart(b);
+    return [
+      b,
+      ...b.components.filter((c) => c !== intro && c.id !== b.guideComponentId),
+    ].map((item) => {
       const part = "components" in item ? undefined : item;
       const target: LibraryTarget = part
         ? { id: b.id, version: b.version, componentId: part.id }
@@ -42,6 +50,11 @@ function libraryCards(raw: unknown): Listing[] {
         title: item.title,
         description: item.purpose,
         topics: [],
+        groups: part
+          ? part.tags?.length
+            ? part.tags.map((tag) => category[tag])
+            : ["tools"]
+          : ["sets"],
         target,
         href: "/club-library/set/" + b.id + (part ? "/" + part.id : ""),
         saved: bookmarks.some(
@@ -49,31 +62,76 @@ function libraryCards(raw: unknown): Listing[] {
             m.id === b.id &&
             ("componentId" in m ? m.componentId === part?.id : !part),
         ),
-        ...(part ? { overview: part.overview } : {}),
+        overview: (part ?? intro)?.overview,
         keywords: [
           ...about,
-          ...(part ? [part.id, part.version, ...(part.matched ?? [])] : []),
+          ...(part
+            ? [part.id, part.version, ...(part.matched ?? [])]
+            : [intro?.title, intro?.purpose, ...(intro?.matched ?? [])]),
         ].join(" "),
       };
     });
   });
 }
 const types = [...resourceTypes, "Набор", "Компонент"];
+const category = {
+  skill: "skills",
+  pipeline: "pipelines",
+  tool: "tools",
+  template: "templates",
+  bundle: "sets",
+};
 const groups: [string, string][] = [
   ["", "Все"],
-  ["sets", "Наборы"],
+  ["skills", "Скиллы"],
+  ["pipelines", "Пайплайны"],
   ["tools", "Инструменты"],
   ["templates", "Шаблоны"],
+  ["sets", "Наборы"],
 ];
-function group(type: Tile["type"]) {
-  return type === "Набор" ? "sets" : type === "Шаблон" ? "templates" : "tools";
+function ordinaryGroups(r: PublishedResource) {
+  const result = new Set<string>();
+  if (r.type === "Скиллы") result.add("skills");
+  if (r.type === "Шаблон" || r.example) result.add("templates");
+  if (
+    ["CLI", "MCP", "Приложение", "Библиотека", "Сайт", "Репозиторий"].includes(
+      r.type,
+    ) ||
+    r.topics.includes("Инструменты автора")
+  )
+    result.add("tools");
+  return [...result];
+}
+function collectionShelf(
+  catalogue: Catalogue | undefined,
+  query: string,
+  expanded: boolean,
+) {
+  const items =
+    catalogue?.bundles.flatMap((b) =>
+      (b.collections ?? []).map((item) => ({ b, item })),
+    ) ?? [];
+  if (!items.length) return "";
+  const cards = items.map(({ b, item }, i) => {
+    const cover = collectionArt.options[i % collectionArt.options.length]!;
+    const href = `/club-library/collection/${b.id}/${b.version}/${item.id}${query}`;
+    return `<div class="kc-item">${collectionCard({ ...item, cover }, href)}</div>`;
+  });
+  return `<section class="kf-sets rs-collections">
+ <header><h2 class="h2">Подборки</h2><button class="link" hidden type="button" aria-expanded="${expanded}" aria-controls="rs-sets"><span>Все подборки (${items.length})</span>${icon("down", 16)}</button></header>
+ <div id="rs-sets">${cards.join("")}</div></section>`;
+}
+function selectedGroups(params: URLSearchParams) {
+  return (params.get("group") ?? "")
+    .split(",")
+    .filter((key) => key && groups.some(([id]) => id === key));
 }
 function filters(params: URLSearchParams, title: string) {
-  const { select, row, field, value, group } = libraryControls(params);
+  const { select, row, value, group } = libraryControls(params);
   return `<form class="kf" role="search">
   <div class="rs-search"><h1 class="h1">${title}</h1><label class="kf-search">${icon("search", 18)}<input type="search" name="q" placeholder="Найти ресурс" aria-label="Поиск ресурсов" value="${h(value("q"))}"></label>
   <button type="button" data-more aria-expanded="false" aria-controls="rs-more" aria-label="Фильтры">${icon("filter", 17)}<span data-total hidden></span></button></div>
-  <div class="rs-groups">${field("group", groups)}${group("group", "Вид ресурса", groups)}<button type="button" data-clear hidden>Сбросить</button></div>
+  <div class="rs-groups"><input data-multiple type="hidden" name="group" value="${selectedGroups(params).join(",")}">${group("group", "Вид ресурса", groups)}<button type="button" data-clear hidden>Сбросить</button></div>
   <div class="kf-extra" id="rs-more" hidden>
   <div class="kf-row"><span>Тип</span><div class="rs-pickers">${select("type", "Тип ресурса", [["", "Все типы"], ...types.map((t): [string, string] => [t, t])])}
   ${select("order", "Сортировка", [
@@ -100,11 +158,16 @@ export function resourcesPage(
   raw: unknown,
   library: unknown,
 ) {
+  const catalogue = library ? libraryCatalogue.parse(library) : undefined;
   const resources: Listing[] = [
     ...resourceFeed
       .parse(raw)
-      .resources.map((r) => ({ ...r, href: route + "/" + r.id })),
-    ...(library ? libraryCards(library) : []),
+      .resources.map((r) => ({
+        ...r,
+        groups: ordinaryGroups(r),
+        href: route + "/" + r.id,
+      })),
+    ...(catalogue ? libraryCards(catalogue) : []),
   ];
   const saved = params.get("filter") === "saved";
   const get = (k: string) => params.get(k) ?? "";
@@ -113,11 +176,11 @@ export function resourcesPage(
     order = get("order");
   const terms = get("q").toLowerCase().trim().split(/\s+/);
   const query = catalogueQuery(params);
+  const selected = selectedGroups(params);
   const rows = resources.filter(
     (r) =>
       (!saved || r.saved) &&
-      (!groups.some(([g]) => g && g === get("group")) ||
-        group(r.type) === get("group")) &&
+      (!selected.length || selected.some((key) => r.groups.includes(key))) &&
       (!types.some((t) => t === type) || r.type === type) &&
       (!resourceTopics.some((t) => t === topic && t) ||
         r.topics.some((t) => t === topic)) &&
@@ -197,6 +260,6 @@ export function resourcesPage(
           ]
         : []),
     ],
-    body: `<div class="page kp rs-page">${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}${resources.length ? `<div class="kf-layout">${filters(params, title)}${results}</div>` : `<h1 class="h1">${title}</h1>${results}`}</div>`,
+    body: `<div class="page kp rs-page">${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}${saved ? "" : collectionShelf(catalogue, query, get("expanded") === "1")}${resources.length ? `<div class="kf-layout">${filters(params, title)}${results}</div>` : `<h1 class="h1">${title}</h1>${results}`}</div>`,
   });
 }

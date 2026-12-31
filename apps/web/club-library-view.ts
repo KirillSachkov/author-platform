@@ -48,3 +48,18 @@ export function libraryFailure(status: number) {
       return "Не удалось проверить запрос. Обнови страницу.";
   }
 }
+
+// Legacy title matching is deliberately confined to presentation of a full edition.
+export function introPart<T extends { id: string; title: string }>(bundle: {
+  title: string;
+  components: T[];
+  introComponentId?: string | undefined;
+  guideComponentId?: string | undefined;
+}) {
+  if (bundle.introComponentId)
+    return bundle.components.find((c) => c.id === bundle.introComponentId);
+  const matching = bundle.components.filter((c) => c.title === bundle.title);
+  return matching.length === 1 && matching[0]?.id !== bundle.guideComponentId
+    ? matching[0]
+    : undefined;
+}

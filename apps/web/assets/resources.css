@@ -583,3 +583,64 @@
     text-align: center;
   }
 }
+
+.app .rs-page .rs-collections > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
+  overflow: visible;
+  gap: 20px;
+  padding-inline: 0;
+  margin-inline: 0;
+}
+.rs-collections header,
+.rs-collections header button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.app .rs-collections header button {
+  font-size: 14px;
+  min-height: 36px;
+}
+.rs-collections [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.rs-collections .colt {
+  overflow-wrap: anywhere;
+}
+.rs-detail .rs-help {
+  font-size: 14px;
+  color: var(--mfg);
+  border: 0;
+  padding-top: 0;
+}
+.rs-help summary {
+  color: var(--acct);
+}
+.rs-help a {
+  display: inline-flex;
+  margin-top: 8px;
+}
+.rs-detail [data-included] > summary {
+  font-size: 19px;
+}
+.rs-detail [data-included] h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin-top: 18px;
+}
+.rs-detail .rs-parts li a {
+  flex-wrap: wrap;
+}
+.rs-detail .rs-parts p {
+  margin: 4px 0;
+}
+.rs-detail .rs-grid {
+  padding-top: 0;
+  border: 0;
+}
+.rs-detail .rs-grid .rs-card {
+  line-height: 1.35;
+}

@@ -16,6 +16,7 @@ import type {
 import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
 import {
   overview,
+  skillInfo,
   prepareClubDelivery,
   verifiedClubBundle,
 } from "../club-library-bundle.js";
@@ -142,7 +143,11 @@ export function libraryAction(
       if (operation === "files")
         return Response.json({
           bundle: overview(selected),
-          files: files.map(({ path, sha256 }) => ({ path, sha256 })),
+          files: files.map((f) => ({
+            path: f.path,
+            sha256: f.sha256,
+            skill: skillInfo(f),
+          })),
         });
       // Exact lookup in the authorised projection. Never open a filesystem path.
       const file = files.find((f) => f.path === operation.path);

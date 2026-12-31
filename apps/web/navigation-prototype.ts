@@ -273,7 +273,9 @@ function mountLibrary() {
     more.setAttribute("aria-expanded", String(show));
     applied.hidden = show || !applied.childElementCount;
   }
-  const shelf = document.querySelector<HTMLElement>(".kf-sets");
+  const shelf = document.querySelector<HTMLElement>(
+    ".kf-sets:not(.rs-collections)",
+  );
   const sets = [...document.querySelectorAll<HTMLElement>("[data-set]")];
   function updateShelf() {
     const caption = applied.closest<HTMLElement>(".saved-caption");
@@ -303,14 +305,16 @@ function mountLibrary() {
   updateShelf();
   function sync() {
     keepViewport();
-    for (const button of chips)
+    for (const button of chips) {
+      const input = controls.find((c) => c.name === button.dataset.key);
+      const values = input?.hasAttribute("data-multiple")
+        ? input.value.split(",")
+        : [input?.value];
       button.setAttribute(
         "aria-pressed",
-        String(
-          controls.find((c) => c.name === button.dataset.key)?.value ===
-            button.value,
-        ),
+        String(values.includes(button.value)),
       );
+    }
     for (const update of pickers) update();
     applied.replaceChildren();
     for (const button of chips.filter(
@@ -421,10 +425,15 @@ function mountLibrary() {
   for (const button of chips)
     button.onclick = () => {
       const select = controls.find((c) => c.name === button.dataset.key)!;
-      select.value =
-        button.hasAttribute("data-toggle") && select.value === button.value
-          ? ""
-          : button.value;
+      if (select.hasAttribute("data-multiple") && button.value) {
+        const values = new Set(select.value.split(",").filter(Boolean));
+        if (!values.delete(button.value)) values.add(button.value);
+        select.value = [...values].join(",");
+      } else
+        select.value =
+          button.hasAttribute("data-toggle") && select.value === button.value
+            ? ""
+            : button.value;
       refresh();
     };
   clear.onclick = (event) => {

@@ -1,5 +1,6 @@
 export function catalogueQuery(params: URLSearchParams) {
   const allowed = [
+    "expanded",
     "filter",
     "q",
     "order",

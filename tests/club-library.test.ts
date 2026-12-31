@@ -600,3 +600,76 @@ await test("collection ZIP and file requests use the named selection only", asyn
   assert.equal(zip.file("files/week/agenda.txt"), null);
   assert.ok(zip.file("files/week/summary.txt"));
 });
+
+import { introPart } from "../apps/web/club-library-view.js";
+await test("the single same-title legacy component supplies presentation only", () => {
+  const bundle = clubBundle.parse(source);
+  bundle.components[4]!.title = bundle.title;
+  assert.equal(introPart(bundle)?.id, "chart");
+  assert.deepEqual(
+    projectClubBundle(bundle, { components: ["chart"] }).required,
+    ["chart", "scale"],
+  );
+  bundle.components[0]!.title = bundle.title;
+  assert.equal(introPart(bundle), undefined);
+  bundle.introComponentId = "review";
+  assert.equal(introPart(bundle)?.id, "review");
+});
+
+import { skillInfo } from "../apps/server/modules/catalogue/club-library-bundle.js";
+await test("only bounded display metadata from SKILL.md reaches the file listing", () => {
+  const file = {
+    path: "demo/SKILL.md",
+    data: "---\nname: Weekly\ndescription: >-\n  Собрать\n  неделю\n---\nPrivate text",
+  };
+  assert.deepEqual(skillInfo(file), {
+    name: "Weekly",
+    description: "Собрать неделю",
+  });
+  assert.equal(skillInfo({ ...file, path: "README.md" }), undefined);
+  assert.equal(
+    skillInfo({ ...file, data: "---\nname: [invalid\n---" }),
+    undefined,
+  );
+});
+
+import { resourcesPage } from "../apps/web/resources-page.js";
+await test("catalogue groups resources by every tag without duplicating introduction or guide", () => {
+  const bundle = {
+    ...example,
+    components: example.components.map(
+      ({ id, title, version, purpose, required, optional, tags }) => ({
+        id,
+        title,
+        version,
+        purpose,
+        required,
+        optional,
+        tags,
+      }),
+    ),
+  };
+  const catalogue = {
+    bundles: [
+      Object.fromEntries(
+        Object.entries(bundle).filter(
+          ([k]) => k !== "access" && k !== "format",
+        ),
+      ),
+    ],
+    bookmarks: [],
+  };
+  const grid = (group: string) =>
+    resourcesPage(
+      {} as Parameters<typeof resourcesPage>[0],
+      new URLSearchParams({ fragment: "results", group }),
+      { resources: [] },
+      catalogue,
+    );
+  assert.doesNotMatch(grid("skills"), /weekly\/chart/);
+  assert.match(grid("skills"), /weekly\/review/);
+  assert.match(grid("pipelines"), /weekly\/review/);
+  assert.match(grid("skills,tools"), /weekly\/chart/);
+  assert.doesNotMatch(grid("sets"), /weekly\/review/);
+  assert.doesNotMatch(grid(""), /weekly\/(?:summary|agenda)/);
+});

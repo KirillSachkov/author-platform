@@ -16,7 +16,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
     .map(
       (c) => `<details class="card">
  <summary>${h(c.title)} · ${c.version} · файлов ${c.files.length}</summary>
- <div class="adm-stack adm-after"><small>${c.id}</small><p>${h(c.purpose)}</p>${previewOverview(c.overview)}${relations(bundle, c)}
+ <div class="adm-stack adm-after"><small>${c.id}${c.id === bundle.introComponentId ? " · Вводный компонент" : c.id === bundle.guideComponentId ? " · Памятка" : ""}${c.tags?.length ? " · " + c.tags.join(", ") : ""}</small><p>${h(c.purpose)}</p>${previewOverview(c.overview)}${relations(bundle, c)}
  ${Object.entries(modes)
    .map(
      ([key, title]) =>
@@ -30,6 +30,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
   return `<section class="adm-stack" data-preview>
  <div class="card adm-stack"><h2 class="h2">${h(bundle.title)} · ${bundle.version}</h2><small>${bundle.id} · Только клуб</small><p>${h(bundle.purpose)}</p>
  <details><summary>Обязательные части и дополнения</summary><div class="adm-stack">${relations(bundle, bundle)}</div></details>
+ ${bundle.collections?.map((item) => `<details><summary>Подборка «${h(item.title)}» · ${item.id}</summary><p>${h(item.purpose)}</p>${relations(bundle, { required: item.components, optional: [] })}</details>`).join("") ?? ""}
  <p>Компонентов – ${bundle.components.length}, файлов – ${bundle.components.reduce((n, c) => n + c.files.length, 0)}. Проверены состав, связи и контрольные суммы файлов. ${current ? "Эта версия доступна участникам." : active ? "Сейчас доступна версия " + active + ". При выпуске ссылки в уроках перейдут на выбранную версию." : "Комплект ещё не доступен участникам."}</p>
  <form data-switch data-id="${bundle.id}" data-version="${bundle.version}" data-revision="${revision}" data-action="${current ? "hideBundle" : "publishBundle"}">
  <button class="btn ${current ? "sec" : "acc"}">${current ? "Снять с публикации" : "Выпустить версию"}</button><p role="status"></p></form></div>

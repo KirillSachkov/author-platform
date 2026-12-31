@@ -39,7 +39,7 @@ export interface BotFile {
   id?: string | undefined;
   source?: string | null | undefined;
 }
-export function collectionCover(guide: ReaderGuide) {
+export function collectionCover(guide: Pick<ReaderGuide, "id" | "cover">) {
   const designs = collectionArt.options;
   const key =
     guide.cover ?? designs[parseInt(guide.id.slice(-8), 16) % designs.length];
@@ -52,8 +52,11 @@ export function collectionCover(guide: ReaderGuide) {
     `<svg data-collection-cover="${key}" style="background:${background}" `,
   );
 }
-function collectionCard(guide: ReaderGuide) {
-  return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
+export function collectionCard(
+  guide: Pick<ReaderGuide, "id" | "cover" | "title">,
+  href = "/club/collections/" + guide.id,
+) {
+  return `<a class="colc" href="${h(href)}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
 }
 const day = (value: string) =>
   new Date(value).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" });

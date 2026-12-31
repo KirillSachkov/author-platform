@@ -1,3 +1,4 @@
+import { resourceTile } from "./resource-tile.js";
 import { actions, diagram } from "./resource-overview.js";
 import { heading } from "./resource-detail.js";
 import { fileBrowser } from "./resource-files.js";
@@ -18,7 +19,7 @@ import {
 import { cabinetPage, type Reader } from "./cabinet-shell.js";
 import { clubRoute } from "./entry-route.js";
 import { escapeHtml as h } from "./html.js";
-import { modes, libraryFailure } from "./club-library-view.js";
+import { introPart, modes, libraryFailure } from "./club-library-view.js";
 
 const home = "/club-library";
 const back = '<a class="link" href="/club-library">← Библиотека клуба</a>';
@@ -26,7 +27,7 @@ const back = '<a class="link" href="/club-library">← Библиотека кл
 function choose(
   listing: ReturnType<typeof libraryFiles.parse>,
   target: LibraryTarget,
-  saved: boolean,
+  saved: boolean | undefined,
   returnTo: string,
   note: string,
   outline: ReturnType<typeof libraryCatalogue.parse>["bundles"][number],
@@ -34,61 +35,134 @@ function choose(
   const { bundle, files } = listing;
   const part = "componentId" in target ? target.componentId : undefined;
   const primary = bundle.components.find((c) => c.id === part);
-  const object = primary ?? bundle;
+  const collection =
+    "collectionId" in target
+      ? bundle.collections?.find((c) => c.id === target.collectionId)
+      : undefined;
+  const author = primary ?? (collection ? undefined : introPart(bundle));
+  const object = primary ?? collection ?? bundle;
   const path = home + "/set/" + bundle.id;
-  const download = primary
-    ? primary.required.length
-      ? "Компонент с обязательными зависимостями"
-      : "Только компонент"
-    : "Весь набор с дополнениями";
-  const rows = bundle.components
-    .map((c) => {
-      const current = c.id === part;
-      const label = current
-        ? "Выбрано"
-        : primary
-          ? "Зависимость"
-          : bundle.required.includes(c.id)
-            ? "Основа"
-            : "Дополнение";
-      return `<li><a href="${path}/${c.id}"><span>${h(c.title)} <small>${c.version}</small></span><small>${label}</small></a>${current ? "" : `<p>${h(c.purpose)}</p>`}</li>`;
-    })
-    .join("");
+  const download = collection
+    ? "Подборка с обязательными зависимостями"
+    : primary
+      ? primary.required.length
+        ? "Компонент с обязательными зависимостями"
+        : "Только компонент"
+      : "Весь набор с дополнениями";
+  const guide = outline.components.find(
+    (c) => c.id === outline.guideComponentId,
+  );
+  const links = (ids: string[]) =>
+    ids
+      .map(
+        (id) =>
+          `<a class="link" href="${path}/${id}">${h(outline.components.find((c) => c.id === id)!.title)}</a>`,
+      )
+      .join(", ");
+  const roots = collection?.components ?? (part ? [part] : bundle.required);
+  function group(title: string, ids: string[]) {
+    const rows = bundle.components
+      .filter((c) => ids.includes(c.id))
+      .map(
+        (c) => `<li>
+    <a href="${path}/${c.id}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
+    <p>${h(c.purpose)}</p>
+    ${c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`,
+      );
+    return rows.length
+      ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
+      : "";
+  }
+  const cards = collection?.components.flatMap((id) => {
+    const c = bundle.components.find((item) => item.id === id);
+    if (!c || c.id === guide?.id) return [];
+    return [
+      resourceTile(
+        {
+          id: bundle.id,
+          title: c.title,
+          description: c.purpose,
+          type: "Компонент",
+        },
+        path +
+          "/" +
+          id +
+          "?fromCollection=" +
+          collection.id +
+          "&edition=" +
+          bundle.version +
+          "&" +
+          returnTo.split("?").slice(1).join("?"),
+      ),
+    ];
+  });
+  const skills = files.flatMap((f) =>
+    f.skill
+      ? [
+          `<li><strong>${h(f.skill.name)}</strong><p>${h(f.skill.description)}</p><small>${h(f.path)}</small></li>`,
+        ]
+      : [],
+  );
   const extra = part
     ? (outline.components.find((c) => c.id === part)?.optional ?? [])
     : [];
-  const steps = primary
+  const steps = author
     ? `<section><h2>Инструкции</h2>${Object.entries(modes)
         .map(
           ([key, title]) =>
-            `<details><summary>${title}</summary><p class="cl-text">${h(primary.instructions[key as keyof typeof modes])}</p></details>`,
+            `<details><summary>${title}</summary><p class="cl-text">${h(author.instructions[key as keyof typeof modes])}</p></details>`,
         )
         .join("")}
-  <details><summary>Критерии результата</summary>${primary.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details></section>`
+  <details><summary>Критерии результата</summary>${author.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details></section>`
     : "";
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
   ${heading(object.title, returnTo, saved, note)}
-  <div class="rs-facts"><span>${primary ? "Компонент" : "Набор"} · ${object.version}</span>${primary ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
-  <div class="rs-toolbar"><form id="cl-choice" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : ""}>
+  <div class="rs-facts"><span>${collection ? "Подборка" : primary ? "Компонент" : "Набор"} · ${primary?.version ?? bundle.version}</span>${primary || collection ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
+  <div class="rs-toolbar"><form id="cl-choice" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : collection ? `data-collection-id="${collection.id}"` : ""}>
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
   </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
+  <details class="rs-help"><summary>Как это работает</summary>
+  <p>Передай поручение агенту. Если понадобятся файлы, сверь разовый запрос, код, состав и версии в кабинете. ${collection ? "Состав подборки фиксирован." : primary ? "Вместе с ресурсом придут только обязательные зависимости." : "Можно согласовать отдельные ресурсы или весь набор."}</p>
+  <p>Получение сохранит локальную копию в новой папке. Чтение проекта, перенос файлов и запуск согласуй с агентом отдельно.</p>
+  ${guide && guide.id !== part ? `<a class="link" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}</details>
   <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
+  ${collection ? `<p class="rs-lead">${h(collection.purpose)}</p>` : ""}
+  ${cards?.length ? `<section class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</section>` : ""}
   ${fileBrowser(files)}
-  <section class="rs-readme"><h2>Описание</h2>
+  ${
+    collection
+      ? ""
+      : `<section class="rs-readme"><h2>Описание</h2>
   <p class="rs-lead">${h(object.purpose)}</p>
-  ${primary?.overview && primary.overview.summary !== object.purpose ? `<p>${h(primary.overview.summary)}</p>` : ""}
-  ${diagram(primary?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
-  ${actions(primary?.overview)}</section>
-  <section data-included><h2>${primary ? "Вместе с компонентом" : "Компоненты"}</h2><ul class="rs-parts">${rows}</ul>
-  ${extra.length ? `<p>По выбору · ${extra.map((id) => `<a class="link" href="${path}/${id}">${h(outline.components.find((c) => c.id === id)!.title)}</a>`).join(", ")}</p>` : ""}</section>
+  ${author?.overview && author.overview.summary !== object.purpose ? `<p>${h(author.overview.summary)}</p>` : ""}
+  ${diagram(author?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
+  ${actions(author?.overview)}</section>`
+  }
+  <details data-included><summary>Полный состав (${bundle.components.length})</summary>
+  <p>Сохранятся файлы и инструкции. Что установить и как проверить результат, решите с агентом отдельно.</p>
+  ${group(primary ? "Ресурс" : collection ? "В подборке" : "Основа", roots)}
+  ${group(
+    "Обязательные зависимости",
+    bundle.required.filter((id) => !roots.includes(id)),
+  )}
+  ${group("Дополнения", bundle.optional)}
+  ${extra.length ? `<h3>Дополнения вне выдачи</h3><p>${links(extra)}</p>` : ""}
+  ${skills.length ? `<h3>Скиллы (${skills.length})</h3><ul class="rs-parts">${skills.join("")}</ul>` : ""}
+  </details>
   ${steps}
   </article>`;
 }
 function confirm(id: string, raw: unknown) {
-  const { mode, bundle, status, sha256, expiresAt } = requestReply.parse(raw);
+  const { mode, bundle, status, sha256, expiresAt, choice } =
+    requestReply.parse(raw);
+  const collection =
+    "collectionId" in choice
+      ? bundle.collections?.find((c) => c.id === choice.collectionId)
+      : undefined;
 
   return `${back}<h1>Разовое получение</h1>
  <section class="cl-card"><h2>${h(bundle.title)} · ${bundle.version}</h2>
+ ${collection ? `<p>Подборка «${h(collection.title)}» · ${collection.id}</p>` : ""}
  <p>Проверь состав и версии перед получением.</p>
  <ul>${bundle.components.map((c) => `<li>${h(c.title)} · ${c.version} <small>${c.id}</small></li>`).join("")}</ul>
  <small class="mono">${bundle.id} · SHA-256 · ${sha256}</small>
@@ -166,7 +240,8 @@ export async function serveLibrary(
       .end();
     return;
   }
-  const [, , , id, part] = path.split("/");
+  const [, , kind, id, leaf, collectionId] = path.split("/");
+  const part = kind === "set" ? leaf : undefined;
   const ticket = path.startsWith(home + "/confirm/") && id;
   const mcp = path === home + "/mcp";
   const response = mcp
@@ -238,13 +313,37 @@ export async function serveLibrary(
   const bundle = bundles.find((b) => b.id === id);
   const component = bundle?.components.find((c) => c.id === part);
   const missing = () => show(back + "<h1>Ресурс недоступен</h1>", title, 404);
-  if (!bundle || (part && !component)) return missing();
+  const collection = bundle?.collections?.find((c) => c.id === collectionId);
+  if (
+    !bundle ||
+    (part && !component) ||
+    (collectionId && (!collection || bundle.version !== leaf))
+  )
+    return missing();
   const params = url.searchParams;
   let returnTo = "/courses/resources" + catalogueQuery(params),
     note = "";
+  const parent = bundle.collections?.find(
+    (c) => c.id === params.get("fromCollection"),
+  );
+  if (
+    part &&
+    parent?.components.includes(part) &&
+    params.get("edition") === bundle.version
+  )
+    returnTo =
+      home +
+      "/collection/" +
+      id +
+      "/" +
+      bundle.version +
+      "/" +
+      parent.id +
+      catalogueQuery(params);
   if (["lesson", "block", "course", "received"].some((k) => params.has(k))) {
     const ref = await readPlacement(params, request);
     if (
+      collectionId ||
       !ref ||
       !("component" in ref) ||
       ref.component.bundleId !== bundle.id ||
@@ -256,9 +355,11 @@ export async function serveLibrary(
     returnTo = ref.back;
     note = ref.note;
   }
-  const target: LibraryTarget = part
-    ? { id, version: bundle.version, componentId: part }
-    : { id, version: bundle.version, whole: true };
+  const target: LibraryTarget = collectionId
+    ? { id, version: bundle.version, collectionId }
+    : part
+      ? { id, version: bundle.version, componentId: part }
+      : { id, version: bundle.version, whole: true };
   const contents = await request(
     libraryPath + "/files",
     JSON.stringify(target),
@@ -271,12 +372,15 @@ export async function serveLibrary(
       contents.status,
     );
   const listing = libraryFiles.parse(await contents.json());
-  const saved = bookmarks.some(
-    (m) => m.id === id && ("componentId" in m ? m.componentId === part : !part),
-  );
+  const saved = collection
+    ? undefined
+    : bookmarks.some(
+        (m) =>
+          m.id === id && ("componentId" in m ? m.componentId === part : !part),
+      );
   res.end(
     cabinetPage({
-      title: component?.title ?? bundle.title,
+      title: component?.title ?? collection?.title ?? bundle.title,
       cabinet,
       section: "resources",
       scripts: ["/club-library.js", "/resources.js"],
