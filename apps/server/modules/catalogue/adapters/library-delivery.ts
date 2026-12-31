@@ -2,6 +2,7 @@ import { randomBytes, randomInt, createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
   ClubBundle,
+  LibraryTarget,
   LibrarySelection,
   LibraryIntent,
   ExplicitChoice,
@@ -13,6 +14,7 @@ import {
   prepareClubDelivery,
   verifiedClubBundle,
 } from "../club-library-bundle.js";
+import { clubArchive } from "../club-archive.js";
 import { catalogueTransaction } from "./database.js";
 import { edition, lockTitle } from "./library.js";
 
@@ -38,6 +40,42 @@ export function browseLibrary(account: string) {
       bundles: result.rows.map((row) =>
         overview(verifiedClubBundle.parse(row.bundle)),
       ),
+    });
+  });
+}
+
+export function downloadLibrary(account: string, target: LibraryTarget) {
+  return catalogueTransaction(async (client) => {
+    if (!(await member(client, account))) return denied();
+    const { id, version } = target;
+    const state = await lockTitle(client, id);
+    if (state?.active !== version) return changed();
+    const bundle = await edition(client, id, version);
+    if (!bundle) return changed();
+    if (
+      "componentId" in target &&
+      !bundle.components.some((c) => c.id === target.componentId)
+    )
+      return missing();
+    const bytes = await clubArchive(
+      bundle,
+      "whole" in target ? { whole: true } : target,
+    );
+    if (!(await clubRights(account, client)).active) return denied();
+    const name =
+      "club-" +
+      id +
+      ("componentId" in target ? "-" + target.componentId : "") +
+      "-" +
+      version +
+      ".zip";
+    return new Response(Buffer.from(bytes), {
+      headers: {
+        "Content-Type": "application/zip",
+        "Content-Disposition": 'attachment; filename="' + name + '"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
   });
 }

@@ -240,6 +240,11 @@ export const componentLinks = z.array(
 );
 export type ComponentLink = z.infer<typeof componentLinks>[number];
 const editionKey = { id, version };
+const singleTarget = z.strictObject({ ...editionKey, componentId: id });
+const wholeTarget = z.strictObject({ ...editionKey, whole: z.literal(true) });
+export const libraryTarget = z.union([singleTarget, wholeTarget]);
+export type LibraryTarget = z.infer<typeof libraryTarget>;
+
 const change = { ...editionKey, expectedRevision: revision };
 export const libraryAuthorCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("components") }),

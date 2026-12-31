@@ -348,6 +348,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/club/guides" ||
         req.url === libraryPath + "/author" ||
         req.url === memberPath + "/manage" ||
+        req.url === libraryPath + "/download" ||
         req.url === libraryPath + "/select" ||
         req.url === libraryPath + "/request" ||
         url.pathname === api + "/resources" ||

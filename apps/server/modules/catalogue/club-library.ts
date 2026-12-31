@@ -14,6 +14,7 @@ import { memberOperation } from "./adapters/library-connections.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import {
   browseLibrary,
+  downloadLibrary,
   selectLibrary,
   processLibraryRequest,
   startLibrary,
@@ -23,6 +24,7 @@ import {
   libraryCommandBytes,
   libraryPath,
   librarySelection,
+  libraryTarget,
   libraryIntent,
   libraryClientPath,
   libraryDecision,
@@ -79,11 +81,19 @@ export async function handleClubLibrary(req: Request) {
       : fail(400, "invalid_command");
   }
   if (
+    url.pathname === libraryPath + "/download" ||
     url.pathname === libraryPath + "/select" ||
     url.pathname === libraryPath + "/request"
   ) {
     const account = await catalogueAccount(req.headers);
     if (!account) return fail(401, "sign_in_required");
+    if (url.pathname === libraryPath + "/download") {
+      if (req.headers.has("authorization")) return fail(403, "forbidden");
+      const target = libraryTarget.safeParse(await readJson(req));
+      return target.success
+        ? downloadLibrary(account.accountId, target.data)
+        : fail(400, "invalid_command");
+    }
     if (url.pathname === libraryPath + "/request") {
       const input = libraryDecision.safeParse(await readJson(req));
       return input.success

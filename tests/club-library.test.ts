@@ -360,3 +360,68 @@ await test("member overview is plain text, three bounded labels and public HTTPS
       assert.ok(!parse({ ...overview, [key]: url }), url);
   }
 });
+
+import JSZip from "jszip";
+import { clubArchive } from "../apps/server/modules/catalogue/club-archive.js";
+
+await test("component ZIP contains the selected v1 snapshot, readable instructions and verifiable files only", async () => {
+  const zip = await JSZip.loadAsync(
+    await clubArchive(source, { componentId: "review" }),
+    { checkCRC32: true },
+  );
+  const body = await zip.file("bundle.json")!.async("string");
+  const b = verifiedClubBundle.parse(JSON.parse(body));
+  assert.deepEqual(
+    b.components.map((c) => c.id),
+    ["notes", "summary", "review"],
+  );
+  const instructions = await zip.file("README.txt")!.async("string");
+  const paths = ["bundle.json", "README.txt"];
+  for (const c of b.components) {
+    for (const text of Object.values(c.instructions))
+      assert.ok(instructions.includes(text));
+    for (const f of c.files) {
+      paths.push("files/" + f.path);
+      assert.equal(await zip.file("files/" + f.path)!.async("string"), f.data);
+    }
+  }
+  assert.deepEqual(
+    Object.keys(zip.files).sort(),
+    [...paths, "SHA256SUMS"].sort(),
+  );
+  const sums = (await zip.file("SHA256SUMS")!.async("string"))
+    .trim()
+    .split("\n");
+  for (const path of paths) {
+    const data = await zip.file(path)!.async("uint8array");
+    assert.ok(
+      sums.includes(
+        createHash("sha256").update(data).digest("hex") + "  " + path,
+      ),
+    );
+  }
+  for (const path of ["../out", "week/notes.txt"]) {
+    const damaged = clubBundle.parse(source);
+    damaged.components.at(-1)!.files[0]!.path = path;
+    await assert.rejects(clubArchive(damaged, { componentId: "review" }));
+  }
+  const damaged = clubBundle.parse(source);
+  damaged.components[0]!.files[0]!.data += "!";
+  await assert.rejects(clubArchive(damaged, { whole: true }));
+});
+
+import { libraryTarget } from "../packages/contracts/club-library.js";
+await test("direct download requires exactly one versioned component or explicit whole bundle", () => {
+  const key = { id: "weekly", version: "1.2.0" };
+  for (const scope of [{ componentId: "review" }, { whole: true }])
+    assert.ok(libraryTarget.safeParse({ ...key, ...scope }).success);
+  for (const scope of [
+    {},
+    { whole: false },
+    { componentId: "" },
+    { componentId: "review", whole: true },
+    { components: ["review", "agenda"] },
+    { whole: true, optional: [] },
+  ])
+    assert.ok(!libraryTarget.safeParse({ ...key, ...scope }).success);
+});

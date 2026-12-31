@@ -4,6 +4,8 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import sys
+from io import BytesIO
+from zipfile import ZipFile
 from subprocess import PIPE, Popen
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -56,6 +58,10 @@ def call(path="", body=None, cookie=None, expected=200, headers=None, raw=False)
     with response:
         assert response.status in (expected if isinstance(expected, tuple) else (expected,)), (path, response.status, expected)
         assert "no-store" in response.headers["Cache-Control"]
+        if path == "/download" and response.status == 200:
+            assert response.headers["Content-Type"] == "application/zip"
+            assert response.headers["Content-Disposition"].startswith('attachment; filename="club-')
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
         data = response.read()
         return data if raw else json.loads(data)
 
@@ -121,9 +127,58 @@ def grant(cookie, kind):
     return user
 
 
+single = dict(**key, componentId="review")
+whole = dict(**key, whole=True)
+
+
+def downloads():
+    call("/download", single, expected=401, headers={"Origin": web})
+    call("/download", single, expected=403, headers={"Cookie": member})
+    call("/download", single, member, 403, {"Authorization": "Bearer synthetic"})
+    call("/download", single, member, 403, {"Origin": "https://example.org"})
+    call("/download", cookie=member, expected=405)
+    for invalid in [key, dict(single, whole=True), dict(whole, optional=[]), dict(single, version="latest")]:
+        call("/download", invalid, member, 400)
+    call("/download", dict(single, componentId="unknown"), member, 404)
+    call("/download", dict(whole, version="1.3.0"), member, 409)
+    for target, parts in [(single, bundle["components"][:3]), (whole, bundle["components"])]:
+        with ZipFile(BytesIO(call("/download", target, member, raw=True))) as archive:
+            assert archive.testzip() is None
+            checksums = {}
+            for line in archive.read("SHA256SUMS").decode().splitlines():
+                digest, path = line.split("  ", 1)
+                checksums[path] = digest
+                assert sha256(archive.read(path)).hexdigest() == digest
+            manifest = json.loads(archive.read("bundle.json"))
+            assert manifest["version"] == target["version"] and manifest["id"] == target["id"]
+            expected = {"bundle.json", "README.txt"}
+            assert [c["id"] for c in manifest["components"]] == [c["id"] for c in parts]
+            for item, original in zip(manifest["components"], parts):
+                assert item["version"] == original["version"] and item["instructions"] == original["instructions"]
+                assert item["instructions"]["setup"] in archive.read("README.txt").decode()
+                for f in original["files"]:
+                    name = "files/" + f["path"]
+                    assert archive.read(name) == f["data"].encode() and checksums[name] == f["sha256"]
+                    expected.add(name)
+            assert set(checksums) == expected
+            assert sorted(archive.namelist()) == sorted(expected | {"SHA256SUMS"})
+    # Corrupt only this synthetic row. Even omitted parts must be verified before projecting.
+    for field, value in [("path", "../out"), ("data", "Испорчено")]:
+        def replace(text):
+            sql("""UPDATE catalogue_library_editions SET bundle=jsonb_set(bundle,
+                ARRAY['components','5','files','0',:'field'],to_jsonb(:'v'::text))
+                WHERE id=:'id' AND version=:'version'""", **key, field=field, v=text)
+        try:
+            replace(value)
+            call("/download", single, member, 409)
+        finally:
+            replace(bundle["components"][5]["files"][0][field])
+
+
 def choose():
     call(expected=401)
     grant(member, "course")
+    call("/download", single, member, 403)
     call(cookie=member, expected=403)
     call("/select", selection, member, 403)
     call("/select", key, member, 403)
@@ -327,6 +382,7 @@ def revoke(user):
     view = call("/request", dict(action="inspect", id=part["id"]), member)
     approve(view, part)
     author("publishBundle", id=key["id"], version="1.3.0", expectedRevision=4)
+    call("/download", whole, member, 409)
     poll(issued, 409)
     approve(chosen, pending, 409)
     author("publishBundle", **key, expectedRevision=5)
@@ -351,6 +407,7 @@ def revoke(user):
         assert db_session.stdout.readline().strip() == ""
         assert db_session.stdout.readline().strip() == "locked"
         poll(issued, 409)
+        call("/download", single, member, 403)
         db_session.stdin.write("COMMIT;\n")
         db_session.stdin.close()
         assert db_session.wait(timeout=10) == 0
@@ -358,6 +415,7 @@ def revoke(user):
     poll(part, 403)
     approve(chosen, pending, 403)
     call(cookie=member, expected=403)
+    call("/download", whole, member, 403)
     grant(member, "club")
     poll(issued, 403)
     poll(part, 403)
@@ -367,6 +425,7 @@ try:
     upload_limit()
     editions()
     user, chosen = choose()
+    downloads()
     restrictions(call("/select", selection, member))
     intents()
     redemption()
