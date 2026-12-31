@@ -438,12 +438,24 @@ export async function serveMaterials(
       .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
       .catch(() => null);
   const preview = origin.searchParams.get("preview") === "1";
+  const hasResources = row.blocks.some((b) => b.body.kind === "resource");
   const cards =
-    preview && !row.blocks.some((b) => b.body.kind === "resource")
+    preview && !hasResources
       ? []
       : resourceWorkspace.safeParse(
           await post("/api/v1/courses/resources", { action: "resources" }),
         ).data?.resources;
+  if (!cards && hasResources) {
+    res.statusCode = 503;
+    res.setHeader("Content-Security-Policy", workPolicy);
+    res.end(
+      closedPage(
+        "Не удалось загрузить ресурсы",
+        "Обнови страницу перед публикацией.",
+      ),
+    );
+    return;
+  }
   const resources = (cards ?? []).flatMap(({ id, published }) =>
     published ? [{ ...published, id }] : [],
   );

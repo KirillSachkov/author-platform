@@ -171,11 +171,14 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   const picker = form.querySelector<HTMLElement>("[data-placement]");
   const choices = picker?.querySelector("select");
   const search = picker?.querySelector("input");
+  let selected = picker?.dataset.placement;
+  choices?.addEventListener("change", () => {
+    selected = choices.value;
+  });
   function fill() {
     const template =
       document.querySelector<HTMLTemplateElement>("#resource-choices");
     if (!choices || !template) return;
-    const selected = choices.value || picker?.dataset.placement;
     const query = search?.value.trim().toLowerCase() ?? "";
     const options = [...template.content.querySelectorAll("option")]
       .filter((o) => o.text.toLowerCase().includes(query))
@@ -184,7 +187,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
           new Option(
             o.text,
             o.value,
-            o.value === selected,
+            o.value === picker?.dataset.placement,
             o.value === selected,
           ),
       );
@@ -193,7 +196,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
       new Option(
         options.length ? "Выбери ресурс" : "Нет подходящих ресурсов",
         "",
-        empty,
+        !options.some((o) => o.defaultSelected),
         empty,
       ),
       ...options,
@@ -283,9 +286,11 @@ draftButton?.addEventListener("click", () => {
       e instanceof HTMLTextAreaElement
         ? e.value !== e.defaultValue
         : e instanceof HTMLInputElement
-          ? e.type === "checkbox"
-            ? e.checked !== e.defaultChecked
-            : e.value !== e.defaultValue
+          ? e.type === "search"
+            ? false
+            : e.type === "checkbox"
+              ? e.checked !== e.defaultChecked
+              : e.value !== e.defaultValue
           : e instanceof HTMLSelectElement &&
             form.dataset.block !== "" &&
             [...e.options].some((o) => o.selected !== o.defaultSelected),

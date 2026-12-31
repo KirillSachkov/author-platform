@@ -305,7 +305,7 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
     if (url === "/api/v1/courses/resources") {
       if(req.method==="POST"){
         const {action,id:key,saved}=await readJson(req);
-        if(action==="resources")return json(res,200,{resources:[]});
+        if(action==="resources")return state.catalogueDown?json(res,503,{}):json(res,200,{resources:state.cards??[]});
         state.resourceSaved=saved?key:null;
         return json(res,200,{id:key,saved});
       }

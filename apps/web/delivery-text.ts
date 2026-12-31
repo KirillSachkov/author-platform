@@ -21,6 +21,8 @@ export function deliveryText(material: Draft) {
 }
 export function withoutPersonalLinks(text: string) {
   return text.replace(/(?:https?:\/\/|\/)[^\s)<>]+/gi, (link) => {
+    // A standalone comment delimiter in an example is not a URL.
+    if (/^\/+$/u.test(link)) return link;
     try {
       const url = new URL(link, "https://local.invalid");
       if (

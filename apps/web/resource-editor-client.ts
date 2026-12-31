@@ -20,7 +20,7 @@ function fields() {
   example.disabled = !template;
   example.required = template && !legacy;
   example.closest("label")!.hidden = !template;
-  instruction.disabled = template && !legacy;
+  instruction.disabled = template && !legacy && !instruction.defaultValue;
   instruction.closest("label")!.hidden = instruction.disabled;
 }
 fields();
