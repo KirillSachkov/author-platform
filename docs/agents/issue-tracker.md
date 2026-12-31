@@ -21,7 +21,8 @@ A task or an idea is an Issue of this repository. One label says where it stands
 Other labels, like `bug`, say what kind of task it is and stay beside these.
 <!-- /tasks -->
 
-- «Создай задачу» → use `to-spec` to record the goal and one observable result per line under «Что должно работать». «Создай спеку» → expand the same Issue, preserving decisions and progress. Both stop after recording. Review and verification use these results.
+- With `define-task`, put one observable result per line under «Что должно работать» for review and verification. Expand the same Issue for a spec.
+- During implementation, keep the steps from `plan` on that Issue. Only open a sub-issue under rule 5 for a result managed separately.
 - An implementation assignment authorizes creating the Issue if missing. Follow the [project settings](project-settings.md) for when to show, merge and release. A PR closes its Issue on merge. Record any pending release and the merged revision in a comment. A new request after delivery gets a new Issue.
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
