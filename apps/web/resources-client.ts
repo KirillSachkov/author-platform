@@ -124,11 +124,11 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
 async function copyResource(
   card: HTMLElement,
   dialog: HTMLDialogElement,
-  action: "copy" | "link" | "example",
+  kind: "copy" | "link" | "example",
 ) {
-  const link = action === "link";
+  const link = kind === "link";
   const text = card.querySelector<HTMLElement>(
-    action === "example" ? ".rs-text" : "[data-agent]",
+    kind === "example" ? ".rs-text" : "[data-agent]",
   )!;
   const url = card.dataset.url!;
   if (await copyText(link ? url : text.textContent)) {
@@ -137,7 +137,7 @@ async function copyResource(
     toast(
       link
         ? "Ссылка скопирована"
-        : action === "example"
+        : kind === "example"
           ? "Пример скопирован"
           : "Текст для агента скопирован",
     );

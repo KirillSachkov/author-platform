@@ -126,6 +126,7 @@ def choose():
     grant(member, "course")
     call(cookie=member, expected=403)
     call("/select", selection, member, 403)
+    call("/select", key, member, 403)
     user = grant(member, "club")
     bundles = call(cookie=member)["bundles"]
     overview = next(item for item in bundles if item["id"] == key["id"])
@@ -320,14 +321,24 @@ def revoke(user):
     chosen = call("/select", selection, member)
     issued, pending = start(chosen), start(chosen)
     approve(chosen, issued)
+    intent = call("/select", key, member)
+    start_args = dict(selectionId=intent["selectionId"], choice={"components": ["review"]})
+    part = call("/start", start_args)
+    view = call("/request", dict(action="inspect", id=part["id"]), member)
+    approve(view, part)
     author("publishBundle", id=key["id"], version="1.3.0", expectedRevision=4)
     poll(issued, 409)
     approve(chosen, pending, 409)
     author("publishBundle", **key, expectedRevision=5)
+    call("/start", start_args, expected=409)
+    poll(part, 409)
     poll(issued, 409)
     chosen = call("/select", selection, member)
     issued, pending = start(chosen), start(chosen)
     approve(chosen, issued)
+    intent = call("/select", key, member)
+    part = call("/start", dict(selectionId=intent["selectionId"], choice={"components":["review"]}))
+    approve(call("/request", dict(action="inspect", id=part["id"]), member), part)
     # Interleave a redemption with an uncommitted revocation on the shared membership lock.
     with Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
                 "-U", "platform", "-v", "u=" + user], stdin=PIPE, stdout=PIPE, text=True) as db_session:
@@ -344,10 +355,12 @@ def revoke(user):
         db_session.stdin.close()
         assert db_session.wait(timeout=10) == 0
     poll(issued, 403)
+    poll(part, 403)
     approve(chosen, pending, 403)
     call(cookie=member, expected=403)
     grant(member, "club")
     poll(issued, 403)
+    poll(part, 403)
 
 if email: output(*role, "grant", data=email)
 try:

@@ -132,8 +132,7 @@ export const clubChoice = z.strictObject({
 });
 export type ClubChoice = z.infer<typeof clubChoice>;
 
-export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
-  const { componentId, optional } = choice;
+function requiredParts(bundle: LibraryOverview, roots: string[]) {
   const byId = new Map(bundle.components.map((c) => [c.id, c]));
   const selected = new Set<string>();
   function include(key: string) {
@@ -143,8 +142,21 @@ export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
     selected.add(key);
     c.required.forEach(include);
   }
-  (componentId ? [componentId] : bundle.required).forEach(include);
-  const required = [...byId.keys()].filter((key) => selected.has(key));
+  roots.forEach(include);
+  return {
+    byId,
+    include,
+    selected,
+    required: [...byId.keys()].filter((key) => selected.has(key)),
+  };
+}
+
+export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
+  const { componentId, optional } = choice;
+  const { byId, include, selected, required } = requiredParts(
+    bundle,
+    componentId ? [componentId] : bundle.required,
+  );
   const requested = new Set(optional);
   if (
     requested.size !== optional.length ||
@@ -183,17 +195,7 @@ function explicitComposition(bundle: ClubBundle, choice: ExplicitChoice) {
       required: bundle.required,
       selected: new Set(bundle.components.map((c) => c.id)),
     };
-  const selected = new Set<string>();
-  for (const componentId of choice.components)
-    for (const key of clubComposition(bundle, { componentId, optional: [] })
-      .selected)
-      selected.add(key);
-  return {
-    required: bundle.components
-      .map((c) => c.id)
-      .filter((key) => selected.has(key)),
-    selected,
-  };
+  return requiredParts(bundle, choice.components);
 }
 
 export function projectClubBundle(

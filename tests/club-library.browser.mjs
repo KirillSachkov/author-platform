@@ -141,7 +141,11 @@ except:
         headers: { Origin: web },
         data: body,
       });
-      assert.equal(response.status(), 200);
+      assert.equal(
+        response.status(),
+        200,
+        response.ok() ? undefined : (await response.json()).error,
+      );
       return response.json();
     };
     const { publication, draft } = await api("materials", {
@@ -153,7 +157,7 @@ except:
         draft.blocks.slice(-3).map((b) => b.body.kind),
         ["video", "clubComponent", "text"],
       );
-    await api("courses", {
+    const publish = {
       action: "publishLessons",
       lessons: [
         {
@@ -165,7 +169,24 @@ except:
           },
         },
       ],
-    });
+    };
+    if (width === 1280) {
+      // The light stand has no video provider. Use the existing synthetic provider for this publication.
+      fixture(
+        `
+from pathlib import Path
+payload=sys.stdin.read()
+raw=output("docker","exec","-i","-w","/app/dist/apps",status["project"]+"-api-1",
+    "node","--input-type=module","-e",Path("tests/video-provider-fixture.mjs").read_text(),data=payload)
+assert json.loads(raw)["code"]==200
+`,
+        JSON.stringify({
+          cookie: author,
+          command: publish,
+          project: "00000000-0000-4000-8000-000000000034",
+        }),
+      );
+    } else await api("courses", publish);
     await context.clearCookies();
     await page.goto(web + "/lessons/" + mid);
     assert.doesNotMatch(
@@ -257,10 +278,16 @@ except:
       for (const label of [c.title, c.purpose, c.id, c.version, ...c.required])
         assert.ok(task.includes(label));
     assert.match(task, /--whole/);
-    const [, origin, selectionId] = task.match(
-      /--origin (\S+) --selection-id=([\w-]+)/,
-    );
-    assert.equal(origin, web);
+    assert.match(task, /Основа набора – notes, summary, review, agenda/);
+    assert.match(task, /Дополнения – chart, scale/);
+    const command = task
+      .split("\n")
+      .find((line) => line.startsWith("python3 -I club-client.py "));
+    const args = command.split(" ");
+    assert.equal(args.shift(), "python3");
+    assert.equal(args.pop(), "ВЫБОР");
+    assert.equal(args[3], web);
+    assert.deepEqual(args.slice(-2), ["--output", "./club-new"]);
     let digest;
     const dir = mkdtempSync(join(tmpdir(), "library-"));
     t.after(() => rmSync(dir, { force: true, recursive: true }));
@@ -277,19 +304,12 @@ except:
       const client = spawn(
         "python3",
         [
-          "-I",
-          "club-client.py",
-          "--origin",
-          origin,
-          "--selection-id=" + selectionId,
-          "--bundle=" + bundle.id + "@" + bundle.version,
+          ...args,
           ...(action === "deny"
             ? ["--whole"]
             : action === "cancel"
               ? ["--component=review"]
               : ["--component=review", "--component=chart"]),
-          "--output",
-          "new",
         ],
         { cwd: dir },
       );
@@ -371,14 +391,14 @@ for _ in range(50):
         if (client.exitCode === null) client.kill();
       }
     }
-    const snapshot = readFileSync(join(dir, "new/bundle.json"));
+    const snapshot = readFileSync(join(dir, "club-new/bundle.json"));
     assert.equal(createHash("sha256").update(snapshot).digest("hex"), digest);
     assert.deepEqual(
       JSON.parse(snapshot).components.map((c) => c.id),
       ["notes", "summary", "review", "chart", "scale"],
     );
     assert.equal(
-      readFileSync(join(dir, "new/files/week/chart.txt"), "utf8"),
+      readFileSync(join(dir, "club-new/files/week/chart.txt"), "utf8"),
       bundle.components.find((c) => c.id === "chart").files[0].data,
     );
     await page.goto(web + target);

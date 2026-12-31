@@ -208,7 +208,7 @@ def write_file(path, data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Получить комплект клуба в новую папку.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Получить комплект клуба в новую папку.")
     parser.add_argument("--origin", required=True)
     parser.add_argument("--selection-id", required=True)
     parser.add_argument("--bundle")

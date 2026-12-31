@@ -76,10 +76,9 @@ export function selectLibrary(
     // Only selection creation serializes the per-account quota.
     if (!(await member(client, account, tryLockClub))) return denied();
     const { id, version } = input;
-    const intent = "choice" in input ? undefined : input;
-    const mode = "mode" in input ? input.mode : "dialog";
-    const choice =
-      "choice" in input ? input.choice : { componentId: input.componentId };
+    const legacy = "choice" in input;
+    const mode = legacy ? input.mode : "dialog";
+    const choice = legacy ? input.choice : { componentId: input.componentId };
     const state = await lockTitle(client, id);
     if (state?.active !== version) return changed();
     const bundle = await edition(client, id, version);
@@ -88,7 +87,7 @@ export function selectLibrary(
     try {
       delivery = prepareClubDelivery(
         bundle,
-        intent ? scope(intent.componentId) : choice,
+        legacy ? choice : scope(input.componentId),
         true,
       );
     } catch {
@@ -118,10 +117,10 @@ export function selectLibrary(
       ],
     );
     if (!result.rowCount) return limited();
-    if (intent)
+    if (!legacy)
       return Response.json({
         selectionId,
-        componentId: intent.componentId,
+        componentId: input.componentId,
         bundle: overview(delivery.bundle),
         expiresAt: result.rows[0]!.expires_at,
       });
@@ -191,7 +190,7 @@ export function startLibrary(selectionId: string, choice?: ExplicitChoice) {
     if (!(await member(client, s.account_id))) return denied();
     const invalid = () =>
       Response.json({ error: "invalid_choice" }, { status: 400 });
-    let hash;
+    let hash: string | undefined;
     if (s.mode === "dialog") {
       if (!choice) return invalid();
       const bundle = await edition(client, s.id, s.version);
