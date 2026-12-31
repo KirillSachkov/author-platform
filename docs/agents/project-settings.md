@@ -4,7 +4,7 @@ Use `pipeline` for the procedure.
 
 | Question | Here |
 | --- | --- |
-| Merge | Show by default. For «сделай» or «реализуй», show the working result, checked draft PR and evidence. Set the [Issue](issue-tracker.md) to `waiting` with a link and the decision needed. Stop before merging |
+| Merge | Show by default. For «делай», «сделай» or «реализуй», show the working result, checked draft PR and evidence. Set the [Issue](issue-tracker.md) to `waiting` with a link and the decision needed. Stop before merging |
 | Merge approval | «Сделай и влей» or «вливай» → use the same Issue and PR, return a waiting Issue to `in-progress`, confirm the revision, checks and review, mark ready and merge with `land.py` without asking again |
 | After the merge | A push to `main` starts Harness and automatically publishes the checked image to GHCR on success. The site keeps its current version. «Влей без выпуска» stops here. If merging would also deploy or cause a forbidden effect, stop before merging |
 | Installation | Only an explicit «выпусти» or «задеплой» for the agreed change authorizes [deployment](#release). A pending merge still needs its own permission |
@@ -21,7 +21,7 @@ Use `pipeline` for the procedure.
 
 - "Small" here is the layout: spacing, size, colour, order, wording and responsive behaviour in `apps/web`. Its one subagent looks at the changed screens on the stand at 390 and 1280 px. Every other change except documents is full.
 - Always full here, besides the common list: offers, sessions, bot delivery, the stand.
-- Several implementers of one spec: one of them at a time holds the stand, and one at a time writes migrations.
+- Under `implement-plan`, only one implementer at a time holds the stand and only one at a time writes migrations.
 
 ## Release
 
@@ -47,6 +47,6 @@ Use `pipeline` for the procedure.
 
 After the merge, from the primary checkout. Remove only what this task made and what is idle.
 
-1. In every worktree of the task, those of the implementers included: close its browser session and run `./stand finish`. It removes the stands of that worktree with their data. An implementer's worktree gets this before `implement-spec` removes it. Keep a stand the owner asked to keep.
+1. Before removing each task worktree, including an implementer's, close its browser session and run `./stand finish`. It removes the stands of that worktree with their data. Keep a stand the owner asked to keep.
 2. Confirm that main contains the branch head, then remove the worktree with the tool that made it, delete the local branch and prune. GitHub deletes the remote branch.
 3. Look at the worktree list, the branches and `./stand budget`. Report what stays and why.
