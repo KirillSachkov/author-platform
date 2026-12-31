@@ -7,19 +7,44 @@ export function personalPath(path: string) {
     personalOffer.test(path)
   );
 }
+// Parentheses and apostrophes are valid path characters. Keep them through
+// the query check, separating a Markdown label from its destination.
+const address = /(?:https?:\/\/|\/|\boffers\/)(?:(?!\]\()[^\s<>"`])+/gi;
+
 export function withoutPersonalLinks(text: string) {
-  return text.replace(/(?:https?:\/\/|\/|\boffers\/)[^\s()<>"']+/gi, (link) => {
+  return text.replace(address, (match) => {
+    let end = match.length;
+    let balance = 0;
+    for (const char of match) {
+      if (char === "(") balance++;
+      if (char === ")") balance--;
+    }
+    while (end) {
+      const last = match[end - 1]!;
+      if (last === ")" && balance < 0) balance++;
+      else if (!/[.,;:!'»”\]]/.test(last)) break;
+      end--;
+    }
+    const link = match.slice(0, end);
+    const suffix = match.slice(end);
     try {
       const url = new URL(link, "https://local.invalid");
       if (
         url.username ||
         url.password ||
         personalPath(url.pathname) ||
-        personalOffer.test(link.includes("%") ? decodeURIComponent(link) : link)
+        // Only ASCII escapes can encode an offer path. A literal percent in
+        // a shell command or ordinary file name is not a malformed URL.
+        personalOffer.test(
+          link.replace(/%([a-f\d]{2})/gi, (_, hex: string) =>
+            String.fromCharCode(parseInt(hex, 16)),
+          ),
+        )
       )
-        return "";
+        return suffix;
       // Hash-based routes can carry the same private parameters as the query.
-      if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash)) return "";
+      if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash))
+        return suffix;
       const fragment = new URLSearchParams(
         url.hash
           .slice(1)
@@ -33,13 +58,13 @@ export function withoutPersonalLinks(text: string) {
             key,
           )
         )
-          return "";
+          return suffix;
       }
-      return link;
+      return match;
     } catch {
       // Preserve source comments such as // and //#region. Fail closed
       // for malformed addresses that could still carry credentials.
-      return link.startsWith("//") && !/[?@=]/.test(link) ? link : "";
+      return link.startsWith("//") && !/[?@=]/.test(link) ? match : suffix;
     }
   });
 }

@@ -3720,7 +3720,7 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
   const example="//#region\n// runDemo()\n"+"Задача <цель>\n".repeat(400)+"Итог";
   state.lessonResources=[
-    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example,instruction:"Уточни цель."},
+    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example,instruction:"Уточни цель. https://example.org/doc(v1)?token=private date +%Y/%m/%d",url:"https://example.org/O'Reilly?token=synthetic"},
     {id:id(891),title:"Макет",description:"Собрать макет",topics:["Дизайн"],type:"CLI",url:"https://example.test/layout"},
   ];
   state.lessonResources[0].overview={
@@ -3747,6 +3747,8 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   await page.waitForFunction(()=>window.copied?.includes("Сначала план"));
   const task=await page.evaluate(()=>window.copied);
   assert.ok(task.includes(example) && !task.includes("Затем макет"));
+  assert.ok(!task.includes("?token=") && task.includes("date +%Y/%m/%d"));
+  assert.equal(await page.locator("[data-link]").count(),0);
   assert.match(task,/разрешение на чтение проекта/);
   assert.equal(await page.locator("[data-example]").textContent(),example);
   assert.match(await page.locator("main").innerText(),/Уточни цель/);
@@ -3759,14 +3761,24 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   exported.setEncoding("utf8");
   for await (const chunk of exported) content+=chunk;
   assert.ok(content.includes(example) && content.includes("Сначала план") && !content.includes("Затем макет"));
+  assert.ok(!content.includes("?token=") && content.includes("date +%Y/%m/%d"));
   assert.ok(content.includes("https://example.org/plan") && content.includes("Шаги планирования"));
   await page.getByRole("link",{name:/Назад/}).click();
   await page.waitForURL(u=>u.pathname===path(1));
-  await page.getByRole("button",{name:"Всё для агента"}).click();
+  const copyAll=page.getByRole("button",{name:"Всё для агента"});
+  const check=page.waitForRequest(r=>r.headers()["x-resource-bundle"]==="1");
+  await copyAll.click();
+  await check;
   await page.waitForFunction(()=>window.copied?.includes("Затем макет"));
   const text=await page.evaluate(()=>window.copied);
   assert.ok(text.includes(example));
   assert.equal(text.split("разрешение на чтение проекта").length,2);
+  assert.ok(!text.includes("?token=") && text.includes("date +%Y/%m/%d"));
+  state.lessonResources[1].title="Правка после открытия";
+  await page.evaluate(()=>window.copied=null);
+  await copyAll.click();
+  await page.getByText(/Не удалось подтвердить доступ и актуальность/).waitFor();
+  assert.equal(await page.evaluate(()=>window.copied),null);
   assert.doesNotMatch(text,/Проверь запуск|помоги установить/);
   assert.match(text,/Уточни цель/);
   assert.match(text,/Сначала план[\s\S]*Итог[\s\S]*Затем макет[\s\S]*example.test\/layout/);

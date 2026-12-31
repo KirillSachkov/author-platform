@@ -1,5 +1,8 @@
 """Device approval on an owned synthetic stand. Never print tokens or request bodies."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from stand_lock import hold_lock
+import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from cabinet_fixture import web, account, expect, sql, revision
@@ -22,6 +25,9 @@ def device(path, body, status=200, token=None, extra=None, prefix="/mcp"):
     except HTTPError as error:
         response = error
     with response:
+        if isinstance(status, tuple):
+            assert response.status in status, (path, response.status)
+            return response.status
         assert response.status == status, (path, response.status, status)
         assert "no-store" in response.headers["Cache-Control"]
         return json.load(response)
@@ -90,19 +96,41 @@ device("/read", search, 403, token, {"Cookie": member})
 device("/manage", dict(action="list"), 403, token, {"Cookie": member, "Origin": web})
 device("/receive", dict(id=key, secret=token), 403, token, prefix="")
 device("/author", dict(action="bundles"), 403, token, {"Origin": web, "Cookie": member}, prefix="")
+_, remaining = connect()
 manage("revoke", member, id=key)
 device("/read", search, 401, token)
-key, token = connect()
+device("/read", search, token=remaining)
+token = remaining
 device("/revoke", {}, token=token)
 device("/read", search, 401, token)
 key, token = connect()
 sql("UPDATE catalogue_library_connections SET expires_at=now() WHERE id=:'id'", id=key)
 device("/read", search, 401, token)
 key, token = connect()
+_, idle = connect()
+pending, exchange = begin()
+manage("approve",member,**pending)
 sql("UPDATE access_purchase_rights SET expires_at=now() WHERE account_id=:'u' AND kind='club'",u=uid)
 device("/read", search, 403, token)
 grant("club")
 device("/read", search, 401, token)
+device("/read", search, 401, idle)
+device("/token", exchange, 401)
+
+# Neither reader may wait on a connection held by the other.
+tokens = [connect()[1], connect()[1]]
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE account_id=:'u' AND kind='club'",u=uid)
+with ThreadPoolExecutor(max_workers=2) as pool:
+    with hold_lock(f"DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended('{uid}',40)); END $$"):
+        waiting = [pool.submit(device, "/read", search, (401,403), token) for token in tokens]
+        deadline = time.monotonic()+5
+        while int(sql("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted")) < 2:
+            assert not any(f.done() for f in waiting) and time.monotonic() < deadline
+            time.sleep(.04)
+    assert sorted(f.result() for f in waiting) == [401,403]
+grant("club")
+for previous in tokens:
+    device("/read", search, 401, previous)
 # Even a list-only visit during a gap must terminate every old grant.
 _, first = connect()
 _, second = connect()

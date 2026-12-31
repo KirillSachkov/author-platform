@@ -1,5 +1,7 @@
 export async function fresh(selector: string) {
   const response = await fetch(location.href, {
+    headers:
+      selector === "[data-resource-bundle]" ? { "X-Resource-Bundle": "1" } : {},
     cache: "no-store",
     redirect: "error",
   });

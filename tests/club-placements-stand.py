@@ -90,12 +90,71 @@ def run():
             assert response.status == code, response.status
             assert (link["text"] in response.read().decode()) == (code==200)
     assert int(visits()) == before+1, "Resource checks recorded lesson visits"
+    # Re-check all visible resources twice without turning copies into visits.
+    publish(False)
+    cards = []
+    ordinary = []
+    for name in ("План", "Задание"):
+        card = command("courses/resources","saveResource",draft=dict(
+            title=name,type="Шаблон",topics=["Обучение"],example=name,description="Образец"))
+        cards.append(command("courses/resources","publishResource",id=card["id"],version=card["version"]))
+        placement = dict(kind="resource",resourceId=card["id"],text=name)
+        ordinary.append(command("materials","append",materialId=mid,body=placement)["draft"]["blocks"][-1])
+    publish(False)
+    def lesson(copy=False, session=buyer, code=200):
+        headers = {"Cookie":session} if session else {}
+        if copy:
+            headers["X-Resource-Bundle"] = "1"
+        try:
+            response = urlopen(Request(web+f"/courses/{cid}/lessons/{mid}",headers=headers),timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == code, response.status
+            return response.read().decode()
+    before = int(visits())
+    assert "data-resource-bundle" in lesson()
+    for _ in range(2):
+        result = lesson(True)
+        assert "data-resource-bundle" in result and "Задание" in result
+    assert int(visits()) == before+1, "Bulk copy recorded visits"
+    assert "Открытый текст" not in result and link["text"] not in result
+    assert "data-resource-bundle" not in lesson(True,None,401)
+    assert "data-resource-bundle" in lesson()
+    for card in cards:
+        command("courses/resources","hideResource",id=card["id"],version=card["version"])
+    assert "data-resource-bundle" not in lesson(True,code=404)
+    assert int(visits()) == before+2
+    for resource in ordinary:
+        command("materials","removeResource",materialId=mid,blockId=resource["id"],version=resource["version"])
+    publish(True)
     # Publish a newer draft as cedd639b did, updating blocks but not component_links.
     command("materials","append",materialId=mid,body=dict(kind="text",style="paragraph",text="Дополнение"))
-    sql("""UPDATE materials_publications p SET generation=p.generation+1,blocks=d.blocks,version=d.version
-          FROM materials_drafts d WHERE p.id=d.id AND p.id=:'mid'""",mid=mid)
+    def rollback_publish():
+        sql("""INSERT INTO materials_publications(id,title,blocks,version,open)
+               SELECT id,title,blocks,version,true FROM materials_drafts WHERE id=:'mid'
+               ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,
+               title=excluded.title,blocks=excluded.blocks,version=excluded.version""",mid=mid)
+    rollback_publish()
     check(buyer,True)
     check(None,False,False)
+
+    def revise(text):
+        blocks = command("materials","edit",materialId=mid,blockId=block["id"],
+                         version=block["version"],body=dict(link,text=text))["draft"]["blocks"]
+        return next(b for b in blocks if b["id"] == block["id"])
+    block = revise("Новое пояснение")
+    check(buyer,True)
+    rollback_publish()
+    link["text"] = block["body"]["text"]
+    check(buyer,True)
+    check(None,False,False)
+    block = revise("Ещё не выпущено")
+    check(buyer,True)
+    snapshot = json.loads(sql("SELECT jsonb_build_array(blocks,component_links) FROM materials_publications WHERE id=:'mid'",mid=mid))
+    assert link["text"] not in str(snapshot[0]) and key["id"] not in str(snapshot[0])
+    assert list(snapshot[1].values()) == [link]
+    assert block["body"]["text"] not in str(snapshot)
     # Pause after lesson admission. A withdrawal before link resolution must hide the whole block.
     with ThreadPoolExecutor(max_workers=1) as pool:
         with hold_lock(f"DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended('{user}',40)); END $$"):

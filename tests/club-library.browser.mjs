@@ -105,7 +105,10 @@ except:
     const offer = "/offers/00000000-0000-4000-8000-000000000001";
     const addressForSale = "https://example.org" + offer;
     const guideUrl = "https://example.org/offers/guide";
-    reviewed.examples.push("Сверь итог " + offer + " " + guideUrl);
+    const setup = reviewed.instructions.setup;
+    const unusual = "https://example.org/doc(v1)?token=private";
+    reviewed.instructions.setup += " " + unusual + " date +%Y/%m/%d";
+    reviewed.examples.push("Сверь итог " + offer + " " + guideUrl + " https://example.org/O'Reilly?token=synthetic");
     const intro = bundle.components.find(
       (c) => c.id === (width === 390 ? "chart" : "summary"),
     );
@@ -133,7 +136,7 @@ except:
     });
     if (width === 390) delete bundle.introComponentId;
     const source =
-      '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n';
+      '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n' + unusual;
     reviewed.files.push({
       path: "week/examples/check.mjs",
       data: source,
@@ -380,12 +383,13 @@ assert json.loads(raw)["code"]==200
         source,
       );
       assert.equal(!!zip.file("files/week/chart.txt"), whole);
-      assert.ok(
-        !(await zip.file("README.txt").async("string")).includes(offer),
-      );
+      const readme = await zip.file("README.txt").async("string");
+      assert.ok(!readme.includes(offer) && !readme.includes("?token="));
+      assert.ok(readme.includes("date +%Y/%m/%d"));
       const manifest = JSON.parse(
         await zip.file("bundle.json").async("string"),
       );
+      assert.ok(manifest.components.find((c) => c.id === "review").instructions.setup.includes(unusual));
       assert.deepEqual(
         manifest.components.map((c) => c.id),
         bundle.components.slice(0, whole ? 6 : 3).map((c) => c.id),
@@ -467,11 +471,8 @@ assert json.loads(raw)["code"]==200
     assert.doesNotMatch(direct, /ВЫБОР|invalid.example.org/);
     await page.locator(".rs-mark").click();
     await page.locator('.rs-mark[aria-pressed="true"]').waitFor();
-    assert.ok(
-      direct.includes(
-        bundle.components.find((c) => c.id === "review").instructions.setup,
-      ),
-    );
+    assert.ok(direct.includes(setup) && direct.includes("date +%Y/%m/%d"));
+    assert.ok(!direct.includes("?token="));
     assert.doesNotMatch(direct, /--whole|agenda|chart/);
     assert.equal(
       await page

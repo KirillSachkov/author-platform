@@ -589,10 +589,11 @@ async function readLesson(
   }
   const placement = new URL(request.url).searchParams.get("placement");
   if (placement !== null) {
-    material.blocks = material.blocks.filter(
-      ({ id, body }) =>
-        id === placement &&
-        (body.kind === "resource" || body.kind === "clubComponent"),
+    material.blocks = material.blocks.filter(({ id, body }) =>
+      placement === "resources"
+        ? body.kind === "resource"
+        : id === placement &&
+          (body.kind === "resource" || body.kind === "clubComponent"),
     );
     if (!material.blocks.length) return error(404, "not_found");
   }

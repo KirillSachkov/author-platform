@@ -297,3 +297,30 @@ await test("personal sale routes never reach public overview links, agent prompt
   assert.doesNotMatch(actions(undefined, draft), /data-link|00000001/);
   assert.match(actions(undefined, { ...draft, url: publicUrl }), /data-link/);
 });
+
+await test("parentheses and apostrophes inside URLs do not expose credentials in ordinary resources", () => {
+  const clean = "date +%Y/%m/%d ./docs/O'Reilly(v1) /tmp/100% /usr/bin/env";
+  const guide = "https://example.org/doc(v1)";
+  for (const url of [
+    guide + "?token=private",
+    "https://example.org/O'Reilly?token=private",
+    "/O'Reilly(v2)#session=private",
+    "https://example.org/a(b(c))?%74oken=private",
+  ]) {
+    const draft = {
+      title: "Текст",
+      type: "Сайт" as const,
+      topics: ["Дизайн" as const],
+      description: clean,
+      url,
+      instruction: url,
+    };
+    if (url.startsWith("https:"))
+      assert.ok(!actions(undefined, draft).includes("data-link"));
+    assert.ok(!agentText(draft, url).includes("private"));
+    assert.equal(withoutPersonalLinks(`[${guide}](${url}).`), `[${guide}]().`);
+    assert.equal(withoutPersonalLinks(`'${url}'`), "''");
+    assert.equal(withoutPersonalLinks(`\`${url}\``), "\`\`");
+  }
+  assert.equal(withoutPersonalLinks(clean), clean);
+});

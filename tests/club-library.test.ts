@@ -383,13 +383,17 @@ await test("ZIP instructions omit personal links without rewriting the verified 
   const path = "/offers/00000000-0000-4000-8000-000000000001";
   const url = "https://example.org/offers/guide";
   const review = bundle.components.find((c) => c.id === "review")!;
-  review.instructions.setup += " " + path;
+  review.instructions.setup +=
+    " " + path + " https://example.org/doc(v1)?token=private date +%Y/%m/%d";
+  review.examples.push("https://example.org/O'Reilly?token=private");
   review.examples.push("Сравни https://example.org" + path + " " + url);
   const zip = await JSZip.loadAsync(
     await clubArchive(bundle, { componentId: "review" }),
   );
   const instructions = await zip.file("README.txt")!.async("string");
   assert.ok(!instructions.includes(path));
+  assert.ok(!instructions.includes("private"));
+  assert.ok(instructions.includes("date +%Y/%m/%d"));
   assert.ok(instructions.includes(url));
   assert.deepEqual(
     JSON.parse(await zip.file("bundle.json")!.async("string")),

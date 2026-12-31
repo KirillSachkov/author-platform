@@ -35,6 +35,23 @@ type RecordRow = {
   polls: number;
   code_hash: string;
 };
+// Any membership check may invalidate all devices. Take the account lock
+// before locking individual grants so two readers cannot wait on each other.
+async function lockConnections(client: PoolClient, account: string) {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1,3551))",
+    [account],
+  );
+  await lockClubRead(client, account);
+}
+
+function invalidate(client: PoolClient, account: string) {
+  return client.query(
+    "DELETE FROM catalogue_library_connections WHERE account_id=$1",
+    [account],
+  );
+}
+
 async function find(
   client: PoolClient,
   op: Exclude<Operation, { action: "create" | "list" }>,
@@ -50,8 +67,6 @@ async function find(
               "token_hash=$1 AND status='active'",
               [digest(op.token)],
             ] as const);
-  // Always take the membership lock before a connection row. The list
-  // operation may need to remove every connection after a lapse.
   if (op.action !== "disconnect" && op.action !== "revoke") {
     const owner = (
       await client.query<{ account_id: string }>(
@@ -60,7 +75,7 @@ async function find(
       )
     ).rows[0];
     if (!owner) return;
-    await lockClubRead(client, owner.account_id);
+    await lockConnections(client, owner.account_id);
   }
   return (
     await client.query<RecordRow>(
@@ -71,12 +86,7 @@ async function find(
 }
 
 async function setup(client: PoolClient, account: string, create: boolean) {
-  if (create)
-    await client.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended($1,3551))",
-      [account],
-    );
-  await lockClubRead(client, account);
+  await lockConnections(client, account);
   if (!create) {
     const result = await client.query(
       `SELECT id,status,expires_at AS "expiresAt" FROM catalogue_library_connections
@@ -87,16 +97,16 @@ async function setup(client: PoolClient, account: string, create: boolean) {
       return Response.json({ active: true, connections: result.rows });
   }
   if (!create || !(await clubRights(account, client)).active) {
-    await client.query(
-      "DELETE FROM catalogue_library_connections WHERE account_id=$1",
-      [account],
-    );
+    await invalidate(client, account);
     return create
       ? denied()
       : Response.json({ active: false, connections: [] });
   }
   await client.query(
-    "DELETE FROM catalogue_library_connections WHERE expires_at<=clock_timestamp()",
+    `DELETE FROM catalogue_library_connections WHERE id IN (
+       SELECT id FROM catalogue_library_connections
+       WHERE expires_at<=clock_timestamp() FOR UPDATE SKIP LOCKED
+     )`,
   );
   const result = await client.query(
     `INSERT INTO catalogue_library_connections(id,account_id,expires_at)
@@ -129,7 +139,7 @@ export function memberOperation(op: Operation) {
     }
     const rights = await clubRights(account, client);
     if (!rights.active) {
-      await remove();
+      await invalidate(client, account);
       return denied();
     }
     if (row.expires_at.getTime() <= Date.now()) return invalid();
@@ -187,11 +197,11 @@ export function memberOperation(op: Operation) {
         : invalid();
     }
     const response = await readMemberEdition(client, op.command);
-    if (row.expires_at.getTime() <= Date.now()) return invalid();
     if (!(await clubRights(account, client)).active) {
-      await remove();
+      await invalidate(client, account);
       return denied();
     }
+    if (row.expires_at.getTime() <= Date.now()) return invalid();
     return response;
   });
 }

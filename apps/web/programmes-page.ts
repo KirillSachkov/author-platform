@@ -641,6 +641,36 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     );
   }
   const isCourse = id && z.uuid().safeParse(id).success;
+  if (draftRoute && req.headers["x-resource-bundle"] === "1") {
+    if (received && !token) {
+      res.writeHead(410).end();
+      return;
+    }
+    const response = await request(
+      "/api/v1" + url.pathname + "?placement=resources",
+    );
+    if (!response.ok) {
+      res.writeHead(response.status).end();
+      return;
+    }
+    const { material, resources } = z
+      .object({
+        material: draft,
+        resources: z.array(publishedResource),
+      })
+      .parse(await response.json());
+    res.end(
+      lessonContent(
+        material,
+        "/api/v1/lessons",
+        undefined,
+        {},
+        "reader",
+        resources,
+      ),
+    );
+    return;
+  }
   const navigation = isCourse && url.pathname === `/courses/${id}/navigation`;
   const load = () =>
     request("/api/v1" + (navigation ? `/courses/${id}` : url.pathname)).catch(
