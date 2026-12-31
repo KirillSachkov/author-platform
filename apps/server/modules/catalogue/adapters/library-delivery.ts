@@ -2,7 +2,6 @@ import { randomBytes, randomInt, createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
   ClubBundle,
-  LibraryOverview,
   LibrarySelection,
   LibraryIntent,
   ExplicitChoice,
@@ -10,38 +9,13 @@ import type {
 } from "../../../../../packages/contracts/club-library.js";
 import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
 import {
+  overview,
   prepareClubDelivery,
   verifiedClubBundle,
 } from "../club-library-bundle.js";
 import { catalogueTransaction } from "./database.js";
 import { edition, lockTitle } from "./library.js";
 
-function overview(bundle: ClubBundle): LibraryOverview {
-  return {
-    ...bundle,
-    components: bundle.components.map(
-      ({
-        id,
-        version,
-        title,
-        purpose,
-        required,
-        optional,
-        instructions,
-        examples,
-      }) => ({
-        id,
-        version,
-        title,
-        purpose,
-        required,
-        optional,
-        instructions,
-        examples,
-      }),
-    ),
-  };
-}
 const denied = () =>
   Response.json({ error: "membership_required" }, { status: 403 });
 const changed = () =>

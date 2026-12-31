@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  type ClubBundle,
+  type LibraryOverview,
   clubBundle,
   projectClubBundle,
 } from "../../../../packages/contracts/club-library.js";
@@ -26,4 +28,33 @@ export function prepareClubDelivery(
   const bundle = projectClubBundle(verifiedClubBundle.parse(source), choice);
   const body = JSON.stringify(bundle);
   return { bundle, body, sha256: sha256(body) };
+}
+
+export function overview(bundle: ClubBundle): LibraryOverview {
+  return {
+    ...bundle,
+    components: bundle.components.map(
+      ({
+        id,
+        version,
+        title,
+        purpose,
+        required,
+        optional,
+        overview,
+        instructions,
+        examples,
+      }) => ({
+        id,
+        version,
+        title,
+        purpose,
+        required,
+        optional,
+        overview,
+        instructions,
+        examples,
+      }),
+    ),
+  };
 }

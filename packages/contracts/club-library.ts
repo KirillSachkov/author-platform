@@ -1,3 +1,4 @@
+import { resourceOverview } from "./resource-overview.js";
 import { z } from "zod";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -24,6 +25,7 @@ const description = {
 const step = text(8000);
 const component = z.strictObject({
   ...description,
+  overview: resourceOverview.optional(),
   instructions: z.strictObject({
     explain: step,
     setup: step,
@@ -411,7 +413,12 @@ export const memberResults = z.strictObject({
 });
 export const memberOutline = memberInspect.extend({
   ...description,
-  components: z.array(z.strictObject(description)).min(1).max(64),
+  components: z
+    .array(
+      z.strictObject({ ...description, overview: resourceOverview.optional() }),
+    )
+    .min(1)
+    .max(64),
 });
 export const memberRead = z.discriminatedUnion("action", [
   memberSearch.extend({ action: z.literal("search") }),

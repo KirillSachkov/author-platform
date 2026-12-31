@@ -48,7 +48,10 @@ export async function readMemberEdition(
   if (command.action === "inspect")
     return Response.json({
       ...describe(source),
-      components: source.components.map(describe),
+      components: source.components.map((c) => ({
+        ...describe(c),
+        overview: c.overview,
+      })),
     });
   try {
     const delivery = prepareClubDelivery(source, command.choice, true);

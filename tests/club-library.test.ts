@@ -2,6 +2,7 @@ import { authorCall } from "../packages/contracts/author-api.js";
 import { requiredPermissions } from "../packages/contracts/author-permissions.js";
 import { createHash } from "node:crypto";
 import {
+  overview as memberView,
   verifiedClubBundle,
   prepareClubDelivery,
 } from "../apps/server/modules/catalogue/club-library-bundle.js";
@@ -10,6 +11,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   clubBundle,
+  libraryOverview,
   projectClubBundle,
 } from "../packages/contracts/club-library.js";
 
@@ -261,4 +263,100 @@ await test("a club request returns from sign-in only to the exact public request
     "/club-library/confirm/..",
   ])
     assert.equal(learningDestination(other), undefined);
+});
+
+const overview = {
+  summary: "Записать наблюдения",
+  diagram: {
+    kind: "flow",
+    nodes: ["Мысль", "Запись", "Итог"],
+    caption: "От мысли к итогу",
+  },
+  repository: "https://github.com/example/notes",
+  website: "https://example.org/notes",
+};
+await test("optional component overview travels with its projection, old v1 bytes stay identical", () => {
+  const bundle = clubBundle.parse(source);
+  const review = { components: ["review"] };
+  assert.equal(
+    prepareClubDelivery(bundle, review, true)?.sha256,
+    "9caacfee9a8fd64b094e8dc57cf021f06618c97cdc64bfc0151ed0df4879deb4",
+  );
+  assert.equal(
+    prepareClubDelivery(bundle, { whole: true }, true)?.sha256,
+    "7ef23e05a3b7dcde5d0f117634ba72eff4c3dbe205e8d8206600309afa5b903f",
+  );
+  Object.assign(bundle.components[0]!, { overview });
+  const delivery = prepareClubDelivery(bundle, review, true)!;
+  assert.deepEqual(delivery.bundle.components[0]!.overview, overview);
+  assert.deepEqual(
+    libraryOverview.parse(memberView(delivery.bundle)).components[0]!.overview,
+    overview,
+  );
+  assert.doesNotMatch(
+    prepareClubDelivery(bundle, { components: ["scale"] }, true)!.body,
+    /overview/,
+  );
+});
+
+await test("member overview is plain text, three bounded labels and public HTTPS links only", () => {
+  const b = memberView(clubBundle.parse(source));
+  const parse = (value: unknown) =>
+    libraryOverview.safeParse({
+      ...b,
+      components: b.components.map((c) => ({
+        ...c,
+        overview: value,
+      })),
+    }).success;
+  for (const kind of ["flow", "hub", "layers"]) {
+    assert.ok(
+      parse({
+        summary: "я".repeat(420),
+        diagram: {
+          kind,
+          nodes: ["я".repeat(26), "Два", "Три"],
+          caption: "я".repeat(160),
+        },
+      }),
+    );
+  }
+  for (const summary of [
+    " ",
+    "x".repeat(421),
+    "<img onerror=alert(1)>",
+    "\u0000",
+  ])
+    assert.ok(!parse({ ...overview, summary }));
+  for (const patch of [
+    { kind: "html" },
+    { nodes: ["1", "2"] },
+    { nodes: ["1", "2", "3", "4"] },
+    { nodes: ["1", "2", "x".repeat(27)] },
+    { caption: "x".repeat(161) },
+    { svg: "https://example.org/a.svg" },
+  ])
+    assert.ok(
+      !parse({ ...overview, diagram: { ...overview.diagram, ...patch } }),
+    );
+  for (const url of [
+    "http://example.org",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://0x7f000001",
+    "https://intranet",
+    "https://app.local",
+    "https://host.internal",
+    "https://127.0.0.1.nip.io",
+    "https://user:pass@example.org",
+    "https://example.org/?id=123",
+    "https://example.org/#token",
+    "https://example.org/a.svg",
+    "https://example.org/%0a",
+    'https://example.org/"onclick=',
+    "javascript:alert(1)",
+  ]) {
+    for (const key of ["website", "repository"])
+      assert.ok(!parse({ ...overview, [key]: url }), url);
+  }
 });
