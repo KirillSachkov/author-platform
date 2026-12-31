@@ -17,6 +17,10 @@ import { escapeHtml as h } from "./html.js";
 import { libraryControls } from "./library-tools.js";
 
 const route = "/courses/resources";
+export function catalogueSearch(params: URLSearchParams) {
+  const query = params.get("q")?.trim().slice(0, 160);
+  return query ? JSON.stringify({ query }) : undefined;
+}
 type Listing = Tile &
   Pick<PublishedResource, "url" | "tip" | "overview"> & {
     topics: string[];
@@ -46,9 +50,10 @@ function libraryCards(raw: unknown): Listing[] {
             ("componentId" in m ? m.componentId === part?.id : !part),
         ),
         ...(part ? { overview: part.overview } : {}),
-        keywords: [...about, ...(part ? [part.id, part.version] : [])].join(
-          " ",
-        ),
+        keywords: [
+          ...about,
+          ...(part ? [part.id, part.version, ...(part.matched ?? [])] : []),
+        ].join(" "),
       };
     });
   });

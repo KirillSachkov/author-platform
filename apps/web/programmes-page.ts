@@ -10,7 +10,7 @@ import {
 } from "../../packages/contracts/club-library.js";
 import { serveLibrary } from "./club-library-page.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
-import { resourcesPage } from "./resources-page.js";
+import { catalogueSearch, resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
@@ -357,6 +357,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         req.url === memberPath + "/manage" ||
         req.url === libraryPath + "/file" ||
         req.url === libraryPath + "/files" ||
+        req.url === libraryPath + "/catalogue" ||
         req.url === libraryPath + "/download" ||
         req.url === libraryPath + "/select" ||
         req.url === libraryPath + "/request" ||
@@ -451,7 +452,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     if (!response.ok) throw new Error("Resources unavailable");
     const library = isMember(cabinet)
-      ? await request(libraryPath + "/catalogue")
+      ? await request(
+          libraryPath + "/catalogue",
+          catalogueSearch(url.searchParams),
+        )
       : null;
     if (library && library.status >= 500)
       throw new Error("Library unavailable");

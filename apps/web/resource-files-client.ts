@@ -23,7 +23,10 @@ export function mountFiles(root: HTMLElement) {
     button.type = "button";
     button.textContent = label;
     button.className = folder ? "rs-folder" : "rs-file";
-    button.onclick = () => void visit(path, folder);
+    button.onclick = () =>
+      visit(path, folder).catch(() => {
+        status.textContent = "Не удалось открыть файл.";
+      });
     return button;
   }
   function showPath(path: string) {

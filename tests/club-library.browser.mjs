@@ -408,6 +408,12 @@ assert json.loads(raw)["code"]==200
     assert.equal(await page.locator('a[href^="' + target + '?"]').count(), 1);
     await page.goto(web + "/courses/resources");
     const search = page.getByRole("searchbox", { name: "Поиск ресурсов" });
+    await search.fill(bundle.title + " " + reviewed.examples[0].split(" ")[1]);
+    await search.press("Enter");
+    await page.waitForURL((u) =>
+      u.searchParams.get("q")?.startsWith(bundle.title + " "),
+    );
+    assert.ok(await page.locator('a[href^="' + target + '?"]').count());
     await search.fill(bundle.title);
     await search.press("Enter");
     await page.waitForURL((u) => u.searchParams.get("q") === bundle.title);

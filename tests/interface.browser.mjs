@@ -3755,6 +3755,7 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   exported.setEncoding("utf8");
   for await (const chunk of exported) content+=chunk;
   assert.ok(content.includes(example) && content.includes("Сначала план") && !content.includes("Затем макет"));
+  assert.ok(content.includes("https://example.org/plan") && content.includes("Шаги планирования"));
   await page.getByRole("link",{name:/Назад/}).click();
   await page.waitForURL(u=>u.pathname===path(1));
   await page.getByRole("button",{name:"Всё для агента"}).click();

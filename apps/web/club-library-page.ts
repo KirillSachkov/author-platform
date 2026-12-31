@@ -3,7 +3,7 @@ import { heading } from "./resource-detail.js";
 import { fileBrowser } from "./resource-files.js";
 import { catalogueQuery } from "./resource-links.js";
 import { readPlacement } from "./resource-placement.js";
-import { resourcesPage } from "./resources-page.js";
+import { catalogueSearch, resourcesPage } from "./resources-page.js";
 import { icon } from "./graphics.js";
 import type { ServerResponse } from "node:http";
 import {
@@ -176,7 +176,10 @@ export async function serveLibrary(
           libraryPath + "/request",
           JSON.stringify({ action: "inspect", id: ticket }),
         )
-      : await request(libraryPath + "/catalogue");
+      : await request(
+          libraryPath + "/catalogue",
+          !id ? catalogueSearch(url.searchParams) : undefined,
+        );
   const title = "Библиотека клуба";
   const show = (body: string, name = title, status = 200) => {
     res.statusCode = status;

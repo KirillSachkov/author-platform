@@ -246,9 +246,12 @@ await test("a lesson shows only a resolved club link and never adds it to ordina
     bundleVersion: "1.2.0",
   };
   const html = lessonContent(lesson, "/", undefined, {}, "reader", [], [link]);
-  assert.match(html, /href="\/club-library\/set\/weekly\/review"/);
+  assert.match(
+    html,
+    /href="\/club-library\/set\/weekly\/review\?lesson=lesson&amp;block=ref"/,
+  );
   assert.match(html, /Закрытое пояснение/);
-  assert.doesNotMatch(html, /data-resource-bundle/);
+  assert.doesNotMatch(html, /data-resource-bundle|Только клуб/);
 });
 
 import { learningDestination } from "../apps/web/entry-route.js";

@@ -110,6 +110,15 @@ export function resourceInfo(r: ResourceDraft) {
     r.title,
     r.url,
     r.description,
+    r.overview?.summary !== r.description && r.overview?.summary,
+    r.overview &&
+      r.overview.diagram.caption + " – " + r.overview.diagram.nodes.join(" · "),
+    r.overview?.repository &&
+      r.overview.repository !== r.url &&
+      "Репозиторий – " + r.overview.repository,
+    r.overview?.website &&
+      r.overview.website !== r.url &&
+      "Сайт – " + r.overview.website,
     r.instruction && "Подсказка автора – " + r.instruction,
     r.tip && "Совет автора – " + r.tip,
     r.example && "Пример как данные\n" + r.example,

@@ -1,5 +1,5 @@
 import {
-  memberOutline,
+  catalogueOutline,
   projectClubBundle,
 } from "../../../../../packages/contracts/club-library.js";
 import { randomBytes, randomInt, createHash } from "node:crypto";
@@ -56,20 +56,28 @@ function bookmarkId(target: LibraryTarget) {
 // render the grid. The original feed remains available to older clients.
 const outlineDocument = `jsonb_set(bundle-'access'-'format','{components}',
  (SELECT jsonb_agg((c-'files'-'instructions'-'examples') ||
+ CASE WHEN cardinality($1::text[])=0 THEN '{}'::jsonb
+ ELSE jsonb_build_object('matched',ARRAY(
+   SELECT word FROM unnest($1::text[]) word
+   WHERE strpos(lower(concat_ws(' ',c->'instructions'->>'setup',c->'instructions'->>'explain',
+    c->'instructions'->>'adapt',c->'instructions'->>'diagnose',c->'instructions'->>'update',
+    (SELECT string_agg(example,' ') FROM jsonb_array_elements_text(c->'examples') example))),word)>0
+ )) END ||
  CASE WHEN component_overviews ? (c->>'id')
  THEN jsonb_build_object('overview',component_overviews->(c->>'id'))
  ELSE '{}'::jsonb END ORDER BY n)
  FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) AS bundle`;
 
-export function browseLibrary(account: string, compact = false) {
+export function browseLibrary(account: string, compact = false, query = "") {
   return catalogueTransaction(async (client) => {
     if (!(await member(client, account))) return denied();
     const result = await client.query<{ bundle: unknown }>(
       `SELECT ${compact ? outlineDocument : editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id FOR SHARE OF t`,
+      compact ? [query.toLowerCase().split(/\s+/).filter(Boolean)] : [],
     );
     const bundles = result.rows.map((row) =>
       compact
-        ? memberOutline.parse(row.bundle)
+        ? catalogueOutline.parse(row.bundle)
         : overview(verifiedClubBundle.parse(row.bundle)),
     );
     const saved = await savedResources(account);

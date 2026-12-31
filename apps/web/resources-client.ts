@@ -155,7 +155,10 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest<HTMLButtonElement>(
     "button[data-rs],button[data-copy-resources]",
   );
-  if (button) void action(button, button.dataset.rs ?? "all");
+  if (button)
+    action(button, button.dataset.rs ?? "all").catch(() =>
+      toast("Не удалось выполнить действие."),
+    );
 });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted && document.querySelector("[data-resource]"))

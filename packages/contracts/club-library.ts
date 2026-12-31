@@ -434,8 +434,18 @@ export const memberOutline = memberInspect.extend({
     .min(1)
     .max(64),
 });
+export const catalogueOutline = memberOutline.extend({
+  components: z
+    .array(
+      memberOutline.shape.components.element.extend({
+        matched: z.array(z.string().max(160)).optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
 export const libraryCatalogue = libraryFeed.extend({
-  bundles: z.array(memberOutline),
+  bundles: z.array(catalogueOutline),
 });
 export const libraryFile = component.shape.files.element;
 export const readLibraryFile = z.strictObject({

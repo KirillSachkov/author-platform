@@ -20,7 +20,7 @@ export function placementQuery(path: string, block: string) {
       block,
       ...(course ? { course } : {}),
       ...(path.endsWith("?received=1") ? { received: "1" } : {}),
-    })
+    }).toString()
   );
 }
 
