@@ -428,22 +428,25 @@ export async function serveMaterials(
     res.writeHead(404).end("Материал не найден в программе");
     return;
   }
-  const cardsReply = await fetch(
-    new URL("/api/v1/courses/resources", process.env.API_URL),
-    {
+  const post = (path: string, body: unknown) =>
+    fetch(new URL(path, process.env.API_URL), {
       headers,
       method: "POST",
-      body: JSON.stringify({ action: "resources" }),
-      signal: AbortSignal.timeout(8000),
-    },
-  );
-  const cards = cardsReply.ok
-    ? resourceWorkspace.parse(await cardsReply.json()).resources
-    : [];
-  const resources = cards.flatMap(({ id, published }) =>
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    })
+      .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
+      .catch(() => null);
+  const preview = origin.searchParams.get("preview") === "1";
+  const cards =
+    preview && !row.blocks.some((b) => b.body.kind === "resource")
+      ? []
+      : resourceWorkspace.safeParse(
+          await post("/api/v1/courses/resources", { action: "resources" }),
+        ).data?.resources;
+  const resources = (cards ?? []).flatMap(({ id, published }) =>
     published ? [{ ...published, id }] : [],
   );
-  const preview = origin.searchParams.get("preview") === "1";
   if (preview) {
     let programme = null;
     if (courseId) {
@@ -488,15 +491,6 @@ export async function serveMaterials(
     );
     return;
   }
-  const post = (path: string, body: unknown) =>
-    fetch(new URL(path, process.env.API_URL), {
-      headers,
-      method: "POST",
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
-    })
-      .then(async (r): Promise<unknown> => (r.ok ? await r.json() : null))
-      .catch(() => null);
   const [programme, workspace, reader] = await Promise.all([
     courseId
       ? post("/api/v1/courses", { action: "read", courseId }).then(

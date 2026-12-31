@@ -759,6 +759,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             reply.resources,
           ),
           text: deliveryText(material),
+          hasResources: reply.resources.length > 0,
           delivered: Boolean(received),
           own: !received && Boolean(cabinet),
         }),

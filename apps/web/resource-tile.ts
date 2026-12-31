@@ -1,3 +1,4 @@
+import { withoutPersonalLinks } from "./delivery-text.js";
 import {
   agentText,
   resourceTypes,
@@ -43,14 +44,14 @@ export function resourceTile(
     ? `<button class="rs-help" data-rs="tip" aria-label="Совет Кирилла · ${name}" aria-expanded="false" aria-controls="tip-${placement}">${line("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4h.01", 19)}</button>
 <div popover="auto" id="tip-${placement}" class="rs-tip"><div><b>Совет Кирилла</b><button popovertarget="tip-${placement}" popovertargetaction="hide" aria-label="Закрыть совет">${icon("cross", 16)}</button></div><p>${h(r.tip)}</p></div>`
     : "";
-  const template = r.type === "Шаблон" && !!r.instruction;
+  const template = r.type === "Шаблон" && !!r.example;
   const source = r.url ? h(new URL(r.url).hostname) : "Пример в карточке";
   const title = url ? `<a ${link}>${name}</a>` : name;
   const label = template ? "Скопировать пример" : "Скопировать для агента";
   const preview = template ? "Готовый пример" : "Текст для агента";
   return `<article class="rs-card" data-resource="${r.id}" data-url="${url}">
 <div class="rs-head">${glyph}<div><h3>${title}</h3><small>${r.type} · ${meta} · ${source}</small></div>${mark}</div>
-${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><footer><div class="rs-copy"><button data-rs="copy" aria-label="${label} · ${name}">${copy}${template ? "Скопировать пример" : "Для агента"}</button><button data-rs="preview" aria-label="Посмотреть ${preview.toLowerCase()} · ${name}" aria-haspopup="dialog">${icon("down", 15)}</button></div>${tip}</footer>
+${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><footer><div class="rs-copy"><button data-rs="copy" aria-label="${label} · ${name}">${copy}${template ? "Скопировать пример" : "Скопировать"}</button><button data-rs="preview" aria-label="Посмотреть ${preview.toLowerCase()} · ${name}" aria-haspopup="dialog">${icon("down", 15)}</button></div>${tip}</footer>
 <dialog class="rs-dialog" aria-label="Ресурс · ${name}"><div class="rs-inner">
 <div class="rs-row"><b>${r.type}</b><button data-rs="close" aria-label="Закрыть">${icon("cross", 20)}</button></div>
 <div class="rs-head">${glyph}<div><h3>${title}</h3><small>${url || source}</small></div>${mark}</div>
@@ -77,5 +78,5 @@ export function resourceBundle(
       ].join("\n\n"),
     ),
   ].join("\n\n");
-  return `<section class="rs-bundle"><button type="button" class="btn btn-acc" data-copy-resources>Всё для агента</button><small>Пояснения и инструкции ко всем ресурсам материала</small><textarea hidden readonly rows="10" aria-label="Все инструкции" data-resource-bundle>${h(text)}</textarea></section>`;
+  return `<section class="rs-bundle"><button type="button" class="btn btn-acc" data-copy-resources>Всё для агента</button><small>Пояснения и инструкции ко всем ресурсам материала</small><textarea hidden readonly rows="10" aria-label="Все инструкции" data-resource-bundle>${h(withoutPersonalLinks(text))}</textarea></section>`;
 }

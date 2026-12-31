@@ -131,7 +131,7 @@ try {
       "club",
       {
         description:
-          "Управлять составом клуба, подборками, навигацией и ресурсами. resources читает карточки, Для типа Шаблон укажи в instruction полный пример до 16000 знаков, url необязателен. saveResource сохраняет черновик (для правки передай current), publishResource публикует, hideResource снимает с публикации по id и version. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+          "Управлять составом клуба, подборками, навигацией и ресурсами. resources читает карточки, Для типа Шаблон укажи в example полный пример до 16000 знаков, url необязателен. saveResource сохраняет черновик (для правки передай current), publishResource публикует, hideResource снимает с публикации по id и version. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
         inputSchema: z.strictObject({ command: guideCommand }),
       },
       ({ command }) => run({ tool: "club", command }, profile),

@@ -71,8 +71,8 @@ await test("sign-in returns to the group that a letter leads to", () => {
 
 await test("templates copy the complete example verbatim, without a URL or setup", () => {
   const example =
-    "Пример ".repeat(700) + "Собери план.\n\n1. Цель\n2. Срок <дата>";
-  const save = (type: string, instruction?: string) =>
+    "  Пример ".repeat(700) + "Собери план.\n\n1. Цель\n2. Срок <дата>\n";
+  const save = (type: string, example?: string) =>
     authorCall.safeParse({
       tool: "club",
       command: {
@@ -82,7 +82,7 @@ await test("templates copy the complete example verbatim, without a URL or setup
           description: "План работы",
           topics: ["Обучение"],
           type,
-          instruction,
+          example,
         },
       },
     });
@@ -153,7 +153,11 @@ await test("only visible placements contribute to the combined instructions, in 
   const lesson: Draft = {
     id,
     title: "Практика",
-    blocks: ["Первый шаг", "Скрытый шаг", "Второй шаг"].map((text, i) => ({
+    blocks: [
+      "Первый шаг https://example.test/?token=private",
+      "Скрытый шаг",
+      "Второй шаг",
+    ].map((text, i) => ({
       id: id.slice(0, -1) + String(i + 2),
       version: 1,
       alternatives: [],
@@ -171,7 +175,7 @@ await test("only visible placements contribute to the combined instructions, in 
         id,
         title: "Образец",
         type: "Шаблон",
-        instruction: "Пример <разметки>",
+        example: "Пример <разметки>",
         description: "Описание",
         topics: ["Обучение"],
       },
@@ -179,8 +183,28 @@ await test("only visible placements contribute to the combined instructions, in 
   );
   assert.doesNotMatch(html, /Скрытый шаг|undefined|data-rs="save"/);
   assert.match(html, /Всё для агента/);
+  assert.doesNotMatch(html.split("data-resource-bundle")[1]!, /token=private/);
   assert.match(
     html,
     /data-resource-bundle[^>]*>[^<]*Первый шаг[^<]*Пример &lt;разметки&gt;[^<]*Второй шаг[^<]*Пример &lt;разметки&gt;/,
   );
+});
+await test("legacy linked templates retain their instruction and advice when renamed", () => {
+  const draft = {
+    title: "План",
+    description: "Собрать план",
+    url: "https://example.test/plan",
+    type: "Шаблон" as const,
+    topics: ["Дизайн" as const],
+  };
+  const current = { id: "00000000-0000-4000-8000-000000000001", version: 1 };
+  assert.ok(
+    authorCall.safeParse({
+      tool: "club",
+      command: { action: "saveResource", current, draft },
+    }).success,
+  );
+  const text = agentText({ ...draft, instruction: "Шаг", tip: "Совет" });
+  for (const part of [draft.url, "Шаг", "Совет"])
+    assert.ok(text.includes(part));
 });

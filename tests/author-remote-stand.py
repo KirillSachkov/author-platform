@@ -343,6 +343,14 @@ async def run(srv):
                 public = await request(publisher, "club", "publishResource", id=key, version=resource["version"])
                 await denied(writer, "club", "hideResource", id=key, version=public["version"])
                 assert await saved() == public and public["published"] == resource["draft"]
+                material = await request(writer, "material_draft", "create", title="Схема света")
+                attached = await request(writer, "material_draft", "append", materialId=material["id"],
+                                         body=dict(kind="resource", text="Настрой свет", resourceId=key))
+                block = attached["draft"]["blocks"][0]
+                placement = dict(materialId=material["id"], blockId=block["id"], version=block["version"])
+                await denied(publisher, "material_draft", "removeResource", **placement)
+                removed = await request(writer, "material_draft", "removeResource", **placement)
+                assert removed["draft"]["blocks"] == []
                 hidden = await request(publisher, "club", "hideResource", id=key, version=public["version"])
                 assert hidden["published"] is None
                 events = await exercise(writer, editor, publisher, owner, srv)

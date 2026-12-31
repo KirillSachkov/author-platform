@@ -177,7 +177,7 @@ def check_resources(mcp):
 def resource_placements(mcp, closed, course_id):
     example = "Составь план.\n" * 400 + "Итог"
     card = dict(title="План", type="Шаблон", topics=["Обучение"],
-                instruction=example, description="Начало работы")
+                example=example, description="Начало работы")
     created = mcp("saveResource", draft=card)
     key = created["id"]
     anchor = dict(kind="resource", resourceId=key, text="Сначала заполни")
@@ -207,11 +207,16 @@ def resource_placements(mcp, closed, course_id):
     expect(401, "courses/resources")
     expect(401, "lessons/"+closed)
     expect(404, "lessons/"+mid+"/resources/"+key)
-    next_card = dict(card, instruction="Новый план")
+    next_card = dict(card, example="Новый план")
     edited = mcp("saveResource", current=dict(id=key, version=public["version"]), draft=next_card)
     assert guest()["resources"] == [dict(card, id=key)]
     updated = mcp("publishResource", id=key, version=edited["version"])
     assert guest()["resources"] == [dict(next_card, id=key)]
+    # Only existing link-only templates may be edited without adding an example.
+    expect(409, "courses/resources", dict(action="saveResource",
+           current=dict(id=key,version=updated["version"]),
+           draft=dict(title="План", type="Шаблон", topics=["Обучение"],
+                      url="https://example.test/plan", description="Без примера")), author)
     change("removeResource", blockId=first["id"], version=first["version"])
     assert guest()["material"]["blocks"] == [first]
     mcp("hideResource", id=key, version=updated["version"])

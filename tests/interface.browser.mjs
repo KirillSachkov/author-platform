@@ -3701,7 +3701,7 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
   const example="Задача <цель>\n".repeat(400)+"Итог";
   state.lessonResources=[
-    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",instruction:example},
+    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example},
     {id:id(891),title:"Макет",description:"Собрать макет",topics:["Дизайн"],type:"CLI",url:"https://example.test/layout"},
   ];
   state.lessonBlocks=state.lessonResources.map(({id:resourceId},i)=>({

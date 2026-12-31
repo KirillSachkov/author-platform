@@ -1,5 +1,3 @@
-export { resourcePublished } from "./adapters/database.js";
-import { publishedResources } from "./adapters/database.js";
 import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
@@ -59,6 +57,8 @@ import {
 } from "../identity/index.js";
 import { clubIncludes, lessonAccess } from "../access/index.js";
 import {
+  publishedResources,
+  resourcePublished as isPublished,
   lockedCourses,
   changeCourse,
   addLesson,
@@ -81,6 +81,10 @@ export async function coursesReady(query: TransactionQuery, ids: string[]) {
   return programmes.every(
     (c) => publishedComposition(c, lessons).materials.length > 0,
   );
+}
+
+export function resourcePublished(id: string) {
+  return isPublished(id);
 }
 
 export function courseUsages(materialId: string) {

@@ -15,14 +15,13 @@ function fields() {
   const instruction = form.querySelector<HTMLTextAreaElement>(
     '[name="instruction"]',
   )!;
-  instruction.required = template;
-  instruction.maxLength = template ? 16000 : 4000;
-  instruction.placeholder = template
-    ? "Вставь полный текст для копирования"
-    : "Необязательное дополнение к стандартной инструкции";
-  form.querySelector("[data-instruction]")!.textContent = template
-    ? "Готовый пример · до 16 000 знаков"
-    : "Инструкция для агента · до 4000 знаков";
+  const example = form.querySelector<HTMLTextAreaElement>('[name="example"]')!;
+  const legacy = form.dataset.legacy === "true";
+  example.disabled = !template;
+  example.required = template && !legacy;
+  example.closest("label")!.hidden = !template;
+  instruction.disabled = template && !legacy;
+  instruction.closest("label")!.hidden = instruction.disabled;
 }
 fields();
 type.onchange = fields;
@@ -72,6 +71,7 @@ async function submit(command: ResourceCommand) {
 form.onsubmit = (e) => {
   e.preventDefault();
   const values = new FormData(form);
+  if (!values.get("example")) values.delete("example");
   if (!values.get("url")) values.delete("url");
   const draft = {
     ...Object.fromEntries(values),
