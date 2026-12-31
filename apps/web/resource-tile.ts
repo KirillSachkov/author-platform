@@ -55,7 +55,7 @@ ${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><foo
 <dialog class="rs-dialog" aria-label="Ресурс · ${name}"><div class="rs-inner">
 <div class="rs-row"><b>${r.type}</b><button data-rs="close" aria-label="Закрыть">${icon("cross", 20)}</button></div>
 <div class="rs-head">${glyph}<div><h3>${title}</h3><small>${url || source}</small></div>${mark}</div>
-<p>${h(r.description)}</p><div class="rs-row"><h3>${preview}</h3>${url ? `<button data-rs="link">${icon("clip", 16)} Только ссылку</button>` : ""}</div>
+<p>${h(r.description)}</p>${template && r.instruction ? `<p class="rs-note">${h(r.instruction)}</p>` : ""}<div class="rs-row"><h3>${preview}</h3>${url ? `<button data-rs="link">${icon("clip", 16)} Только ссылку</button>` : ""}</div>
 <div class="rs-text" tabindex="0">${h(agentText(r))}</div>
 <button data-rs="copy">${copy}${label}</button>${url ? `<a ${link}>${source === "github.com" ? "Открыть на GitHub" : "Открыть источник"} ↗</a>` : ""}
 <div role="status"></div></div></dialog></article>`;
@@ -71,9 +71,14 @@ export function resourceBundle(
       [
         `## ${index + 1}. ${resource.title} · ${resource.type}`,
         "Когда применять – " + note,
-        resource.type === "Шаблон"
-          ? "Пример для адаптации"
-          : "Инструкция на случай, если я попрошу применить этот ресурс",
+        ...(resource.example
+          ? [
+              resource.url,
+              resource.instruction,
+              resource.tip && "Совет автора – " + resource.tip,
+              "Пример для адаптации",
+            ].filter(Boolean)
+          : ["Инструкция на случай, если я попрошу применить этот ресурс"]),
         agentText(resource),
       ].join("\n\n"),
     ),

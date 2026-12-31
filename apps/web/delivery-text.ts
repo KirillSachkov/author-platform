@@ -21,8 +21,6 @@ export function deliveryText(material: Draft) {
 }
 export function withoutPersonalLinks(text: string) {
   return text.replace(/(?:https?:\/\/|\/)[^\s)<>]+/gi, (link) => {
-    // A standalone comment delimiter in an example is not a URL.
-    if (/^\/+$/u.test(link)) return link;
     try {
       const url = new URL(link, "https://local.invalid");
       if (
@@ -42,7 +40,9 @@ export function withoutPersonalLinks(text: string) {
       if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash)) return "";
       return link;
     } catch {
-      return "";
+      // Preserve source comments such as // and //#region. Fail closed
+      // for malformed addresses that could still carry credentials.
+      return link.startsWith("//") && !/[?@=]/.test(link) ? link : "";
     }
   });
 }

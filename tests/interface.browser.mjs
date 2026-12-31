@@ -3699,9 +3699,9 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   page.setDefaultTimeout(4000);
   await page.setViewportSize({width,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
-  const example="// runDemo()\n"+"Задача <цель>\n".repeat(400)+"Итог";
+  const example="//#region\n// runDemo()\n"+"Задача <цель>\n".repeat(400)+"Итог";
   state.lessonResources=[
-    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example},
+    {id:id(890),title:"План",description:"Настроить проект",topics:["Дизайн"],type:"Шаблон",example,instruction:"Уточни цель."},
     {id:id(891),title:"Макет",description:"Собрать макет",topics:["Дизайн"],type:"CLI",url:"https://example.test/layout"},
   ];
   state.lessonBlocks=state.lessonResources.map(({id:resourceId},i)=>({
@@ -3710,12 +3710,14 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   await go(path(1));
   await page.getByRole("button",{name:/Посмотреть готовый пример/}).click();
   assert.equal(await page.locator("dialog[open] .rs-text").textContent(),example);
+  assert.match(await page.locator("dialog[open]").innerText(),/Уточни цель/);
   await page.locator("dialog[open]").getByRole("button",{name:"Скопировать пример"}).click();
   await page.waitForFunction(text=>window.copied===text,example);
   await page.getByRole("button",{name:"Всё для агента"}).click();
   await page.waitForFunction(()=>window.copied.includes("Затем макет"));
   const text=await page.evaluate(()=>window.copied);
   assert.ok(text.includes(example));
+  assert.match(text,/Уточни цель/);
   assert.match(text,/Сначала план[\s\S]*Итог[\s\S]*Затем макет[\s\S]*example.test\/layout/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });
