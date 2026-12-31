@@ -28,7 +28,7 @@ async function greet(call: Call, chat: string, person: string) {
     return { state: "outside" };
   const name = found.data.user.first_name;
   const hello = "Привет, ";
-  const welcome = "Добро пожаловать в клуб.";
+  const welcome = "Добро пожаловать!";
   const start = `${hello}${name}!\n`;
   const sent = await call("sendMessage", {
     chat_id: chat,

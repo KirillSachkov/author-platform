@@ -54,7 +54,7 @@ await test("a new member gets the term, the author's greeting and a personal inv
   });
   assert.match(
     message.text,
-    /^<b>Добро пожаловать в клуб!<\/b>\n\nДоступ до 10 марта 2099\.\n\n<blockquote>Рад видеть!<\/blockquote>/,
+    /^<b>Добро пожаловать!<\/b>\n\nДоступ до 10 марта 2099\.\n\n<blockquote>Рад видеть!<\/blockquote>/,
   );
   assert.deepEqual(message.buttons, [
     { label: "Вступить в сообщество", url: invite },
@@ -241,7 +241,7 @@ await test("the bot greets by name only a person who is in the group", async () 
     text: string;
     entities: { offset: number; length: number }[];
   }[];
-  assert.equal(message?.text, "Привет, Мария 🌿!\nДобро пожаловать в клуб.");
+  assert.equal(message?.text, "Привет, Мария 🌿!\nДобро пожаловать!");
   const [mention, bold] = message.entities;
   assert.equal(
     message.text.substr(mention!.offset, mention!.length),
@@ -249,7 +249,7 @@ await test("the bot greets by name only a person who is in the group", async () 
   );
   assert.equal(
     message.text.substr(bold!.offset, bold!.length),
-    "Добро пожаловать в клуб.",
+    "Добро пожаловать!",
   );
   accepts = false;
   assert.deepEqual(await greet(), { state: "member", greeted: false });

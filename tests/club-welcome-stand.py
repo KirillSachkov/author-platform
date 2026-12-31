@@ -26,7 +26,8 @@ from support_bank_fixture import attempt, notify, order_row, setup
 club = "00000000-0000-4000-8000-000000000040"
 chat = "-1003802"
 invited = "Нажми кнопку ниже"
-hello = "Добро пожаловать в клуб"
+hello = "Добро пожаловать!"
+letter_subject = "Добро пожаловать в клуб"
 forgotten = "Не забудь вступить в сообщество клуба"
 setup()
 email, owner = account()
@@ -141,7 +142,7 @@ try:
     wait(lambda: welcome(first["order"]) == "delivered:2")
     assert notify(first) == (200, "OK")
     [greeting] = messages(user)
-    assert greeting["text"].startswith(hello + "!\n\nДоступ до ") and invited in greeting["text"]
+    assert greeting["text"].startswith(hello + "\n\nДоступ до ") and invited in greeting["text"]
     assert "data-window-join" in window(telegram_only)[1]
     # The invitation admits its owner at once and nobody else. The group greets the newcomer once.
     personal = invitation(greeting)
@@ -150,7 +151,7 @@ try:
     wait(lambda: provider()["members"].get(chat + ":" + str(user)) == "member")
     assert chat + ":" + str(user + 41) not in provider()["members"]
     [newcomer] = wait(lambda: greetings(user))
-    assert newcomer["chat_id"] == chat and newcomer["text"] == "Привет, Мария!\nДобро пожаловать в клуб."
+    assert newcomer["chat_id"] == chat and newcomer["text"] == "Привет, Мария!\nДобро пожаловать!"
     assert window(telegram_only) == (204, "")
     # A person who has joined hears no reminder, even after leaving the group.
     patch(members={chat + ":" + str(user): "left"})
@@ -174,7 +175,7 @@ try:
     # Without Telegram the buyer has the letter with both links, then one letter a day.
     address, by_email = account()
     second = buy(by_email)
-    [letter] = wait(lambda: letters(address, hello))
+    [letter] = wait(lambda: letters(address, letter_subject))
     community = "https://telegram.invalid/author_platform_bot?start=community"
     connect = web + "/account?connect=telegram#connect-telegram"
     assert all(text in letter for text in [web + "/", connect, community, "Доступ до "])
