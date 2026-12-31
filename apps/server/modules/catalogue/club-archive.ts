@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { createHash } from "node:crypto";
 import { projectClubBundle } from "../../../../packages/contracts/club-library.js";
+import { withoutPersonalLinks } from "../../../../packages/contracts/personal-urls.js";
 import { verifiedClubBundle } from "./club-library-bundle.js";
 
 export async function clubArchive(
@@ -30,26 +31,30 @@ export async function clubArchive(
   const object = "collectionId" in target ? bundle.collections![0]! : bundle;
   const readme = root
     ? []
-    : [object.title + " · " + bundle.version, object.purpose];
+    : [object.title + " · " + bundle.version, object.purpose].map(
+        withoutPersonalLinks,
+      );
   function describe(c: (typeof bundle.components)[number]) {
     const { setup, explain, adapt, diagnose, update } = c.instructions;
     if (readme.length) readme.push("");
     readme.push(
-      c.title + " · " + c.id + " · " + c.version,
-      c.purpose,
-      "Поручение для агента",
-      setup,
-      "Как устроено",
-      explain,
-      "Адаптация",
-      adapt,
-      "Диагностика",
-      diagnose,
-      "Обновление",
-      update,
-      "Критерии результата",
-      ...c.examples,
-      "Файлы",
+      ...[
+        c.title + " · " + c.id + " · " + c.version,
+        c.purpose,
+        "Поручение для агента",
+        setup,
+        "Как устроено",
+        explain,
+        "Адаптация",
+        adapt,
+        "Диагностика",
+        diagnose,
+        "Обновление",
+        update,
+        "Критерии результата",
+        ...c.examples,
+        "Файлы",
+      ].map(withoutPersonalLinks),
     );
     for (const f of c.files) {
       readme.push("files/" + f.path);

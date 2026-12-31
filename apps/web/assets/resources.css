@@ -418,6 +418,9 @@
   border: 0;
   padding: 0;
 }
+.rs-detail[data-target] .rs-facts {
+  column-gap: 16px;
+}
 .rs-detail .rs-facts a {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -570,8 +573,13 @@
 }
 @media (max-width: 699px) {
   .rs-detail[data-target] .rs-facts {
-    display: grid;
-    gap: 2px;
+    gap: 0 12px;
+  }
+  .rs-detail[data-target] .rs-facts .link {
+    justify-content: flex-start;
+  }
+  .rs-detail[data-target] .rs-facts span + a + span {
+    flex-basis: 100%;
   }
   .rs-detail[data-target] .rs-facts span + span::before {
     content: none;

@@ -378,6 +378,25 @@ await test("member overview is plain text, three bounded labels and public HTTPS
 import JSZip from "jszip";
 import { clubArchive } from "../apps/server/modules/catalogue/club-archive.js";
 
+await test("ZIP instructions omit personal links without rewriting the verified snapshot", async () => {
+  const bundle = structuredClone(example);
+  const path = "/offers/00000000-0000-4000-8000-000000000001";
+  const url = "https://example.org/offers/guide";
+  const review = bundle.components.find((c) => c.id === "review")!;
+  review.instructions.setup += " " + path;
+  review.examples.push("Сравни https://example.org" + path + " " + url);
+  const zip = await JSZip.loadAsync(
+    await clubArchive(bundle, { componentId: "review" }),
+  );
+  const instructions = await zip.file("README.txt")!.async("string");
+  assert.ok(!instructions.includes(path));
+  assert.ok(instructions.includes(url));
+  assert.deepEqual(
+    JSON.parse(await zip.file("bundle.json")!.async("string")),
+    projectClubBundle(bundle, { components: ["review"] }),
+  );
+});
+
 await test("component ZIP contains the selected v1 snapshot, readable instructions and verifiable files only", async () => {
   const zip = await JSZip.loadAsync(
     await clubArchive(source, { componentId: "review" }),

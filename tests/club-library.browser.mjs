@@ -308,9 +308,31 @@ assert json.loads(raw)["code"]==200
     assert.ok(
       !(await page.locator(".rs-detail").textContent()).includes(offer),
     );
+    const captureCopy = () =>
+      page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text) => {
+              window.copied = text;
+            },
+          },
+        }),
+      );
+    await captureCopy();
+    await button("Скопировать пример").click();
+    await page.waitForFunction(() =>
+      window.copied?.includes("Проверка План обсуждения"),
+    );
+    assert.ok(!(await page.evaluate(() => window.copied)).includes(offer));
+    await button("Скопировать для агента").click();
+    await page.waitForFunction(() =>
+      window.copied?.includes("Справочные сведения"),
+    );
     const download = page.waitForEvent("download");
     await button("Скачать всё").click();
     const exported = readFileSync(await (await download).path(), "utf8");
+    assert.equal(await page.evaluate(() => window.copied), exported);
     assert.ok(exported.includes(guideUrl));
     assert.ok(!exported.includes(offer));
     assert.equal(await page.locator("[data-agent]").textContent(), exported);
@@ -358,6 +380,9 @@ assert json.loads(raw)["code"]==200
         source,
       );
       assert.equal(!!zip.file("files/week/chart.txt"), whole);
+      assert.ok(
+        !(await zip.file("README.txt").async("string")).includes(offer),
+      );
       const manifest = JSON.parse(
         await zip.file("bundle.json").async("string"),
       );
@@ -413,16 +438,7 @@ assert json.loads(raw)["code"]==200
         0,
       );
       assert.equal(await page.locator("#cl-choice button").count(), 1);
-      await page.evaluate(() =>
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: {
-            writeText: async (text) => {
-              window.copied = text;
-            },
-          },
-        }),
-      );
+      await captureCopy();
       await button("Скопировать для агента").click();
       await page.waitForFunction(() =>
         window.copied?.includes("--selection-id"),
