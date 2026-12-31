@@ -179,7 +179,7 @@ function syncLinks() {
   for (const link of document.querySelectorAll<HTMLAnchorElement>(
     ".rs-collections a, .rs-page #materials .rs-card a",
   )) {
-    link.search = query;
+    link.setAttribute("href", link.pathname + query);
   }
 }
 function mountCollections() {
