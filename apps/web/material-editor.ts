@@ -91,6 +91,7 @@ function blockLabel(body: BlockBody) {
     image: body.kind === "image" && body.cover ? "обложка" : "картинка",
     interactive: "вопрос",
     reference: "ссылка",
+    clubComponent: "компонент клуба",
     resource: "ресурс",
   }[body.kind];
 }

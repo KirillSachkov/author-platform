@@ -141,6 +141,7 @@ export const dispatchAuthorCall: Dispatch = async (
       );
     case "club":
       switch (call.command.action) {
+        case "components":
         case "bundles":
         case "uploadBundle":
         case "previewBundle":

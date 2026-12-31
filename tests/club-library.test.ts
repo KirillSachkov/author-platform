@@ -1,3 +1,5 @@
+import { authorCall } from "../packages/contracts/author-api.js";
+import { requiredPermissions } from "../packages/contracts/author-permissions.js";
 import { createHash } from "node:crypto";
 import {
   verifiedClubBundle,
@@ -186,4 +188,33 @@ await test("the server verifies all files before projecting and binds exact byte
   b.components.at(-1)!.files[0]!.data += "\n";
   assert.equal(verifiedClubBundle.safeParse(b).success, false);
   assert.throws(() => prepareClubDelivery(b, choice, true));
+});
+
+await test("a programme lesson references a club component by two IDs, with a private local note", () => {
+  const block = {
+    kind: "clubComponent",
+    bundleId: "weekly",
+    componentId: "review",
+    text: "Для обсуждения",
+  };
+  const append = (body: unknown) =>
+    authorCall.safeParse({
+      tool: "material_draft",
+      command: {
+        action: "append",
+        materialId: "00000000-0000-4000-8000-000000000001",
+        body,
+      },
+    });
+  const valid = append(block);
+  assert.ok(valid.success);
+  assert.deepEqual(requiredPermissions(valid.data), ["draft"]);
+  assert.equal(append({ ...block, bundleId: "../weekly" }).success, false);
+  assert.equal(append({ ...block, files: [] }).success, false);
+  assert.deepEqual(
+    requiredPermissions(
+      authorCall.parse({ tool: "club", command: { action: "components" } }),
+    ),
+    ["read"],
+  );
 });

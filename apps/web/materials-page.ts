@@ -300,6 +300,7 @@ ${text}</pre>`;
       return `<figure>${lessonImage(body, `${assetBase}/${material}/assets`)}<figcaption>${text}</figcaption></figure>`;
     case "interactive":
       return `<details><summary>${text}</summary><p>${h(body.answer)}</p></details>`;
+    case "clubComponent":
     case "resource":
       return `<p>${text}</p>`;
     case "reference":

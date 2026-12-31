@@ -1,5 +1,9 @@
 import type { PoolClient } from "pg";
-import type { LibraryAuthorCommand } from "../../../../../packages/contracts/club-library.js";
+import {
+  componentLinks,
+  type ComponentRef,
+  type LibraryAuthorCommand,
+} from "../../../../../packages/contracts/club-library.js";
 import { verifiedClubBundle } from "../club-library-bundle.js";
 import { catalogueTransaction } from "./database.js";
 
@@ -32,10 +36,29 @@ export async function edition(client: PoolClient, id: string, version: string) {
   return undefined;
 }
 
+// Only current titles are needed for the picker and for lesson links.
+async function links(client: PoolClient, refs?: ComponentRef[]) {
+  const rows = await client.query(
+    `SELECT t.id AS "bundleId", t.active AS "bundleVersion", bundle->>'title' AS "bundleTitle",
+ c->>'id' AS "componentId", c->>'version' AS version, c->>'title' AS title
+ FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version,
+ LATERAL jsonb_array_elements(bundle->'components') c
+ WHERE ($1::text[] IS NULL OR (t.id || '/' || (c->>'id'))=ANY($1))
+ ORDER BY t.id, title`,
+    [refs?.map((r) => r.bundleId + "/" + r.componentId) ?? null],
+  );
+  return componentLinks.parse(rows.rows);
+}
+export function publishedComponents(refs: ComponentRef[]) {
+  return catalogueTransaction((client) => links(client, refs));
+}
+
 export function editLibrary(command: LibraryAuthorCommand) {
   const conflict = () =>
     Response.json({ error: "version_conflict" }, { status: 409 });
   return catalogueTransaction(async (client) => {
+    if (command.action === "components")
+      return Response.json({ components: await links(client) });
     if (command.action === "bundles") {
       const editions = (
         await client.query(`SELECT t.id,version,bundle->>'title' AS title,active,revision

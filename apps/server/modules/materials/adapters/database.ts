@@ -233,7 +233,7 @@ function excerpt(block: { style: string; text: string } | null) {
 const textFacts = keptByGeneration(async (ids, query) => {
   const { rows } = await query(
     `SELECT p.id, p.generation,
-       coalesce((SELECT jsonb_agg(b->'body'->>'kind' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n) WHERE b->'body'->>'cover' IS DISTINCT FROM 'true'),'[]') AS kinds,
+       coalesce((SELECT jsonb_agg(b->'body'->>'kind' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n) WHERE b->'body'->>'kind'<>'clubComponent' AND b->'body'->>'cover' IS DISTINCT FROM 'true'),'[]') AS kinds,
        (SELECT jsonb_build_object('text',left(b->'body'->>'text',400),'style',b->'body'->>'style') FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='text' AND b->'body'->>'style'<>'heading' ORDER BY n LIMIT 1) AS excerpt,
        (SELECT b->'body'->>'assetId' FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)

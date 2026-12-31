@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
+export const componentRef = z.strictObject({ bundleId: id, componentId: id });
+export type ComponentRef = z.infer<typeof componentRef>;
 const version = z
   .string()
   .regex(/^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/);
@@ -181,9 +183,19 @@ export function projectClubBundle(
 export const libraryPath = "/api/v1/courses/club-library";
 export const libraryCommandBytes = clubBundleBytes + 4096;
 const revision = z.int().nonnegative();
+export const componentLinks = z.array(
+  componentRef.extend({
+    title: description.title,
+    version,
+    bundleTitle: description.title,
+    bundleVersion: version,
+  }),
+);
+export type ComponentLink = z.infer<typeof componentLinks>[number];
 const editionKey = { id, version };
 const change = { ...editionKey, expectedRevision: revision };
 export const libraryAuthorCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("components") }),
   z.strictObject({ action: z.literal("bundles") }),
   z.strictObject({ action: z.literal("uploadBundle"), bundle: clubBundle }),
   z.strictObject({ action: z.literal("previewBundle"), ...editionKey }),
@@ -201,6 +213,8 @@ export function parseLibraryReply(
   command: LibraryAuthorCommand,
   view: unknown,
 ) {
+  if (command.action === "components")
+    return z.strictObject({ components: componentLinks }).parse(view);
   if (command.action === "bundles")
     return z.strictObject({ editions: z.array(row) }).parse(view);
   if (command.action === "previewBundle") {

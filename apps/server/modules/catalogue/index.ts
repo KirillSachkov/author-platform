@@ -1,4 +1,8 @@
-import { libraryPath } from "../../../../packages/contracts/club-library.js";
+import { publishedComponents } from "./adapters/library.js";
+import {
+  type ComponentRef,
+  libraryPath,
+} from "../../../../packages/contracts/club-library.js";
 import { handleClubLibrary } from "./club-library.js";
 import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
@@ -85,8 +89,10 @@ export async function coursesReady(query: TransactionQuery, ids: string[]) {
   );
 }
 
-export function resourcePublished(id: string) {
-  return isPublished(id);
+export async function resourcePublished(id: string | ComponentRef) {
+  return typeof id === "string"
+    ? isPublished(id)
+    : (await publishedComponents([id])).length > 0;
 }
 
 export function courseUsages(materialId: string) {
@@ -591,6 +597,21 @@ async function readLesson(
   material.blocks = material.blocks.filter(
     ({ body }) => body.kind !== "resource" || visible.has(body.resourceId),
   );
+  const refs = material.blocks.flatMap(({ body }) =>
+    body.kind === "clubComponent" ? [body] : [],
+  );
+  const components =
+    refs.length && edition.access.club?.active
+      ? await publishedComponents(refs)
+      : [];
+  material.blocks = material.blocks.filter(
+    ({ body }) =>
+      body.kind !== "clubComponent" ||
+      components.some(
+        (c) =>
+          c.bundleId === body.bundleId && c.componentId === body.componentId,
+      ),
+  );
   const targets = material.blocks.flatMap(({ body }) =>
     body.kind === "reference" ? [body.target] : [],
   );
@@ -662,6 +683,7 @@ async function readLesson(
     {
       programme,
       material,
+      ...(components.length ? { components } : {}),
       ...(resources.length ? { resources } : {}),
       fact: (await factCards([mid], account?.accountId)).get(mid),
       club:

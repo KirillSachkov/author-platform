@@ -1,3 +1,4 @@
+import { componentRef } from "./club-library.js";
 import { z } from "zod";
 
 import { annotations } from "./video-annotations.js";
@@ -45,6 +46,7 @@ export const blockBody = z.discriminatedUnion("kind", [
     resourceId: id.toLowerCase(),
     text,
   }),
+  componentRef.extend({ kind: z.literal("clubComponent"), text }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
 const fileCommand = {

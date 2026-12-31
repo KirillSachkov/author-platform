@@ -92,6 +92,7 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
       return parseCommandReply("support", call.command, raw);
     case "club":
       switch (call.command.action) {
+        case "components":
         case "bundles":
         case "uploadBundle":
         case "previewBundle":
