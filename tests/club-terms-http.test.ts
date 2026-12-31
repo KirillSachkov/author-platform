@@ -230,12 +230,17 @@ await test("the lifetime club summary stays together through sign-in, acceptance
     );
     assert.equal(html.split("Разовая оплата.").length, 2);
     assert.equal(html.split(">Условия клуба</a>").length, 2);
-    if (session)
+    if (session) {
+      assert.ok(html.indexOf(summary) < html.indexOf('name="receiptContact"'));
       assert.match(
         html,
         /<form [^>]*data-offer=.*name="clubAcceptance".*\/club-terms\/1#offer.*Оплатить 570.*<\/form>/s,
       );
-    else assert.doesNotMatch(html, /name="clubAcceptance"/);
+    } else {
+      assert.doesNotMatch(html, /name="clubAcceptance"/);
+      assert.ok(html.indexOf('id="code-form"') > 0);
+      assert.ok(html.indexOf('id="code-form"') < html.indexOf(summary));
+    }
   }
 });
 

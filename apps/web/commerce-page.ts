@@ -135,7 +135,7 @@ function clubName(sale: Sale) {
     return "Клуб до " + membershipDate(sale.clubExpiry);
   return "Клуб на " + clubTerm(club.months).toLowerCase();
 }
-// The order beside the form: what it is and how much. On a phone it comes first.
+// The order beside the form: what it is and how much. On a phone it sits between sign-in and payment.
 // A line leads to what the reader can open already. Before the payment the door is closed.
 function saleCard(
   sale: Sale,
@@ -176,16 +176,20 @@ interface Checkout {
   back: { label: string; route: string };
   main: string;
   aside?: string;
+  entryFirst?: boolean;
   scripts?: string[];
 }
 // One card with one matter. The order stands beside it only while it helps.
 function checkoutPage(page: Checkout) {
+  // Follow the phone reading and tab order. The wide grid places the form on the left.
+  const main = `<section class="paym">${page.main}</section>`;
+  const aside = page.aside ?? "";
   return cabinetPage({
     title: page.title,
     cabinet: page.cabinet,
     screen: "solo",
     bars: backBar(page.back.label, page.back.route),
-    body: `<div class="page cpage pay"><div class="paygrid${page.aside ? "" : " one"}">${page.aside ?? ""}<section class="paym">${page.main}</section></div></div>`,
+    body: `<div class="page cpage pay"><div class="paygrid${page.aside ? "" : " one"}">${page.entryFirst ? main + aside : aside + main}</div></div>`,
     scripts: page.scripts ?? scripts,
   });
 }
@@ -518,6 +522,7 @@ export function offerPage(
               : '<p class="empty">Способы оплаты пока недоступны.</p>'
           }</form>`,
     aside: saleCard(o, cabinet, { details }),
+    entryFirst: guest && !!club,
     ...(guest ? { scripts: entryScripts } : {}),
   });
 }

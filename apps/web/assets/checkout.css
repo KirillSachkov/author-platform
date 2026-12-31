@@ -1,5 +1,5 @@
 /* Paying, the order and the matters of a subscription.
-   One quiet card holds one matter. The order stands beside it, on a phone above. */
+   One quiet card holds one matter. On a phone the club follows sign-in and precedes payment. */
 .app.app.app.solo .page.pay {
   max-width: 868px;
   margin: 0 auto;
@@ -125,6 +125,12 @@
   }
   .paya:has(.club-summary) {
     padding-bottom: 6px;
+  }
+  .paym + .paya {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--bd);
+    border-bottom: 0;
   }
   .paya strong {
     font-size: 16px;

@@ -305,6 +305,10 @@ def one_time():
             for session in ("", who):
                 page = opened("/offers/" + offer, session)
                 summary = page.split('aria-label="Заказ">', 1)[1].split("</aside>", 1)[0]
+                if session:
+                    assert page.index(summary) < page.index('name="receiptContact"')
+                else:
+                    assert page.index('id="code-form"') < page.index(summary)
                 assert "Клуб навсегда" in summary and "Разовая оплата." in summary
                 assert ">Условия клуба</a>" in summary and page.count("Разовая оплата.") == 1
         proof = show(who, offer=offer)
