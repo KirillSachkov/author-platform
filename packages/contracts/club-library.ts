@@ -90,7 +90,9 @@ function validGraph(bundle: ClubBundle) {
   return components.every((c) => visit(c.id));
 }
 
-function portableFiles(bundle: ClubBundle) {
+function portableFiles(bundle: {
+  components: { files: { path: string }[] }[];
+}) {
   if (bundle.components.reduce((sum, c) => sum + c.files.length, 0) > 256)
     return false;
   const paths = new Map<string, string>();
@@ -305,25 +307,32 @@ export const memberSearch = z.strictObject({
 });
 export const memberInspect = z.strictObject(editionKey);
 export const memberGet = memberInspect.extend({ choice: clubChoice });
-export const memberSnapshot = memberInspect.extend({
-  components: z
-    .array(
-      z.strictObject({
-        ...editionKey,
-        files: z
-          .array(
-            z.strictObject({
-              path: component.shape.files.element.shape.path,
-              sha256: z.hash("sha256"),
-            }),
-          )
-          .min(1)
-          .max(64),
-      }),
-    )
-    .min(1)
-    .max(64),
-});
+export const memberSnapshot = memberInspect
+  .extend({
+    components: z
+      .array(
+        z.strictObject({
+          ...editionKey,
+          files: z
+            .array(
+              z.strictObject({
+                path: component.shape.files.element.shape.path,
+                sha256: z.hash("sha256"),
+              }),
+            )
+            .min(1)
+            .max(64),
+        }),
+      )
+      .min(1)
+      .max(64),
+  })
+  .refine(portableFiles, "Некорректные пути снимка")
+  .refine(
+    ({ components }) =>
+      new Set(components.map((c) => c.id)).size === components.length,
+    "Повтор компонента",
+  );
 export const memberCompare = memberGet.extend({ previous: memberSnapshot });
 export const memberPath = libraryPath + "/mcp";
 export const memberStart = z.strictObject({ id: publicId });

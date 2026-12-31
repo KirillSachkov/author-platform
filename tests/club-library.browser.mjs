@@ -386,14 +386,6 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
       .click();
     await page.waitForURL(web + "/club-library/mcp");
     await fit(page);
-    await button("Создать запрос").click();
-    const command = page.locator("[data-connect]");
-    await command.waitFor();
-    await fit(page);
-    if (process.env.CLUB_MCP_EVIDENCE)
-      await page.screenshot({
-        path: join(process.env.CLUB_MCP_EVIDENCE, "connect-" + width + ".png"),
-      });
     const home = mkdtempSync(join(tmpdir(), "library-mcp-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const file = join(home, "club-mcp.mjs");
@@ -413,34 +405,48 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
       readFileSync("dist/browser/club-mcp.mjs.sha256", "utf8").trim(),
     );
     writeFileSync(file, bytes);
-    const args = (await command.innerText()).split(" ");
-    assert.deepEqual(args.slice(0, 4), [
-      "node",
-      "club-mcp.mjs",
-      "connect",
-      web,
-    ]);
-    const child = spawn(process.execPath, args.slice(1), {
-      env: { HOME: home },
-      cwd: home,
-    });
-    const end = once(child, "exit");
-    try {
-      const lines = createInterface({ input: child.stdout })[
-        Symbol.asyncIterator
-      ]();
-      assert.equal((await lines.next()).value, page.url());
-      const code = (await lines.next()).value.split(" ").at(-1);
-      assert.ok(/^\d{6}$/.test(code));
-      await page.getByLabel("Код с устройства").fill(code);
-      await button("Разрешить чтение").click();
-      assert.equal((await end)[0], 0);
-    } finally {
-      if (child.exitCode === null) child.kill();
+    async function pair() {
+      await button("Создать запрос").click();
+      const command = page.locator("[data-connect]");
+      await command.waitFor();
+      await fit(page);
+      if (process.env.CLUB_MCP_EVIDENCE)
+        await page.screenshot({
+          path: join(
+            process.env.CLUB_MCP_EVIDENCE,
+            "connect-" + width + ".png",
+          ),
+        });
+      const args = (await command.innerText()).split(" ");
+      assert.deepEqual(args.slice(0, 4), [
+        "node",
+        "club-mcp.mjs",
+        "connect",
+        web,
+      ]);
+      const child = spawn(process.execPath, args.slice(1), {
+        env: { HOME: home },
+        cwd: home,
+      });
+      const end = once(child, "exit");
+      try {
+        const lines = createInterface({ input: child.stdout })[
+          Symbol.asyncIterator
+        ]();
+        assert.equal((await lines.next()).value, page.url());
+        const code = (await lines.next()).value.split(" ").at(-1);
+        assert.ok(/^\d{6}$/.test(code));
+        await page.getByLabel("Код с устройства").fill(code);
+        await button("Разрешить чтение").click();
+        assert.equal((await end)[0], 0);
+      } finally {
+        if (child.exitCode === null) child.kill();
+      }
+      await page.reload();
+      await page.getByText("Подключено", { exact: true }).waitFor();
+      await fit(page);
     }
-    await page.reload();
-    await page.getByText("Подключено", { exact: true }).waitFor();
-    await fit(page);
+    await pair();
     if (process.env.CLUB_MCP_EVIDENCE)
       await page.screenshot({
         path: join(process.env.CLUB_MCP_EVIDENCE, "active-" + width + ".png"),
@@ -511,7 +517,19 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     assert.equal(Buffer.byteLength(JSON.stringify(all)), 512 * 1024);
     assert.ok(isDeepStrictEqual(all, bundle));
     const input = { ...key, choice: { componentId: "review", optional: [] } };
+    const oneTime = await context.request.post(
+      web + "/api/v1/courses/club-library/select",
+      {
+        headers: { Origin: web },
+        data: { ...input, mode: "setup" },
+      },
+    );
+    assert.equal(oneTime.status(), 200);
     const selected = await ok("club_get", input);
+    assert.equal(
+      digest(JSON.stringify(selected)),
+      (await oneTime.json()).sha256,
+    );
     assert.deepEqual(
       selected.components.map((c) => c.id),
       ["notes", "summary", "review"],
@@ -573,9 +591,18 @@ sql("UPDATE access_purchase_rights SET expires_at=now()+interval '1 day' WHERE k
       );
       await refused("club_search", query);
     }
-    execFileSync(process.execPath, [file, "revoke", web], {
-      env: { HOME: home },
-    });
+    const revoke = () =>
+      execFileSync(process.execPath, [file, "revoke", web], {
+        env: { HOME: home },
+      });
+    revoke();
+    if (width === 1280) {
+      await page.reload();
+      await pair();
+      await ok("club_search", query);
+      revoke();
+      await refused("club_search", query);
+    }
     assert.deepEqual(readdirSync(join(home, ".club-library-mcp")), []);
     await page.reload();
     await page

@@ -120,7 +120,9 @@ export function connection(origin: string) {
       Date.now() + 300000,
     );
     console.log(origin + "/club-library/mcp");
-    console.log("Код для кабинета – " + challenge.code);
+    console.log(
+      "Запрос № " + id.slice(-8) + " · код для кабинета – " + challenge.code,
+    );
     console.log(
       "Введи его только в своём кабинете до " +
         new Date(deadline).toLocaleString("ru-RU") +

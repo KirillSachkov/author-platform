@@ -181,6 +181,15 @@ await test("device approval binds private credentials to one origin and revoke i
     !calls.join("").includes("private.txt") &&
       !calls.join("").includes(digest("old")),
   );
+  for (const path of ["../private.txt", "notes.txt"]) {
+    const bad = structuredClone(input);
+    bad.previous.components[0]!.files[1]!.path = path;
+    const rejected = await client.callTool({
+      name: "club_compare",
+      arguments: bad,
+    });
+    assert.ok(rejected.isError);
+  }
   await cli("revoke", origin);
   assert.deepEqual(readdirSync(folder), []);
   assert.ok((await search()).isError);

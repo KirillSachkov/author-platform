@@ -311,24 +311,28 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (url.pathname.startsWith("/api/v1/")) {
     let body;
-    if (
+    const clientRequest =
       req.method === "POST" &&
       req.url &&
-      (libraryClientPath(req.url) || memberClientPath(req.url))
-    ) {
-      if (
-        (req.headers.authorization !== undefined &&
-          !memberBearerPath(req.url)) ||
+      (libraryClientPath(req.url) || memberClientPath(req.url));
+    // Do not turn a mixed browser/device request into an authenticated browser
+    // action by stripping Authorization at the proxy.
+    if (
+      (url.pathname.startsWith(libraryPath + "/") &&
+        req.headers.authorization !== undefined &&
+        !memberBearerPath(url.pathname)) ||
+      (clientRequest &&
         ["cookie", "origin", "sec-fetch-site"].some(
           (key) => req.headers[key] !== undefined,
-        )
-      ) {
-        req.resume();
-        res
-          .writeHead(403, { "Content-Type": "application/json" })
-          .end(JSON.stringify({ error: "forbidden" }));
-        return;
-      }
+        ))
+    ) {
+      req.resume();
+      res
+        .writeHead(403, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "forbidden" }));
+      return;
+    }
+    if (clientRequest) {
       headers.delete("cookie");
       if (req.headers.authorization)
         headers.set("Authorization", req.headers.authorization);
