@@ -88,10 +88,17 @@ def parse(raw):
     return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
 
 
-def receive(origin, selection_id):
-    status, raw = post(origin, "start", {"selectionId": selection_id})
+def receive(origin, selection_id, choice, digest):
+    payload = {"selectionId": selection_id}
+    if choice:
+        payload["choice"] = choice
+    status, raw = post(origin, "start", payload)
     require(status == 200)
     start = parse(raw)
+    if choice:
+        require(isinstance(start, dict))
+        digest = start.pop("sha256", None)
+        require(matches("[a-f0-9]{64}", digest))
     require(isinstance(start, dict) and set(start) == {"id", "code", "secret", "expiresAt"})
     require(matches(PUBLIC_ID, start["id"]) and matches(r"[0-9]{6}", start["code"]))
     require(matches(r"[A-Za-z0-9_-]{43}", start["secret"]))
@@ -103,12 +110,15 @@ def receive(origin, selection_id):
     require(time.monotonic() < deadline, expired)
     print(origin + "/club-library/confirm/" + start["id"])
     print("Код:", start["code"])
+    if choice:
+        print("SHA-256", digest)
     print("Действует до", start["expiresAt"], flush=True)
     poll = {"id": start["id"], "secret": start["secret"]}
     while time.monotonic() < deadline:
         status, raw = post(origin, "receive", poll, deadline - time.monotonic())
         require(time.monotonic() < deadline, expired)
         if status == 200:
+            require(sha256(raw) == digest, "Хеш состава не совпадает.")
             return raw
         require(parse(raw) == {"status": "pending"})
         time.sleep(max(0, min(2, deadline - time.monotonic())))
@@ -201,20 +211,49 @@ def main():
     parser = argparse.ArgumentParser(description="Получить комплект клуба в новую папку.")
     parser.add_argument("--origin", required=True)
     parser.add_argument("--selection-id", required=True)
-    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--bundle")
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--component", action="append")
+    scope.add_argument("--whole", action="store_true")
+    scope.add_argument("--sha256")  # Legacy exact selections only.
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
     require(matches(r"(?:https://[a-zA-Z0-9.-]+|http://127\.0\.0\.1)(?::[1-9][0-9]{0,4})?",
                     args.origin), "Укажите адрес платформы без пути и параметров.")
-    require(matches(PUBLIC_ID, args.selection_id) and matches("[a-f0-9]{64}", args.sha256),
-            "Проверьте идентификатор выбора и хеш состава.")
+    require(matches(PUBLIC_ID, args.selection_id), "Проверьте идентификатор выбора.")
+    choice = None
+    if args.sha256 is not None:
+        require(args.bundle is None and matches("[a-f0-9]{64}", args.sha256),
+                "Проверьте идентификатор выбора и хеш состава.")
+    else:
+        require(matches(r"[a-z][a-z0-9-]{0,47}@[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", args.bundle),
+                "Укажите комплект и версию через --bundle.")
+        if args.component:
+            require(len(set(args.component)) == len(args.component) <= 64 and
+                    all(matches("[a-z][a-z0-9-]{0,47}", key) for key in args.component),
+                    "Проверьте список компонентов.")
+        choice = {"whole": True} if args.whole else {"components": args.component}
     require(args.output.parent.is_dir() and not args.output.is_symlink() and
             not args.output.exists(), "Укажите новую папку в существующем каталоге.")
     previous = previous_snapshot(args.previous, args.output) if args.previous else None
-    raw = receive(args.origin, args.selection_id)
-    require(sha256(raw) == args.sha256, "Хеш состава не совпадает.")
+    raw = receive(args.origin, args.selection_id, choice, args.sha256)
     bundle, files = unpack(raw)
+    if choice:
+        require(bundle["id"] + "@" + bundle["version"] == args.bundle, "Другой комплект или версия.")
+    if args.component:
+        parts = {c["id"]: c for c in bundle["components"]}
+        needed = set()
+        pending = list(args.component)
+        while pending:
+            key = pending.pop()
+            require(isinstance(key, str) and key in parts)
+            if key not in needed:
+                needed.add(key)
+                links = parts[key].get("required")
+                require(isinstance(links, list) and len(links) <= 64)
+                pending.extend(links)
+        require(needed == parts.keys(), "Состав шире выбранного.")
     if previous:
         compare(previous, bundle, files)
     args.output.mkdir(mode=0o700)

@@ -67,12 +67,11 @@ function choose(bundle: LibraryOverview, part?: string) {
  </form><div class="cl-stack" data-steps></div>`;
 }
 function confirm(id: string, raw: unknown) {
-  const { mode, choice, bundle, status, sha256, expiresAt } =
-    requestReply.parse(raw);
-  const part = bundle.components.find((c) => c.id === choice.componentId);
+  const { mode, bundle, status, sha256, expiresAt } = requestReply.parse(raw);
+
   return `${back}<h1>Разовое получение</h1>
  <section class="cl-card"><h2>${h(bundle.title)} · ${bundle.version}</h2>
- <p>${modes[mode]} · ${part ? h(part.title) : "Комплект"}</p>
+ <p>Проверь состав и версии перед получением.</p>
  <ul>${bundle.components.map((c) => `<li>${h(c.title)} · ${c.version} <small>${c.id}</small></li>`).join("")}</ul>
  <small class="mono">${bundle.id} · SHA-256 · ${sha256}</small>
  <p>До <time datetime="${expiresAt}">${new Date(expiresAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} МСК</time></p>
@@ -80,7 +79,7 @@ function confirm(id: string, raw: unknown) {
  <form class="cl-stack" id="cl-confirm" method="post" data-request="${id}" data-hash="${sha256}" data-mode="${mode}" data-expires="${expiresAt}">
  <div class="cl-stack" data-pending ${status === "approved" ? "hidden" : ""}>
  <label>Код из клиента<input inputmode="numeric" autocomplete="off" required maxlength="6" pattern="[0-9]{6}" placeholder="6 цифр"></label>
- <small>Сверь адрес сайта, состав и версии со своим поручением. Если ты не запускал получение, откажи.</small>
+ <small>Сверь адрес сайта и SHA-256 с выводом клиента. Если ты не запускал получение, откажи.</small>
  <div class="cl-row"><button class="btn btn-acc" value="approve">Разрешить один раз</button><button class="btn btn-sec" value="deny" formnovalidate>Отказать</button></div></div>
  <button class="link" value="cancel" formnovalidate>Отменить запрос</button></form>
  <p role="status">${status === "approved" ? "Получение разрешено. Отменить можно до выдачи файлов." : ""}</p></section>`;

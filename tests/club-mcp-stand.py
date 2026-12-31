@@ -83,6 +83,8 @@ def connect():
 
 key, token = connect()
 device("/read", search, token=token)
+for args in (dict(choice={"whole": True}), dict(filesApproved=True, choice={"optional": []})):
+    device("/read", dict(action="get", id="weekly", version="1.0.0", **args), 400, token)
 device("/read", dict(action="publishBundle"), 400, token)
 device("/read", search, 403, token, {"Cookie": member})
 device("/manage", dict(action="list"), 403, token, {"Cookie": member, "Origin": web})

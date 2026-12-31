@@ -46,24 +46,30 @@ for (const width of [390, 1280])
   test("club library author and member at " + width, async (t) => {
     const { web, email, author, member, course, mid, memberEmail } = JSON.parse(
       fixture(`
-email,author=account()
+from cabinet_fixture import cookie
+if sql("SELECT count(*) FROM identity.author WHERE user_id='local-author'")=="1":
+    email=None
+    author=cookie(expect(200,"auth/local-role",dict(role="author"))[0])
+else:
+    email,author=account()
 memberEmail,member=account()
 uid=expect(200,"account",session=member)[1]["accountId"]
 sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES(gen_random_uuid(),:'u','club',gen_random_uuid(),now()+interval '1 month')",u=uid)
-output(*role,"grant",data=email)
+if email: output(*role,"grant",data=email)
 try:
     course=expect(200,"courses",dict(action="create", title="Пример курса"),author)[1]["id"]
     mid=expect(200,"courses",dict(action="addLesson",courseId=course,version=1,title="Совместная работа",text="Пример",publish=True),author)[1]["materialId"]
     expect(200,"courses",dict(action="publishProgramme",courseId=course,version=2),author)
     print(json.dumps(dict(web=web,email=email,author=author,member=member,memberEmail=memberEmail,course=course,mid=mid)))
 except:
-    output(*role,"revoke",data=email)
+    if email: output(*role,"revoke",data=email)
     raise
 `),
     );
-    t.after(() => {
-      fixture('output(*role,"revoke",data=sys.stdin.read())', email);
-    });
+    if (email)
+      t.after(() => {
+        fixture('output(*role,"revoke",data=sys.stdin.read())', email);
+      });
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const page = await browser.newPage({
@@ -510,25 +516,42 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     const outline = await ok("club_inspect", key);
     assert.equal(outline.components.length, 6);
     assert.ok(!JSON.stringify(outline).includes("notes.txt"));
+    assert.match(client.getInstructions(), /цель/);
+    await refused("club_get", { ...key, choice: { whole: true } });
+    await refused("club_get", {
+      ...key,
+      filesApproved: true,
+      choice: { optional: [] },
+    });
     const all = await ok("club_get", {
       ...key,
-      choice: { optional: bundle.optional },
+      filesApproved: true,
+      choice: { whole: true },
     });
     assert.equal(Buffer.byteLength(JSON.stringify(all)), 512 * 1024);
     assert.ok(isDeepStrictEqual(all, bundle));
-    const input = { ...key, choice: { componentId: "review", optional: [] } };
+    const input = { ...key, choice: { components: ["review"] } };
     const oneTime = await context.request.post(
       web + "/api/v1/courses/club-library/select",
       {
         headers: { Origin: web },
-        data: { ...input, mode: "setup" },
+        data: { ...key, componentId: "review" },
       },
     );
     assert.equal(oneTime.status(), 200);
-    const selected = await ok("club_get", input);
+    const ticket = await fetch(web + "/api/v1/courses/club-library/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        selectionId: (await oneTime.json()).selectionId,
+        choice: input.choice,
+      }),
+    });
+    assert.equal(ticket.status, 200);
+    const selected = await ok("club_get", { ...input, filesApproved: true });
     assert.equal(
       digest(JSON.stringify(selected)),
-      (await oneTime.json()).sha256,
+      (await ticket.json()).sha256,
     );
     assert.deepEqual(
       selected.components.map((c) => c.id),
@@ -536,7 +559,8 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     );
     await refused("club_get", {
       ...key,
-      choice: { componentId: "notes", optional: ["agenda"] },
+      filesApproved: true,
+      choice: { components: ["unknown"] },
     });
     const previous = {
       ...key,
@@ -557,7 +581,7 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
     await authorCall({ action: "publishBundle", ...next, expectedRevision: 1 });
     await refused("club_inspect", key);
     await refused("club_compare", { ...input, previous });
-    await refused("club_get", input);
+    await refused("club_get", { ...input, filesApproved: true });
     const diff = await ok("club_compare", { ...input, ...next, previous });
     assert.deepEqual(diff.components.changed, ["notes"]);
     assert.deepEqual(diff.files.changed, ["week/notes.txt"]);

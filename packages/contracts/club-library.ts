@@ -169,14 +169,44 @@ export function clubComposition(bundle: LibraryOverview, choice: ClubChoice) {
   return { required, selected, available };
 }
 
+export const explicitChoice = z.union([
+  z.strictObject({
+    components: ids.min(1).refine((keys) => new Set(keys).size === keys.length),
+  }),
+  z.strictObject({ whole: z.literal(true) }),
+]);
+export type ExplicitChoice = z.infer<typeof explicitChoice>;
+
+function explicitComposition(bundle: ClubBundle, choice: ExplicitChoice) {
+  if ("whole" in choice)
+    return {
+      required: bundle.required,
+      selected: new Set(bundle.components.map((c) => c.id)),
+    };
+  const selected = new Set<string>();
+  for (const componentId of choice.components)
+    for (const key of clubComposition(bundle, { componentId, optional: [] })
+      .selected)
+      selected.add(key);
+  return {
+    required: bundle.components
+      .map((c) => c.id)
+      .filter((key) => selected.has(key)),
+    selected,
+  };
+}
+
 export function projectClubBundle(
   source: unknown,
   choice: unknown,
 ): ClubBundle {
   const bundle = clubBundle.parse(source);
-  const parsed = clubChoice.parse(choice);
-  const { required, selected } = clubComposition(bundle, parsed);
-  if (parsed.optional.some((key) => !selected.has(key)))
+  const parsed = z.union([clubChoice, explicitChoice]).parse(choice);
+  const { required, selected } =
+    "optional" in parsed
+      ? clubComposition(bundle, parsed)
+      : explicitComposition(bundle, parsed);
+  if ("optional" in parsed && parsed.optional.some((key) => !selected.has(key)))
     throw new Error("Недоступное дополнение");
   return {
     ...bundle,
@@ -260,6 +290,11 @@ export const librarySelection = z.strictObject({
   choice: clubChoice,
 });
 export type LibrarySelection = z.infer<typeof librarySelection>;
+export const libraryIntent = z.strictObject({
+  ...editionKey,
+  componentId: id.optional(),
+});
+export type LibraryIntent = z.infer<typeof libraryIntent>;
 export const libraryOverview = edition.extend({
   components: z
     .array(component.omit({ files: true }))
@@ -277,10 +312,19 @@ export const selectionReply = z.strictObject({
   bundle: libraryOverview,
   expiresAt: z.iso.datetime(),
 });
+export const intentReply = selectionReply
+  .pick({ selectionId: true, bundle: true, expiresAt: true })
+  .extend({ componentId: id.optional() });
+const requestMode = z.union([libraryMode, z.literal("dialog")]);
 export const requestReply = selectionReply.extend({
+  mode: requestMode,
+  choice: z.union([clubChoice, explicitChoice]),
   status: z.enum(["pending", "approved"]),
 });
-export const libraryStart = z.strictObject({ selectionId: publicId });
+export const libraryStart = z.strictObject({
+  selectionId: publicId,
+  choice: explicitChoice.optional(),
+});
 export const libraryReceive = z.strictObject({
   id: publicId,
   secret: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -292,7 +336,7 @@ export const libraryDecision = z.discriminatedUnion("action", [
     id: publicId,
     code: z.string().regex(/^\d{6}$/),
     sha256: z.hash("sha256"),
-    mode: libraryMode,
+    mode: requestMode,
   }),
   z.strictObject({ action: z.enum(["deny", "cancel"]), id: publicId }),
 ]);
@@ -306,7 +350,10 @@ export const memberSearch = z.strictObject({
   after: id.optional(),
 });
 export const memberInspect = z.strictObject(editionKey);
-export const memberGet = memberInspect.extend({ choice: clubChoice });
+const memberSelection = memberInspect.extend({ choice: explicitChoice });
+export const memberGet = memberSelection.extend({
+  filesApproved: z.literal(true),
+});
 export const memberSnapshot = memberInspect
   .extend({
     components: z
@@ -333,7 +380,9 @@ export const memberSnapshot = memberInspect
       new Set(components.map((c) => c.id)).size === components.length,
     "Повтор компонента",
   );
-export const memberCompare = memberGet.extend({ previous: memberSnapshot });
+export const memberCompare = memberSelection.extend({
+  previous: memberSnapshot,
+});
 export const memberPath = libraryPath + "/mcp";
 export const memberStart = z.strictObject({ id: publicId });
 export const memberToken = z.strictObject({
@@ -365,7 +414,8 @@ export const memberOutline = memberInspect.extend({
 export const memberRead = z.discriminatedUnion("action", [
   memberSearch.extend({ action: z.literal("search") }),
   memberInspect.extend({ action: z.literal("inspect") }),
-  memberGet.extend({ action: z.enum(["get", "snapshot"]) }),
+  memberGet.extend({ action: z.literal("get") }),
+  memberSelection.extend({ action: z.literal("snapshot") }),
 ]);
 export type MemberRead = z.infer<typeof memberRead>;
 export const memberManagement = z.discriminatedUnion("action", [

@@ -51,6 +51,8 @@ await test("standalone member MCP advertises only library reads and fails closed
     "club_inspect",
     "club_search",
   ]);
+  assert.match(client.getInstructions() ?? "", /цель/);
+  assert.match(client.getInstructions() ?? "", /разрешение на чтение проекта/);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint));
   assert.ok(
     (await client.callTool({ name: "club_search", arguments: { query: "" } }))
@@ -167,9 +169,22 @@ await test("device approval binds private credentials to one origin and revoke i
   const input = {
     id: "weekly",
     version: "2.0.0",
-    choice: { componentId: "notes", optional: [] },
+    choice: { components: ["notes"] },
     previous,
   };
+  for (const args of [
+    { choice: input.choice },
+    { filesApproved: true, choice: { optional: [] } },
+    { filesApproved: true, choice: { components: [], whole: true } },
+  ])
+    assert.ok(
+      (
+        await client.callTool({
+          name: "club_get",
+          arguments: { id: input.id, version: input.version, ...args },
+        })
+      ).isError,
+    );
   const compare = await client.callTool({
     name: "club_compare",
     arguments: input,

@@ -15,7 +15,11 @@ from uuid import uuid4
 from cabinet_fixture import account, db, expect, sql, output, revision, status, web
 
 root = "courses/club-library"
-email, owner = account()
+from cabinet_fixture import cookie
+if sql("SELECT count(*) FROM identity.author WHERE user_id='local-author'") == "1":
+    email, owner = None, cookie(expect(200, "auth/local-role", dict(role="author"))[0])
+else:
+    email, owner = account()
 _, member = account()
 _, other = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
@@ -150,6 +154,39 @@ def approve(chosen, request, expected=200, **changes):
 
 def poll(request, expected):
     return call("/receive", dict(id=request["id"], secret=request["secret"]), expected=expected)
+
+
+def intents():
+    direct = call("/select", dict(**key, componentId="review"), member)
+    assert [c["id"] for c in direct["bundle"]["components"]] == ["notes", "summary", "review"]
+    assert set(direct) == {"selectionId", "bundle", "expiresAt", "componentId"}
+    request = dict(selectionId=direct["selectionId"])
+    call("/start", request, expected=400)
+    for choice in ({"whole": True}, {"components": ["agenda"]}, {"components": ["review", "chart"]}):
+        call("/start", dict(request, choice=choice), expected=400)
+    part = dict(components=["review"])
+    call("/start", dict(request, choice=part))
+    intent = call("/select", key, member)
+    def begin(choice):
+        return call("/start", dict(selectionId=intent["selectionId"], choice=choice))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(begin, [part, {"whole": True}])
+    def inspect(ticket):
+        return call("/request", dict(action="inspect", id=ticket["id"]), member)
+    view = inspect(a)
+    assert a["sha256"] == view["sha256"] != b["sha256"]
+    assert view["bundle"] == direct["bundle"] and view["choice"] == part
+    assert len(inspect(b)["bundle"]["components"]) == 6
+    call("/request", dict(action="inspect", id=a["id"]), other, 404)
+    approve(view, a, 409, sha256=b["sha256"])
+    approve(view, a)
+    assert sha256(call("/receive", client_request(a), raw=True)).hexdigest() == a["sha256"]
+    poll(a, 409)
+    approve(inspect(b), b)
+    sql("""UPDATE catalogue_library_requests SET choice='{"components":["review"]}' WHERE request_id=:'id'""", id=b["id"])
+    poll(b, 409)
+    mixed = begin({"components": ["chart", "notes"]})
+    assert {c["id"] for c in inspect(mixed)["bundle"]["components"]} == {"chart", "scale", "notes"}
 
 
 def real_client(chosen):
@@ -312,16 +349,17 @@ def revoke(user):
     grant(member, "club")
     poll(issued, 403)
 
-output(*role, "grant", data=email)
+if email: output(*role, "grant", data=email)
 try:
     upload_limit()
     editions()
     user, chosen = choose()
     restrictions(call("/select", selection, member))
+    intents()
     redemption()
     concurrent_inspection(chosen)
     real_client(chosen)
     revoke(user)
 finally:
-    output(*role, "revoke", data=email)
+    if email: output(*role, "revoke", data=email)
 print(json.dumps(dict(revision=revision, passed=True)))

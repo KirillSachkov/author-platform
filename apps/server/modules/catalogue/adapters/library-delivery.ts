@@ -4,6 +4,8 @@ import type {
   ClubBundle,
   LibraryOverview,
   LibrarySelection,
+  LibraryIntent,
+  ExplicitChoice,
   LibraryDecision,
 } from "../../../../../packages/contracts/club-library.js";
 import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
@@ -66,18 +68,29 @@ export function browseLibrary(account: string) {
   });
 }
 
-export function selectLibrary(account: string, input: LibrarySelection) {
+export function selectLibrary(
+  account: string,
+  input: LibrarySelection | LibraryIntent,
+) {
   return catalogueTransaction(async (client) => {
     // Only selection creation serializes the per-account quota.
     if (!(await member(client, account, tryLockClub))) return denied();
-    const { id, version, choice, mode } = input;
+    const { id, version } = input;
+    const intent = "choice" in input ? undefined : input;
+    const mode = "mode" in input ? input.mode : "dialog";
+    const choice =
+      "choice" in input ? input.choice : { componentId: input.componentId };
     const state = await lockTitle(client, id);
     if (state?.active !== version) return changed();
     const bundle = await edition(client, id, version);
     if (!bundle) return changed();
     let delivery;
     try {
-      delivery = prepareClubDelivery(bundle, choice, true);
+      delivery = prepareClubDelivery(
+        bundle,
+        intent ? scope(intent.componentId) : choice,
+        true,
+      );
     } catch {
       return Response.json({ error: "invalid_choice" }, { status: 400 });
     }
@@ -105,6 +118,13 @@ export function selectLibrary(account: string, input: LibrarySelection) {
       ],
     );
     if (!result.rowCount) return limited();
+    if (intent)
+      return Response.json({
+        selectionId,
+        componentId: intent.componentId,
+        bundle: overview(delivery.bundle),
+        expiresAt: result.rows[0]!.expires_at,
+      });
     return Response.json({
       selectionId,
       mode,
@@ -121,7 +141,12 @@ const gone = () => Response.json({ error: "expired" }, { status: 410 });
 const refused = () => Response.json({ error: "denied" }, { status: 403 });
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
-type Selection = LibrarySelection & {
+const scope = (root?: string): ExplicitChoice =>
+  root ? { components: [root] } : { whole: true };
+type Selection = (
+  | LibrarySelection
+  | (LibraryIntent & { mode: "dialog"; choice: { componentId?: string } })
+) & {
   selection_id: string;
   account_id: string;
   sha256: string;
@@ -134,7 +159,26 @@ async function current(client: PoolClient, s: Selection) {
   return state?.active === s.version && state.revision === s.revision;
 }
 
-export function startLibrary(selectionId: string) {
+// An intent pins the authorised scope. A ticket pins a single projection of it.
+function projectIntent(
+  s: Selection,
+  bundle: ClubBundle,
+  choice: ExplicitChoice,
+) {
+  const root = s.choice.componentId;
+  if (
+    root &&
+    (!("components" in choice) ||
+      choice.components.length !== 1 ||
+      choice.components[0] !== root)
+  )
+    return null;
+  const source = prepareClubDelivery(bundle, scope(root), true);
+  if (!source || source.sha256 !== s.sha256) return null;
+  return prepareClubDelivery(source.bundle, choice, true);
+}
+
+export function startLibrary(selectionId: string, choice?: ExplicitChoice) {
   return catalogueTransaction(async (client) => {
     const s = (
       await client.query<Selection>(
@@ -145,25 +189,55 @@ export function startLibrary(selectionId: string) {
     if (!s) return missing();
     if (!(await current(client, s))) return changed();
     if (!(await member(client, s.account_id))) return denied();
+    const invalid = () =>
+      Response.json({ error: "invalid_choice" }, { status: 400 });
+    let hash;
+    if (s.mode === "dialog") {
+      if (!choice) return invalid();
+      const bundle = await edition(client, s.id, s.version);
+      if (!bundle) return changed();
+      try {
+        hash = projectIntent(s, bundle, choice)?.sha256;
+      } catch {
+        return invalid();
+      }
+      if (!hash) return invalid();
+    } else if (choice) return invalid();
     const id = randomId();
     const secret = randomBytes(32).toString("base64url");
     const code = randomInt(1000000).toString().padStart(6, "0");
     const result = await client.query<{ expires_at: Date }>(
       `INSERT INTO catalogue_library_requests
- (request_id,selection_id,secret_hash,code_hash,expires_at)
- SELECT $1,$2,$3,$4,least($5::timestamptz,clock_timestamp()+interval '5 minutes')
+ (request_id,selection_id,secret_hash,code_hash,choice,sha256,expires_at)
+ SELECT $1,$2,$3,$4,$6,$7,least($5::timestamptz,clock_timestamp()+interval '5 minutes')
  WHERE $5::timestamptz>clock_timestamp() AND
  (SELECT count(*) FROM catalogue_library_requests WHERE selection_id=$2)<5
  RETURNING expires_at`,
-      [id, selectionId, digest(secret), digest(id + code), s.expires_at],
+      [
+        id,
+        selectionId,
+        digest(secret),
+        digest(id + code),
+        s.expires_at,
+        choice,
+        hash,
+      ],
     );
     const row = result.rows[0];
     if (!row) return s.expires_at.getTime() <= Date.now() ? gone() : limited();
-    return Response.json({ id, secret, code, expiresAt: row.expires_at });
+    return Response.json({
+      id,
+      secret,
+      code,
+      sha256: hash,
+      expiresAt: row.expires_at,
+    });
   });
 }
 
 type Ticket = Selection & {
+  request_choice: ExplicitChoice | null;
+  request_hash: string | null;
   status: "pending" | "approved" | "cancelled" | "denied" | "used";
   attempts: number;
   polls: number;
@@ -183,7 +257,7 @@ export function processLibraryRequest(op: Operation) {
       action === "receive" ? "r.secret_hash=$2" : "s.account_id=$2";
     const ticket = (
       await client.query<Ticket>(
-        `SELECT s.*,r.status,r.code_hash,r.attempts,r.polls,r.expires_at AS deadline
+        `SELECT s.*,r.choice AS request_choice,r.sha256 AS request_hash,r.status,r.code_hash,r.attempts,r.polls,r.expires_at AS deadline
  FROM catalogue_library_requests r JOIN catalogue_library_selections s USING(selection_id)
  WHERE r.request_id=$1 AND ${predicate} FOR UPDATE OF r`,
         [id, action === "receive" ? digest(op.secret) : op.account],
@@ -225,28 +299,31 @@ export function processLibraryRequest(op: Operation) {
     if (!bundle) return changed();
     let delivery;
     try {
-      delivery = prepareClubDelivery(bundle, s.choice, rights.active);
+      if (s.mode === "dialog") {
+        if (!s.request_choice || !s.request_hash) return changed();
+        delivery = projectIntent(s, bundle, s.request_choice);
+      } else {
+        if (s.request_choice || s.request_hash) return changed();
+        delivery = prepareClubDelivery(bundle, s.choice, rights.active);
+      }
     } catch {
       return changed();
     }
-    if (!delivery || delivery.sha256 !== s.sha256) return changed();
+    const sha256 = s.request_hash ?? s.sha256;
+    if (!delivery || delivery.sha256 !== sha256) return changed();
     if (action === "inspect") {
       return Response.json({
         status: s.status,
         expiresAt: s.deadline,
         selectionId: s.selection_id,
-        sha256: s.sha256,
+        sha256,
         mode: s.mode,
-        choice: s.choice,
+        choice: s.request_choice ?? s.choice,
         bundle: overview(delivery.bundle),
       });
     }
     if (action === "approve") {
-      if (
-        s.status !== "pending" ||
-        op.sha256 !== s.sha256 ||
-        op.mode !== s.mode
-      )
+      if (s.status !== "pending" || op.sha256 !== sha256 || op.mode !== s.mode)
         return changed();
       if (s.code_hash !== digest(id + op.code)) {
         await client.query(

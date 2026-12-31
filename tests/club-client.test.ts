@@ -37,7 +37,12 @@ type Reply = [number, string, Record<string, string>?, number?];
 async function run(
   t: TestContext,
   replies: Reply[],
-  options: { sha256?: string; args?: string[]; cwd?: string } = {},
+  options: {
+    intent?: boolean;
+    sha256?: string;
+    args?: string[];
+    cwd?: string;
+  } = {},
 ) {
   const cwd = options.cwd ?? mkdtempSync(join(tmpdir(), "club-"));
   if (!options.cwd)
@@ -88,8 +93,9 @@ async function run(
           origin,
           "--selection-id",
           "sel_123",
-          "--sha256",
-          options.sha256 ?? delivery.sha256,
+          ...(options.intent
+            ? ["--bundle=weekly@1.2.0"]
+            : ["--sha256", options.sha256 ?? delivery.sha256]),
           "--output",
           "new",
           ...(options.args ?? []),
@@ -321,4 +327,32 @@ await test("client bounds a receive that stalls past the confirmation deadline",
   assert.equal(result.ok, false);
   assert.match(result.stderr, /ожидания ответа/i);
   assert.ok(!existsSync(result.output));
+});
+
+await test("client requires explicit roots, pins the start hash and rejects extra components", async (t) => {
+  const request = (args: string[], hash = delivery.sha256) =>
+    run(
+      t,
+      [
+        [200, JSON.stringify({ ...started(), sha256: hash })],
+        [200, delivery.body],
+      ],
+      { intent: true, args },
+    );
+  for (const args of [[], ["--whole", "--component=notes"]]) {
+    const rejected = await request(args);
+    assert.ok(!rejected.ok && !rejected.calls.length);
+  }
+  for (const invalid of [
+    await request(["--component=notes"]),
+    await request(["--component=review"], "0".repeat(64)),
+  ]) {
+    assert.ok(!invalid.ok && !existsSync(invalid.output));
+  }
+  const ok = await request(["--component=review"]);
+  assert.ok(ok.ok && ok.stdout.includes(delivery.sha256));
+  assert.deepEqual(ok.calls[0]?.body, {
+    selectionId: "sel_123",
+    choice: { components: ["review"] },
+  });
 });

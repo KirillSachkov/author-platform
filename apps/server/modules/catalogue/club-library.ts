@@ -23,6 +23,7 @@ import {
   libraryCommandBytes,
   libraryPath,
   librarySelection,
+  libraryIntent,
   libraryClientPath,
   libraryDecision,
   libraryStart,
@@ -69,7 +70,7 @@ export async function handleClubLibrary(req: Request) {
     if (url.pathname === libraryPath + "/start") {
       const input = libraryStart.safeParse(body);
       return input.success
-        ? startLibrary(input.data.selectionId)
+        ? startLibrary(input.data.selectionId, input.data.choice)
         : fail(400, "invalid_command");
     }
     const input = libraryReceive.safeParse(body);
@@ -89,7 +90,9 @@ export async function handleClubLibrary(req: Request) {
         ? processLibraryRequest({ ...input.data, account: account.accountId })
         : fail(400, "invalid_command");
     }
-    const parsed = librarySelection.safeParse(await readJson(req));
+    const parsed = librarySelection
+      .or(libraryIntent)
+      .safeParse(await readJson(req));
     return parsed.success
       ? selectLibrary(account.accountId, parsed.data)
       : fail(400, "invalid_command");
