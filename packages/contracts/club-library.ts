@@ -177,3 +177,51 @@ export function projectClubBundle(
       })),
   };
 }
+
+export const libraryPath = "/api/v1/courses/club-library";
+export const libraryCommandBytes = clubBundleBytes + 4096;
+const revision = z.int().nonnegative();
+const editionKey = { id, version };
+const change = { ...editionKey, expectedRevision: revision };
+export const libraryAuthorCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("bundles") }),
+  z.strictObject({ action: z.literal("uploadBundle"), bundle: clubBundle }),
+  z.strictObject({ action: z.literal("previewBundle"), ...editionKey }),
+  z.strictObject({ action: z.literal("publishBundle"), ...change }),
+  z.strictObject({ action: z.literal("hideBundle"), ...change }),
+]);
+export type LibraryAuthorCommand = z.infer<typeof libraryAuthorCommand>;
+const state = { revision, active: version.nullable() };
+const row = z.strictObject({
+  ...editionKey,
+  ...state,
+  title: description.title,
+});
+export function parseLibraryReply(
+  command: LibraryAuthorCommand,
+  view: unknown,
+) {
+  if (command.action === "bundles")
+    return z.strictObject({ editions: z.array(row) }).parse(view);
+  if (command.action === "previewBundle") {
+    const reply = z.strictObject({ bundle: clubBundle, ...state }).parse(view);
+    if (
+      reply.bundle.id !== command.id ||
+      reply.bundle.version !== command.version
+    )
+      throw new Error("Другая редакция");
+    return reply;
+  }
+  const result = row.parse(view);
+  const target = command.action === "uploadBundle" ? command.bundle : command;
+  if (
+    result.id !== target.id ||
+    result.version !== target.version ||
+    (command.action !== "uploadBundle" &&
+      (result.revision !== command.expectedRevision + 1 ||
+        result.active !==
+          (command.action === "publishBundle" ? command.version : null)))
+  )
+    throw new Error("Другая редакция");
+  return result;
+}

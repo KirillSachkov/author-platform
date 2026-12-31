@@ -1,3 +1,4 @@
+import { libraryPath } from "../../packages/contracts/club-library.js";
 import {
   feedPath,
   reportPath,
@@ -134,6 +135,14 @@ export const dispatchAuthorCall: Dispatch = async (
         return handleCourses(request("/api/v1/courses/knowledge?author=1"));
       return handleMaterials(request(materialPath, call.command), courseUsages);
     case "club":
+      switch (call.command.action) {
+        case "bundles":
+        case "uploadBundle":
+        case "previewBundle":
+        case "publishBundle":
+        case "hideBundle":
+          return handleCourses(request(libraryPath + "/author", call.command));
+      }
       if (
         call.command.action === "resources" ||
         call.command.action === "saveResource" ||

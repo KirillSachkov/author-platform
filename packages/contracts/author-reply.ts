@@ -1,3 +1,4 @@
+import { parseLibraryReply } from "./club-library.js";
 import { z } from "zod";
 import { libraryView } from "./learning.js";
 import {
@@ -90,6 +91,14 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
     case "support":
       return parseCommandReply("support", call.command, raw);
     case "club":
+      switch (call.command.action) {
+        case "bundles":
+        case "uploadBundle":
+        case "previewBundle":
+        case "publishBundle":
+        case "hideBundle":
+          return ok(parseLibraryReply(call.command, view));
+      }
       if (call.command.action === "contents")
         return ok(clubContents.parse(view));
       if (call.command.action === "resources")

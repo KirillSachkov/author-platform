@@ -131,7 +131,7 @@ try {
       "club",
       {
         description:
-          "Управлять составом клуба, подборками, навигацией и ресурсами. resources читает карточки, saveResource сохраняет черновик (для правки передай current), publishResource публикует, hideResource снимает с публикации по id и version. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+          "Управлять составом клуба, подборками, навигацией и ресурсами. bundles перечисляет версии закрытой библиотеки. uploadBundle проверяет и сохраняет неизменяемую редакцию до 512 КиБ. previewBundle читает её целиком. По явному поручению publishBundle переключает на выбранную редакцию, hideBundle снимает действующую. Передай expectedRevision из просмотра. resources читает карточки, saveResource сохраняет черновик (для правки передай current), publishResource публикует, hideResource снимает с публикации по id и version. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
         inputSchema: z.strictObject({ command: guideCommand }),
       },
       ({ command }) => run({ tool: "club", command }, profile),

@@ -138,6 +138,8 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "club": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "bundles":
+        case "previewBundle":
         case "resources":
         case "contents":
         case "list":
@@ -145,8 +147,11 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
         case "create":
         case "save":
           return ["draft"];
+        case "uploadBundle":
         case "saveResource":
           return ["draft"];
+        case "publishBundle":
+        case "hideBundle":
         case "publishResource":
         case "hideResource":
         case "categorize":

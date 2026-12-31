@@ -417,3 +417,35 @@ await test("a personal link names its recipient by email or by Telegram, one of 
   ])
     assert.equal(parse(wrong), "refused");
 });
+
+await test("club library uploads cannot publish or read other editions", () => {
+  const bundle = JSON.parse(
+    readFileSync("tests/fixtures/club-library.json", "utf8"),
+  ) as unknown;
+  const target = { id: "weekly", version: "1.2.0" };
+  const commands = [
+    ["read", { action: "bundles" }],
+    ["read", { action: "previewBundle", ...target }],
+    ["draft", { action: "uploadBundle", bundle }],
+    ["publish", { action: "publishBundle", ...target, expectedRevision: 0 }],
+    ["publish", { action: "hideBundle", ...target, expectedRevision: 1 }],
+  ] as const;
+  for (const [grant, command] of commands) {
+    assert.ok(allowed("club", command, grant));
+    assert.ok(
+      !allowed(
+        "club",
+        command,
+        ...["read", "draft", "publish", "rights"].filter((p) => p !== grant),
+      ),
+    );
+  }
+  const preview = authorCall.parse({ tool: "club", command: commands[1][1] });
+  const reply = (value: unknown) =>
+    parseAuthorReply(preview, {
+      status: 200,
+      view: { bundle: value, revision: 0, active: null },
+    });
+  assert.deepEqual(reply(bundle).view.bundle, bundle);
+  assert.throws(() => reply({ ...(bundle as object), version: "2.0.0" }));
+});
