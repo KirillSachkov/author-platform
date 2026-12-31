@@ -99,7 +99,7 @@ export function clubWelcome(
   // The invitations and the platform come first when the buttons run out.
   const crowded = input.chats.length > maxButtons - 2;
   return message(
-    "Добро пожаловать в клуб!",
+    "Добро пожаловать!",
     [
       paid,
       words && rich`<blockquote>${words}</blockquote>`,
