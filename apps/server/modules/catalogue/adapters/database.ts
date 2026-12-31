@@ -312,3 +312,20 @@ export async function programmeTitles() {
   );
   return new Map(rows.map((r) => [r.id, r.title]));
 }
+
+export async function catalogueTransaction<T>(
+  work: (client: PoolClient) => Promise<T>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

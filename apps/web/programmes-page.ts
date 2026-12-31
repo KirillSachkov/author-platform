@@ -1,3 +1,7 @@
+import {
+  libraryPath,
+  libraryCommandBytes,
+} from "../../packages/contracts/club-library.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
 import { resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
@@ -306,6 +310,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       (url.pathname === api ||
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
+        req.url === libraryPath + "/author" ||
         url.pathname === api + "/resources" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
@@ -313,7 +318,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname.endsWith("/opened") ||
         url.pathname.endsWith("/bookmark"))
     ) {
-      body = await readPostBody(req, res, 160000);
+      body = await readPostBody(
+        req,
+        res,
+        req.url === libraryPath + "/author" ? libraryCommandBytes : 160000,
+      );
       if (body === undefined) return;
     } else if (req.method !== "GET") {
       res.writeHead(405).end();

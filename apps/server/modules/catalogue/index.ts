@@ -1,3 +1,5 @@
+import { libraryPath } from "../../../../packages/contracts/club-library.js";
+import { handleClubLibrary } from "./club-library.js";
 import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
@@ -97,6 +99,8 @@ export function handleCourses(req: Request) {
 }
 async function serveCatalogue(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === libraryPath || path.startsWith(libraryPath + "/"))
+    return handleClubLibrary(req);
   if (path === "/api/v1/courses/resources") return handleResources(req);
   if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
