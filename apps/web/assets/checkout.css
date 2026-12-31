@@ -509,6 +509,9 @@
   max-width: none;
   gap: 16px;
 }
+.paygrid:has(.club-summary) .entry-here .or {
+  display: none;
+}
 .app .pay .entry-here .statw {
   padding-top: 0;
 }
