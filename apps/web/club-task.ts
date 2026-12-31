@@ -45,15 +45,16 @@ export function clubTask(
       : "--whole";
   const key = bundle.id + "@" + bundle.version;
   const describe = bundle.components
-    .map((c) =>
-      [
+    .map((c) => {
+      const extras = c.optional.filter((id) => !bundle.required.includes(id));
+      return [
         c.id + "@" + c.version + " · " + c.title + " – " + c.purpose,
         c.required.length ? "Нужны – " + c.required.join(", ") : "",
-        c.optional.length ? "По выбору – " + c.optional.join(", ") : "",
+        extras.length ? "По выбору – " + extras.join(", ") : "",
       ]
         .filter(Boolean)
-        .join(" "),
-    )
+        .join(" ");
+    })
     .join("\n");
   return [
     part || collection

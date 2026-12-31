@@ -167,7 +167,10 @@ export const clubChoice = z.strictObject({
 });
 export type ClubChoice = z.infer<typeof clubChoice>;
 
-function requiredParts(bundle: LibraryOverview, roots: string[]) {
+export function requiredParts<T extends { id: string; required: string[] }>(
+  bundle: { components: T[] },
+  roots: string[],
+) {
   const byId = new Map(bundle.components.map((c) => [c.id, c]));
   const selected = new Set<string>();
   function include(key: string) {

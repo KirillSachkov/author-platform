@@ -324,3 +324,45 @@ await test("parentheses and apostrophes inside URLs do not expose credentials in
   }
   assert.equal(withoutPersonalLinks(clean), clean);
 });
+
+await test("public searches and local commands survive while relative delivery links stay private", () => {
+  const command = "cp src/auth/config.ts dist/auth/config.ts";
+  const id = "00000000-0000-4000-8000-000000000001";
+  for (const suffix of [
+    "?keyword=club",
+    "?author=Ivan",
+    "#/search?author=Ivan&keyword=club",
+  ]) {
+    const url = "https://example.org/search" + suffix;
+    const draft = {
+      title: "Поиск",
+      type: "Шаблон" as const,
+      topics: ["Дизайн" as const],
+      url,
+      description: "Материалы",
+      example: command + " " + url,
+      instruction: "[Получить](?delivery=" + id + ")",
+    };
+    const text = agentText(draft);
+    assert.ok(text.includes(command + " " + url));
+    assert.ok(!text.includes(id));
+    assert.match(actions(undefined, draft), /data-link/);
+  }
+  for (const prefix of [
+    "?delivery=",
+    "?%64elivery=",
+    "#delivery=",
+    "./?delivery=",
+    "?author=Ivan&apiKey=",
+    "?keyword=club&authToken=",
+    "?keyword=club&author_token=",
+    "?sessionId=",
+    "?signature=",
+    "src/auth/config.ts?access_token=",
+  ]) {
+    assert.ok(
+      !withoutPersonalLinks("[Получить](" + prefix + id + ")").includes(id),
+      prefix,
+    );
+  }
+});

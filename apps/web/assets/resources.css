@@ -323,6 +323,7 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+html[data-cards] .app .page.rs-detail > .object-heading,
 .app .rs-detail .object-heading {
   margin: 0;
   gap: 12px;
@@ -723,6 +724,7 @@
   text-align: left;
 }
 @media (max-width: 699px) {
+  html[data-cards] .app .page.rs-detail > .object-heading,
   .app .rs-detail .object-heading {
     gap: 6px;
   }

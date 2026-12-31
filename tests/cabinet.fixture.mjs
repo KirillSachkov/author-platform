@@ -308,7 +308,9 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
         ...rest,components:components.map(({instructions,examples,...part})=>part)
       })),bookmarks:[]});
     if (url === "/api/v1/courses/club-library/files") {
-      const {id:key,componentId}=await readJson(req);
+      const target=await readJson(req);
+      if(state.libraryFiles)return json(res,200,state.libraryFiles(target));
+      const {id:key,componentId}=target;
       const bundle=state.bundles.find(b=>b.id===key);
       return json(res,200,{bundle:{...bundle,components:bundle.components.filter(c=>c.id===componentId)},files:[{path:"notes.txt",sha256:"a".repeat(64)}]});
     }

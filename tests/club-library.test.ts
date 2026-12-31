@@ -386,6 +386,9 @@ await test("ZIP instructions omit personal links without rewriting the verified 
   review.instructions.setup +=
     " " + path + " https://example.org/doc(v1)?token=private date +%Y/%m/%d";
   review.examples.push("https://example.org/O'Reilly?token=private");
+  review.examples.push(
+    "[Получить](?delivery=00000000-0000-4000-8000-000000000001) cp src/auth/config.ts dist/auth/config.ts",
+  );
   review.examples.push("Сравни https://example.org" + path + " " + url);
   const zip = await JSZip.loadAsync(
     await clubArchive(bundle, { componentId: "review" }),
@@ -394,6 +397,11 @@ await test("ZIP instructions omit personal links without rewriting the verified 
   assert.ok(!instructions.includes(path));
   assert.ok(!instructions.includes("private"));
   assert.ok(instructions.includes("date +%Y/%m/%d"));
+  assert.ok(
+    instructions.includes(
+      "[Получить]() cp src/auth/config.ts dist/auth/config.ts",
+    ),
+  );
   assert.ok(instructions.includes(url));
   assert.deepEqual(
     JSON.parse(await zip.file("bundle.json")!.async("string")),
@@ -760,4 +768,33 @@ await test("preview uses the chosen edition and prompt without issuing a command
       "https://example.org",
     ),
   );
+});
+
+await test("required transitive dependencies never appear as optional in preview or clipboard", () => {
+  const edition = structuredClone(example);
+  const review = edition.components.find((c) => c.id === "review")!;
+  review.optional.push("notes");
+  review.instructions.setup +=
+    " [Получить](?delivery=00000000-0000-4000-8000-000000000001) cp src/auth/config.ts dist/auth/config.ts";
+  const bundle = memberView(
+    projectClubBundle(edition, { components: ["review"] }),
+  );
+  for (const ticket of [
+    undefined,
+    { selectionId: "sel_example", expiresAt: "2030-01-01T10:00:00Z" },
+  ]) {
+    const text = clubTask(
+      { id: bundle.id, version: bundle.version, componentId: "review" },
+      bundle,
+      "",
+      "https://example.org",
+      ticket,
+    );
+    assert.match(text, /Нужны – notes/);
+    assert.doesNotMatch(
+      text,
+      /По выбору – notes|00000000-0000-4000-8000-000000000001/,
+    );
+    assert.ok(text.includes("cp src/auth/config.ts dist/auth/config.ts"));
+  }
 });

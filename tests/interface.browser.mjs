@@ -3634,6 +3634,45 @@ test("studio standalone material stays in received and uses a full-width title",
   await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
 });
 
+for(const width of [390,1280]) test("club dependency context at "+width,async t=>{
+  const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
+  page.setDefaultTimeout(3500);
+  await page.setViewportSize({width,height:640});
+  const {projectClubBundle}=await import("../dist/packages/contracts/club-library.js");
+  const source=JSON.parse(await readFile("tests/fixtures/club-library.json","utf8"));
+  source.components.find(c=>c.id==="review").optional.push("notes");
+  const overview=b=>({...b,components:b.components.map(({files,...c})=>c)});
+  state.bundles=[overview(source)];
+  state.libraryFiles=({componentId,collectionId})=>{
+    const edition=projectClubBundle(source,componentId?{components:[componentId]}:{collectionId});
+    return {bundle:overview(edition),files:edition.components.flatMap(c=>c.files.map(({data,...f})=>f))};
+  };
+  const filter="?q=weekly&expanded=1&group=skills%2Cpipelines";
+  const set="/club-library/set/weekly/";
+  const address="/club-library/collection/weekly/1.2.0/reading"+filter;
+  await go(set+"review");
+  const extras=page.locator("[data-included] h3").filter({hasText:"Дополнения вне выдачи"}).locator("+ p");
+  assert.deepEqual(await extras.locator("a").allTextContents(),["Диаграмма"]);
+  await go(address);
+  const dependency=page.locator('[data-included] li > a[href*="/summary"]');
+  await dependency.scrollIntoViewIfNeeded();
+  const top=()=>page.locator(".main > .view").evaluate(el=>el.scrollTop);
+  const before=await top();
+  assert.ok(before>0);
+  await dependency.click();
+  await page.waitForURL(u=>u.pathname===set+"summary");
+  assert.equal(new URL(page.url()).searchParams.get("fromCollection"),"reading");
+  assert.equal(await page.locator('[data-included] a[href*="/review"]').count(),0);
+  assert.equal(await page.locator('[data-included] a[href*="/notes?"]').first().evaluate(a=>new URL(a.href).searchParams.get("fromCollection")),"reading");
+  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===address);
+  assert.ok(Math.abs((await top())-before)<4);
+  await page.locator("a[data-return]").click();
+  await page.waitForURL(u=>u.pathname+u.search==="/courses/resources"+filter);
+  await go(set+"chart?fromCollection=reading&edition=1.2.0");
+  assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources");
+});
+
 for(const width of [390,1280,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
   const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
   page.setDefaultTimeout(3500);
@@ -3722,6 +3761,32 @@ for(const width of [390,1280,1440]) test("resource cards separate link, advice, 
   await card.click({position:{x:18,y:70}});
   assert.equal(new URL(await page.evaluate(()=>window.destination)).pathname,"/courses/resources/"+id(890));
 });
+for (const width of [390,1280]) test("resource links in preview and clipboard at "+width,async t=>{
+  const {state,go,path,page}=await openCourse(t,{membership:true});
+  page.setDefaultTimeout(4000);
+  await page.setViewportSize({width,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  const command="cp src/auth/config.ts dist/auth/config.ts";
+  const url="https://example.org/search?keyword=club&author=Ivan";
+  const link="[Получить](?delivery=00000000-0000-4000-8000-000000000001)";
+  state.lessonResources=[{id:id(890),title:"Поиск",description:"Открыть результаты",topics:["Дизайн"],type:"Шаблон",url,example:command,instruction:link}];
+  state.lessonBlocks=[{id:id(510),version:1,alternatives:[],body:{kind:"resource",resourceId:id(890),text:"Сверь результаты"}}];
+  await go(path(1));
+  await page.getByRole("link",{name:"Поиск",exact:true}).click();
+  const button=name=>page.getByRole("button",{name,exact:true});
+  await button("Только ссылку").click();
+  await page.waitForFunction(value=>window.copied===value,url);
+  await button("Ещё действия").click();
+  await button("Текст для агента").click();
+  await page.locator("dialog[open]").waitFor();
+  const preview=await page.locator("[data-agent]").innerText();
+  assert.ok(preview.includes(command)&&preview.includes(url));
+  assert.doesNotMatch(await page.locator(".rs-detail").innerText(),/delivery=|00000000-0000-4000-8000-000000000001/);
+  await page.keyboard.press("Escape");
+  await button("Скопировать для агента").click();
+  await page.waitForFunction(value=>window.copied===value,preview);
+});
+
 for (const width of [390,1280]) test("lesson resources copy the example and all steps at "+width,async t=>{
   const {state,go,path,page}=await openCourse(t,{membership:true});
   page.setDefaultTimeout(4000);

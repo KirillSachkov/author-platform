@@ -9,7 +9,9 @@ export function personalPath(path: string) {
 }
 // Parentheses and apostrophes are valid path characters. Keep them through
 // the query check, separating a Markdown label from its destination.
-const address = /(?:https?:\/\/|\/|\boffers\/)(?:(?!\]\()[^\s<>"`])+/gi;
+// Include the first segment of a relative path: src/auth is a directory,
+// whereas /auth is a private route. A query alone is also a relative URL.
+const address = /(?:https?:\/\/|[/?#]|\b[\w.-]+\/)(?:(?!\]\()[^\s<>"`])+/gi;
 
 export function withoutPersonalLinks(text: string) {
   return text.replace(address, (match) => {
@@ -53,6 +55,9 @@ export function withoutPersonalLinks(text: string) {
           .join("&"),
       );
       for (const key of [...url.searchParams.keys(), ...fragment.keys()]) {
+        // Exact public search fields only. Composite names such as
+        // author_token and apiKey still carry credentials.
+        if (/^(?:keywords?|authors?)$/i.test(key)) continue;
         if (
           /delivery|token|key|signature|secret|credential|session|auth|password|recipient|^sig$|^start$/i.test(
             key,

@@ -9,6 +9,7 @@ import { catalogueSearch, resourcesPage } from "./resources-page.js";
 import { icon } from "./graphics.js";
 import type { ServerResponse } from "node:http";
 import {
+  requiredParts,
   libraryFiles,
   libraryCatalogue,
   type LibraryTarget,
@@ -32,6 +33,7 @@ function choose(
   returnTo: string,
   note: string,
   outline: ReturnType<typeof libraryCatalogue.parse>["bundles"][number],
+  fromCollection?: string,
 ) {
   const { bundle, files } = listing;
   const part = "componentId" in target ? target.componentId : undefined;
@@ -47,11 +49,21 @@ function choose(
   const guide = outline.components.find(
     (c) => c.id === outline.guideComponentId,
   );
+  const cardParams = new URLSearchParams(
+    returnTo.includes("/lessons/") ? "" : returnTo.split("?")[1],
+  );
+  const parentId = collection?.id ?? fromCollection;
+  if (parentId) {
+    cardParams.set("fromCollection", parentId);
+    cardParams.set("edition", bundle.version);
+  }
+  const componentLink = (id: string) =>
+    path + "/" + id + (cardParams.size ? "?" + cardParams.toString() : "");
   const links = (ids: string[]) =>
     ids
       .map(
         (id) =>
-          `<a class="link" href="${path}/${id}">${h(outline.components.find((c) => c.id === id)!.title)}</a>`,
+          `<a class="link" href="${h(componentLink(id))}">${h(outline.components.find((c) => c.id === id)!.title)}</a>`,
       )
       .join(", ");
   const roots = collection?.components ?? (part ? [part] : bundle.required);
@@ -60,18 +72,13 @@ function choose(
       .filter((c) => ids.includes(c.id))
       .map(
         (c) => `<li>
-    <a href="${path}/${c.id}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
+    <a href="${h(componentLink(c.id))}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
     <p>${h(c.purpose)}</p>
     ${c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`,
       );
     return rows.length
       ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
       : "";
-  }
-  const cardParams = new URLSearchParams(returnTo.split("?")[1]);
-  if (collection) {
-    cardParams.set("fromCollection", collection.id);
-    cardParams.set("edition", bundle.version);
   }
   const cards = collection?.components.flatMap((id) => {
     const c = bundle.components.find((item) => item.id === id);
@@ -85,7 +92,7 @@ function choose(
           type: "Компонент",
           tags: c.tags,
         },
-        path + "/" + id + "?" + cardParams.toString(),
+        componentLink(id),
       ),
     ];
   });
@@ -97,7 +104,9 @@ function choose(
       : [],
   );
   const extra = part
-    ? (outline.components.find((c) => c.id === part)?.optional ?? [])
+    ? (outline.components.find((c) => c.id === part)?.optional ?? []).filter(
+        (id) => !bundle.components.some((c) => c.id === id),
+      )
     : [];
   const dependencies = bundle.required.filter((id) => !roots.includes(id));
   const overview = display?.overview;
@@ -106,7 +115,7 @@ function choose(
     ? "В подборку входят только перечисленные ресурсы и их обязательные зависимости."
     : primary
       ? dependencies.length
-        ? "Обязательные зависимости уже включены в выдачу ресурса."
+        ? "Вместе с ресурсом ты получишь все обязательные зависимости."
         : "Ресурс можно получить отдельно, без других компонентов набора."
       : "С агентом можно выбрать часть набора. Кнопка «Скачать всё» сохраняет полный набор.";
   const illustration = overview?.diagram ?? {
@@ -327,6 +336,7 @@ export async function serveLibrary(
   )
     return missing();
   const params = url.searchParams;
+  let fromCollection: string | undefined;
   let returnTo = "/courses/resources" + catalogueQuery(params),
     note = "";
   const parent = bundle.collections?.find(
@@ -334,9 +344,11 @@ export async function serveLibrary(
   );
   if (
     part &&
-    parent?.components.includes(part) &&
-    params.get("edition") === bundle.version
-  )
+    parent &&
+    params.get("edition") === bundle.version &&
+    requiredParts(bundle, parent.components).selected.has(part)
+  ) {
+    fromCollection = parent.id;
     returnTo =
       home +
       "/collection/" +
@@ -346,6 +358,7 @@ export async function serveLibrary(
       "/" +
       parent.id +
       catalogueQuery(params);
+  }
   if (["lesson", "block", "course", "received"].some((k) => params.has(k))) {
     const ref = await readPlacement(params, request);
     if (
@@ -358,6 +371,7 @@ export async function serveLibrary(
       params.has("received")
     )
       return missing();
+    fromCollection = undefined;
     returnTo = ref.back;
     note = ref.note;
   }
@@ -398,7 +412,15 @@ export async function serveLibrary(
           icon: "mark",
         },
       ],
-      body: choose(listing, target, saved, returnTo, note, bundle),
+      body: choose(
+        listing,
+        target,
+        saved,
+        returnTo,
+        note,
+        bundle,
+        fromCollection,
+      ),
     }),
   );
 }
