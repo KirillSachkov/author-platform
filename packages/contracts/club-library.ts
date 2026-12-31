@@ -225,3 +225,14 @@ export function parseLibraryReply(
     throw new Error("Другая редакция");
   return result;
 }
+
+export const libraryMode = component.shape.instructions.keyof();
+export const librarySelection = z.strictObject({
+  ...editionKey,
+  mode: libraryMode,
+  choice: clubChoice,
+});
+export type LibrarySelection = z.infer<typeof librarySelection>;
+export type LibraryOverview = Omit<ClubBundle, "components"> & {
+  components: Omit<ClubBundle["components"][number], "files">[];
+};

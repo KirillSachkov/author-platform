@@ -311,6 +311,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
         req.url === libraryPath + "/author" ||
+        req.url === libraryPath + "/select" ||
         url.pathname === api + "/resources" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
