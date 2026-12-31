@@ -166,6 +166,14 @@ def downloads():
                 checksums[path] = digest
                 assert sha256(archive.read(path)).hexdigest() == digest
             manifest = json.loads(archive.read("bundle.json"))
+            readme = archive.read("README.txt").decode()
+            if "componentId" in target:
+                root_part = next(c for c in parts if c["id"] == target["componentId"])
+                assert readme.startswith(root_part["title"] + " · ")
+                assert readme.splitlines()[1] == root_part["purpose"]
+                assert readme.index(root_part["instructions"]["setup"]) < readme.index("Обязательные зависимости")
+            else:
+                assert readme.startswith(bundle["title"] + " · ")
             assert manifest["version"] == target["version"] and manifest["id"] == target["id"]
             expected = {"bundle.json", "README.txt"}
             assert [c["id"] for c in manifest["components"]] == [c["id"] for c in parts]

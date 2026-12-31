@@ -18,15 +18,18 @@ export async function clubArchive(
     zip.file(path, text, { createFolders: false });
   }
   add("bundle.json", JSON.stringify(bundle));
-  const readme = [
-    bundle.title + " · " + bundle.version,
-    bundle.purpose,
-    "Файлы находятся в папке files. Проверь их перед использованием по SHA256SUMS. Состав и версии указаны в bundle.json.",
-  ];
-  for (const c of bundle.components) {
+  // Only the reading order changes. The manifest keeps its canonical order.
+  const root =
+    "componentId" in target
+      ? bundle.components.find((c) => c.id === target.componentId)
+      : undefined;
+  const readme = root
+    ? []
+    : [bundle.title + " · " + bundle.version, bundle.purpose];
+  function describe(c: (typeof bundle.components)[number]) {
     const { setup, explain, adapt, diagnose, update } = c.instructions;
+    if (readme.length) readme.push("");
     readme.push(
-      "",
       c.title + " · " + c.id + " · " + c.version,
       c.purpose,
       "Поручение для агента",
@@ -48,6 +51,16 @@ export async function clubArchive(
       add("files/" + f.path, f.data);
     }
   }
+  if (root) {
+    describe(root);
+    if (bundle.components.length > 1)
+      readme.push("", "Обязательные зависимости");
+  }
+  for (const c of bundle.components) if (c !== root) describe(c);
+  readme.push(
+    "",
+    "Файлы находятся в папке files. Проверь их перед использованием по SHA256SUMS. Состав и версии указаны в bundle.json.",
+  );
   add("README.txt", readme.join("\n") + "\n");
   zip.file("SHA256SUMS", sums.join("\n") + "\n");
   return zip.generateAsync({ type: "uint8array" });

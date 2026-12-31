@@ -18,6 +18,7 @@ const publicLink = z
     if (
       !url ||
       url.hostname.length > 253 ||
+      /^\/+(?:account|auth|orders|checkout)(?:\/|$)/i.test(url.pathname) ||
       /\.svgz?(?:\/|$)/i.test(value) ||
       /\/\.{1,2}(?:\/|$)/.test(value)
     )

@@ -351,6 +351,11 @@ await test("member overview is plain text, three bounded labels and public HTTPS
     "https://user:pass@example.org",
     "https://example.org/?id=123",
     "https://example.org/#token",
+    "https://example.org/account/private",
+    "https://example.org/checkout/123",
+    "https://example.org/auth/session",
+    "https://example.org/orders/1",
+    "https://example.org//auth/session",
     "https://example.org/a.svg",
     "https://example.org/%0a",
     'https://example.org/"onclick=',
@@ -376,6 +381,28 @@ await test("component ZIP contains the selected v1 snapshot, readable instructio
     ["notes", "summary", "review"],
   );
   const instructions = await zip.file("README.txt")!.async("string");
+  const review = b.components[2]!;
+  assert.ok(
+    instructions.startsWith(
+      review.title +
+        " · " +
+        review.id +
+        " · " +
+        review.version +
+        "\n" +
+        review.purpose +
+        "\nПоручение для агента\n" +
+        review.instructions.setup,
+    ),
+  );
+  assert.ok(
+    instructions.indexOf(review.instructions.setup) <
+      instructions.indexOf(b.components[0]!.instructions.setup),
+  );
+  assert.equal(
+    body,
+    prepareClubDelivery(source, { components: ["review"] }, true)?.body,
+  );
   const paths = ["bundle.json", "README.txt"];
   for (const c of b.components) {
     for (const text of Object.values(c.instructions))
@@ -424,4 +451,19 @@ await test("direct download requires exactly one versioned component or explicit
     { whole: true, optional: [] },
   ])
     assert.ok(!libraryTarget.safeParse({ ...key, ...scope }).success);
+});
+
+await test("whole archive keeps bundle title, purpose and original manifest order", async () => {
+  const bundle = clubBundle.parse(source);
+  const zip = await JSZip.loadAsync(await clubArchive(bundle, { whole: true }));
+  const readme = await zip.file("README.txt")!.async("string");
+  assert.ok(
+    readme.startsWith(
+      bundle.title + " · " + bundle.version + "\n" + bundle.purpose + "\n",
+    ),
+  );
+  assert.equal(
+    await zip.file("bundle.json")!.async("string"),
+    prepareClubDelivery(bundle, { whole: true }, true)?.body,
+  );
 });
