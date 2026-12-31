@@ -29,6 +29,7 @@ type Listing = Tile &
     topics: string[];
     href: string;
     keywords?: string;
+    bookmarkOnly?: boolean;
     groups: string[];
   };
 type Catalogue = ReturnType<typeof libraryCatalogue.parse>;
@@ -36,18 +37,18 @@ function libraryCards({ bundles, bookmarks }: Catalogue): Listing[] {
   return bundles.flatMap((b) => {
     const about = [b.id, b.version, b.title, b.purpose];
     const intro = introPart(b);
-    return [
-      b,
-      ...b.components.filter((c) => c !== intro && c.id !== b.guideComponentId),
-    ].map((item) => {
+    return [b, ...b.components].map((item) => {
       const part = "components" in item ? undefined : item;
       const target: LibraryTarget = part
         ? { id: b.id, version: b.version, componentId: part.id }
         : { id: b.id, version: b.version, whole: true };
       return {
         id: b.id,
+        tags: part?.tags,
         type: part ? ("Компонент" as const) : ("Набор" as const),
         title: item.title,
+        bookmarkOnly:
+          !!part && (part === intro || part.id === b.guideComponentId),
         description: item.purpose,
         topics: [],
         groups: part
@@ -177,7 +178,7 @@ export function resourcesPage(
   const selected = selectedGroups(params);
   const rows = resources.filter(
     (r) =>
-      (!saved || r.saved) &&
+      (saved ? r.saved : !r.bookmarkOnly) &&
       (!selected.length || selected.some((key) => r.groups.includes(key))) &&
       (!types.some((t) => t === type) || r.type === type) &&
       (!resourceTopics.some((t) => t === topic && t) ||
@@ -238,7 +239,7 @@ export function resourcesPage(
         label: "Все ресурсы",
         route,
         on: !saved,
-        count: String(resources.length),
+        count: String(resources.filter((r) => !r.bookmarkOnly).length),
         icon: "template",
       },
       {

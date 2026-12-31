@@ -1,3 +1,4 @@
+import { personalPath } from "./personal-urls.js";
 import { z } from "zod";
 
 const label = (max: number) =>
@@ -18,7 +19,7 @@ const publicLink = z
     if (
       !url ||
       url.hostname.length > 253 ||
-      /^\/+(?:account|auth|orders|checkout)(?:\/|$)/i.test(url.pathname) ||
+      personalPath(url.pathname) ||
       /\.svgz?(?:\/|$)/i.test(value) ||
       /\/\.{1,2}(?:\/|$)/.test(value)
     )

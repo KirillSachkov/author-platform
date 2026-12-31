@@ -1,3 +1,4 @@
+import { withoutPersonalLinks } from "./delivery-text.js";
 import type { ResourceDraft } from "../../packages/contracts/resources.js";
 import { escapeHtml as h } from "./html.js";
 import { legacyRepository } from "./resource-links.js";
@@ -18,7 +19,10 @@ export function previewOverview(overview?: Overview) {
 }
 
 export function actions(overview?: Overview, original?: ResourceDraft) {
-  const originalUrl = original?.url;
+  const originalUrl =
+    original?.url && withoutPersonalLinks(original.url) === original.url
+      ? original.url
+      : undefined;
   const repo = original && legacyRepository(original);
   const repository = overview?.repository ?? (repo ? originalUrl : undefined);
   const website = overview?.website ?? (!repo ? originalUrl : undefined);

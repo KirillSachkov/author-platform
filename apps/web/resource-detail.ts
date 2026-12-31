@@ -19,6 +19,7 @@ export function heading(
   saved?: boolean,
   note = "",
 ) {
+  note = withoutPersonalLinks(note).trim();
   return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${note ? "к материалу" : back.startsWith("/club-library/collection/") ? "к подборке" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}</div>${note ? `<p class="rs-context" data-context>${h(note)}</p>` : ""}`;
 }
 
@@ -27,6 +28,10 @@ function ordinary(
   back: string,
   note: string,
 ) {
+  const tip = r.tip && withoutPersonalLinks(r.tip).trim();
+  const instruction =
+    r.instruction && withoutPersonalLinks(r.instruction).trim();
+  const example = r.example && withoutPersonalLinks(r.example);
   return `<article class="page rs-detail" data-resource="${r.id}">
   ${heading(r.title, back, r.saved, note)}
 
@@ -38,10 +43,10 @@ function ordinary(
   ${r.overview && r.overview.summary !== r.description ? `<p>${h(r.overview.summary)}</p>` : ""}
   ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [r.type, r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
   ${actions(r.overview, r)}
-  ${r.tip ? `<aside><b>Совет Кирилла</b><p>${h(r.tip)}</p></aside>` : ""}
-  ${r.instruction ? `<p>${h(r.instruction)}</p>` : ""}
-  ${r.example ? `<section><h2>Готовый пример</h2><div class="rs-text mono" tabindex="0" data-example>${h(r.example)}</div><button class="link" data-rs="example">Скопировать пример</button></section>` : ""}
-  <details><summary>Текст для агента</summary><div class="rs-text" tabindex="0" data-agent>${h(withoutPersonalLinks(agentText(r, note)))}</div></details>
+  ${tip ? `<aside><b>Совет Кирилла</b><p>${h(tip)}</p></aside>` : ""}
+  ${instruction ? `<p>${h(instruction)}</p>` : ""}
+  ${example?.trim() ? `<section><h2>Готовый пример</h2><div class="rs-text mono" tabindex="0" data-example>${h(example)}</div><button class="link" data-rs="example">Скопировать пример</button></section>` : ""}
+  <details><summary>Текст для агента</summary><div class="rs-text" tabindex="0" data-agent>${h(agentText(r, note))}</div></details>
   </article>`;
 }
 

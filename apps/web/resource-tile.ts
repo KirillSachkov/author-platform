@@ -1,4 +1,7 @@
-import type { LibraryTarget } from "../../packages/contracts/club-library.js";
+import type {
+  ClubBundle,
+  LibraryTarget,
+} from "../../packages/contracts/club-library.js";
 import { agentGuidance } from "../../packages/contracts/agent-guidance.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import {
@@ -10,10 +13,28 @@ import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 export type Tile = Pick<PublishedResource, "title" | "id" | "description"> & {
   type: ResourceCard["type"] | "Набор" | "Компонент";
+  tags?: ClubBundle["components"][number]["tags"];
   saved?: boolean;
   target?: LibraryTarget;
 };
-const symbols: Record<Tile["type"], string> = {
+const labels = {
+  skill: "Скилл",
+  pipeline: "Пайплайн",
+  tool: "Инструмент",
+  template: "Шаблон",
+  bundle: "Набор",
+} as const;
+export function resourceKind(tags: Tile["tags"], fallback: Tile["type"]) {
+  return tags?.map((tag) => labels[tag]).join(" · ") || fallback;
+}
+const symbols: Record<
+  Tile["type"] | (typeof labels)[keyof typeof labels],
+  string
+> = {
+  Скилл: "M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4ZM19 2v6m-3-3h6",
+  Пайплайн: "M3 3h6v6H3zM15 15h6v6h-6zM9 6h6q3 0 3 3v6m-3-3 3 3 3-3",
+  Инструмент:
+    "M21 5a6 6 0 0 1-7.5 8L6 20.5a2.1 2.1 0 0 1-3-3L10.5 10A6 6 0 0 1 18 2.5L14 6.5 17 9.5z",
   Набор: "M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5",
   Компонент: "M12 2L2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10",
   CLI: "M5 6l6 6-6 6m8 0h6",
@@ -37,7 +58,11 @@ export function bookmark(title: string, saved?: boolean) {
 }
 
 export function resourceTile(r: Tile, href: string, note = "") {
+  const kind = r.tags?.[0] ? labels[r.tags[0]] : r.type;
   const tone = {
+    Скилл: 5,
+    Пайплайн: 1,
+    Инструмент: 4,
     Набор: 0,
     Компонент: 3,
     Шаблон: 2,
@@ -50,10 +75,10 @@ export function resourceTile(r: Tile, href: string, note = "") {
     Книга: 1,
     Сайт: 4,
     Репозиторий: 3,
-  }[r.type];
+  }[kind];
   return `<article class="rs-card" data-resource="${r.id}" ${r.target ? `data-target="${h(JSON.stringify(r.target))}"` : ""}>
-<div class="rs-head"><span class="rs-icon tone-${tone}">${line(symbols[r.type], 21)}</span>
-<div><h3><a href="${h(href)}">${h(r.title)}</a></h3><small>${r.type}</small></div>${bookmark(r.title, r.saved)}</div>
+<div class="rs-head"><span class="rs-icon tone-${tone}">${line(symbols[kind], 21)}</span>
+<div><h3><a href="${h(href)}">${h(r.title)}</a></h3><small>${resourceKind(r.tags, r.type)}</small></div>${bookmark(r.title, r.saved)}</div>
 ${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p></article>`;
 }
 

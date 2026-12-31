@@ -1,7 +1,8 @@
-import { resourceTile } from "./resource-tile.js";
+import { resourceTile, resourceKind } from "./resource-tile.js";
 import { actions, diagram } from "./resource-overview.js";
+import { withoutPersonalLinks } from "./delivery-text.js";
 import { heading } from "./resource-detail.js";
-import { fileBrowser } from "./resource-files.js";
+import { fileBrowser, fileCount } from "./resource-files.js";
 import { catalogueQuery } from "./resource-links.js";
 import { readPlacement } from "./resource-placement.js";
 import { catalogueSearch, resourcesPage } from "./resources-page.js";
@@ -39,7 +40,8 @@ function choose(
     "collectionId" in target
       ? bundle.collections?.find((c) => c.id === target.collectionId)
       : undefined;
-  const author = primary ?? (collection ? undefined : introPart(bundle));
+  const display = primary ?? (collection ? undefined : introPart(bundle));
+  const author = primary ?? (bundle.introComponentId ? display : undefined);
   const object = primary ?? collection ?? bundle;
   const path = home + "/set/" + bundle.id;
   const download = collection
@@ -88,6 +90,7 @@ function choose(
           title: c.title,
           description: c.purpose,
           type: "Компонент",
+          tags: c.tags,
         },
         path + "/" + id + "?" + cardParams.toString(),
       ),
@@ -107,14 +110,15 @@ function choose(
     ? `<section><h2>Инструкции</h2>${Object.entries(modes)
         .map(
           ([key, title]) =>
-            `<details><summary>${title}</summary><p class="cl-text">${h(author.instructions[key as keyof typeof modes])}</p></details>`,
+            `<details><summary>${title}</summary><p class="cl-text">${h(withoutPersonalLinks(author.instructions[key as keyof typeof modes]))}</p></details>`,
         )
         .join("")}
-  <details><summary>Критерии результата</summary>${author.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details></section>`
+  <details><summary>Критерии результата</summary>${author.examples.map((s) => `<p class="cl-text">${h(withoutPersonalLinks(s))}</p>`).join("")}</details></section>`
     : "";
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
   ${heading(object.title, returnTo, saved, note)}
-  <div class="rs-facts"><span>${collection ? "Подборка" : primary ? "Компонент" : "Набор"} · ${primary?.version ?? bundle.version}</span>${primary || collection ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
+  <div class="rs-facts"><span>${collection ? "Подборка" : primary ? resourceKind(primary.tags, "Компонент") : "Набор"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
+  <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
   <div class="rs-toolbar"><form id="cl-choice" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : collection ? `data-collection-id="${collection.id}"` : ""}>
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
   </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
@@ -123,7 +127,7 @@ function choose(
   <p>Получение сохранит локальную копию в новой папке. Чтение проекта, перенос файлов и запуск согласуй с агентом отдельно.</p>
   ${guide && guide.id !== part ? `<a class="link" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}</details>
   <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
-  ${collection ? `<p class="rs-lead">${h(collection.purpose)}</p>` : ""}
+  ${collection ? `<p class="rs-lead">${h(withoutPersonalLinks(collection.purpose))}</p>` : ""}
   ${cards?.length ? `<section class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</section>` : ""}
   ${fileBrowser(files)}
   ${
@@ -131,11 +135,11 @@ function choose(
       ? ""
       : `<section class="rs-readme"><h2>Описание</h2>
   <p class="rs-lead">${h(object.purpose)}</p>
-  ${author?.overview && author.overview.summary !== object.purpose ? `<p>${h(author.overview.summary)}</p>` : ""}
-  ${diagram(author?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
-  ${actions(author?.overview)}</section>`
+  ${display?.overview && display.overview.summary !== object.purpose ? `<p>${h(display.overview.summary)}</p>` : ""}
+  ${diagram(display?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
+  ${actions(display?.overview)}</section>`
   }
-  <details data-included><summary>Полный состав (${bundle.components.length}) ${icon("down", 18)}</summary>
+  <details id="composition" data-included><summary>Полный состав (${bundle.components.length}) ${icon("down", 18)}</summary>
   <p>Сохранятся файлы и инструкции. Что установить и как проверить результат, реши с агентом отдельно.</p>
   ${group(primary ? "Ресурс" : collection ? "В подборке" : "Основа", roots)}
   ${group(

@@ -241,3 +241,59 @@ await test("the author can add the same safe overview to a resource without rela
   );
   assert.ok(!save({ example: undefined }).success);
 });
+
+import { withoutPersonalLinks } from "../apps/web/delivery-text.js";
+import { actions } from "../apps/web/resource-overview.js";
+import { resourceOverview } from "../packages/contracts/resource-overview.js";
+
+await test("personal sale routes never reach public overview links, agent prompts or direct link copy", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const path = "/offers/" + id;
+  const url = "https://example.org" + path;
+  const overview = {
+    summary: "План",
+    diagram: { kind: "flow", nodes: ["А", "Б", "В"], caption: "Шаги" },
+  };
+  for (const value of [
+    url,
+    url + "/",
+    "https://example.org//offers/" + id,
+    path,
+  ])
+    for (const key of ["website", "repository"])
+      assert.ok(
+        !resourceOverview.safeParse({ ...overview, [key]: value }).success,
+      );
+  const publicUrl = "https://example.org/offers/guide";
+  assert.ok(
+    resourceOverview.safeParse({ ...overview, website: publicUrl }).success,
+  );
+  for (const link of [
+    url,
+    path,
+    "." + path,
+    ".." + path,
+    "//example.org" + path,
+    path.slice(1),
+    "/%6fffers/" + id,
+    path + "?restore=private",
+    url + "#next",
+  ]) {
+    const text = withoutPersonalLinks("Шаг [" + publicUrl + "](" + link + ").");
+    assert.ok(!text.includes(id));
+    assert.ok(text.includes(publicUrl));
+  }
+  const draft = {
+    title: "План",
+    type: "Шаблон" as const,
+    topics: ["Дизайн" as const],
+    description: path,
+    url,
+    example: "Шаг " + url,
+    instruction: path,
+    tip: url,
+  };
+  assert.doesNotMatch(agentText(draft, path), /00000001/);
+  assert.doesNotMatch(actions(undefined, draft), /data-link|00000001/);
+  assert.match(actions(undefined, { ...draft, url: publicUrl }), /data-link/);
+});

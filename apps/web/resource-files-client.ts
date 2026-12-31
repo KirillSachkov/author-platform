@@ -4,6 +4,7 @@ import {
   libraryPath,
   libraryTarget,
 } from "../../packages/contracts/club-library.js";
+import { fileCount } from "./resource-files.js";
 import { libraryFailure } from "./club-library-view.js";
 
 export function mountFiles(root: HTMLElement) {
@@ -17,6 +18,7 @@ export function mountFiles(root: HTMLElement) {
   let files = libraryFiles.shape.files.parse(JSON.parse(root.dataset.files!));
   root.removeAttribute("data-files");
   let generation = 0;
+  let previousPath = "";
 
   function link(label: string, path: string, folder: boolean) {
     const button = document.createElement("button");
@@ -43,24 +45,41 @@ export function mountFiles(root: HTMLElement) {
   }
   function showFolder(path: string) {
     showPath(path);
-    const children = new Set<string>();
+    const children = new Map<string, number>();
     for (const f of files) {
       if (!f.path.startsWith(path)) continue;
       const name = f.path.slice(path.length);
-      children.add(
-        name.includes("/") ? name.slice(0, name.indexOf("/") + 1) : name,
-      );
+      const child = name.includes("/")
+        ? name.slice(0, name.indexOf("/") + 1)
+        : name;
+      children.set(child, (children.get(child) ?? 0) + 1);
     }
-    const sorted = [...children].sort(
+    const sorted = [...children.keys()].sort(
       (a, b) =>
         Number(b.endsWith("/")) - Number(a.endsWith("/")) ||
         a.localeCompare(b, "en"),
     );
-    entries.replaceChildren(
-      ...sorted.map((name) =>
-        link(name.replace(/\/$/, ""), path + name, name.endsWith("/")),
-      ),
-    );
+    const buttons = sorted.map((name) => {
+      const folder = name.endsWith("/");
+      const button = link(name.replace(/\/$/, ""), path + name, folder);
+      if (folder) {
+        const count = document.createElement("small");
+        count.textContent = fileCount(children.get(name)!);
+        count.setAttribute("aria-hidden", "true");
+        button.setAttribute("aria-description", count.textContent);
+        button.append(count);
+      }
+      return button;
+    });
+    entries.replaceChildren(...buttons);
+    if (document.activeElement === status) {
+      const index = sorted.findIndex((name) =>
+        name.endsWith("/")
+          ? previousPath.startsWith(path + name)
+          : previousPath === path + name,
+      );
+      (buttons[index] ?? buttons[0] ?? crumbs.querySelector("button"))?.focus();
+    }
   }
   function clear() {
     text.textContent = "";
@@ -70,8 +89,9 @@ export function mountFiles(root: HTMLElement) {
   }
   async function visit(path: string, folder: boolean) {
     const current = ++generation;
-    clear();
     status.textContent = "Загружаем…";
+    status.focus({ preventScroll: true });
+    clear();
     try {
       const response = await fetch(
         libraryPath + (folder ? "/files" : "/file"),
@@ -103,8 +123,10 @@ export function mountFiles(root: HTMLElement) {
         showPath(path);
         text.textContent = file.data;
         text.hidden = false;
-        text.focus({ preventScroll: true });
+        if (document.activeElement === status)
+          text.focus({ preventScroll: true });
       }
+      previousPath = path;
       status.textContent = "";
     } catch {
       if (current === generation)

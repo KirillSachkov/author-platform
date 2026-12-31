@@ -664,19 +664,29 @@ await test("catalogue groups resources by every tag without duplicating introduc
         ),
       ),
     ],
-    bookmarks: [],
+    bookmarks: ["summary", "agenda"].map((componentId) => ({
+      id: bundle.id,
+      version: bundle.version,
+      componentId,
+    })),
   };
-  const grid = (group: string) =>
+  const grid = (group: string, filter = "") =>
     resourcesPage(
       {} as Parameters<typeof resourcesPage>[0],
-      new URLSearchParams({ fragment: "results", group }),
+      new URLSearchParams({ fragment: "results", group, filter }),
       { resources: [] },
       catalogue,
     );
   assert.doesNotMatch(grid("skills"), /weekly\/chart/);
   assert.match(grid("skills"), /weekly\/review/);
+  assert.match(grid("skills"), /Скилл · Пайплайн/);
+  assert.match(grid("skills"), /Скилл · Шаблон/);
+  assert.match(grid("tools"), />Инструмент</);
   assert.match(grid("pipelines"), /weekly\/review/);
   assert.match(grid("skills,tools"), /weekly\/chart/);
   assert.doesNotMatch(grid("sets"), /weekly\/review/);
   assert.doesNotMatch(grid(""), /weekly\/(?:summary|agenda)/);
+  assert.match(grid("", "saved"), /weekly\/summary/);
+  assert.match(grid("", "saved"), /weekly\/agenda/);
+  assert.doesNotMatch(grid("", "saved"), /weekly\/review/);
 });

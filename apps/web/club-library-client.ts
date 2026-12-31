@@ -7,7 +7,7 @@ import {
   agentGuidance,
   clubGuidance,
 } from "../../packages/contracts/agent-guidance.js";
-import { introPart, libraryFailure } from "./club-library-view.js";
+import { libraryFailure } from "./club-library-view.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import { copyText } from "./copy-text.js";
 
@@ -43,7 +43,11 @@ function task(
   );
   if ((componentId && !part) || (collectionId && !collection))
     throw new Error();
-  const author = part ?? (collection ? undefined : introPart(bundle));
+  const author =
+    part ??
+    (collection
+      ? undefined
+      : bundle.components.find((c) => c.id === bundle.introComponentId));
   const flag = collection
     ? "--collection=" + collection.id
     : part

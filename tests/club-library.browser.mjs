@@ -102,7 +102,13 @@ except:
       repository: "https://example.org/review",
       website: "https://example.org/guide",
     };
-    const intro = bundle.components.find((c) => c.id === "summary");
+    const offer = "/offers/00000000-0000-4000-8000-000000000001";
+    const addressForSale = "https://example.org" + offer;
+    const guideUrl = "https://example.org/offers/guide";
+    reviewed.examples.push("Сверь итог " + offer + " " + guideUrl);
+    const intro = bundle.components.find(
+      (c) => c.id === (width === 390 ? "chart" : "summary"),
+    );
     intro.title = bundle.title;
     intro.overview = {
       ...reviewed.overview,
@@ -110,6 +116,8 @@ except:
       repository: undefined,
     };
     intro.instructions.setup += " Разбери записи к встрече.";
+    intro.examples.push("Записи разобраны " + addressForSale);
+    bundle.collections[0].purpose += " " + offer;
     bundle.collections[0].title += " " + bundle.id.slice(-8);
     bundle.collections.push(
       ...["Сводка дня", "Подготовка встречи", "Работа со шкалой"].map(
@@ -216,7 +224,10 @@ except:
           title,
           type: "Шаблон",
           topics: ["Обучение"],
-          example: "Проверка " + title,
+          url: addressForSale,
+          tip: "Заметки " + offer,
+          instruction: guideUrl + " " + addressForSale,
+          example: "Проверка " + title + " " + addressForSale,
           description: "Подготовить заметки для встречи.",
         },
       });
@@ -290,9 +301,19 @@ assert json.loads(raw)["code"]==200
     await page.waitForURL((u) => u.pathname.endsWith(plan.id));
     await page.getByText("Заполни перед встречей", { exact: true }).waitFor();
     assert.equal(
-      await page.locator("[data-example]").innerText(),
+      (await page.locator("[data-example]").innerText()).trim(),
       "Проверка План обсуждения",
     );
+    assert.equal(await page.locator("[data-link]").count(), 0);
+    assert.ok(
+      !(await page.locator(".rs-detail").textContent()).includes(offer),
+    );
+    const download = page.waitForEvent("download");
+    await button("Скачать всё").click();
+    const exported = readFileSync(await (await download).path(), "utf8");
+    assert.ok(exported.includes(guideUrl));
+    assert.ok(!exported.includes(offer));
+    assert.equal(await page.locator("[data-agent]").textContent(), exported);
     const guestPage = page.url();
     const forged = await context.request.get(
       guestPage.replace(plan.id, privatePlan.id),
@@ -355,9 +376,19 @@ assert json.loads(raw)["code"]==200
       if (m.text().includes("invalid.example.org")) leaks.push("console");
     });
     assert.ok(!(await page.content()).includes("invalid.example.org"));
-    await button("week").click();
+    const keyboardOpen = async (name, focus) => {
+      await button(name).press("Enter");
+      await button(focus).waitFor();
+      assert.ok(
+        await button(focus).evaluate((el) => el === document.activeElement),
+        focus,
+      );
+    };
+    await keyboardOpen("week", "examples");
+    await keyboardOpen("Файлы", "week");
+    await keyboardOpen("week", "examples");
     assert.equal(await button("chart.txt").count(), 0);
-    await button("examples").click();
+    await keyboardOpen("examples", "check.mjs");
     assert.deepEqual(opened, []);
     await button("check.mjs").click();
     const pre = page.locator("[data-files] pre, .rs-files pre");
@@ -367,7 +398,7 @@ assert json.loads(raw)["code"]==200
     assert.equal(await page.evaluate(() => window.injected), undefined);
     assert.deepEqual(leaks, []);
     assert.deepEqual(opened, ["week/examples/check.mjs"]);
-    await button("week").click();
+    await keyboardOpen("week", "examples");
     await button("notes.txt").click();
     await pre.waitFor();
     assert.equal(await pre.textContent(), bundle.components[0].files[0].data);
@@ -401,6 +432,7 @@ assert json.loads(raw)["code"]==200
         task,
         /secret|authorization|cookie|Сопоставьте поля/i,
       );
+      assert.ok(!task.includes(offer));
       for (const rule of [
         "цель",
         "Для справки",
@@ -413,6 +445,7 @@ assert json.loads(raw)["code"]==200
       return task;
     };
     const direct = await copy();
+    assert.ok(direct.includes(guideUrl));
     assert.match(direct, /--component=review/);
     assert.match(direct, /Сверь выводы/);
     assert.doesNotMatch(direct, /ВЫБОР|invalid.example.org/);
@@ -452,7 +485,21 @@ assert json.loads(raw)["code"]==200
       await page.waitForLoadState("networkidle");
       assert.deepEqual(errors, []);
     } else await page.goto(web + "/courses/resources");
+    const special = [intro.id, bundle.guideComponentId].map(
+      (id) => "/club-library/set/" + bundle.id + "/" + id,
+    );
+    for (const url of special) {
+      await page.goto(web + url);
+      await page.locator(".rs-mark").click();
+      await page.locator('.rs-mark[aria-pressed="true"]').waitFor();
+    }
     await page.goto(web + "/courses/resources?filter=saved");
+    for (const url of special)
+      assert.equal(await page.locator('a[href^="' + url + '?"]').count(), 1);
+    const counter = page.locator(
+      'a[href="/courses/resources?filter=saved"] :is([data-resource-count],.fmc):visible',
+    );
+    assert.equal(await counter.first().innerText(), "3");
     assert.equal(await page.locator('a[href^="' + target + '?"]').count(), 1);
     await page.goto(web + "/courses/resources");
     const search = page.getByRole("searchbox", { name: "Поиск ресурсов" });
@@ -479,7 +526,15 @@ assert json.loads(raw)["code"]==200
     const count = await shelf.locator("a").count();
     const expand = button("Все подборки (" + count + ")");
     await expand.waitFor();
-    assert.ok((await shelf.locator("a:visible").count()) < count);
+    assert.equal(
+      await shelf.locator("a:visible").count(),
+      width === 390 ? 2 : 5,
+    );
+    assert.ok(
+      (await page.locator("#materials").innerText()).includes(
+        "Скилл · Пайплайн",
+      ),
+    );
     await shots("catalogue");
     assert.ok(
       await shelf
@@ -555,6 +610,11 @@ assert json.loads(raw)["code"]==200
       .click();
     await fit(page);
     await page.getByText("Система для встречи", { exact: true }).waitFor();
+    await button("week").waitFor();
+    assert.equal(await button("week").locator("small").innerText(), "7 файлов");
+    assert.ok(
+      (await page.locator(".rs-facts").innerText()).includes("8 файлов"),
+    );
     await shots("bundle");
     await page.getByText("Как это работает", { exact: true }).click();
     await page.locator(".rs-help a").waitFor();
@@ -563,7 +623,12 @@ assert json.loads(raw)["code"]==200
       "/club-library/set/" + bundle.id + "/agenda",
     );
     await shots("help");
-    await page.locator("[data-included] summary").click();
+    await page.getByRole("link", { name: "Полный состав (6)" }).click();
+    assert.ok(
+      await page
+        .locator("[data-included] summary")
+        .evaluate((el) => el === document.activeElement),
+    );
     await page.getByText("Собрать итоги встречи", { exact: true }).waitFor();
     await page.locator("[data-included]").scrollIntoViewIfNeeded();
     await shots("composition");
@@ -577,7 +642,8 @@ assert json.loads(raw)["code"]==200
       for (const label of [c.title, c.purpose, c.id, c.version, ...c.required])
         assert.ok(task.includes(label));
     assert.match(task, /--whole/);
-    assert.ok(task.includes(intro.instructions.setup));
+    for (const hint of [intro.instructions.setup, "Записи разобраны"])
+      assert.equal(task.split(hint).length - 1, width === 390 ? 0 : 1);
     assert.match(task, /Основа набора – notes, summary, review, agenda/);
     assert.match(task, /Дополнения – chart, scale/);
     const command = task
@@ -741,7 +807,12 @@ for _ in range(50):
       bundle.components.find((c) => c.id === "chart").files[0].data,
     );
     await page.goto(web + target);
-    await page.locator("[data-included] summary").click();
+    await page.getByRole("link", { name: "Полный состав (3)" }).click();
+    assert.ok(
+      await page
+        .locator("[data-included] summary")
+        .evaluate((el) => el === document.activeElement),
+    );
     await page
       .locator(
         "[data-included] .rs-parts:first-of-type li, [data-included] .rs-parts:nth-of-type(2) li",
@@ -749,7 +820,7 @@ for _ in range(50):
       .first()
       .waitFor();
     await button("week").click();
-    await button("examples").click();
+    await keyboardOpen("examples", "check.mjs");
     await button("check.mjs").waitFor();
     fixture(
       `
@@ -1100,5 +1171,49 @@ sql("UPDATE access_purchase_rights SET expires_at=now()+interval '1 day' WHERE k
       .waitFor();
     await page.getByRole("link", { name: /← Библиотека клуба/ }).click();
     await page.waitForURL(web + "/club-library");
+    assert.deepEqual(errors, []);
+  });
+
+for (const width of [390, 1280])
+  test("club library role navigation at " + width, async (t) => {
+    const web = fixture("print(web)").trim();
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    page.setDefaultTimeout(5000);
+    await page.route("https://**/*", (route) => route.abort());
+    const errors = [];
+    function check(message) {
+      if (
+        /InvalidStateError|Transition was aborted|ViewTransition opt-in disabled/i.test(
+          message,
+        )
+      )
+        errors.push(message);
+    }
+    page.on("pageerror", (error) => check(error.toString()));
+    page.on("console", (msg) => check(msg.text()));
+    async function role(name) {
+      const selector = '[data-local-role="' + name + '"]:visible';
+      if (!(await page.locator(selector).count()))
+        await page.locator(".local-more:visible").first().click();
+      await Promise.all([
+        page.waitForEvent("domcontentloaded"),
+        page.locator(selector).first().click(),
+      ]);
+    }
+    await page.goto(web + "/club-library");
+    await role("buyer");
+    await page.goto(web + "/courses/resources");
+    const set = page.locator('.rs-card a[href^="/club-library/set/"]').first();
+    if (await set.count()) {
+      await set.click();
+      await page.locator("#cl-choice").waitFor();
+    }
+    await role("guest");
+    await role("buyer");
+    await page.goto(web + "/courses/resources");
+    await role("author");
+    await page.waitForLoadState("networkidle");
     assert.deepEqual(errors, []);
   });

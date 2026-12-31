@@ -172,6 +172,16 @@ window.addEventListener("pageshow", (event) => {
 
 const browser = document.querySelector<HTMLElement>("[data-files]");
 if (browser) mountFiles(browser);
+const included = document.querySelector<HTMLDetailsElement>("[data-included]");
+document
+  .querySelector('a[href="#composition"]')
+  ?.addEventListener("click", (event) => {
+    if (!included) return;
+    event.preventDefault();
+    included.open = true;
+    included.querySelector("summary")?.focus({ preventScroll: true });
+    included.scrollIntoView({ block: "start" });
+  });
 
 let shelfSize: ResizeObserver | undefined;
 function syncLinks() {

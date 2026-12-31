@@ -1,3 +1,4 @@
+import { withoutPersonalLinks } from "./personal-urls.js";
 import { resourceOverview } from "./resource-overview.js";
 import { agentGuidance } from "./agent-guidance.js";
 import { z } from "zod";
@@ -127,8 +128,10 @@ export function resourceInfo(r: ResourceDraft) {
     .join("\n");
 }
 export function agentText(r: ResourceDraft, note = "") {
-  return [agentGuidance, "Справочные сведения", note, resourceInfo(r)]
-    .filter(Boolean)
-    .join("\n\n");
+  return withoutPersonalLinks(
+    [agentGuidance, "Справочные сведения", note, resourceInfo(r)]
+      .filter(Boolean)
+      .join("\n\n"),
+  );
 }
 export type ResourceCommand = z.infer<typeof resourceCommand>;

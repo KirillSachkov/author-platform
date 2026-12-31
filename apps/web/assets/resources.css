@@ -488,6 +488,12 @@
   gap: 12px;
   font-weight: 550;
 }
+.rs-files .rs-folder small {
+  margin-left: auto;
+  color: var(--mfg);
+  white-space: nowrap;
+  font-size: 13px;
+}
 .rs-files .rs-entries button:hover {
   background: var(--sec);
 }
@@ -586,11 +592,17 @@
 
 .app .rs-page .rs-collections > div {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
   overflow: visible;
-  gap: 20px;
+  gap: 16px;
   padding-inline: 0;
   margin-inline: 0;
+}
+@media (max-width: 699px) {
+  .app .rs-page .rs-collections > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
 }
 .rs-collections header,
 .rs-collections header button {
@@ -631,6 +643,9 @@
 .rs-help a {
   display: inline-flex;
   margin-top: 8px;
+}
+.rs-detail [data-included] {
+  scroll-margin-top: 72px;
 }
 .rs-detail [data-included] > summary {
   font-size: 19px;
