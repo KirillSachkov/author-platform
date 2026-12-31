@@ -186,6 +186,59 @@ await test("only a matching presentation can enable club checkout and the exact 
   assert.equal((await fetch(web.url + "/club-terms/3")).status, 404);
 });
 
+await test("the lifetime club summary stays together through sign-in, acceptance stays in the payment form", async (t) => {
+  const parts = [
+    { ...club, months: null, recurring: false, discount: undefined },
+  ];
+  const lifetime = {
+    ...sale,
+    parts,
+    clubExpiry: undefined,
+    nextDate: undefined,
+    nextAmount: undefined,
+  };
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [lifetime], methods: ["tbank"] });
+    if (req.url === "/api/v1/commerce/club-presentation")
+      return json(res, 200, {
+        ...shown(doc),
+        parts,
+        expires: null,
+        calendar: null,
+        permission: null,
+        reminder: null,
+      });
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  for (const session of [undefined, get]) {
+    const html = await (await fetch(web.url + "/offers/" + id, session)).text();
+    const summary = html.match(
+      /<aside [^>]*aria-label="Заказ"[^>]*>(.*?)<\/aside>/s,
+    )?.[1];
+    assert.ok(summary);
+    assert.match(
+      summary,
+      /Клуб навсегда.*570\s₽.*Разовая оплата.*без автоматических списаний/s,
+    );
+    assert.ok(
+      summary.includes(
+        `href="/club-terms${session ? "/1" : ""}">Условия клуба</a>`,
+      ),
+    );
+    assert.equal(html.split("Разовая оплата.").length, 2);
+    assert.equal(html.split(">Условия клуба</a>").length, 2);
+    if (session)
+      assert.match(
+        html,
+        /<form [^>]*data-offer=.*name="clubAcceptance".*\/club-terms\/1#offer.*Оплатить 570.*<\/form>/s,
+      );
+    else assert.doesNotMatch(html, /name="clubAcceptance"/);
+  }
+});
+
 await test("a discounted one-time purchase shows both the total and the regular price before acceptance", async (t) => {
   const part = {
     ...club,

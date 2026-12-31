@@ -1,5 +1,5 @@
 /* Paying, the order and the matters of a subscription.
-   One quiet card holds one matter. The order stands beside it, on a phone in one line above. */
+   One quiet card holds one matter. The order stands beside it, on a phone above. */
 .app.app.app.solo .page.pay {
   max-width: 868px;
   margin: 0 auto;
@@ -62,6 +62,41 @@
   margin-bottom: 12px;
   fill: var(--gold);
 }
+.club-summary {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+@media (width >= 700px) {
+  .paygrid:has(.club-summary) {
+    grid-template-columns: minmax(0, 1fr) clamp(220px, 32vw, 280px);
+    gap: 40px;
+  }
+  .paya:has(.club-summary) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px 10px;
+  }
+  .paya:has(.club-summary) .paycrown {
+    width: 30px;
+    height: 16px;
+    margin: 0;
+  }
+  .paya:has(.club-summary) b {
+    font-size: 19px;
+  }
+  .paya:has(.club-summary) strong {
+    grid-column: 1 / -1;
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+  }
+  .club-summary {
+    padding-top: 16px;
+    border-top: 1px solid var(--bd);
+  }
+}
 @media (width < 700px) {
   .app.app.app.solo .main:has(> .view .pay),
   .app.app.app.solo:has(.page.pay),
@@ -87,6 +122,9 @@
     padding: 12px 0 14px;
     border-bottom: 1px solid var(--bd);
     font-size: 15px;
+  }
+  .paya:has(.club-summary) {
+    padding-bottom: 6px;
   }
   .paya strong {
     font-size: 16px;

@@ -301,6 +301,12 @@ def one_time():
     for months in (6, 12, None):
         _, who = account()
         offer = tariff(months)
+        if months is None:
+            for session in ("", who):
+                page = opened("/offers/" + offer, session)
+                summary = page.split('aria-label="Заказ">', 1)[1].split("</aside>", 1)[0]
+                assert "Клуб навсегда" in summary and "Разовая оплата." in summary
+                assert ">Условия клуба</a>" in summary and page.count("Разовая оплата.") == 1
         proof = show(who, offer=offer)
         assert bool(proof["expires"]) == (months is not None)
         assert proof["calendar"] is None and proof["permission"] is None

@@ -24,8 +24,8 @@ import { backBar, cabinetPage } from "./cabinet-shell.js";
 
 export const noDocument =
   '<p class="empty" role="status">Условия оплаты пока недоступны. Обнови страницу позже.</p>';
-export const currentDocument =
-  '<a class="link" href="/club-terms">Условия клуба</a>';
+export const clubDocumentLink = (edition?: number) =>
+  `<a class="link" href="/club-terms${edition ? "/" + edition : ""}">Условия клуба</a>`;
 
 export async function fetchPresentation(
   cookie: string,
