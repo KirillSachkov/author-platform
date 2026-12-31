@@ -20,9 +20,13 @@ const post = (path: string, data: unknown) =>
     cache: "no-store",
   });
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU");
-function task(raw: unknown) {
-  const { bundle, mode, sha256, selectionId, expiresAt } =
-    selectionReply.parse(raw);
+function task({
+  bundle,
+  mode,
+  sha256,
+  selectionId,
+  expiresAt,
+}: ReturnType<typeof selectionReply.parse>) {
   const origin = location.origin;
   if (
     !/^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/127\.0\.0\.1(:\d+)?$/.test(
@@ -32,7 +36,7 @@ function task(raw: unknown) {
     throw new Error("Проверь адрес сайта.");
   return [
     `Задача – ${modes[mode]}. Получи из библиотеки клуба ${bundle.id} ${bundle.version} до ${expiresAt}. Состав – ${bundle.components.map((c) => c.id + " " + c.version).join(", ")}.`,
-    `Сверь со мной адрес платформы при сомнении. Сам загрузи в новую временную папку ${origin}/club-client.py и ${origin}/club-client.py.sha256 без перенаправлений и без авторизации. До запуска сравни SHA-256 байтов клиента с хешем из второго файла. При несовпадении или ошибке остановись.`,
+    `Проверь адрес платформы. Если сомневаешься, уточни его у меня. Сам загрузи в новую отдельную папку вне проекта ${origin}/club-client.py и ${origin}/club-client.py.sha256 без перенаправлений и без авторизации. До запуска сравни SHA-256 байтов клиента с хешем из второго файла. При несовпадении или ошибке остановись.`,
     "Используй Python 3.9+ без установки пакетов. Запусти проверенный клиент из этой папки. Для обновления сначала уточни путь к прежнему снимку и добавь к команде --previous с путём к его папке.",
     `python3 -I club-client.py --origin ${origin} --selection-id=${selectionId} --sha256 ${sha256} --output ./club-new`,
     "Оставь процесс работать. Сразу покажи мне полный URL подтверждения, шестизначный код и срок из вывода. Я сам открою адрес в обычном браузере и решу, разрешать ли получение. Не подтверждай за меня.",
@@ -77,14 +81,31 @@ function chooser(form: HTMLFormElement) {
           `<label class="cl-chip"><input type="checkbox" value="${c.id}" ${optional.includes(c.id) ? "checked" : ""}> ${h(c.title)} · ${c.version}</label>`,
       )
       .join("");
+    const options = form.querySelector<HTMLDetailsElement>("[data-options]")!;
+    options.hidden = !extras.childElementCount;
+    if (reset) options.open = extras.childElementCount <= 6;
+    options.querySelector("summary")!.textContent =
+      "Дополнения · " + selected().length + " из " + extras.childElementCount;
     if (focus)
       for (const el of extras.querySelectorAll("input"))
         if (el.value === focus) el.focus({ preventScroll: true });
-    extras.hidden = !extras.childElementCount;
-    if (!extras.hidden)
-      extras.insertAdjacentHTML("afterbegin", "<small>Дополнения</small>");
+    const names = rows
+      .map((c) => {
+        const dependency = part.value
+          ? c.id !== part.value && required.includes(c.id)
+          : false;
+        const label =
+          dependency || (!required.includes(c.id) && !optional.includes(c.id))
+            ? " · зависимость"
+            : "";
+        return `<li>${h(c.title)} · ${c.version}${label}</li>`;
+      })
+      .join("");
+    const summary = "В составе · " + rows.length;
     form.querySelector("[data-included]")!.innerHTML =
-      `<b>В составе · ${rows.length}</b><ul>${rows.map((c) => `<li>${h(c.title)} · ${c.version}${!required.includes(c.id) && !optional.includes(c.id) ? " · нужна для дополнения" : ""}</li>`).join("")}</ul>`;
+      rows.length > 8
+        ? `<details><summary>${summary}</summary><ul>${names}</ul></details>`
+        : `<b>${summary}</b><ul>${names}</ul>`;
     const key = libraryMode.parse(mode.value);
     steps.innerHTML = rows
       .map(
@@ -163,24 +184,27 @@ function chooser(form: HTMLFormElement) {
         fallback.select();
         status.textContent = "Скопируй выделенный текст вручную.";
       }
-    } catch {
-      status.textContent = libraryFailure(500);
     } finally {
       controls.forEach((el) => el.removeAttribute("disabled"));
     }
   }
+  function start(kind: "task" | "all" | "one", button: HTMLButtonElement) {
+    copy(kind, button).catch(() => {
+      note.textContent = libraryFailure(500);
+    });
+  }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void copy("task", form.querySelector("button")!);
+    start("task", form.querySelector("button")!);
   });
   const all = form.querySelector<HTMLButtonElement>("[data-instructions]")!;
-  all.addEventListener("click", () => void copy("all", all));
+  all.addEventListener("click", () => start("all", all));
   steps.addEventListener("click", (event) => {
     if (
       event.target instanceof HTMLButtonElement &&
       event.target.dataset.copyPart
     )
-      void copy("one", event.target);
+      start("one", event.target);
   });
 }
 

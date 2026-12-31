@@ -51,13 +51,13 @@ function directory(rows: LibraryOverview[], q: string) {
 }
 function choose(bundle: LibraryOverview, part?: string) {
   return `${back}<div class="cl-heading"><h1>${h(bundle.title)}</h1><small>Комплект · ${bundle.version}</small></div><p>${h(bundle.purpose)}</p>
- <form id="cl-choice" class="cl-card">
+ <form id="cl-choice" class="cl-card" method="post">
  <textarea hidden readonly data-bundle>${h(JSON.stringify(bundle))}</textarea>
  <div class="cl-grid"><label>Что взять<select name="part"><option value="">Весь комплект</option>${bundle.components.map((c) => `<option value="${c.id}" ${c.id === part ? "selected" : ""}>${h(c.title)} · ${c.version}</option>`).join("")}</select></label>
  <label>Задача<select name="mode">${Object.entries(modes)
    .map(([v, label]) => `<option value="${v}">${label}</option>`)
    .join("")}</select></label></div>
- <div data-extras class="cl-row"></div>
+ <details data-options><summary>Дополнения</summary><div data-extras class="cl-row"></div></details>
  <div data-included></div>
  <div class="cl-row"><button type="submit" class="btn btn-acc">Скопировать поручение</button><button type="button" class="btn btn-sec" data-instructions>Скопировать все инструкции</button></div>
  <small>Передай поручение своему агенту. Он покажет адрес и код. Проверь их в браузере перед разовым получением. Применение в проекте потребует отдельного решения.</small>
@@ -75,9 +75,9 @@ function confirm(id: string, raw: unknown) {
  <small class="mono">${bundle.id} · SHA-256 · ${sha256}</small>
  <p>До <time datetime="${expiresAt}">${new Date(expiresAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} МСК</time></p>
  <p>Агент сможет один раз получить эти файлы в новую папку. Это не разрешает запуск кода и изменения в проекте.</p>
- <form class="cl-stack" id="cl-confirm" data-request="${id}" data-hash="${sha256}" data-mode="${mode}" data-expires="${expiresAt}">
+ <form class="cl-stack" id="cl-confirm" method="post" data-request="${id}" data-hash="${sha256}" data-mode="${mode}" data-expires="${expiresAt}">
  <div class="cl-stack" data-pending ${status === "approved" ? "hidden" : ""}>
- <label>Код из клиента<input name="code" inputmode="numeric" autocomplete="off" required maxlength="6" pattern="[0-9]{6}" placeholder="6 цифр"></label>
+ <label>Код из клиента<input inputmode="numeric" autocomplete="off" required maxlength="6" pattern="[0-9]{6}" placeholder="6 цифр"></label>
  <small>Сверь адрес сайта, состав и версии со своим поручением. Если ты не запускал получение, откажи.</small>
  <div class="cl-row"><button class="btn btn-acc" value="approve">Разрешить один раз</button><button class="btn btn-sec" value="deny" formnovalidate>Отказать</button></div></div>
  <button class="link" value="cancel" formnovalidate>Отменить запрос</button></form>
@@ -120,19 +120,21 @@ export async function serveLibrary(
         cabinet,
         section: "resources",
         scripts: ["/club-library.js"],
-        menu: [
-          {
-            label: "Все ресурсы",
-            route: "/courses/resources",
-            icon: "template",
-          },
-          {
-            label: "Закладки",
-            route: "/courses/resources?filter=saved",
-            icon: "mark",
-          },
-          { label: title, route: home, icon: "book", on: true },
-        ],
+        menu: response.ok
+          ? [
+              {
+                label: "Все ресурсы",
+                route: "/courses/resources",
+                icon: "template",
+              },
+              {
+                label: "Закладки",
+                route: "/courses/resources?filter=saved",
+                icon: "mark",
+              },
+              { label: title, route: home, icon: "book", on: true },
+            ]
+          : [],
         body: `<div class="page cl-page cl-stack">${body}</div>`,
       }),
     );

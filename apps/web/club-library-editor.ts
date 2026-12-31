@@ -28,7 +28,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
     .join("");
   return `<section class="adm-stack" data-preview>
  <div class="card adm-stack"><h2 class="h2">${h(bundle.title)} · ${bundle.version}</h2><small>${bundle.id} · Только клуб</small><p>${h(bundle.purpose)}</p>
- ${relations(bundle, bundle)}
+ <details><summary>Обязательные части и дополнения</summary><div class="adm-stack">${relations(bundle, bundle)}</div></details>
  <p>Компонентов – ${bundle.components.length}, файлов – ${bundle.components.reduce((n, c) => n + c.files.length, 0)}. Проверены состав, связи и контрольные суммы файлов. ${current ? "Эта версия доступна участникам." : active ? "Сейчас доступна версия " + active + ". При выпуске ссылки в уроках перейдут на выбранную версию." : "Комплект ещё не доступен участникам."}</p>
  <form data-switch data-id="${bundle.id}" data-version="${bundle.version}" data-revision="${revision}" data-action="${current ? "hideBundle" : "publishBundle"}">
  <button class="btn ${current ? "sec" : "acc"}">${current ? "Снять с публикации" : "Выпустить версию"}</button><p role="status"></p></form></div>

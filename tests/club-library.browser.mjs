@@ -85,6 +85,9 @@ except:
         buffer: Buffer.from(JSON.stringify(bundle)),
       });
       await button("Проверить и сохранить").click();
+      await page.waitForURL(
+        (u) => u.searchParams.get("version") === bundle.version,
+      );
       await page.locator("[data-preview] > details > summary").first().click();
       await page
         .locator("[data-preview]")
@@ -96,6 +99,15 @@ except:
     await fit(page);
     await button("Выпустить версию").click();
     await button("Снять с публикации").waitFor();
+    const firstEdition = page.url();
+    bundle.version = "1.3.0";
+    await upload();
+    await button("Выпустить версию").click();
+    await button("Снять с публикации").waitFor();
+    await page.goto(firstEdition);
+    await button("Выпустить версию").click();
+    await button("Снять с публикации").waitFor();
+    bundle.version = "1.2.0";
     await page.goto(web + "/author/courses/" + course + "/lessons/" + mid);
     await button("Добавить компонент клуба").click();
     const form = page.locator("#new-block");
@@ -153,8 +165,22 @@ except:
       .getByRole("searchbox", { name: "Поиск по библиотеке" })
       .press("Enter");
     await page.locator('a[href="' + target + '"]').click();
-    await page.getByLabel("Диаграмма", { exact: false }).check();
-    await page.getByLabel("Задача", { exact: true }).selectOption("adapt");
+    const part = page.getByRole("combobox", { name: "Что взять" });
+    await part.selectOption("");
+    assert.equal(await page.locator("[data-included] li").count(), 6);
+    await part.selectOption("review");
+    assert.equal(await page.locator("[data-included] li").count(), 3);
+    const mode = page.getByRole("combobox", { name: "Задача" });
+    for (const key of ["setup", "explain", "diagnose", "update"]) {
+      await mode.selectOption(key);
+      await page
+        .locator("[data-steps] .cl-text")
+        .filter({ hasText: bundle.components[0].instructions[key] })
+        .first()
+        .waitFor();
+    }
+    await page.getByRole("checkbox", { name: /Диаграмма/ }).check();
+    await page.getByRole("combobox", { name: "Задача" }).selectOption("adapt");
     await fit(page);
     await page.evaluate(() =>
       Object.defineProperty(navigator, "clipboard", {
@@ -221,13 +247,38 @@ except:
           await context.clearCookies();
           await page.goto(href);
           assert.equal(new URL(page.url()).pathname, "/account");
-          await context.addCookies(cookies(member, web));
-          await page.reload();
+          await button("Получить код по почте").click();
+          await page.locator("#email").fill(memberEmail);
+          await button("Получить код").click();
+          await page.locator("#code").waitFor();
+          const otp = fixture(
+            `
+from urllib.request import urlopen
+import re,time
+address=sys.stdin.read()
+base=status["mailboxUrl"]+"/api/v1/"
+for _ in range(50):
+    with urlopen(base+"messages",timeout=3) as response:
+        messages=[m for m in json.load(response)["messages"] if any(x["Address"]==address for x in m["To"])]
+    if len(messages)>1:
+        with urlopen(base+"message/"+messages[0]["ID"],timeout=3) as response:
+            print(re.search(r"\\b\\d{6}\\b",json.load(response)["Text"]).group())
+        break
+    time.sleep(.1)
+`,
+            memberEmail,
+          ).trim();
+          await page.locator("#code").fill(otp);
           await page.waitForURL(href);
         } else await page.goto(href);
         await fit(page);
         assert.match(await page.locator("main").innerText(), /Шкала/);
         if (action === "approve") {
+          await page
+            .getByLabel("Код из клиента")
+            .fill(code === "000000" ? "000001" : "000000");
+          await button("Разрешить один раз").click();
+          await page.getByText(/Код не подошёл/).waitFor();
           await page.getByLabel("Код из клиента").fill(code);
           await button("Разрешить один раз").click();
           await page
@@ -260,4 +311,25 @@ except:
       readFileSync(join(dir, "new/files/week/chart.txt"), "utf8"),
       bundle.components.find((c) => c.id === "chart").files[0].data,
     );
+    await page.goto(web + target);
+    await page.locator("[data-included] li").first().waitFor();
+    fixture(
+      `
+uid=expect(200,"account",session=sys.stdin.read())[1]["accountId"]
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND account_id=:'u'",u=uid)
+`,
+      member,
+    );
+    await button("Скопировать все инструкции").click();
+    await page.getByText(/Доступ закрыт/).waitFor();
+    for (const path of [target, "/club-library?q=" + bundle.id]) {
+      const reply = await page.goto(web + path);
+      assert.equal(reply.status(), 403);
+      assert.ok(!(await page.content()).includes(bundle.title));
+    }
+    await context.clearCookies();
+    await context.addCookies(cookies(author, web));
+    await page.goto(firstEdition);
+    await button("Снять с публикации").click();
+    await button("Выпустить версию").waitFor();
   });
