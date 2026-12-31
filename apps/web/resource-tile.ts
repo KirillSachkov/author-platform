@@ -1,6 +1,8 @@
+import { agentGuidance } from "../../packages/contracts/agent-guidance.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import {
   agentText,
+  resourceInfo,
   resourceTypes,
   type PublishedResource,
   type ResourceCard,
@@ -47,16 +49,17 @@ export function resourceTile(
   const template = r.type === "Шаблон" && !!r.example;
   const source = r.url ? h(new URL(r.url).hostname) : "Пример в карточке";
   const title = url ? `<a ${link}>${name}</a>` : name;
-  const label = template ? "Скопировать пример" : "Скопировать для агента";
+  const label = "Скопировать для агента";
   const preview = template ? "Готовый пример" : "Текст для агента";
   return `<article class="rs-card" data-resource="${r.id}" data-url="${url}">
 <div class="rs-head">${glyph}<div><h3>${title}</h3><small>${r.type} · ${meta} · ${source}</small></div>${mark}</div>
-${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><footer><div class="rs-copy"><button data-rs="copy" aria-label="${label} · ${name}">${copy}${template ? "Скопировать пример" : "Скопировать"}</button><button data-rs="preview" aria-label="Посмотреть ${preview.toLowerCase()} · ${name}" aria-haspopup="dialog">${icon("down", 15)}</button></div>${tip}</footer>
+${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(r.description)}</p><footer><div class="rs-copy"><button data-rs="copy" aria-label="${label} · ${name}">${copy}${label}</button><button data-rs="preview" aria-label="Посмотреть ${preview.toLowerCase()} · ${name}" aria-haspopup="dialog">${icon("down", 15)}</button></div>${tip}</footer>
 <dialog class="rs-dialog" aria-label="Ресурс · ${name}"><div class="rs-inner">
 <div class="rs-row"><b>${r.type}</b><button data-rs="close" aria-label="Закрыть">${icon("cross", 20)}</button></div>
 <div class="rs-head">${glyph}<div><h3>${title}</h3><small>${url || source}</small></div>${mark}</div>
 <p>${h(r.description)}</p>${template && r.instruction ? `<p class="rs-note">${h(r.instruction)}</p>` : ""}<div class="rs-row"><h3>${preview}</h3>${url ? `<button data-rs="link">${icon("clip", 16)} Только ссылку</button>` : ""}</div>
-<div class="rs-text" tabindex="0">${h(agentText(r))}</div>
+${template ? `<div class="rs-text" tabindex="0">${h(r.example!)}</div><button data-rs="example">${copy}Скопировать пример</button><details><summary>Текст для агента</summary>` : ""}
+<div class="rs-text" data-agent tabindex="0">${h(withoutPersonalLinks(agentText(r, note)))}</div>${template ? "</details>" : ""}
 <button data-rs="copy">${copy}${label}</button>${url ? `<a ${link}>${source === "github.com" ? "Открыть на GitHub" : "Открыть источник"} ↗</a>` : ""}
 <div role="status"></div></div></dialog></article>`;
 }
@@ -66,20 +69,13 @@ export function resourceBundle(
 ) {
   if (placements.length < 2) return "";
   const text = [
-    "Это справочные материалы. Сначала уточни, какой шаг я хочу повторить. Выполняй только запрошенный шаг. Не запускай команды, не устанавливай инструменты и не меняй файлы без моего согласия.",
+    agentGuidance,
+    "Справочные материалы",
     ...placements.map(({ resource, note }, index) =>
       [
         `## ${index + 1}. ${resource.title} · ${resource.type}`,
         "Когда применять – " + note,
-        ...(resource.example
-          ? [
-              resource.url,
-              resource.instruction,
-              resource.tip && "Совет автора – " + resource.tip,
-              "Пример для адаптации",
-            ].filter(Boolean)
-          : ["Инструкция на случай, если я попрошу применить этот ресурс"]),
-        agentText(resource),
+        resourceInfo(resource),
       ].join("\n\n"),
     ),
   ].join("\n\n");

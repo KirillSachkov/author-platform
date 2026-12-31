@@ -42,7 +42,7 @@ await test("only publication grants allow making resources visible or hiding the
 });
 import { agentText } from "../packages/contracts/resources.js";
 import { learningDestination } from "../apps/web/entry-route.js";
-await test("a resource instruction adds to setup and verification", () => {
+await test("resource guidance respects known goals and separates permissions", () => {
   const text = agentText({
     title: "Свет",
     url: "https://example.test/lamp",
@@ -52,12 +52,16 @@ await test("a resource instruction adds to setup and verification", () => {
     instruction: "Покажи запуск.",
   });
   for (const part of [
-    "установить",
+    "цель",
     "Покажи запуск.",
-    "спроси разрешение",
-    "Проверь запуск",
+    "разрешение на чтение проекта",
+    "отдельное разрешение на получение файлов",
   ])
     assert.ok(text.includes(part), part);
+  assert.doesNotMatch(
+    text,
+    /помоги установить|Проверь запуск|Проверь, что уже установлено/,
+  );
 });
 await test("sign-in returns to the resource directory", () => {
   assert.equal(learningDestination("/courses/resources"), "/courses/resources");
@@ -90,7 +94,7 @@ await test("templates copy the complete example verbatim, without a URL or setup
   assert.ok(result.success);
   const { data } = result;
   assert.ok(data.tool === "club" && data.command.action === "saveResource");
-  assert.equal(agentText(data.command.draft), example);
+  assert.ok(agentText(data.command.draft).includes(example));
   assert.equal(save("Шаблон", "  ").success, false);
   assert.equal(save("CLI", example).success, false);
 });

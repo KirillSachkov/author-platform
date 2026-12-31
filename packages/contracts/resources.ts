@@ -1,3 +1,4 @@
+import { agentGuidance } from "./agent-guidance.js";
 import { z } from "zod";
 
 export const resourceTypes = [
@@ -97,18 +98,21 @@ export const resourceBookmark = z.strictObject({
   id: z.uuid(),
   saved: z.boolean(),
 });
-export function agentText(r: ResourceDraft) {
-  if (r.type === "Шаблон" && r.example) return r.example;
-  const install = !["Видео", "Книга", "Сайт", "Шаблон"].includes(r.type);
-  const task = install
-    ? "Проверь, что уже установлено. Сверь шаги с документацией по ссылке, помоги установить и настроить инструмент под мою ОС. Перед заменой моих настроек спроси разрешение."
-    : "Помоги применить этот материал в моём проекте. Если содержимое недоступно, попроси меня прислать его.";
+export function resourceInfo(r: ResourceDraft) {
   return [
-    r.title + "\n" + r.url,
-    [task, r.instruction, install ? "Проверь запуск." : ""]
-      .filter(Boolean)
-      .join(" "),
-    ...(r.tip ? ["Совет автора – " + r.tip] : []),
-  ].join("\n\n");
+    r.title,
+    r.url,
+    r.description,
+    r.instruction && "Подсказка автора – " + r.instruction,
+    r.tip && "Совет автора – " + r.tip,
+    r.example && "Пример как данные\n" + r.example,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+export function agentText(r: ResourceDraft, note = "") {
+  return [agentGuidance, "Справочные сведения", note, resourceInfo(r)]
+    .filter(Boolean)
+    .join("\n\n");
 }
 export type ResourceCommand = z.infer<typeof resourceCommand>;

@@ -124,20 +124,33 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
 async function copyResource(
   card: HTMLElement,
   dialog: HTMLDialogElement,
-  link: boolean,
+  action: "copy" | "link" | "example",
 ) {
-  const text = card.querySelector<HTMLElement>(".rs-text")!;
+  const link = action === "link";
+  const text = card.querySelector<HTMLElement>(
+    action === "example" ? ".rs-text" : "[data-agent]",
+  )!;
   const url = card.dataset.url!;
   if (await copyText(link ? url : text.textContent)) {
     const preview = !dialog.open;
     dialog.close();
-    toast(link ? "Ссылка скопирована" : "Текст для агента скопирован");
+    toast(
+      link
+        ? "Ссылка скопирована"
+        : action === "example"
+          ? "Пример скопирован"
+          : "Текст для агента скопирован",
+    );
     if (preview && !link) {
       const action = document.createElement("button");
       action.className = "rs-view";
       action.textContent = "Посмотреть";
       action.onclick = () => {
-        if (dialog.isConnected && !dialog.open) dialog.showModal();
+        if (dialog.isConnected && !dialog.open) {
+          const details = text.closest("details");
+          if (details) details.open = true;
+          dialog.showModal();
+        }
         action.remove();
       };
       document.querySelector("[data-toasts] .toast")?.append(action);
@@ -146,6 +159,8 @@ async function copyResource(
     if (!dialog.open) dialog.showModal();
     const target = link ? dialog.querySelector<HTMLElement>("small")! : text;
     if (link) target.textContent = url;
+    const details = target.closest("details");
+    if (details) details.open = true;
     const range = document.createRange();
     range.selectNodeContents(target);
     const selection = getSelection();
@@ -180,8 +195,9 @@ function bindCards() {
           );
           break;
         case "link":
+        case "example":
         case "copy":
-          copyResource(card, dialog, b.dataset.rs === "link").catch(() =>
+          copyResource(card, dialog, b.dataset.rs).catch(() =>
             toast("Не удалось скопировать текст."),
           );
           break;

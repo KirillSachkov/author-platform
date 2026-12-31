@@ -3708,8 +3708,13 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
     id:id(510+i),version:1,alternatives:[],body:{kind:"resource",resourceId,text:i?"Затем макет":"Сначала план"}
   }));
   await go(path(1));
+  await page.locator("article").filter({hasText:"Сначала план"}).getByRole("button",{name:/Скопировать для агента/}).first().click();
+  await page.waitForFunction(()=>window.copied?.includes("Сначала план"));
+  const task=await page.evaluate(()=>window.copied);
+  assert.ok(task.includes(example) && !task.includes("Затем макет"));
+  assert.match(task,/разрешение на чтение проекта/);
   await page.getByRole("button",{name:/Посмотреть готовый пример/}).click();
-  assert.equal(await page.locator("dialog[open] .rs-text").textContent(),example);
+  assert.equal(await page.locator("dialog[open] .rs-text").first().textContent(),example);
   assert.match(await page.locator("dialog[open]").innerText(),/Уточни цель/);
   await page.locator("dialog[open]").getByRole("button",{name:"Скопировать пример"}).click();
   await page.waitForFunction(text=>window.copied===text,example);
@@ -3717,6 +3722,8 @@ for (const width of [390,1280]) test("lesson resources copy the example and all 
   await page.waitForFunction(()=>window.copied.includes("Затем макет"));
   const text=await page.evaluate(()=>window.copied);
   assert.ok(text.includes(example));
+  assert.equal(text.split("разрешение на чтение проекта").length,2);
+  assert.doesNotMatch(text,/Проверь запуск|помоги установить/);
   assert.match(text,/Уточни цель/);
   assert.match(text,/Сначала план[\s\S]*Итог[\s\S]*Затем макет[\s\S]*example.test\/layout/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
