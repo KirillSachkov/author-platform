@@ -2,7 +2,10 @@ import { Pool } from "pg";
 import { guarded, poolSettings } from "../../../../../packages/runtime/pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { PositionUpdate } from "../position.js";
-import { withCurrentAccount } from "../../identity/index.js";
+import {
+  lockCurrentAccount,
+  withCurrentAccount,
+} from "../../identity/index.js";
 const db = guarded(new Pool(poolSettings(5)));
 export async function activity(
   account: string,
@@ -196,17 +199,21 @@ export async function savedResources(account: string) {
   );
   return new Set(rows.map((r) => r.resource_id));
 }
-export function saveResourceBookmark(
+export async function saveResourceBookmark(
   account: string,
   id: string,
   saved: boolean,
+  transaction?: TransactionQuery,
 ) {
-  return withCurrentAccount(account, (query) =>
+  const write = (query: TransactionQuery) =>
     query(
       saved
         ? "INSERT INTO learning_resource_bookmarks(account_id,resource_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
         : "DELETE FROM learning_resource_bookmarks WHERE account_id=$1 AND resource_id=$2",
       [account, id],
-    ),
-  );
+    );
+  if (!transaction) return withCurrentAccount(account, write);
+  if (!(await lockCurrentAccount(transaction, account))) return false;
+  await write(transaction);
+  return true;
 }

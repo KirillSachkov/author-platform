@@ -65,7 +65,8 @@ function summary(row: Draft) {
   return { id: row.id, title: row.title, route: route(row.id) };
 }
 
-type ResourceLookup = (id: string) => Promise<boolean>;
+import type { ComponentRef } from "../../../../packages/contracts/club-library.js";
+type ResourceLookup = (id: string | ComponentRef) => Promise<boolean>;
 async function run(
   command: MaterialCommand,
   courseUsages: CourseUsages,
@@ -196,7 +197,11 @@ async function run(
     const { row, status } = await changeDraft(materialId, (draft) => {
       const index = draft.blocks.findIndex((b) => b.id === command.blockId);
       const block = draft.blocks[index];
-      if (block?.body.kind !== "resource") return 404;
+      if (
+        block?.body.kind !== "resource" &&
+        block?.body.kind !== "clubComponent"
+      )
+        return 404;
       if (block.version !== command.version || block.alternatives.length)
         return 412;
       draft.blocks.splice(index, 1);
@@ -228,9 +233,12 @@ async function run(
   if (
     command.action === "append" &&
     command.afterVideoId &&
-    body.kind !== "resource"
+    body.kind !== "resource" &&
+    body.kind !== "clubComponent"
   )
     return error(400, "invalid_command");
+  if (body.kind === "clubComponent" && !(await resourcePublished?.(body)))
+    return missing();
   if (body.kind === "resource" && !(await resourcePublished?.(body.resourceId)))
     return missing();
   if (body.kind === "file" && !(await objectExists(materialId, body.assetId)))
@@ -266,7 +274,11 @@ async function run(
         );
         if (video < 0) return 404;
         position = video + 1;
-        while (draft.blocks[position]?.body.kind === "resource") position++;
+        while (
+          draft.blocks[position]?.body.kind === "resource" ||
+          draft.blocks[position]?.body.kind === "clubComponent"
+        )
+          position++;
       }
       draft.blocks.splice(position, 0, {
         id: randomUUID(),

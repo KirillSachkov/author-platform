@@ -4,6 +4,7 @@ import { mediaBytes } from "./communications.js";
 import { crmCommands, waitlistQuery } from "./crm.js";
 import { clubWindowsCommand } from "./club-windows.js";
 import { resourceCommand } from "./resources.js";
+import { libraryAuthorCommand } from "./club-library.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
 import { clubEdition } from "./club-agreement.js";
@@ -45,6 +46,7 @@ export const authorProgrammeCommand = z.discriminatedUnion("action", [
 ]);
 export const authorGuideCommand = z.discriminatedUnion("action", [
   ...guideCommand.options,
+  ...libraryAuthorCommand.options,
   ...resourceCommand.options,
   action("contents"),
 ]);

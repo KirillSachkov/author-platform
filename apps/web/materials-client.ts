@@ -85,6 +85,13 @@ async function save(form: HTMLFormElement, reload = true) {
     case "interactive":
       body = { kind, text, answer: field("answer") };
       break;
+    case "clubComponent": {
+      const [bundleId, componentId] = field("component").split("/");
+      if (!bundleId || !componentId)
+        throw new Error("Выбери опубликованный компонент.");
+      body = { kind, text, bundleId, componentId };
+      break;
+    }
     case "resource":
       if (!field("resourceId"))
         throw new Error("Выбери опубликованный ресурс.");
@@ -157,7 +164,8 @@ async function save(form: HTMLFormElement, reload = true) {
           action: "append",
           materialId,
           body,
-          ...(kind === "resource" && form.dataset.afterVideo
+          ...((kind === "resource" || kind === "clubComponent") &&
+          form.dataset.afterVideo
             ? { afterVideoId: form.dataset.afterVideo }
             : {}),
         },
@@ -203,7 +211,29 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
     );
   }
   search?.addEventListener("input", fill);
+  const component = form.querySelector<HTMLSelectElement>('[name="component"]');
   function fields() {
+    if (component) {
+      component.required = select?.value === "clubComponent";
+      const source =
+        document.querySelector<HTMLTemplateElement>("#component-choices");
+      if (component.required && source && !component.options.length) {
+        const current =
+          component.closest<HTMLElement>("[data-component]")?.dataset.component;
+        const options = source.content.querySelectorAll("option");
+        component.replaceChildren(
+          ...[...options].map(
+            (o) =>
+              new Option(
+                o.text,
+                o.value,
+                o.value === current,
+                o.value === current,
+              ),
+          ),
+        );
+      }
+    }
     if (choices) {
       choices.required = select?.value === "resource";
       if (choices.required && !choices.options.length) fill();
@@ -214,7 +244,9 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
       if (label)
         label.textContent = choices.required
           ? "Как использовать ресурс"
-          : "Текст или подпись";
+          : component?.required
+            ? "Пояснение для участников клуба"
+            : "Текст или подпись";
     }
     const hint = form.querySelector<HTMLElement>("[data-format-help]");
     if (hint)
@@ -269,7 +301,11 @@ for (const tool of document.querySelectorAll<HTMLElement>("[data-add-block]"))
     added.scrollIntoView({ block: "nearest" });
     form
       .querySelector<HTMLElement>(
-        value === "resource" ? "[data-resource-search]" : '[name="text"]',
+        value === "resource"
+          ? "[data-resource-search]"
+          : value === "clubComponent"
+            ? '[name="component"]'
+            : '[name="text"]',
       )
       ?.focus();
   });

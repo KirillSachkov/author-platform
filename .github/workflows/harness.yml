@@ -126,6 +126,9 @@ jobs:
               "$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > "$out/delegation.json"
               "$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > "$out/materials.json"
               python3 tests/programmes-stand.py > "$out/programmes.json"
+              python3 tests/club-library-stand.py > "$out/club-library.json"
+              python3 tests/club-placements-stand.py > "$out/club-placements.json"
+              python3 tests/club-mcp-stand.py > "$out/club-mcp.json"
               ;;
             grants)
               export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env" TEST_LIGHT_STAND=1

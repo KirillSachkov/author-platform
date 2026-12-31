@@ -1,3 +1,4 @@
+import { libraryEditor } from "./club-library-editor.js";
 import { resourceEditor } from "./resource-editor-page.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -24,7 +25,7 @@ import {
 import { workPolicy } from "./work-shell.js";
 
 const routes = new RegExp(
-  `^/author/(?:courses(?:/${uuid}(?:/lessons/${uuid})?)?|live(?:/${uuid})?|guides(?:/${uuid})?|resources|club|announcements/new)$`,
+  `^/author/(?:courses(?:/${uuid}(?:/lessons/${uuid})?)?|live(?:/${uuid})?|guides(?:/${uuid})?|resources|club-library|club|announcements/new)$`,
 );
 const pathOf = (req: IncomingMessage) => (req.url ?? "/").split("?")[0] ?? "";
 export const isAuthoringRoute = (req: IncomingMessage) =>
@@ -71,6 +72,11 @@ export async function serveAuthoring(
   }
   if (section === "courses" && lesson) {
     await serveMaterials(req, res, `${contentRoute}/${lesson}`, id);
+    return;
+  }
+  if (section === "club-library") {
+    const result = await libraryEditor(cookie, url.searchParams);
+    send(result.page, result.status);
     return;
   }
   if (section === "resources") {

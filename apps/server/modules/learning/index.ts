@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { readOnce } from "../../../../packages/runtime/request-reads.js";
 import type { PositionUpdate } from "./position.js";
 import { randomUUID } from "node:crypto";
@@ -64,6 +65,7 @@ export function saveResourceBookmark(
   account: string,
   id: string,
   saved: boolean,
+  transaction?: TransactionQuery,
 ) {
-  return database.saveResourceBookmark(account, id, saved);
+  return database.saveResourceBookmark(account, id, saved, transaction);
 }

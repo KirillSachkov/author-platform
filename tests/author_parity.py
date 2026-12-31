@@ -69,6 +69,27 @@ def comparison(editor, owner):
 
 async def exercise(writer, editor, publisher, owner, srv):
     cabinet, same = comparison(editor, owner)
+    bundle = json.loads(Path("tests/fixtures/club-library.json").read_text())
+    bundle["id"] = "case-" + uuid4().hex
+    target = dict(id=bundle["id"], version=bundle["version"])
+    library = "courses/club-library/author"
+    await denied(publisher, "club", "uploadBundle", bundle=bundle)
+    saved = await request(writer, "club", "uploadBundle", bundle=bundle)
+    assert saved in (await same("club", library, "bundles"))["editions"]
+    assert (await same("club", library, "previewBundle", **target))["bundle"] == bundle
+    await denied(writer, "club", "publishBundle", **target, expectedRevision=0)
+    published = await request(publisher, "club", "publishBundle", **target, expectedRevision=0)
+    assert published["active"] == target["version"]
+    choices = (await same("club", library, "components"))["components"]
+    assert any(c["bundleId"] == bundle["id"] and c["componentId"] == "review" for c in choices)
+    placement = await request(writer, "material_draft", "create", title="Компонент клуба")
+    ref = dict(kind="clubComponent", bundleId=bundle["id"], componentId="review", text="Разбор итогов")
+    await request(writer, "material_draft", "append", materialId=placement["id"], body=ref)
+    lesson = await same("material_draft", "materials", "read", materialId=placement["id"])
+    assert lesson["draft"]["blocks"][0]["body"] == ref
+    await denied(writer, "club", "hideBundle", **target, expectedRevision=1)
+    hidden = await request(publisher, "club", "hideBundle", **target, expectedRevision=1)
+    assert hidden["active"] is None
     # Both clients and the browser observe and edit one versioned object.
     material = await request(writer, "material_draft", "create", title="Секрет черновика")
     mid = material["id"]

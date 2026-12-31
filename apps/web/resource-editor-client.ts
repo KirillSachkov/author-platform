@@ -73,18 +73,46 @@ form.onsubmit = (e) => {
   const values = new FormData(form);
   if (!values.get("example")) values.delete("example");
   if (!values.get("url")) values.delete("url");
+  const take = (name: string) => {
+    const value = values.get(name);
+    values.delete(name);
+    return typeof value === "string" ? value : "";
+  };
+  const clear = take("clearOverview");
+  const summary = take("summary"),
+    kind = take("kind"),
+    caption = take("caption");
+  const nodes = [take("node0"), take("node1"), take("node2")];
+  const repository = take("repository"),
+    website = take("website");
+  const hasOverview =
+    !clear && [summary, caption, ...nodes, repository, website].some(Boolean);
   const draft = {
     ...Object.fromEntries(values),
     topics: values.getAll("topics"),
+    ...(hasOverview
+      ? {
+          overview: {
+            summary,
+            diagram: { kind, nodes, caption },
+            ...(repository ? { repository } : {}),
+            ...(website ? { website } : {}),
+          },
+        }
+      : {}),
   };
   const command = resourceCommand.safeParse({
     action: "saveResource",
     ...(id ? { current } : {}),
+    ...(clear ? { clearOverview: true } : {}),
     draft,
   });
   if (!command.success) {
-    status.textContent =
-      "Проверь название, описание, тему и длину инструкции. Для шаблона нужен полный пример, для других ресурсов – ссылка HTTPS без логина и пароля.";
+    status.textContent = command.error.issues.some((i) =>
+      i.path.includes("overview"),
+    )
+      ? "Проверь описание, три блока и подпись схемы. Ссылки должны быть публичными HTTPS без параметров. Убрать обзор можно флажком удаления."
+      : "Проверь название, описание, тему и длину инструкции. Для шаблона нужен полный пример, для других ресурсов – ссылка HTTPS без логина и пароля.";
     return;
   }
   send(command.data);

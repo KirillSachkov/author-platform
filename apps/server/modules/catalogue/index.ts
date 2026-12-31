@@ -1,3 +1,9 @@
+import { publishedComponents, lessonComponents } from "./adapters/library.js";
+import {
+  type ComponentRef,
+  libraryPath,
+} from "../../../../packages/contracts/club-library.js";
+import { handleClubLibrary } from "./club-library.js";
 import { handleResources } from "./resources.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
@@ -83,8 +89,10 @@ export async function coursesReady(query: TransactionQuery, ids: string[]) {
   );
 }
 
-export function resourcePublished(id: string) {
-  return isPublished(id);
+export async function resourcePublished(id: string | ComponentRef) {
+  return typeof id === "string"
+    ? isPublished(id)
+    : (await publishedComponents([id])).length > 0;
 }
 
 export function courseUsages(materialId: string) {
@@ -97,6 +105,8 @@ export function handleCourses(req: Request) {
 }
 async function serveCatalogue(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === libraryPath || path.startsWith(libraryPath + "/"))
+    return handleClubLibrary(req);
   if (path === "/api/v1/courses/resources") return handleResources(req);
   if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
@@ -577,6 +587,16 @@ async function readLesson(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
+  const placement = new URL(request.url).searchParams.get("placement");
+  if (placement !== null) {
+    material.blocks = material.blocks.filter(({ id, body }) =>
+      placement === "resources"
+        ? body.kind === "resource"
+        : id === placement &&
+          (body.kind === "resource" || body.kind === "clubComponent"),
+    );
+    if (!material.blocks.length) return error(404, "not_found");
+  }
   // Only resolve placements from this authorized publication. A hidden card
   // removes its local note as well, including from delivery text.
   const ids = material.blocks.flatMap(({ body }) =>
@@ -622,6 +642,7 @@ async function readLesson(
   }
   if (
     account &&
+    placement === null &&
     !(await recordVisit(
       "lesson.opened",
       {
@@ -642,7 +663,12 @@ async function readLesson(
   )
     return error(401, "sign_in_required");
   let programme = null;
-  if (account && course && edition.access.allowsCourse(course)) {
+  if (
+    placement === null &&
+    account &&
+    course &&
+    edition.access.allowsCourse(course)
+  ) {
     const row = await getCourse(course);
     if (row?.published) {
       const ids = placements(row.published).map((p) => p.materialId);
@@ -654,39 +680,65 @@ async function readLesson(
       );
     }
   }
+  const details =
+    placement === null
+      ? {
+          programme,
+          fact: (await factCards([mid], account?.accountId)).get(mid),
+          club:
+            edition.access.clubMaterials.has(mid) ||
+            edition.access.clubRecordings.has(mid),
+          received: edition.access.received
+            .filter((r) => r.material_id === mid)
+            .map((r) => ({
+              at: r.received_at.toISOString(),
+              personal: r.direct,
+            }))
+            .slice(0, 1),
+          sizes: await attachmentSizes(material),
+          inCourse: edition.courses.length > 0,
+          author: account?.role === "author",
+          ...(sessionTickets() && !edition.info.open
+            ? { deferPlayback: true }
+            : {}),
+          saved:
+            account && edition.allowed
+              ? (await bookmarks(account.accountId)).some(
+                  (row) => row.material_id === mid,
+                )
+              : null,
+          completed: programme
+            ? (programme.materials.find((m) => m.id === mid)?.completed ??
+              false)
+            : account && edition.allowed
+              ? await completed(account.accountId, mid)
+              : null,
+        }
+      : {};
+  const refs = material.blocks.flatMap(({ body }) =>
+    body.kind === "clubComponent" && edition.access.club?.active ? [body] : [],
+  );
+  const components =
+    account && (refs.length || placement !== null)
+      ? await lessonComponents(account.accountId, refs)
+      : [];
+  if (!components) return error(401, "sign_in_required");
+  material.blocks = material.blocks.filter(
+    ({ body }) =>
+      body.kind !== "clubComponent" ||
+      components.some(
+        (c) =>
+          c.bundleId === body.bundleId && c.componentId === body.componentId,
+      ),
+  );
+  if (placement !== null && !material.blocks.length)
+    return error(404, "not_found");
   return Response.json(
     {
-      programme,
+      ...details,
       material,
+      ...(components.length ? { components } : {}),
       ...(resources.length ? { resources } : {}),
-      fact: (await factCards([mid], account?.accountId)).get(mid),
-      club:
-        edition.access.clubMaterials.has(mid) ||
-        edition.access.clubRecordings.has(mid),
-      received: edition.access.received
-        .filter((r) => r.material_id === mid)
-        .map((r) => ({
-          at: r.received_at.toISOString(),
-          personal: r.direct,
-        }))
-        .slice(0, 1),
-      sizes: await attachmentSizes(material),
-      inCourse: edition.courses.length > 0,
-      author: account?.role === "author",
-      ...(sessionTickets() && !edition.info.open
-        ? { deferPlayback: true }
-        : {}),
-      saved:
-        account && edition.allowed
-          ? (await bookmarks(account.accountId)).some(
-              (row) => row.material_id === mid,
-            )
-          : null,
-      completed: programme
-        ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
-        : account && edition.allowed
-          ? await completed(account.accountId, mid)
-          : null,
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );

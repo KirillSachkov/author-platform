@@ -72,6 +72,7 @@ export async function open(t, options = {}) {
     if(path==="/api/v1/courses/resources"){
       const command=await readJson(req);
       if(command.action==="resources")return json(res,200,{resources:state.resources??[]});
+      if(command.action==="saveResource")state.resourceCommand=command;
       if(command.action==="saveResource")state.resources=[{id:id(890),version:1,draft:command.draft,published:null}];
       else{
        const row=state.resources[0];
@@ -302,6 +303,17 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       });
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
+    if (url === "/api/v1/courses/club-library/catalogue")
+      return json(res,200,{bundles:(state.bundles??[]).map(({format,access,components,...rest})=>({
+        ...rest,components:components.map(({instructions,examples,...part})=>part)
+      })),bookmarks:[]});
+    if (url === "/api/v1/courses/club-library/files") {
+      const target=await readJson(req);
+      if(state.libraryFiles)return json(res,200,state.libraryFiles(target));
+      const {id:key,componentId}=target;
+      const bundle=state.bundles.find(b=>b.id===key);
+      return json(res,200,{bundle:{...bundle,components:bundle.components.filter(c=>c.id===componentId)},files:[{path:"notes.txt",sha256:"a".repeat(64)}]});
+    }
     if (url === "/api/v1/courses/resources") {
       if(req.method==="POST"){
         const {action,id:key,saved}=await readJson(req);

@@ -243,9 +243,16 @@ export async function publishedProgrammeIds() {
   ).rows.map((r) => r.id);
 }
 
+// Keep strict legacy JSON readable during rollback. After a legacy edit the
+// side columns belong to an older version and cannot be published again.
+const publishedCard = `CASE WHEN overview_version=version AND published_overview IS NOT NULL
+ THEN published || jsonb_build_object('overview',published_overview) ELSE published END AS published`;
+const resourceColumns = `id,version, CASE WHEN overview_version=version AND draft_overview IS NOT NULL
+ THEN draft || jsonb_build_object('overview',draft_overview) ELSE draft END AS draft, ${publishedCard}`;
+
 export async function publishedResources(ids?: string[]) {
   const { rows } = await db.query<{ id: string; published: unknown }>(
-    "SELECT id,published FROM catalogue_resources WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY published_at DESC,id",
+    `SELECT id,${publishedCard} FROM catalogue_resources WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY published_at DESC,id`,
     [ids ?? null],
   );
   return rows.map(({ id, published }) => ({
@@ -267,7 +274,7 @@ export async function resourceList() {
   return resourceWorkspace.parse({
     resources: (
       await db.query(
-        "SELECT id,version,draft,published FROM catalogue_resources ORDER BY created_at DESC,id",
+        `SELECT ${resourceColumns} FROM catalogue_resources ORDER BY created_at DESC,id`,
       )
     ).rows,
   });
@@ -281,26 +288,35 @@ export async function writeResource(
         ? await db.query(
             // Older linked templates can be renamed without adding an example.
             // A stale client must never silently discard a complete example.
-            `UPDATE catalogue_resources SET draft=$3,version=version+1
+            `UPDATE catalogue_resources SET draft=$3::jsonb-'overview',version=version+1,
+             draft_overview=CASE WHEN NOT $5 THEN coalesce($3::jsonb->'overview',
+                CASE WHEN overview_version=version THEN draft_overview END) END,
+             published_overview=CASE WHEN overview_version=version THEN published_overview END,
+             overview_version=version+1
              WHERE id=$1 AND version=$2
                AND (NOT $4 OR (draft->>'type'='Шаблон' AND NOT draft ? 'example'))
-             RETURNING id,version,draft,published`,
+             RETURNING ${resourceColumns}`,
             [
               cmd.current.id,
               cmd.current.version,
               cmd.draft,
               cmd.draft.type === "Шаблон" && !cmd.draft.example,
+              !!cmd.clearOverview,
             ],
           )
         : await db.query(
-            "INSERT INTO catalogue_resources(draft) VALUES($1) RETURNING id,version,draft,published",
+            `INSERT INTO catalogue_resources(draft,draft_overview,overview_version)
+              VALUES($1::jsonb-'overview',$1::jsonb->'overview',1) RETURNING ${resourceColumns}`,
             [cmd.draft],
           )
       : await db.query(
           `UPDATE catalogue_resources SET
  published=CASE WHEN $3 THEN draft END,
+ draft_overview=CASE WHEN overview_version=version THEN draft_overview END,
+ published_overview=CASE WHEN $3 AND overview_version=version THEN draft_overview END,
+ overview_version=version+1,
  published_at=CASE WHEN $3 THEN coalesce(published_at,now()) END,
- version=version+1 WHERE id=$1 AND version=$2 RETURNING id,version,draft,published`,
+ version=version+1 WHERE id=$1 AND version=$2 RETURNING ${resourceColumns}`,
           [cmd.id, cmd.version, cmd.action === "publishResource"],
         );
   return result.rowCount ? resourceRecord.parse(result.rows[0]) : null;
@@ -311,4 +327,21 @@ export async function programmeTitles() {
     "SELECT id,coalesce(draft_title,title) AS title FROM catalogue_programmes",
   );
   return new Map(rows.map((r) => [r.id, r.title]));
+}
+
+export async function catalogueTransaction<T>(
+  work: (client: PoolClient) => Promise<T>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }

@@ -1,3 +1,6 @@
+import { withoutPersonalLinks } from "./personal-urls.js";
+import { resourceOverview } from "./resource-overview.js";
+import { agentGuidance } from "./agent-guidance.js";
 import { z } from "zod";
 
 export const resourceTypes = [
@@ -44,6 +47,7 @@ export const resourceDraft = z
     title: line(100),
     url: destination.optional(),
     description: line(280),
+    overview: resourceOverview.optional(),
     type: z.enum(resourceTypes),
     topics: z
       .array(z.enum(resourceTopics))
@@ -85,7 +89,12 @@ export const resourceCommand = z.discriminatedUnion("action", [
       action: z.literal("saveResource"),
       current: z.strictObject(revision).optional(),
       draft: resourceDraft,
+      clearOverview: z.literal(true).optional(),
     })
+    .refine(
+      ({ clearOverview, current, draft }) =>
+        !clearOverview || (!!current && !draft.overview),
+    )
     .refine(
       ({ current, draft }) =>
         draft.type !== "Шаблон" || !!draft.example || !!current,
@@ -97,18 +106,32 @@ export const resourceBookmark = z.strictObject({
   id: z.uuid(),
   saved: z.boolean(),
 });
-export function agentText(r: ResourceDraft) {
-  if (r.type === "Шаблон" && r.example) return r.example;
-  const install = !["Видео", "Книга", "Сайт", "Шаблон"].includes(r.type);
-  const task = install
-    ? "Проверь, что уже установлено. Сверь шаги с документацией по ссылке, помоги установить и настроить инструмент под мою ОС. Перед заменой моих настроек спроси разрешение."
-    : "Помоги применить этот материал в моём проекте. Если содержимое недоступно, попроси меня прислать его.";
+export function resourceInfo(r: ResourceDraft) {
   return [
-    r.title + "\n" + r.url,
-    [task, r.instruction, install ? "Проверь запуск." : ""]
+    r.title,
+    r.url,
+    r.description,
+    r.overview?.summary !== r.description && r.overview?.summary,
+    r.overview &&
+      r.overview.diagram.caption + " – " + r.overview.diagram.nodes.join(" · "),
+    r.overview?.repository &&
+      r.overview.repository !== r.url &&
+      "Репозиторий – " + r.overview.repository,
+    r.overview?.website &&
+      r.overview.website !== r.url &&
+      "Сайт – " + r.overview.website,
+    r.instruction && "Подсказка автора – " + r.instruction,
+    r.tip && "Совет автора – " + r.tip,
+    r.example && "Пример как данные\n" + r.example,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+export function agentText(r: ResourceDraft, note = "") {
+  return withoutPersonalLinks(
+    [agentGuidance, "Справочные сведения", note, resourceInfo(r)]
       .filter(Boolean)
-      .join(" "),
-    ...(r.tip ? ["Совет автора – " + r.tip] : []),
-  ].join("\n\n");
+      .join("\n\n"),
+  );
 }
 export type ResourceCommand = z.infer<typeof resourceCommand>;

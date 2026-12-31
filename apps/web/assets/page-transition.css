@@ -1,0 +1,10 @@
+/* Document boundaries such as a hosted player paint the next page as soon as
+   it is ready, without cross-fading the application chrome. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(root),
+::view-transition-new(root),
+::view-transition-old(root) {
+  animation-duration: 0s;
+}

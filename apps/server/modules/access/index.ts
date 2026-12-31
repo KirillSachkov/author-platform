@@ -158,6 +158,13 @@ export function lockedCommunityExpiry(
   return readLockedCommunityExpiry(query, account, target);
 }
 
+export function lockClubRead(
+  client: Parameters<typeof club.lockClubRead>[0],
+  account: string,
+) {
+  return club.lockClubRead(client, account);
+}
+
 export function tryLockClub(
   client: Parameters<typeof club.tryLockClub>[0],
   account: string,

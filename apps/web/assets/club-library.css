@@ -1,0 +1,192 @@
+.cl-editor,
+.cl-editor > *,
+.cl-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cl-editor summary,
+.cl-page summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.cl-editor small,
+.cl-page small {
+  color: var(--mfg);
+}
+.cl-editor .row[aria-current] {
+  background: var(--sec);
+}
+.cl-editor .cl-text,
+.cl-page .cl-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+  line-height: 1.6;
+}
+.cl-editor pre.cl-text {
+  background: var(--ink);
+  color: var(--inkfg);
+  max-height: min(480px, 60vh);
+  overflow: auto;
+  padding: 12px;
+}
+.cl-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.cl-editor .cl-editions {
+  grid-column: 1;
+  grid-row: 2;
+}
+.cl-editor > [data-preview],
+.cl-editor > p {
+  grid-row: 1/3;
+  grid-column: 2;
+}
+.app .page.cl-page {
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 3vw, 40px) 140px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.cl-stack,
+.cl-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.cl-card {
+  padding: 20px;
+  border: 1px solid var(--bd);
+  background: var(--card);
+  border-radius: 20px;
+  gap: 10px;
+}
+.cl-page .cl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.cl-page h1,
+.cl-page h2 {
+  line-height: 1.25;
+  font-weight: 650;
+  font-size: 30px;
+}
+.cl-page h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.cl-page .cl-row,
+.cl-page .cl-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cl-page .cl-search {
+  flex-wrap: nowrap;
+}
+.cl-page .cl-row .btn {
+  flex: 1 1 232px;
+  padding-block: 9px;
+}
+.cl-page .cl-search .btn {
+  flex: none;
+  white-space: nowrap;
+  min-height: 44px;
+}
+.cl-page .cl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  background: var(--sec);
+  padding: 7px 12px;
+  font-size: 14px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.cl-page .cl-chip:has(:checked) {
+  background: var(--pri);
+  color: var(--card);
+}
+.cl-page .cl-chip input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--acc);
+}
+.cl-page > .link {
+  justify-self: start;
+}
+.cl-page label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cl-page :is(select, input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+}
+.cl-page label :is(input:not([type="checkbox"]), select) {
+  margin-top: 5px;
+}
+.cl-page :is(select, summary, textarea):focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.cl-page ul {
+  padding-inline-start: 20px;
+  margin-block: 4px;
+}
+.cl-page [hidden],
+.cl-page [role="status"]:empty {
+  display: none !important;
+}
+.cl-page [role="status"] {
+  font-weight: 600;
+}
+.cl-page .cl-card .link {
+  min-height: 38px;
+  justify-self: start;
+}
+@media (max-width: 699px) {
+  .cl-editor {
+    display: flex;
+    flex-direction: column;
+  }
+  .cl-editor > * {
+    width: 100%;
+  }
+  .cl-editor .cl-editions {
+    order: 2;
+  }
+  .cl-page .cl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cl-page h1 {
+    font-size: 24px;
+  }
+  .cl-page h2 {
+    font-size: 19px;
+  }
+  .cl-card {
+    padding: 14px;
+  }
+}

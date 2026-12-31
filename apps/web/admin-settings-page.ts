@@ -172,6 +172,13 @@ ${group("Редакторы", [
   },
   {
     icon: "list",
+    title: "Библиотека клуба",
+    sub: "Комплекты, компоненты и версии",
+    route: "/author/club-library",
+    aside: open,
+  },
+  {
+    icon: "list",
     title: "Ресурсы",
     sub: "Список полезных ссылок",
     route: "/author/resources",

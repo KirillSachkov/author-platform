@@ -24,6 +24,11 @@ class Sql(str):
 
 # Emptied tables. The listed identifiers are still collected to search the copy for them.
 WIPED = {
+    "catalogue_library_connections": {},
+    "catalogue_library_requests": {},
+    "catalogue_library_selections": {},
+    "catalogue_library_editions": {},
+    "catalogue_library_titles": {},
     "commerce_prodamus_reviews": {},
     "commerce_receipt_documents": {},
     "commerce_receipt_links": {},
@@ -69,6 +74,7 @@ WIPED = {
 
 # Rows a worker would still send, and rows that belong to an emptied table.
 REMOVED_ROWS = {
+    "learning_resource_bookmarks": "substr(resource_id::text,15,1)='8'",
     "commerce_club_notices": "state IN ('sending','waiting') OR retry_at IS NOT NULL OR subject LIKE 'trial:%'",
     "commerce_support_messages": "state='pending'",
     "funnels.delivery": "state IN ('pending','sending') OR operation_id IS NOT NULL",
@@ -97,7 +103,8 @@ KEPT = {
     "activity.contact": {"bot": BOT, "person": TELEGRAM},
     "activity.event": {"cursor": KEEP, "kind": KEEP, "fact_key": KEEP, "objects": KEEP},
     "activity.position": {"last_cursor": KEEP},
-    "catalogue_resources": {"draft": CONTENT, "published": CONTENT},
+    "catalogue_resources": {"draft": CONTENT, "published": CONTENT, "draft_overview": Sql("NULL"),
+                            "published_overview": Sql("NULL")},
     "learning_resource_bookmarks": {"account_id": KEEP},
     "catalogue_club_categories": {"category": KEEP},
     "catalogue_club_guides": {"kind": KEEP, "draft": CONTENT, "published": CONTENT, "position": KEEP},
@@ -193,8 +200,8 @@ KEPT = {
     "learning_course_visits": {"account_id": KEEP},
     "learning_lessons": {"account_id": KEEP},
     "learning_positions": {"account_id": KEEP},
-    "materials_drafts": {"title": CONTENT, "blocks": CONTENT},
-    "materials_publications": {"title": CONTENT, "blocks": CONTENT},
+    "materials_drafts": {"title": CONTENT, "blocks": CONTENT, "component_links": Sql("'{}'::jsonb")},
+    "materials_publications": {"title": CONTENT, "blocks": CONTENT, "component_links": Sql("'{}'::jsonb")},
     "materials_published_videos": {"annotations": CONTENT},
     "materials_video_uploads": {"filename": CONTENT, "bytes": KEEP, "fingerprint": KEEP, "state": KEEP,
                                 "endpoint": Sql("NULL"), "embed": KEEP, "embed_privacy_state": KEEP,

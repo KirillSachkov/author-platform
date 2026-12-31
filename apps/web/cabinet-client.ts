@@ -424,7 +424,15 @@ function restorePlace() {
     if (sessionStorage.getItem(returnKey) === thisPage()) {
       const y = places()[thisPage()];
       const current = document.querySelector(".prog .les.cur");
-      if (y) scrollWorkspace().scrollTo({ top: y, behavior: "instant" });
+      if (y) {
+        const view = scrollWorkspace();
+        // Filtering can leave a shorter list. Keep the same room that the
+        // live catalogue reserved before the reader opened a collection.
+        const catalogue = view.querySelector<HTMLElement>(".rs-page");
+        if (catalogue && y > view.scrollHeight - view.clientHeight)
+          catalogue.style.minHeight = y + view.clientHeight + "px";
+        view.scrollTo({ top: y, behavior: "instant" });
+      }
       // The current lesson of a programme is in sight whatever was left there.
       const box = current?.getBoundingClientRect();
       if (box && (box.top < 130 || box.bottom > window.innerHeight - 90))
@@ -435,7 +443,11 @@ function restorePlace() {
     // Browser storage may be disabled.
   }
 }
-restorePlace();
+// The resource module fills the file tree above the description. Restoring
+// earlier lets browser scroll anchoring shift the saved position by a row.
+if (document.querySelector(".rs-files[data-files]"))
+  document.addEventListener("DOMContentLoaded", restorePlace, { once: true });
+else restorePlace();
 document.addEventListener("cabinet:visit", restorePlace);
 
 // The chosen tab of a course and the one in focus stay in sight; the page keeps its place.

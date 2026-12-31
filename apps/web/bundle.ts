@@ -40,6 +40,8 @@ function store(
 const version = (route: string) => route + "?v=" + manifest[route]!.version;
 
 const entries = {
+  "club-library": "club-library-client",
+  "club-library-editor": "club-library-editor-client",
   "resource-editor": "resource-editor-client",
   resources: "resources-client",
   "local-roles": "local-roles-client",
@@ -131,6 +133,31 @@ store(
 );
 
 const asset = (name: string) => readFileSync(here("assets/" + name));
+const memberClient = await build({
+  entryPoints: [here("../mcp/club.js")],
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  bundle: true,
+  minify: true,
+  write: false,
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
+});
+function downloadable(path: string, bytes: Buffer) {
+  store(path, "application/octet-stream", bytes);
+  store(
+    path + ".sha256",
+    "text/plain; charset=utf-8",
+    Buffer.from(createHash("sha256").update(bytes).digest("hex") + "\n"),
+  );
+}
+downloadable("/club-client.py", asset("club-client.py"));
+downloadable(
+  "/club-mcp.mjs",
+  Buffer.from(memberClient.outputFiles[0]!.contents),
+);
 for (const name of [
   "manrope",
   "manrope-rest",
@@ -153,6 +180,7 @@ style(
   "/cabinet.css",
   "fonts.css",
   "scale.css",
+  "page-transition.css",
   "design/learner.css",
   "cabinet.css",
   "buyer.css",
@@ -172,6 +200,8 @@ style(
   "club-window.css",
   "material.css",
   "resources.css",
+  "club-library.css",
+  "resource-overview.css",
   "safe-area.css",
   "scrollbar.css",
 );
@@ -179,6 +209,7 @@ style(
   "/author.css",
   "fonts.css",
   "scale.css",
+  "page-transition.css",
   "design/author.css",
   "author.css",
   "edit.css",
@@ -186,6 +217,8 @@ style(
   "local-roles.css",
   "mist.css",
   "crm.css",
+  "club-library.css",
+  "resource-overview.css",
   "safe-area.css",
   "scrollbar.css",
 );

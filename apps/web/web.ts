@@ -186,7 +186,10 @@ const serve: RequestListener = (req, res) => {
     serveRecording(req, res).catch(() => unavailable(res));
     return;
   }
-  if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
+  if (
+    req.url?.startsWith("/club-library") ||
+    /^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")
+  ) {
     serveCourses(req, res).catch(() =>
       unavailable(res, "Программы временно недоступны"),
     );

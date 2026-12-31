@@ -1,5 +1,16 @@
+import { serveResource } from "./resource-detail.js";
+import {
+  libraryPath,
+  componentLinks,
+  libraryCommandBytes,
+  libraryClientPath,
+  memberClientPath,
+  memberBearerPath,
+  memberPath,
+} from "../../packages/contracts/club-library.js";
+import { serveLibrary } from "./club-library-page.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
-import { resourcesPage } from "./resources-page.js";
+import { catalogueSearch, resourcesPage } from "./resources-page.js";
 import { recordedLesson, recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
@@ -87,7 +98,7 @@ import {
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
 import { guideSource, lessonSource } from "./lesson-source.js";
-import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
+import { readJsonBody, readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { sendAsset } from "./lesson-asset.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
 export const summaries = z.array(courseSummary);
@@ -263,12 +274,18 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     Cookie: req.headers.cookie ?? "",
     "Content-Type": "application/json",
   });
-  const mid = /^\/(?:api\/v1\/)?lessons\/([0-9a-f-]{36})(?:\/|$)/.exec(
+  const detail = /^\/courses\/resources\/([0-9a-f-]{36})$/.exec(
     url.pathname,
   )?.[1];
+  const mid =
+    detail && url.searchParams.has("received")
+      ? url.searchParams.get("lesson")
+      : /^\/(?:api\/v1\/)?lessons\/([0-9a-f-]{36})(?:\/|$)/.exec(
+          url.pathname,
+        )?.[1];
   const received =
     mid &&
-    url.pathname === "/lessons/" + mid &&
+    (url.pathname === "/lessons/" + mid || detail) &&
     url.searchParams.has("received");
   const token =
     mid &&
@@ -301,11 +318,49 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (url.pathname.startsWith("/api/v1/")) {
     let body;
+    const clientRequest =
+      req.method === "POST" &&
+      req.url &&
+      (libraryClientPath(req.url) || memberClientPath(req.url));
+    // Do not turn a mixed browser/device request into an authenticated browser
+    // action by stripping Authorization at the proxy.
     if (
+      (url.pathname.startsWith(libraryPath + "/") &&
+        req.headers.authorization !== undefined &&
+        !memberBearerPath(url.pathname)) ||
+      (clientRequest &&
+        ["cookie", "origin", "sec-fetch-site"].some(
+          (key) => req.headers[key] !== undefined,
+        ))
+    ) {
+      req.resume();
+      res
+        .writeHead(403, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "forbidden" }));
+      return;
+    }
+    if (clientRequest) {
+      headers.delete("cookie");
+      if (req.headers.authorization)
+        headers.set("Authorization", req.headers.authorization);
+      body = await readJsonBody(req, res, 4096);
+      if (body === undefined) {
+        req.resume();
+        return;
+      }
+    } else if (
       req.method === "POST" &&
       (url.pathname === api ||
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
+        req.url === libraryPath + "/author" ||
+        req.url === memberPath + "/manage" ||
+        req.url === libraryPath + "/file" ||
+        req.url === libraryPath + "/files" ||
+        req.url === libraryPath + "/catalogue" ||
+        req.url === libraryPath + "/download" ||
+        req.url === libraryPath + "/select" ||
+        req.url === libraryPath + "/request" ||
         url.pathname === api + "/resources" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
@@ -313,7 +368,15 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname.endsWith("/opened") ||
         url.pathname.endsWith("/bookmark"))
     ) {
-      body = await readPostBody(req, res, 160000);
+      body = await readPostBody(
+        req,
+        res,
+        req.url === libraryPath + "/author"
+          ? libraryCommandBytes
+          : url.pathname.startsWith(libraryPath + "/")
+            ? 4096
+            : 160000,
+      );
       if (body === undefined) return;
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
@@ -352,6 +415,22 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
+  if (detail) {
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (
+      url.searchParams.has("received") &&
+      (!received ||
+        !token ||
+        !z.uuid().safeParse(mid).success ||
+        url.searchParams.has("course"))
+    ) {
+      res.writeHead(404).end();
+      return;
+    }
+    return serveResource(res, url, detail, received ? null : cabinet, request);
+  }
+  if (url.pathname.startsWith("/club-library"))
+    return serveLibrary(res, url, cabinet, request);
   const elsewhere = outsideSite(cabinet, url.pathname);
   if (elsewhere) {
     res.writeHead(303, { Location: elsewhere }).end();
@@ -372,7 +451,22 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       return;
     }
     if (!response.ok) throw new Error("Resources unavailable");
-    res.end(resourcesPage(cabinet, url.searchParams, await response.json()));
+    const library = isMember(cabinet)
+      ? await request(
+          libraryPath + "/catalogue",
+          catalogueSearch(url.searchParams),
+        )
+      : null;
+    if (library && library.status >= 500)
+      throw new Error("Library unavailable");
+    res.end(
+      resourcesPage(
+        cabinet,
+        url.searchParams,
+        await response.json(),
+        library?.ok ? await library.json() : null,
+      ),
+    );
     return;
   }
   if (
@@ -547,6 +641,36 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     );
   }
   const isCourse = id && z.uuid().safeParse(id).success;
+  if (draftRoute && req.headers["x-resource-bundle"] === "1") {
+    if (received && !token) {
+      res.writeHead(410).end();
+      return;
+    }
+    const response = await request(
+      "/api/v1" + url.pathname + "?placement=resources",
+    );
+    if (!response.ok) {
+      res.writeHead(response.status).end();
+      return;
+    }
+    const { material, resources } = z
+      .object({
+        material: draft,
+        resources: z.array(publishedResource),
+      })
+      .parse(await response.json());
+    res.end(
+      lessonContent(
+        material,
+        "/api/v1/lessons",
+        undefined,
+        {},
+        "reader",
+        resources,
+      ),
+    );
+    return;
+  }
   const navigation = isCourse && url.pathname === `/courses/${id}/navigation`;
   const load = () =>
     request("/api/v1" + (navigation ? `/courses/${id}` : url.pathname)).catch(
@@ -726,6 +850,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         programme: learnerProgrammeReply.nullable().default(null),
         material: draft,
         resources: z.array(publishedResource).default([]),
+        components: componentLinks.default([]),
         author: z.boolean(),
         completed: z.boolean().nullable(),
         saved: z.boolean().nullable().optional(),
@@ -757,6 +882,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             reply.sizes,
             "delivery",
             reply.resources,
+            reply.components,
+            url.pathname + (received ? "?received=1" : ""),
           ),
           text: deliveryText(material),
           hasResources: reply.resources.length > 0,
@@ -841,6 +968,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           reply.sizes,
           "reader",
           reply.resources,
+          reply.components,
+          url.pathname,
         ),
         signIn,
         completed: reply.completed,

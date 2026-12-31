@@ -1,3 +1,4 @@
+import { previewOverview } from "./resource-overview.js";
 import {
   agentText,
   resourceTopics,
@@ -29,6 +30,28 @@ export async function resourceEditor(cookie: string, id: string | null) {
   const published = (r: (typeof resources)[number]) =>
     JSON.stringify(r.draft) === JSON.stringify(r.published);
   const current = item && published(item);
+  const o = d?.overview;
+  const field = (name: string, label: string, value = "", max = 2048) =>
+    `<label class="field"><span class="flab">${label}</span><input class="inp" name="${name}" maxlength="${max}" value="${h(value)}"></label>`;
+  const overview = `<details><summary>Обзор и схема</summary><div class="adm-stack">
+  <p class="fine">Необязательно. Заполни описание, три блока и подпись. Для ссылок используй общедоступные адреса HTTPS без параметров.</p>
+  ${field("summary", "Описание для страницы", o?.summary, 420)}
+  <label class="field"><span class="flab">Вид схемы</span><select name="kind" class="inp">${[
+    ["flow", "Последовательность"],
+    ["hub", "Связи · первый блок в центре"],
+    ["layers", "Уровни"],
+  ]
+    .map(
+      ([key, title]) =>
+        `<option value="${key}" ${o?.diagram.kind === key ? "selected" : ""}>${title}</option>`,
+    )
+    .join("")}</select></label>
+  ${[0, 1, 2].map((i) => field("node" + i, "Блок " + (i + 1), o?.diagram.nodes[i], 26)).join("")}
+  ${field("caption", "Подпись под схемой", o?.diagram.caption, 160)}
+  ${field("repository", "Открытый репозиторий", o?.repository)}
+  ${field("website", "Сайт", o?.website)}
+  ${o ? `<label><input type="checkbox" name="clearOverview"> Удалить обзор</label><b>Сохранённый обзор</b>${previewOverview(o)}` : ""}
+  </div></details>`;
   const form = `<form class="card adm-form" id="resource-editor" data-legacy="${d?.type === "Шаблон" && !d.example}" data-id="${item?.id ?? ""}" data-version="${item?.version ?? ""}">
  <h2 class="h2">${item ? (current ? "Опубликовано" : item.published ? "Есть неопубликованные изменения" : "Черновик") : "Новый ресурс"}</h2>
  <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" name="url" maxlength="2048" placeholder="HTTPS · для шаблона необязательно" value="${h(d?.url ?? "")}"></label>
@@ -39,6 +62,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
  <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
  <label class="field"><span class="flab">Готовый пример · до 16 000 знаков</span><textarea rows="8" class="inp" name="example" maxlength="16000" placeholder="Вставь полный текст для копирования">\n${h(d?.example ?? "")}</textarea></label>
  <label class="field"><span class="flab">Совет участнику и агенту</span><textarea rows="3" class="inp" name="tip" maxlength="1500" placeholder="Необязательно">${h(d?.tip ?? "")}</textarea></label>
+ ${overview}
  ${d ? `<details><summary>Текст для агента в сохранённой версии</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">${h(agentText(d))}</p></details>` : ""}
  <p class="fine">Опубликованную версию увидят участники клуба и читатели материалов, куда добавлен ресурс, включая гостей открытых материалов.</p>
  <p role="status"></p><div class="adm-actions"><button class="btn pri" type="submit">Сохранить черновик</button>

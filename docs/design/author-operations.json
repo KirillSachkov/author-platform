@@ -1,5 +1,12 @@
 {
   "routes": {
+    "/author/club-library": [
+      "club.bundles",
+      "club.uploadBundle",
+      "club.previewBundle",
+      "club.publishBundle",
+      "club.hideBundle"
+    ],
     "/author/resources": ["club.resources", "club.saveResource", "club.publishResource", "club.hideResource"],
     "/author": ["analytics.overview"],
     "/author/bot": ["analytics.bot"],
@@ -70,6 +77,7 @@
       "material_draft.move",
       "material_draft.removeResource",
       "club.resources",
+      "club.components",
       "material_draft.rename",
       "material_draft.upload",
       "material_draft.video_start",
@@ -156,6 +164,7 @@
       "material_draft.move",
       "material_draft.removeResource",
       "club.resources",
+      "club.components",
       "material_draft.edit",
       "material_draft.rename",
       "material_draft.upload",
