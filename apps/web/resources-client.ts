@@ -1,3 +1,4 @@
+import { mountPreview } from "./resource-preview.js";
 import { catalogueQuery } from "./resource-links.js";
 import {
   libraryPath,
@@ -134,8 +135,7 @@ async function action(button: HTMLButtonElement, kind: string) {
       return;
     }
     field.hidden = false;
-    const details = field.closest("details");
-    if (details) details.open = true;
+    field.closest("dialog")?.showModal();
     if (field instanceof HTMLTextAreaElement) {
       field.focus();
       field.select();
@@ -172,17 +172,7 @@ window.addEventListener("pageshow", (event) => {
 
 const browser = document.querySelector<HTMLElement>("[data-files]");
 if (browser) mountFiles(browser);
-const included = document.querySelector<HTMLDetailsElement>("[data-included]");
-document
-  .querySelector('a[href="#composition"]')
-  ?.addEventListener("click", (event) => {
-    if (!included) return;
-    event.preventDefault();
-    included.open = true;
-    included.querySelector("summary")?.focus({ preventScroll: true });
-    included.scrollIntoView({ block: "start" });
-  });
-
+else mountPreview(async () => (await fresh("[data-agent]")).textContent);
 let shelfSize: ResizeObserver | undefined;
 function syncLinks() {
   const query = catalogueQuery(new URL(location.href).searchParams);

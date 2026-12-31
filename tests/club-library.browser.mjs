@@ -108,7 +108,13 @@ except:
     const setup = reviewed.instructions.setup;
     const unusual = "https://example.org/doc(v1)?token=private";
     reviewed.instructions.setup += " " + unusual + " date +%Y/%m/%d";
-    reviewed.examples.push("Сверь итог " + offer + " " + guideUrl + " https://example.org/O'Reilly?token=synthetic");
+    reviewed.examples.push(
+      "Сверь итог " +
+        offer +
+        " " +
+        guideUrl +
+        " https://example.org/O'Reilly?token=synthetic",
+    );
     const intro = bundle.components.find(
       (c) => c.id === (width === 390 ? "chart" : "summary"),
     );
@@ -136,7 +142,8 @@ except:
     });
     if (width === 390) delete bundle.introComponentId;
     const source =
-      '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n' + unusual;
+      '</pre><img src="https://invalid.example.org/trace"><script>window.injected=true</script>\n' +
+      unusual;
     reviewed.files.push({
       path: "week/examples/check.mjs",
       data: source,
@@ -389,7 +396,11 @@ assert json.loads(raw)["code"]==200
       const manifest = JSON.parse(
         await zip.file("bundle.json").async("string"),
       );
-      assert.ok(manifest.components.find((c) => c.id === "review").instructions.setup.includes(unusual));
+      assert.ok(
+        manifest.components
+          .find((c) => c.id === "review")
+          .instructions.setup.includes(unusual),
+      );
       assert.deepEqual(
         manifest.components.map((c) => c.id),
         bundle.components.slice(0, whole ? 6 : 3).map((c) => c.id),
@@ -436,7 +447,46 @@ assert json.loads(raw)["code"]==200
     await button("week").click();
     await archive(false);
     await fit(page);
+    const selections = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/select")) selections.push(r.postDataJSON());
+    });
+    const preview = async () => {
+      const count = selections.length;
+      const more = button("Ещё действия");
+      await more.press("Enter");
+      assert.equal(await more.getAttribute("aria-expanded"), "true");
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Текст для агента" });
+      await dialog.waitFor();
+      assert.match(
+        await dialog.innerText(),
+        /команда с идентификатором появятся при копировании/,
+      );
+      const text = await dialog.locator("[data-agent]").innerText();
+      assert.doesNotMatch(
+        text,
+        /--selection-id|python3 -I|secret|authorization|cookie|00000000-0000-4000-8000-000000000001/i,
+      );
+      assert.equal(selections.length, count);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.ok(await more.evaluate((el) => el === document.activeElement));
+      return text;
+    };
     const copy = async () => {
+      assert.equal(await page.locator(".rs-detail details").count(), 0);
+      assert.ok(
+        await page
+          .locator(".rs-lead")
+          .evaluate(
+            (el) =>
+              el.getBoundingClientRect().top <
+              document.querySelector(".rs-toolbar").getBoundingClientRect().top,
+          ),
+      );
+      const draft = await preview();
+      const count = selections.length;
       assert.equal(
         await page.locator("#cl-choice select,#cl-choice input").count(),
         0,
@@ -448,6 +498,11 @@ assert json.loads(raw)["code"]==200
         window.copied?.includes("--selection-id"),
       );
       const task = await page.evaluate(() => window.copied);
+      assert.equal(selections.length, count + 1);
+      assert.equal(
+        draft.split("Только если нужны файлы")[0],
+        task.split("Только если нужны файлы")[0],
+      );
       assert.doesNotMatch(
         task,
         /secret|authorization|cookie|Сопоставьте поля/i,
@@ -588,6 +643,10 @@ assert json.loads(raw)["code"]==200
       .locator(".rs-grid")
       .getByRole("link", { name: "Разбор", exact: true })
       .waitFor();
+    assert.equal(
+      await page.locator('[data-included] a[href*="/review"]').count(),
+      1,
+    );
     await shots("collection");
     const address = page.url();
     await page
@@ -633,17 +692,19 @@ assert json.loads(raw)["code"]==200
       (await page.locator(".rs-facts").innerText()).includes("8 файлов"),
     );
     await shots("bundle");
-    await page.getByText("Как это работает", { exact: true }).click();
-    await page.locator(".rs-help a").waitFor();
     assert.equal(
-      await page.locator(".rs-help a").getAttribute("href"),
+      await page
+        .getByRole("link", { name: /Памятка комплекта/ })
+        .getAttribute("href"),
       "/club-library/set/" + bundle.id + "/agenda",
     );
-    await shots("help");
+    assert.ok(
+      await page.locator("[data-included] .rs-parts").first().isVisible(),
+    );
     await page.getByRole("link", { name: "Полный состав (6)" }).click();
     assert.ok(
       await page
-        .locator("[data-included] summary")
+        .locator("[data-included] h2")
         .evaluate((el) => el === document.activeElement),
     );
     await page.getByText("Собрать итоги встречи", { exact: true }).waitFor();
@@ -827,7 +888,7 @@ for _ in range(50):
     await page.getByRole("link", { name: "Полный состав (3)" }).click();
     assert.ok(
       await page
-        .locator("[data-included] summary")
+        .locator("[data-included] h2")
         .evaluate((el) => el === document.activeElement),
     );
     await page
@@ -846,6 +907,13 @@ sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND ac
 `,
       member,
     );
+    await button("Ещё действия").click();
+    await button("Текст для агента").click();
+    await page
+      .locator(".rs-detail > [role=status]")
+      .filter({ hasText: /Не удалось подтвердить доступ/ })
+      .waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 0);
     await button("check.mjs").click();
     await page
       .locator(".rs-files")

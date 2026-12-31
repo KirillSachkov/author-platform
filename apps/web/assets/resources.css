@@ -369,21 +369,13 @@
   border-left: 3px solid var(--acc);
   padding-left: 16px;
 }
-.rs-detail section,
-.rs-detail details {
+.rs-detail section {
   border-top: 1px solid var(--line);
   padding-top: 16px;
 }
 .rs-detail h2 {
   font-size: 21px;
   font-weight: 650;
-  margin-bottom: 12px;
-}
-.rs-detail summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.rs-detail details[open] summary {
   margin-bottom: 12px;
 }
 .rs-detail .rs-text {
@@ -565,12 +557,6 @@
   font-size: 14px;
   color: var(--mfg);
 }
-.rs-detail .cl-text {
-  white-space: pre-wrap;
-}
-.rs-detail section details {
-  padding-block: 12px;
-}
 @media (max-width: 699px) {
   .rs-detail[data-target] .rs-facts {
     gap: 0 12px;
@@ -630,33 +616,15 @@
 .rs-collections .colt {
   overflow-wrap: anywhere;
 }
-.rs-detail .rs-help {
-  font-size: 14px;
-  color: var(--mfg);
-  border: 0;
-  padding-top: 0;
-}
-.rs-help summary {
-  color: var(--acct);
-}
-.rs-detail :is(.rs-help, [data-included]) > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-}
-.rs-detail :is(.rs-help, [data-included])[open] > summary svg {
-  transform: rotate(180deg);
-}
-.rs-help a {
-  display: inline-flex;
-  margin-top: 8px;
-}
-.rs-detail [data-included] {
+#composition {
   scroll-margin-top: 72px;
 }
-.rs-detail [data-included] > summary {
-  font-size: 19px;
+.rs-readme .rs-guide {
+  justify-self: start;
+  justify-content: flex-start;
+}
+.rs-readme .rs-actions {
+  margin-top: 12px;
 }
 .rs-detail [data-included] h3 {
   font-size: 16px;
@@ -675,4 +643,90 @@
 }
 .rs-detail .rs-grid .rs-card {
   line-height: 1.35;
+}
+
+.rs-detail .rs-hint,
+.rs-preview p {
+  color: var(--mfg);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.rs-detail .rs-hint {
+  margin-top: -6px;
+  max-width: 76ch;
+}
+.rs-more {
+  position: relative;
+  flex: none;
+}
+.rs-more > button {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--mfg);
+}
+.rs-more > button[aria-expanded="true"] {
+  background: var(--sec);
+  color: var(--fg);
+}
+#rs-options {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: 14px;
+  box-shadow: 0 8px 32px #0002;
+}
+#rs-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 12px;
+  white-space: nowrap;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#rs-options button:is(:hover, :focus-visible) {
+  background: var(--sec);
+}
+.rs-preview {
+  width: min(680px, calc(100vw - 28px));
+  max-height: 85dvh;
+  margin: auto;
+  padding: 16px 20px 20px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  border-radius: 20px;
+  box-shadow: 0 20px 80px #0003;
+}
+.rs-preview::backdrop {
+  background: #10111780;
+}
+.rs-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rs-detail .rs-preview h2 {
+  margin: 0;
+}
+.rs-preview .rs-text {
+  margin-top: 14px;
+  max-height: 56dvh;
+  background: var(--sec);
+  text-align: left;
+}
+@media (max-width: 699px) {
+  .app .rs-detail .object-heading {
+    gap: 6px;
+  }
+  .rs-preview {
+    padding: 10px 14px 14px;
+  }
 }

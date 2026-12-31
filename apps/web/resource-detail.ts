@@ -19,8 +19,18 @@ export function heading(
   saved?: boolean,
   note = "",
 ) {
-  note = withoutPersonalLinks(note).trim();
-  return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${note ? "к материалу" : back.startsWith("/club-library/collection/") ? "к подборке" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}</div>${note ? `<p class="rs-context" data-context>${h(note)}</p>` : ""}`;
+  const context = withoutPersonalLinks(note).trim();
+  return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${back.includes("/lessons/") ? "к материалу" : back.startsWith("/club-library/collection/") ? "к подборке" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}
+  <div class="rs-more"><button type="button" class="iconbtn" aria-label="Ещё действия" aria-expanded="false" aria-controls="rs-options"><span aria-hidden="true">···</span></button>
+  <div id="rs-options" hidden><button type="button" aria-haspopup="dialog">${icon("file", 18)}Текст для агента</button></div></div></div>
+  ${back.includes("/lessons/") ? `<p class="rs-context" data-context ${context ? "" : "hidden"}>${h(context)}</p>` : ""}`;
+}
+
+export function previewDialog(text?: string) {
+  return `<dialog class="rs-preview" aria-labelledby="preview-title">
+ <header><h2 id="preview-title">Текст для агента</h2><form method="dialog"><button class="iconbtn" autofocus aria-label="Закрыть">${icon("cross", 20)}</button></form></header>
+ ${text === undefined ? "<p>Срок действия и команда с идентификатором появятся при копировании. Просмотр не создаёт запрос.</p>" : ""}
+ <div class="rs-text" tabindex="0" data-agent>${h(text ?? "")}</div></dialog>`;
 }
 
 function ordinary(
@@ -35,18 +45,20 @@ function ordinary(
   return `<article class="page rs-detail" data-resource="${r.id}">
   ${heading(r.title, back, r.saved, note)}
 
+  <div class="rs-facts"><span>${r.type}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
+  <p class="rs-lead">${h(withoutPersonalLinks(r.description))}</p>
   <div class="rs-toolbar"><button class="btn btn-acc" data-rs="copy">${icon("clip", 17)}Скопировать для агента</button>
   <div class="rs-download"><button class="btn btn-line" data-rs="export">Скачать всё</button><small>Текст ресурса · TXT</small></div></div>
+  <p class="rs-hint">Вставь поручение в чат с агентом. Чтение и изменения проекта согласуй отдельно.</p>
   <p role="status"></p>
-  <div class="rs-facts"><span>${r.type}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
-  <p class="rs-lead">${h(r.description)}</p>
+  <section class="rs-readme"><h2>Описание</h2>
   ${r.overview && r.overview.summary !== r.description ? `<p>${h(r.overview.summary)}</p>` : ""}
   ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [r.type, r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
-  ${actions(r.overview, r)}
+  ${actions(r.overview, r)}</section>
   ${tip ? `<aside><b>Совет Кирилла</b><p>${h(tip)}</p></aside>` : ""}
   ${instruction ? `<p>${h(instruction)}</p>` : ""}
   ${example?.trim() ? `<section><h2>Готовый пример</h2><div class="rs-text mono" tabindex="0" data-example>${h(example)}</div><button class="link" data-rs="example">Скопировать пример</button></section>` : ""}
-  <details><summary>Текст для агента</summary><div class="rs-text" tabindex="0" data-agent>${h(agentText(r, note))}</div></details>
+  ${previewDialog(agentText(r, note))}
   </article>`;
 }
 

@@ -1,7 +1,7 @@
 import { resourceTile, resourceKind } from "./resource-tile.js";
 import { actions, diagram } from "./resource-overview.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
-import { heading } from "./resource-detail.js";
+import { heading, previewDialog } from "./resource-detail.js";
 import { fileBrowser, fileCount } from "./resource-files.js";
 import { catalogueQuery } from "./resource-links.js";
 import { readPlacement } from "./resource-placement.js";
@@ -20,7 +20,7 @@ import {
 import { cabinetPage, type Reader } from "./cabinet-shell.js";
 import { clubRoute } from "./entry-route.js";
 import { escapeHtml as h } from "./html.js";
-import { introPart, modes, libraryFailure } from "./club-library-view.js";
+import { introPart, libraryFailure } from "./club-library-view.js";
 
 const home = "/club-library";
 const back = '<a class="link" href="/club-library">← Библиотека клуба</a>';
@@ -41,16 +41,9 @@ function choose(
       ? bundle.collections?.find((c) => c.id === target.collectionId)
       : undefined;
   const display = primary ?? (collection ? undefined : introPart(bundle));
-  const author = primary ?? (bundle.introComponentId ? display : undefined);
   const object = primary ?? collection ?? bundle;
   const path = home + "/set/" + bundle.id;
-  const download = collection
-    ? "Подборка с обязательными зависимостями"
-    : primary
-      ? primary.required.length
-        ? "Компонент с обязательными зависимостями"
-        : "Только компонент"
-      : "Весь набор с дополнениями";
+  const download = collection ? "Подборка" : primary ? "Ресурс" : "Весь набор";
   const guide = outline.components.find(
     (c) => c.id === outline.guideComponentId,
   );
@@ -106,51 +99,63 @@ function choose(
   const extra = part
     ? (outline.components.find((c) => c.id === part)?.optional ?? [])
     : [];
-  const steps = author
-    ? `<section><h2>Инструкции</h2>${Object.entries(modes)
-        .map(
-          ([key, title]) =>
-            `<details><summary>${title}</summary><p class="cl-text">${h(withoutPersonalLinks(author.instructions[key as keyof typeof modes]))}</p></details>`,
-        )
-        .join("")}
-  <details><summary>Критерии результата</summary>${author.examples.map((s) => `<p class="cl-text">${h(withoutPersonalLinks(s))}</p>`).join("")}</details></section>`
-    : "";
+  const dependencies = bundle.required.filter((id) => !roots.includes(id));
+  const overview = display?.overview;
+  const external = actions(overview);
+  const scope = collection
+    ? "В подборку входят только перечисленные ресурсы и их обязательные зависимости."
+    : primary
+      ? dependencies.length
+        ? "Обязательные зависимости уже включены в выдачу ресурса."
+        : "Ресурс можно получить отдельно, без других компонентов набора."
+      : "С агентом можно выбрать часть набора. Кнопка «Скачать всё» сохраняет полный набор.";
+  const illustration = overview?.diagram ?? {
+    kind: "hub" as const,
+    nodes: [
+      object.title,
+      collection
+        ? "Ресурсы · " + roots.length
+        : primary
+          ? "Зависимости · " + dependencies.length
+          : "Основа · " + bundle.required.length,
+      collection
+        ? "Зависимости · " + dependencies.length
+        : primary
+          ? fileCount(files.length)
+          : "Дополнения · " + bundle.optional.length,
+    ] as [string, string, string],
+    caption: collection
+      ? "Связи подборки"
+      : primary
+        ? "Связи ресурса"
+        : "Устройство набора",
+  };
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
   ${heading(object.title, returnTo, saved, note)}
   <div class="rs-facts"><span>${collection ? "Подборка" : primary ? resourceKind(primary.tags, "Компонент") : "Набор"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
   <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${path}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
-  <div class="rs-toolbar"><form id="cl-choice" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : collection ? `data-collection-id="${collection.id}"` : ""}>
+  <p class="rs-lead">${h(withoutPersonalLinks(object.purpose))}</p>
+  <div class="rs-toolbar"><form id="cl-choice" method="post">
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
   </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
-  <details class="rs-help"><summary>Как это работает ${icon("down", 16)}</summary>
-  <p>Передай поручение агенту. Если понадобятся файлы, сверь разовый запрос, код, состав и версии в кабинете. ${collection ? "Состав подборки фиксирован." : primary ? "Вместе с ресурсом придут только обязательные зависимости." : "Можно согласовать отдельные ресурсы или весь набор."}</p>
-  <p>Получение сохранит локальную копию в новой папке. Чтение проекта, перенос файлов и запуск согласуй с агентом отдельно.</p>
-  ${guide && guide.id !== part ? `<a class="link" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}</details>
+  <p class="rs-hint">Вставь поручение в чат с агентом. Для получения файлов подтверди код и состав в кабинете. Изменения в проекте согласуй отдельно.</p>
   <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
-  ${collection ? `<p class="rs-lead">${h(withoutPersonalLinks(collection.purpose))}</p>` : ""}
-  ${cards?.length ? `<section class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</section>` : ""}
   ${fileBrowser(files)}
-  ${
-    collection
-      ? ""
-      : `<section class="rs-readme"><h2>Описание</h2>
-  <p class="rs-lead">${h(object.purpose)}</p>
-  ${display?.overview && display.overview.summary !== object.purpose ? `<p>${h(display.overview.summary)}</p>` : ""}
-  ${diagram(display?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
-  ${actions(display?.overview)}</section>`
-  }
-  <details id="composition" data-included><summary>Полный состав (${bundle.components.length}) ${icon("down", 18)}</summary>
-  <p>Сохранятся файлы и инструкции. Что установить и как проверить результат, реши с агентом отдельно.</p>
-  ${group(primary ? "Ресурс" : collection ? "В подборке" : "Основа", roots)}
-  ${group(
-    "Обязательные зависимости",
-    bundle.required.filter((id) => !roots.includes(id)),
-  )}
+  <section class="rs-readme"><h2>Описание</h2>
+  ${overview && overview.summary !== object.purpose ? `<p>${h(withoutPersonalLinks(overview.summary))}</p>` : ""}
+  ${diagram(illustration)}
+  <p>${scope} Агент сохранит файлы и инструкции в новой папке. Установку и запуск согласуй с ним, если они понадобятся.</p>
+  ${guide && guide.id !== part ? `<a class="link rs-guide" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}
+  ${external ? `<div><p>Внешние источники открываются отдельно. Их содержимое не входит в архив.</p>${external}</div>` : ""}</section>
+  <section data-included><h2 tabindex="-1" id="composition">Полный состав (${bundle.components.length})</h2>
+  ${collection ? (cards?.length ? `<div class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</div>` : "") : group(primary ? "Ресурс" : "Основа", roots)}
+  ${collection && guide && roots.includes(guide.id) ? group("Документация", [guide.id]) : ""}
+  ${group("Обязательные зависимости", dependencies)}
   ${group("Дополнения", bundle.optional)}
   ${extra.length ? `<h3>Дополнения вне выдачи</h3><p>${links(extra)}</p>` : ""}
   ${skills.length ? `<h3>Скиллы (${skills.length})</h3><ul class="rs-parts">${skills.join("")}</ul>` : ""}
-  </details>
-  ${steps}
+  </section>
+  ${previewDialog()}
   </article>`;
 }
 function confirm(id: string, raw: unknown) {

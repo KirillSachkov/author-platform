@@ -713,3 +713,51 @@ await test("catalogue groups resources by every tag without duplicating introduc
   assert.match(grid("", "saved"), /weekly\/agenda/);
   assert.doesNotMatch(grid("", "saved"), /weekly\/review/);
 });
+
+import { clubTask } from "../apps/web/club-task.js";
+await test("preview uses the chosen edition and prompt without issuing a command", () => {
+  const bundle = memberView(
+    projectClubBundle(example, { components: ["review"] }),
+  );
+  const target = {
+    id: bundle.id,
+    version: bundle.version,
+    componentId: "review",
+  };
+  const text = clubTask(target, bundle, "Сверь заметки", "https://example.org");
+  assert.ok(
+    text.includes(
+      bundle.components.find((c) => c.id === "review")!.instructions.setup,
+    ),
+  );
+  assert.match(text, /Сверь заметки/);
+  assert.doesNotMatch(text, /--selection-id|python3 -I|undefined|chart@/);
+  const copy = clubTask(
+    target,
+    bundle,
+    "Сверь заметки",
+    "https://example.org",
+    { selectionId: "sel_example", expiresAt: "2030-01-01T10:00:00Z" },
+  );
+  assert.equal(
+    text.split("Только если нужны файлы")[0],
+    copy.split("Только если нужны файлы")[0],
+  );
+  assert.match(copy, /--selection-id=sel_example .*--component=review/);
+  assert.throws(() =>
+    clubTask(
+      { ...target, version: "9.9.9" },
+      bundle,
+      "",
+      "https://example.org",
+    ),
+  );
+  assert.throws(() =>
+    clubTask(
+      { ...target, componentId: "chart" },
+      bundle,
+      "",
+      "https://example.org",
+    ),
+  );
+});
