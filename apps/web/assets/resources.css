@@ -542,14 +542,14 @@
 .rs-parts li + li {
   border-top: 1px solid var(--line);
 }
-.rs-parts li a {
+.rs-parts li > a {
   display: flex;
   align-items: baseline;
   gap: 10px;
   justify-content: space-between;
   font-weight: 650;
 }
-.rs-parts li a small {
+.rs-parts li > a small {
   white-space: nowrap;
 }
 .rs-parts li p {
@@ -619,6 +619,15 @@
 .rs-help summary {
   color: var(--acct);
 }
+.rs-detail :is(.rs-help, [data-included]) > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+}
+.rs-detail :is(.rs-help, [data-included])[open] > summary svg {
+  transform: rotate(180deg);
+}
 .rs-help a {
   display: inline-flex;
   margin-top: 8px;
@@ -631,7 +640,7 @@
   font-weight: 650;
   margin-top: 18px;
 }
-.rs-detail .rs-parts li a {
+.rs-detail .rs-parts li > a {
   flex-wrap: wrap;
 }
 .rs-detail .rs-parts p {

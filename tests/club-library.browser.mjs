@@ -481,8 +481,14 @@ assert json.loads(raw)["code"]==200
     await expand.waitFor();
     assert.ok((await shelf.locator("a:visible").count()) < count);
     await shots("catalogue");
+    assert.ok(
+      await shelf
+        .locator("#rs-sets")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
     await expand.click();
     assert.equal(await shelf.locator("a:visible").count(), count);
+    await shots("expanded");
     await button("Свернуть").click();
     await expand.click();
     await button("Скиллы").click();
@@ -511,6 +517,20 @@ assert json.loads(raw)["code"]==200
       .getByRole("link", { name: "Разбор", exact: true })
       .waitFor();
     await shots("collection");
+    const address = page.url();
+    await page
+      .locator(".rs-grid")
+      .getByRole("link", { name: "Разбор", exact: true })
+      .click();
+    await page.getByRole("link", { name: "Назад к подборке" }).click();
+    await page.waitForURL(address);
+    assert.equal(
+      (
+        await context.request.get(address.replace("/1.2.0/", "/1.3.0/"))
+      ).status(),
+      404,
+    );
+    assert.ok(!(await page.content()).includes("Private instructions"));
     await archive(false);
     const collectionTask = await copy();
     assert.match(collectionTask, /--collection=reading/);
@@ -538,10 +558,19 @@ assert json.loads(raw)["code"]==200
     await shots("bundle");
     await page.getByText("Как это работает", { exact: true }).click();
     await page.locator(".rs-help a").waitFor();
+    assert.equal(
+      await page.locator(".rs-help a").getAttribute("href"),
+      "/club-library/set/" + bundle.id + "/agenda",
+    );
+    await shots("help");
     await page.locator("[data-included] summary").click();
     await page.getByText("Собрать итоги встречи", { exact: true }).waitFor();
     await page.locator("[data-included]").scrollIntoViewIfNeeded();
     await shots("composition");
+    await page
+      .getByText("Собрать итоги встречи", { exact: true })
+      .scrollIntoViewIfNeeded();
+    await shots("skills");
     await archive(true);
     const task = await copy();
     for (const c of bundle.components)

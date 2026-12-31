@@ -73,6 +73,11 @@ function choose(
       ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
       : "";
   }
+  const cardParams = new URLSearchParams(returnTo.split("?")[1]);
+  if (collection) {
+    cardParams.set("fromCollection", collection.id);
+    cardParams.set("edition", bundle.version);
+  }
   const cards = collection?.components.flatMap((id) => {
     const c = bundle.components.find((item) => item.id === id);
     if (!c || c.id === guide?.id) return [];
@@ -84,15 +89,7 @@ function choose(
           description: c.purpose,
           type: "Компонент",
         },
-        path +
-          "/" +
-          id +
-          "?fromCollection=" +
-          collection.id +
-          "&edition=" +
-          bundle.version +
-          "&" +
-          returnTo.split("?").slice(1).join("?"),
+        path + "/" + id + "?" + cardParams.toString(),
       ),
     ];
   });
@@ -121,7 +118,7 @@ function choose(
   <div class="rs-toolbar"><form id="cl-choice" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : collection ? `data-collection-id="${collection.id}"` : ""}>
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
   </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
-  <details class="rs-help"><summary>Как это работает</summary>
+  <details class="rs-help"><summary>Как это работает ${icon("down", 16)}</summary>
   <p>Передай поручение агенту. Если понадобятся файлы, сверь разовый запрос, код, состав и версии в кабинете. ${collection ? "Состав подборки фиксирован." : primary ? "Вместе с ресурсом придут только обязательные зависимости." : "Можно согласовать отдельные ресурсы или весь набор."}</p>
   <p>Получение сохранит локальную копию в новой папке. Чтение проекта, перенос файлов и запуск согласуй с агентом отдельно.</p>
   ${guide && guide.id !== part ? `<a class="link" href="${path}/${guide.id}">Памятка комплекта – ${h(guide.title)}</a>` : ""}</details>
@@ -138,8 +135,8 @@ function choose(
   ${diagram(author?.overview?.diagram ?? { kind: "hub", nodes: [object.title, primary ? "Зависимости · " + (bundle.components.length - 1) : "Основа · " + bundle.required.length, "Дополнения · " + (primary ? extra.length : bundle.optional.length)], caption: primary ? "Связи компонента" : "Состав набора" })}
   ${actions(author?.overview)}</section>`
   }
-  <details data-included><summary>Полный состав (${bundle.components.length})</summary>
-  <p>Сохранятся файлы и инструкции. Что установить и как проверить результат, решите с агентом отдельно.</p>
+  <details data-included><summary>Полный состав (${bundle.components.length}) ${icon("down", 18)}</summary>
+  <p>Сохранятся файлы и инструкции. Что установить и как проверить результат, реши с агентом отдельно.</p>
   ${group(primary ? "Ресурс" : collection ? "В подборке" : "Основа", roots)}
   ${group(
     "Обязательные зависимости",

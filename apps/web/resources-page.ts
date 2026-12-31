@@ -160,13 +160,11 @@ export function resourcesPage(
 ) {
   const catalogue = library ? libraryCatalogue.parse(library) : undefined;
   const resources: Listing[] = [
-    ...resourceFeed
-      .parse(raw)
-      .resources.map((r) => ({
-        ...r,
-        groups: ordinaryGroups(r),
-        href: route + "/" + r.id,
-      })),
+    ...resourceFeed.parse(raw).resources.map((r) => ({
+      ...r,
+      groups: ordinaryGroups(r),
+      href: route + "/" + r.id,
+    })),
     ...(catalogue ? libraryCards(catalogue) : []),
   ];
   const saved = params.get("filter") === "saved";

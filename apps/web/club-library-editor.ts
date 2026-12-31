@@ -10,13 +10,20 @@ import { adminHead, adminShell, closedPage } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
 import { modes, relations } from "./club-library-view.js";
 
+const tags = {
+  skill: "Скиллы",
+  pipeline: "Пайплайны",
+  tool: "Инструменты",
+  template: "Шаблоны",
+  bundle: "Наборы",
+};
 function preview(bundle: ClubBundle, active: string | null, revision: number) {
   const current = active === bundle.version;
   const parts = bundle.components
     .map(
       (c) => `<details class="card">
  <summary>${h(c.title)} · ${c.version} · файлов ${c.files.length}</summary>
- <div class="adm-stack adm-after"><small>${c.id}${c.id === bundle.introComponentId ? " · Вводный компонент" : c.id === bundle.guideComponentId ? " · Памятка" : ""}${c.tags?.length ? " · " + c.tags.join(", ") : ""}</small><p>${h(c.purpose)}</p>${previewOverview(c.overview)}${relations(bundle, c)}
+ <div class="adm-stack adm-after"><small>${c.id}${c.id === bundle.introComponentId ? " · Вводный компонент" : c.id === bundle.guideComponentId ? " · Памятка" : ""}${c.tags?.length ? " · " + c.tags.map((tag) => tags[tag]).join(", ") : ""}</small><p>${h(c.purpose)}</p>${previewOverview(c.overview)}${relations(bundle, c)}
  ${Object.entries(modes)
    .map(
      ([key, title]) =>

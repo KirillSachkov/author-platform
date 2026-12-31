@@ -19,7 +19,7 @@ export function heading(
   saved?: boolean,
   note = "",
 ) {
-  return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${note ? "к материалу" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}</div>${note ? `<p class="rs-context" data-context>${h(note)}</p>` : ""}`;
+  return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${note ? "к материалу" : back.startsWith("/club-library/collection/") ? "к подборке" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}</div>${note ? `<p class="rs-context" data-context>${h(note)}</p>` : ""}`;
 }
 
 function ordinary(
