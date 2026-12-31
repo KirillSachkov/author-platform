@@ -1,3 +1,4 @@
+import { lockCurrentAccount } from "../../identity/index.js";
 import { clubRights, lockClubRead } from "../../access/index.js";
 import type { PoolClient } from "pg";
 import {
@@ -69,6 +70,10 @@ export function publishedComponents(refs: ComponentRef[]) {
 // Authoring uses publishedComponents independently of reader membership.
 export function lessonComponents(account: string, refs: ComponentRef[]) {
   return catalogueTransaction(async (client) => {
+    // A placement check skips recordVisit, including its current-account guard.
+    if (!(await lockCurrentAccount(client.query.bind(client), account)))
+      return null;
+    if (!refs.length) return [];
     await lockClubRead(client, account);
     const items = await links(client, refs);
     return (await clubRights(account, client)).active ? items : [];

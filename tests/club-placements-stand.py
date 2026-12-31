@@ -1,4 +1,7 @@
 """Private links in a programme, including direct access to an open lesson."""
+from concurrent.futures import ThreadPoolExecutor
+from stand_lock import hold_lock
+import time
 from pathlib import Path
 from uuid import uuid4
 import json
@@ -93,7 +96,16 @@ def run():
           FROM materials_drafts d WHERE p.id=d.id AND p.id=:'mid'""",mid=mid)
     check(buyer,True)
     check(None,False,False)
-    command(library, "hideBundle", **key, expectedRevision=1)
+    # Pause after lesson admission. A withdrawal before link resolution must hide the whole block.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with hold_lock(f"DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended('{user}',40)); END $$"):
+            waiting = pool.submit(check, buyer, False, False)
+            deadline = time.monotonic()+5
+            while sql("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted") == "0":
+                assert not waiting.done() and time.monotonic() < deadline
+                time.sleep(.04)
+            command(library, "hideBundle", **key, expectedRevision=1)
+        waiting.result()
     check(buyer,False)
     command(library, "publishBundle", **key, expectedRevision=2)
     check(buyer,True)

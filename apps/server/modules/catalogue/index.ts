@@ -715,12 +715,13 @@ async function readLesson(
         }
       : {};
   const refs = material.blocks.flatMap(({ body }) =>
-    body.kind === "clubComponent" ? [body] : [],
+    body.kind === "clubComponent" && edition.access.club?.active ? [body] : [],
   );
   const components =
-    refs.length && account && edition.access.club?.active
+    account && (refs.length || placement !== null)
       ? await lessonComponents(account.accountId, refs)
       : [];
+  if (!components) return error(401, "sign_in_required");
   material.blocks = material.blocks.filter(
     ({ body }) =>
       body.kind !== "clubComponent" ||
