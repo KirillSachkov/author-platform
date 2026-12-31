@@ -74,6 +74,7 @@ WIPED = {
 
 # Rows a worker would still send, and rows that belong to an emptied table.
 REMOVED_ROWS = {
+    "learning_resource_bookmarks": "substr(resource_id::text,15,1)='8'",
     "commerce_club_notices": "state IN ('sending','waiting') OR retry_at IS NOT NULL OR subject LIKE 'trial:%'",
     "commerce_support_messages": "state='pending'",
     "funnels.delivery": "state IN ('pending','sending') OR operation_id IS NOT NULL",
@@ -102,7 +103,8 @@ KEPT = {
     "activity.contact": {"bot": BOT, "person": TELEGRAM},
     "activity.event": {"cursor": KEEP, "kind": KEEP, "fact_key": KEEP, "objects": KEEP},
     "activity.position": {"last_cursor": KEEP},
-    "catalogue_resources": {"draft": CONTENT, "published": CONTENT},
+    "catalogue_resources": {"draft": CONTENT, "published": CONTENT, "draft_overview": Sql("NULL"),
+                            "published_overview": Sql("NULL")},
     "learning_resource_bookmarks": {"account_id": KEEP},
     "catalogue_club_categories": {"category": KEEP},
     "catalogue_club_guides": {"kind": KEEP, "draft": CONTENT, "published": CONTENT, "position": KEEP},

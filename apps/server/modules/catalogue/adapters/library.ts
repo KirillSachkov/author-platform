@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import {
   componentLinks,
+  type ClubBundle,
   type ComponentRef,
   type LibraryAuthorCommand,
 } from "../../../../../packages/contracts/club-library.js";
@@ -18,10 +19,18 @@ export async function lockTitle(client: PoolClient, id: string, write = false) {
   ).rows[0];
 }
 
+// Preserve author order when restoring the exact v1 payload for validation.
+export const editionDocument = `CASE WHEN component_overviews='{}' THEN bundle ELSE
+ jsonb_set(bundle,'{components}',(SELECT jsonb_agg(
+   CASE WHEN component_overviews ? (part->>'id')
+   THEN part || jsonb_build_object('overview',component_overviews->(part->>'id'))
+   ELSE part END ORDER BY n)
+ FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(part,n))) END AS bundle`;
+
 export async function edition(client: PoolClient, id: string, version: string) {
   const row = (
     await client.query<{ bundle: unknown }>(
-      "SELECT bundle FROM catalogue_library_editions WHERE id=$1 AND version=$2",
+      `SELECT ${editionDocument} FROM catalogue_library_editions WHERE id=$1 AND version=$2`,
       [id, version],
     )
   ).rows[0];
@@ -83,14 +92,23 @@ export function editLibrary(command: LibraryAuthorCommand) {
  LATERAL jsonb_array_elements(e.bundle->'components') old,
  jsonb_array_elements($2::jsonb) candidate
  WHERE e.id=$1 AND old->>'id'=candidate->>'id' AND old->>'version'=candidate->>'version'
- AND old<>candidate LIMIT 1`,
+ AND (old<>candidate-'overview' OR
+      e.component_overviews->(old->>'id') IS DISTINCT FROM candidate->'overview') LIMIT 1`,
         [id, JSON.stringify(bundle.components)],
       );
       if (collision.rowCount) return conflict();
+      const overviews = new Map<
+        string,
+        ClubBundle["components"][number]["overview"]
+      >();
+      const components = bundle.components.map(({ overview, ...c }) => {
+        if (overview) overviews.set(c.id, overview);
+        return c;
+      });
       const saved = await client.query(
-        `INSERT INTO catalogue_library_editions(id,version,bundle) VALUES($1,$2,$3)
+        `INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews) VALUES($1,$2,$3,$4)
  ON CONFLICT DO NOTHING`,
-        [id, version, bundle],
+        [id, version, { ...bundle, components }, Object.fromEntries(overviews)],
       );
       return saved.rowCount
         ? Response.json({ id, version, title, ...state })

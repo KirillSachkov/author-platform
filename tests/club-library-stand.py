@@ -87,6 +87,10 @@ def upload_limit():
     author("uploadBundle", 413, bundle=large, extra="x" * 4096)
 
 
+summary = dict(summary="Собрать записи", website="https://example.org/notes",
+               diagram=dict(kind="layers", nodes=["Мысль", "Запись", "Итог"], caption="От мысли к итогу"))
+
+
 def editions():
     call("/author", {"action": "bundles"}, member, 403)
     damaged = deepcopy(bundle)
@@ -105,6 +109,18 @@ def editions():
     author("uploadBundle", 409, bundle=newer)
     newer["components"][0]["version"] = "1.0.1"
     assert author("uploadBundle", bundle=newer)["active"] == key["version"]
+    with_overview = dict(deepcopy(newer), version="1.5.0")
+    note = with_overview["components"][0]
+    note["overview"] = summary
+    author("uploadBundle", 409, bundle=with_overview)
+    note["version"] = "1.1.0"
+    author("uploadBundle", bundle=with_overview)
+    assert author("previewBundle", id=key["id"], version="1.5.0")["bundle"] == with_overview
+    # A rollback must still see strict v1 JSON, without unknown keys.
+    assert sql("""SELECT (bundle->'components'->0) ? 'overview'
+                 FROM catalogue_library_editions WHERE id=:'id' AND version='1.5.0'""", id=key["id"]) == "f"
+    note.pop("overview")
+    author("uploadBundle", 409, bundle=dict(with_overview, version="1.5.1"))
     relinked = dict(deepcopy(newer), version="1.4.0")
     review = next(part for part in relinked["components"] if part["id"] == "review")
     review["optional"] = []
@@ -175,10 +191,28 @@ def downloads():
             replace(bundle["components"][5]["files"][0][field])
 
 
+def bookmarks():
+    def current(session):
+        return [r for r in call(cookie=session)["bookmarks"] if r["id"] == key["id"]]
+    assert not current(member)
+    for target in [whole, single, single]:
+        command = dict(target, saved=True)
+        assert call("/bookmark", command, member) == command
+    assert current(member) == [whole, single]
+    assert not current(other)
+    call("/bookmark", dict(single, saved=True, componentId="unknown"), member, 404)
+    call("/bookmark", dict(whole, saved=True, version="1.3.0"), member, 409)
+    call("/bookmark", dict(single, saved=False), expected=403, headers={"Cookie": member})
+    call("/bookmark", dict(single, saved=False), member, 403, {"Authorization": "Bearer synthetic"})
+    call("/bookmark", dict(whole, saved=False), member)
+    assert current(member) == [single]
+
+
 def choose():
     call(expected=401)
     grant(member, "course")
     call("/download", single, member, 403)
+    call("/bookmark", dict(single, saved=True), member, 403)
     call(cookie=member, expected=403)
     call("/select", selection, member, 403)
     call("/select", key, member, 403)
@@ -416,9 +450,70 @@ def revoke(user):
     approve(chosen, pending, 403)
     call(cookie=member, expected=403)
     call("/download", whole, member, 403)
+    call("/bookmark", dict(single, saved=True), member, 403)
     grant(member, "club")
     poll(issued, 403)
     poll(part, 403)
+
+def overview_release():
+    revised = dict(single, version="1.5.0")
+    author("publishBundle", id=key["id"], version="1.5.0", expectedRevision=6)
+    feed = call(cookie=member)
+    assert revised in feed["bookmarks"] and single not in feed["bookmarks"]
+    view = next(b for b in feed["bundles"] if b["id"] == key["id"])
+    assert view["components"][0]["overview"] == summary
+    intent = call("/select", revised, member)
+    assert intent["bundle"]["components"][0]["overview"] == summary
+    with ZipFile(BytesIO(call("/download", revised, member, raw=True))) as archive:
+        assert json.loads(archive.read("bundle.json"))["components"][0]["overview"] == summary
+    author("hideBundle", id=key["id"], version="1.5.0", expectedRevision=7)
+    assert revised not in call(cookie=member)["bookmarks"]
+    call("/download", revised, member, 409)
+    call("/bookmark", dict(revised, saved=True), member, 409)
+
+
+def resource_overview():
+    path = "courses/resources"
+    card = dict(title="План", type="Шаблон", topics=["Обучение"], example="Пример",
+                description="Начало работы", overview=summary)
+    command = dict(action="saveResource", draft=card)
+    expect(403, path, command, member)
+    saved = expect(200, path, command, owner)[1]
+    resource = saved["id"]
+    assert saved["draft"] == card and not saved["published"]
+    def change(action, version):
+        return expect(200, path, dict(action=action, id=resource, version=version), owner)[1]
+    public = change("publishResource", saved["version"])
+    assert public["published"] == card
+    legacy = dict(card)
+    legacy.pop("overview")
+    stored = sql("""SELECT jsonb_build_array(draft,published) FROM catalogue_resources
+                    WHERE id=:'id'""", id=resource)
+    assert json.loads(stored) == [legacy, legacy]
+    assert dict(card, id=resource, saved=False) in expect(200,path,session=member)[1]["resources"]
+    edited = dict(card, overview=dict(summary, summary="Обновление"))
+    saved = expect(200, path, dict(command, current=dict(id=resource, version=public["version"]),draft=edited), owner)[1]
+    assert saved["draft"] == edited and saved["published"] == card
+    assert saved in expect(200, path, dict(action="resources"), owner)[1]["resources"]
+    def update(current, **fields):
+        current = dict(id=resource, version=current["version"])
+        return expect(200, path, dict(action="saveResource", current=current, draft=legacy, **fields), owner)[1]
+    saved = update(saved)  # A legacy editor does not know the overview field.
+    assert saved["draft"] == edited and saved["published"] == card
+    cleared = update(saved, clearOverview=True)
+    assert cleared["draft"] == legacy and cleared["published"] == card
+    public = change("publishResource", cleared["version"])
+    assert public["published"] == legacy
+    current = dict(id=resource, version=public["version"])
+    saved = expect(200, path, dict(command, current=current), owner)[1]
+    public = change("publishResource", saved["version"])
+    # Simulate the previous writer on this card during rollback.
+    sql("""UPDATE catalogue_resources SET draft=draft||'{"title":"Правка"}',version=version+1
+           WHERE id=:'id'""", id=resource)
+    updated = change("publishResource", public["version"] + 1)
+    assert updated["published"] == dict(legacy, title="Правка")
+    assert change("hideResource", updated["version"])["published"] is None
+
 
 if email: output(*role, "grant", data=email)
 try:
@@ -427,11 +522,14 @@ try:
     user, chosen = choose()
     downloads()
     restrictions(call("/select", selection, member))
+    bookmarks()
     intents()
     redemption()
     concurrent_inspection(chosen)
     real_client(chosen)
     revoke(user)
+    overview_release()
+    resource_overview()
 finally:
     if email: output(*role, "revoke", data=email)
 print(json.dumps(dict(revision=revision, passed=True)))

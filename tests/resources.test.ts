@@ -215,3 +215,29 @@ await test("legacy linked templates retain their instruction and advice when ren
   for (const part of [draft.url, "Шаг", "Совет"])
     assert.ok(text.includes(part));
 });
+
+await test("the author can add the same safe overview to a resource without relaxing template requirements", () => {
+  const overview = {
+    summary: "Пример",
+    diagram: { kind: "hub", nodes: ["Раз", "Два", "Три"], caption: "Состав" },
+    repository: "https://github.com/example/demo",
+  };
+  const draft = {
+    title: "План",
+    description: "Пример",
+    type: "Шаблон",
+    topics: ["Обучение"],
+    example: "Пример",
+    overview,
+  };
+  const save = (patch: object) =>
+    authorCall.safeParse({
+      tool: "club",
+      command: { action: "saveResource", draft: { ...draft, ...patch } },
+    });
+  assert.ok(save({}).success);
+  assert.ok(
+    !save({ overview: { ...overview, website: "https://localhost" } }).success,
+  );
+  assert.ok(!save({ example: undefined }).success);
+});

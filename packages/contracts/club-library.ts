@@ -244,6 +244,11 @@ const singleTarget = z.strictObject({ ...editionKey, componentId: id });
 const wholeTarget = z.strictObject({ ...editionKey, whole: z.literal(true) });
 export const libraryTarget = z.union([singleTarget, wholeTarget]);
 export type LibraryTarget = z.infer<typeof libraryTarget>;
+export const libraryBookmark = z.union([
+  singleTarget.extend({ saved: z.boolean() }),
+  wholeTarget.extend({ saved: z.boolean() }),
+]);
+export type LibraryBookmark = z.infer<typeof libraryBookmark>;
 
 const change = { ...editionKey, expectedRevision: revision };
 export const libraryAuthorCommand = z.discriminatedUnion("action", [
@@ -309,6 +314,10 @@ export const libraryOverview = edition.extend({
     .array(component.omit({ files: true }))
     .min(1)
     .max(64),
+});
+export const libraryFeed = z.strictObject({
+  bundles: z.array(libraryOverview),
+  bookmarks: z.array(libraryTarget),
 });
 export type LibraryOverview = z.infer<typeof libraryOverview>;
 

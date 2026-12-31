@@ -86,6 +86,12 @@ INSERT INTO materials_publications(id,title,blocks,version,component_links)
  SELECT id,title,blocks,version,component_links FROM materials_drafts;
 INSERT INTO catalogue_library_connections(id,account_id,status,expires_at,token_hash)
  VALUES ('device-test','anna','active',now()+interval '1 hour','synthetic-digest');
+INSERT INTO catalogue_resources(draft,published,draft_overview,published_overview)
+ VALUES ('{}','{}','{"summary":"Для проверки"}','{"summary":"Для проверки"}');
+INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews)
+ VALUES ('case','1.0.0','{"id":"case","version":"1.0.0","access":"club"}','{"part":{"summary":"Для проверки"}}');
+INSERT INTO learning_resource_bookmarks(account_id,resource_id) VALUES
+ ('anna','00000000-0000-8000-8000-000000000001'),('anna','00000000-0000-4000-8000-000000000002');
 INSERT INTO learning_bookmarks(account_id,material_id) VALUES ('anna',gen_random_uuid());
 """
 
@@ -217,6 +223,11 @@ esac
         self.assertEqual(sql("""SELECT (SELECT count(*) FROM catalogue_library_connections),
             (SELECT component_links FROM materials_drafts),(SELECT component_links FROM materials_publications)""",
             "copied"), "0|{}|{}")
+        self.assertEqual(sql("""SELECT (SELECT count(*) FROM catalogue_library_editions),
+                         (SELECT count(*) FROM catalogue_resources
+                          WHERE published_overview IS NOT NULL OR draft_overview IS NOT NULL)""", "copied"), "0|0")
+        self.assertEqual(sql("SELECT resource_id FROM learning_resource_bookmarks", "copied"),
+                         "00000000-0000-4000-8000-000000000002")
         # A plan of the sales window arrives unconfirmed, and the waitlist keeps one stand-in per person.
         self.assertEqual(sql("""SELECT (SELECT count(*) FROM commerce_club_messages WHERE approved_at IS NOT NULL),
             (SELECT string_agg(state,',') FROM commerce_club_notices),(SELECT count(*) FROM commerce_club_waitlist w

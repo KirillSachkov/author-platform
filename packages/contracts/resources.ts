@@ -1,3 +1,4 @@
+import { resourceOverview } from "./resource-overview.js";
 import { agentGuidance } from "./agent-guidance.js";
 import { z } from "zod";
 
@@ -45,6 +46,7 @@ export const resourceDraft = z
     title: line(100),
     url: destination.optional(),
     description: line(280),
+    overview: resourceOverview.optional(),
     type: z.enum(resourceTypes),
     topics: z
       .array(z.enum(resourceTopics))
@@ -86,7 +88,12 @@ export const resourceCommand = z.discriminatedUnion("action", [
       action: z.literal("saveResource"),
       current: z.strictObject(revision).optional(),
       draft: resourceDraft,
+      clearOverview: z.literal(true).optional(),
     })
+    .refine(
+      ({ clearOverview, current, draft }) =>
+        !clearOverview || (!!current && !draft.overview),
+    )
     .refine(
       ({ current, draft }) =>
         draft.type !== "Шаблон" || !!draft.example || !!current,

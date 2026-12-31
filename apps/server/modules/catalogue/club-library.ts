@@ -14,7 +14,7 @@ import { memberOperation } from "./adapters/library-connections.js";
 import { catalogueAccount } from "./catalogue-account.js";
 import {
   browseLibrary,
-  downloadLibrary,
+  libraryAction,
   selectLibrary,
   processLibraryRequest,
   startLibrary,
@@ -25,6 +25,7 @@ import {
   libraryPath,
   librarySelection,
   libraryTarget,
+  libraryBookmark,
   libraryIntent,
   libraryClientPath,
   libraryDecision,
@@ -81,17 +82,24 @@ export async function handleClubLibrary(req: Request) {
       : fail(400, "invalid_command");
   }
   if (
+    url.pathname === libraryPath + "/bookmark" ||
     url.pathname === libraryPath + "/download" ||
     url.pathname === libraryPath + "/select" ||
     url.pathname === libraryPath + "/request"
   ) {
     const account = await catalogueAccount(req.headers);
     if (!account) return fail(401, "sign_in_required");
-    if (url.pathname === libraryPath + "/download") {
+    if (
+      url.pathname === libraryPath + "/download" ||
+      url.pathname === libraryPath + "/bookmark"
+    ) {
       if (req.headers.has("authorization")) return fail(403, "forbidden");
-      const target = libraryTarget.safeParse(await readJson(req));
+      const schema = url.pathname.endsWith("/bookmark")
+        ? libraryBookmark
+        : libraryTarget;
+      const target = schema.safeParse(await readJson(req));
       return target.success
-        ? downloadLibrary(account.accountId, target.data)
+        ? libraryAction(account.accountId, target.data)
         : fail(400, "invalid_command");
     }
     if (url.pathname === libraryPath + "/request") {

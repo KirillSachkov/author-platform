@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import type {
   ClubBundle,
   LibraryTarget,
+  LibraryBookmark,
   LibrarySelection,
   LibraryIntent,
   ExplicitChoice,
@@ -14,9 +15,10 @@ import {
   prepareClubDelivery,
   verifiedClubBundle,
 } from "../club-library-bundle.js";
+import { savedResources, saveResourceBookmark } from "../../learning/index.js";
 import { clubArchive } from "../club-archive.js";
 import { catalogueTransaction } from "./database.js";
-import { edition, lockTitle } from "./library.js";
+import { edition, editionDocument, lockTitle } from "./library.js";
 
 const denied = () =>
   Response.json({ error: "membership_required" }, { status: 403 });
@@ -30,21 +32,49 @@ async function member(client: PoolClient, account: string, lock = tryReadClub) {
   );
 }
 
+// Stable across editions. The UUIDv8 namespace is separate from ordinary
+// UUIDv4 resources, and follows the same account merge as their bookmarks.
+function bookmarkId(target: LibraryTarget) {
+  const part = "componentId" in target ? target.componentId : "";
+  const hex = createHash("sha256")
+    .update("club-library/" + target.id + "/" + part)
+    .digest("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    "8" + hex.slice(13, 16),
+    "8" + hex.slice(17, 20),
+    hex.slice(20, 32),
+  ].join("-");
+}
+
 export function browseLibrary(account: string) {
   return catalogueTransaction(async (client) => {
     if (!(await member(client, account))) return denied();
     const result = await client.query<{ bundle: unknown }>(
-      `SELECT bundle FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id`,
+      `SELECT ${editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id`,
     );
-    return Response.json({
-      bundles: result.rows.map((row) =>
-        overview(verifiedClubBundle.parse(row.bundle)),
-      ),
-    });
+    const bundles = result.rows.map((row) =>
+      overview(verifiedClubBundle.parse(row.bundle)),
+    );
+    const saved = await savedResources(account);
+    const bookmarks: LibraryTarget[] = [];
+    for (const { id, version, components } of bundles) {
+      const targets: LibraryTarget[] = [
+        { id, version, whole: true },
+        ...components.map((c) => ({ id, version, componentId: c.id })),
+      ];
+      for (const target of targets)
+        if (saved.has(bookmarkId(target))) bookmarks.push(target);
+    }
+    return Response.json({ bundles, bookmarks });
   });
 }
 
-export function downloadLibrary(account: string, target: LibraryTarget) {
+export function libraryAction(
+  account: string,
+  target: LibraryTarget | LibraryBookmark,
+) {
   return catalogueTransaction(async (client) => {
     if (!(await member(client, account))) return denied();
     const { id, version } = target;
@@ -57,6 +87,15 @@ export function downloadLibrary(account: string, target: LibraryTarget) {
       !bundle.components.some((c) => c.id === target.componentId)
     )
       return missing();
+    if ("saved" in target) {
+      const written = await saveResourceBookmark(
+        account,
+        bookmarkId(target),
+        target.saved,
+        client.query.bind(client),
+      );
+      return written ? Response.json(target) : denied();
+    }
     const bytes = await clubArchive(
       bundle,
       "whole" in target ? { whole: true } : target,
