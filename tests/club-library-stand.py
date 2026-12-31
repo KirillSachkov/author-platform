@@ -6,6 +6,7 @@ import json
 import sys
 from subprocess import PIPE, Popen
 from tempfile import TemporaryDirectory
+from threading import Barrier
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -162,7 +163,7 @@ def real_client(chosen):
         assert script.read_bytes() == Path("apps/web/assets/club-client.py").read_bytes()
         assert sha256(script.read_bytes()).hexdigest() == digest
         with Popen([sys.executable, "-I", str(script), "--output", str(destination),
-                    "--origin", web, "--selection-id", chosen["selectionId"], "--sha256", chosen["sha256"]],
+                    "--origin", web, "--selection-id=" + chosen["selectionId"], "--sha256", chosen["sha256"]],
                    stdout=PIPE, stderr=PIPE, text=True) as client:
             try:
                 line = client.stdout.readline().strip()
@@ -240,6 +241,25 @@ def restrictions(chosen):
     call("/start", selected, expected=410)
 
 
+def concurrent_inspection(chosen):
+    # A running client and an open confirmation in a second tab only read membership.
+    a, b = start(chosen), start(chosen)
+    sync = Barrier(2)
+
+    def inspect():
+        sync.wait(timeout=10)
+        return call("/request", dict(action="inspect", id=a["id"]), member)["status"]
+
+    def receive_pending():
+        sync.wait(timeout=10)
+        return poll(b, 202)["status"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for _ in range(6):
+            view, client = pool.submit(inspect), pool.submit(receive_pending)
+            assert view.result() == client.result() == "pending"
+
+
 def redemption():
     chosen = call("/select", selection, member)
     issued = start(chosen)
@@ -299,6 +319,7 @@ try:
     user, chosen = choose()
     restrictions(call("/select", selection, member))
     redemption()
+    concurrent_inspection(chosen)
     real_client(chosen)
     revoke(user)
 finally:

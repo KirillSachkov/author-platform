@@ -6,7 +6,7 @@ import type {
   LibrarySelection,
   LibraryDecision,
 } from "../../../../../packages/contracts/club-library.js";
-import { clubRights, tryLockClub } from "../../access/index.js";
+import { clubRights, tryLockClub, tryReadClub } from "../../access/index.js";
 import {
   prepareClubDelivery,
   verifiedClubBundle,
@@ -46,10 +46,9 @@ const changed = () =>
   Response.json({ error: "selection_changed" }, { status: 409 });
 const limited = () => Response.json({ error: "rate_limit" }, { status: 429 });
 const randomId = () => randomBytes(24).toString("base64url");
-async function member(client: PoolClient, account: string) {
+async function member(client: PoolClient, account: string, lock = tryReadClub) {
   return (
-    (await tryLockClub(client, account)) &&
-    (await clubRights(account, client)).active
+    (await lock(client, account)) && (await clubRights(account, client)).active
   );
 }
 
@@ -69,7 +68,8 @@ export function browseLibrary(account: string) {
 
 export function selectLibrary(account: string, input: LibrarySelection) {
   return catalogueTransaction(async (client) => {
-    if (!(await member(client, account))) return denied();
+    // Only selection creation serializes the per-account quota.
+    if (!(await member(client, account, tryLockClub))) return denied();
     const { id, version, choice, mode } = input;
     const state = await lockTitle(client, id);
     if (state?.active !== version) return changed();
@@ -205,7 +205,7 @@ export function processLibraryRequest(op: Operation) {
     }
     if (action === "receive" && s.polls >= 180) return limited();
     if (!(await current(client, s))) return changed();
-    if (!(await tryLockClub(client, s.account_id))) return changed();
+    if (!(await tryReadClub(client, s.account_id))) return changed();
     const rights = await clubRights(s.account_id, client);
     if (!rights.active) {
       await client.query(
