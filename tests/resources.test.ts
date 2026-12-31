@@ -341,6 +341,11 @@ await test("templates preserve local imports and commands without retaining priv
     "const x = require('./auth/config.js'); // ./docs/auth/config.js",
     "ls ./auth/ ../orders/",
     "// Путь /usr/local/bin/ и дата +%Y/%m/%d",
+    "git add auth/config.ts && npx tsx ./auth/build.ts",
+    "jest.mock('./auth/config.js'); fetch('./auth/private.json')",
+    "Измени `auth/config.ts` и orders/api.ts, затем checkout/[id].ts.",
+    "├── orders/api.ts",
+    "chmod +x ./orders/run.sh && cp $SRC auth/*.ts && ls auth/",
     "[Справка](../docs/auth/config.md) https://example.org/docs/auth/?author=Ivan",
   ].join("\n");
   assert.equal(withoutPersonalLinks(code), code);
@@ -369,13 +374,20 @@ await test("templates preserve local imports and commands without retaining priv
     "?%74oken=private",
   ]) {
     assert.equal(withoutPersonalLinks(`[Ссылка](${link}).`), "[Ссылка]().");
-    assert.equal(withoutPersonalLinks(`\n${link}\n`), "\n\n");
+    assert.equal(withoutPersonalLinks(`[Ссылка](<${link}>)`), "[Ссылка](<>)");
+    assert.equal(withoutPersonalLinks(`[вход]: ${link}\n`), "[вход]: \n");
+    assert.equal(
+      withoutPersonalLinks(`<a href="${link}">Вход</a>`),
+      '<a href="">Вход</a>',
+    );
+    // Outside a link a plain relative path names a file and carries no access.
+    const plain = /^\.{1,2}\/(?!offers\/)[\w./-]+$/.test(link);
+    assert.equal(
+      withoutPersonalLinks(`\n${link}\n`),
+      plain ? `\n${link}\n` : "\n\n",
+    );
   }
   assert.equal(withoutPersonalLinks("[Вход](./auth/config.js)"), "[Вход]()");
-  assert.equal(
-    withoutPersonalLinks("fetch('./auth/private.json')"),
-    "fetch('')",
-  );
   assert.equal(
     withoutPersonalLinks("import './auth/x.js?token=private';"),
     "import '';",

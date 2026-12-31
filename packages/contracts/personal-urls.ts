@@ -14,16 +14,14 @@ export function personalPath(path: string) {
 const address =
   /(?:https?:\/\/|\.{1,2}\/|[/?#]|\b[\w.-]+\/)(?:(?!\]\()[^\s<>"`])+/gi;
 
-// Resolving a relative import against the site root would turn a local
-// ./auth directory into the private /auth route. Only recognise plain paths
-// in code. Markdown destinations, URLs and query strings stay in the URL check.
-function localSourcePath(link: string, before: string) {
-  if (!/^[\w.-]+\/[\w./-]+$/.test(link)) return false;
-  return (
-    /\b(?:from|import|(?:require|import)\s*\()\s*['"]$/.test(before) ||
-    /(?:^|[\s|`;&])(?:cp|mv|cd|ls|cat|tee|mkdir|node|python3?|bash|sh)\b[ \t][\w./"' \t-]*$/.test(
-      before,
-    )
+// Prose and code name local files such as auth/config.ts. Resolved against the
+// site root they would look like the private /auth route. A plain relative path
+// is a link only as a destination in Markdown or HTML. Escapes, queries,
+// fragments and personal offers are still checked everywhere.
+function localPath(link: string, before: string) {
+  if (!/^[^/?#%:\\][^?#%:\\]*$/.test(link)) return false;
+  return !/(?:\]\(\s*<?|^[ \t]*\[[^\]\n]+\]:\s*<?|\b(?:href|action)\s*=\s*["']?)$/im.test(
+    before,
   );
 }
 
@@ -58,7 +56,7 @@ export function withoutPersonalLinks(text: string) {
         url.password ||
         personalOffer.test(decodeAscii(link)) ||
         (personalPath(decodeAscii(url.pathname)) &&
-          !localSourcePath(link, text.slice(Math.max(0, offset - 512), offset)))
+          !localPath(link, text.slice(Math.max(0, offset - 512), offset)))
       )
         return suffix;
       // Hash-based routes can carry the same private parameters as the query.
