@@ -22,7 +22,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
        `<details><summary>${title}</summary><p class="cl-text">${h(c.instructions[key as keyof typeof modes])}</p></details>`,
    )
    .join("")}
- <details><summary>Примеры</summary>${c.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details>
+ <details><summary>Критерии результата</summary>${c.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details>
  ${c.files.map((f) => `<details><summary>${h(f.path)}</summary><small class="mono">SHA-256 · ${f.sha256}</small><pre class="cl-text mono">\n${h(f.data)}</pre></details>`).join("")}</div></details>`,
     )
     .join("");

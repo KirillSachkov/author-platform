@@ -5,11 +5,11 @@ import type {
 import { escapeHtml as h } from "./html.js";
 
 export const modes: Record<LibrarySelection["mode"], string> = {
-  explain: "Объяснить устройство",
-  setup: "Настроить с нуля",
-  adapt: "Адаптировать проект",
-  diagnose: "Найти проблему",
-  update: "Проверить обновления",
+  setup: "Поручение для агента",
+  explain: "Подсказка об устройстве",
+  adapt: "Подсказка по адаптации",
+  diagnose: "Подсказка по диагностике",
+  update: "Подсказка по обновлению",
 };
 export function relations(
   bundle: LibraryOverview,

@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import {
+  clubComposition,
   libraryPath,
   memberPath,
   connectionList,
@@ -45,26 +46,43 @@ function directory(rows: LibraryOverview[], q: string) {
     return `<article class="cl-card"><div class="cl-row"><h2><a href="${url}">${h(b.title)}</a></h2><small class="mono">${b.version}</small></div>
   <p>${h(b.purpose)}</p>
   <div class="cl-row">${components.map((c) => `<a class="cl-chip" href="${url}/${c.id}" title="${h(c.purpose)}">${h(c.title)} · ${c.version}</a>`).join("")}</div>
-  <details><summary>Как связаны компоненты</summary><div class="cl-stack">${relations(b, b)}</div></details><a class="link" href="${url}">Выбрать комплект →</a></article>`;
+  <details><summary>Как связаны компоненты</summary><div class="cl-stack">${relations(b, b)}</div></details><a class="link" href="${url}">Открыть комплект →</a></article>`;
   });
   return `<form role="search" class="cl-search"><input type="search" name="q" aria-label="Поиск по библиотеке" placeholder="Комплект, компонент или задача" maxlength="160" value="${h(q)}"><button class="btn btn-pri sm">Найти</button></form>
  ${q ? '<a class="link" href="/club-library">Сбросить поиск</a>' : ""}
  <div class="cl-grid">${sets.join("") || "<p>Совпадений нет.</p>"}</div>`;
 }
 function choose(bundle: LibraryOverview, part?: string) {
-  return `${back}<div class="cl-heading"><h1>${h(bundle.title)}</h1><small>Комплект · ${bundle.version}</small></div><p>${h(bundle.purpose)}</p>
- <form id="cl-choice" class="cl-card" method="post">
- <textarea hidden readonly data-bundle>${h(JSON.stringify(bundle))}</textarea>
- <div class="cl-grid"><label>Что взять<select name="part"><option value="">Весь комплект</option>${bundle.components.map((c) => `<option value="${c.id}" ${c.id === part ? "selected" : ""}>${h(c.title)} · ${c.version}</option>`).join("")}</select></label>
- <label>Задача<select name="mode">${Object.entries(modes)
-   .map(([v, label]) => `<option value="${v}">${label}</option>`)
-   .join("")}</select></label></div>
- <details data-options><summary>Дополнения</summary><div data-extras class="cl-row"></div></details>
- <div data-included></div>
- <div class="cl-row"><button type="submit" class="btn btn-acc">Скопировать поручение</button><button type="button" class="btn btn-sec" data-instructions>Скопировать все инструкции</button></div>
- <small>Передай поручение своему агенту. Он покажет адрес и код. Проверь их в браузере перед разовым получением. Применение в проекте потребует отдельного решения.</small>
+  const primary = bundle.components.find((c) => c.id === part);
+  const object = primary ?? bundle;
+  const { selected } = clubComposition(bundle, {
+    componentId: part,
+    optional: part ? [] : bundle.optional,
+  });
+  const rows = bundle.components.filter((c) => selected.has(c.id));
+  const path = home + "/set/" + bundle.id;
+  return `${back}<div class="cl-heading"><h1>${h(object.title)}</h1><small>${primary ? `<a class="link" href="${path}">${h(bundle.title)} · ${bundle.version}</a> / Компонент` : "Комплект"} · ${object.version}</small></div><p>${h(object.purpose)}</p>
+ <form id="cl-choice" class="cl-card" method="post" data-id="${bundle.id}" data-version="${bundle.version}" ${part ? `data-component-id="${part}"` : ""}>
+ <div class="cl-row"><button type="submit" class="btn btn-acc">Скопировать для агента</button></div>
+ <small>${primary ? "Поручение для этого компонента с обязательными зависимостями." : "Обсуди с агентом, какие части нужны."} Перед разовым получением сверь состав и код в браузере. Изменения в проекте согласуй отдельно.</small>
  <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
- </form><div class="cl-stack" data-steps></div>`;
+ </form>
+ <div data-included>${primary ? `<b>С зависимостями · ${rows.length}</b><ul>${rows.map((c) => `<li>${h(c.title)} · ${c.version}</li>`).join("")}</ul>` : relations(bundle, bundle)}</div>
+ <div class="cl-stack" data-steps>${rows
+   .map(
+     (c) => `<article class="cl-card">
+ <div class="cl-row"><h2>${h(c.title)}</h2><small class="mono">${c.version}</small></div>
+ ${relations(bundle, c)}
+ ${c.id !== part ? `<p>${h(c.purpose)}</p><a class="link" href="${path}/${c.id}">Открыть компонент</a>` : ""}
+ ${Object.entries(modes)
+   .map(
+     ([key, title]) =>
+       `<details><summary>${title}</summary><p class="cl-text">${h(c.instructions[key as keyof typeof modes])}</p></details>`,
+   )
+   .join("")}
+ <details><summary>Критерии результата</summary>${c.examples.map((s) => `<p class="cl-text">${h(s)}</p>`).join("")}</details></article>`,
+   )
+   .join("")}</div>`;
 }
 function confirm(id: string, raw: unknown) {
   const { mode, bundle, status, sha256, expiresAt } = requestReply.parse(raw);
@@ -87,7 +105,7 @@ function confirm(id: string, raw: unknown) {
 function connections(raw: unknown) {
   const { active, connections } = connectionList.parse(raw);
   const rights =
-    "Агент сможет искать решения, смотреть состав, получать выбранные файлы и сравнивать версии. Только чтение библиотеки клуба, до 8 часов. У агента нет прав автора. Клиент не отправляет проект и не сохраняет материалы.";
+    "Агент сможет искать решения, смотреть состав и сравнивать версии. Получение файлов согласуй отдельно. Весь комплект – только по явному выбору. Только чтение библиотеки клуба, до 8 часов. У агента нет прав автора. Клиент не отправляет проект и не сохраняет материалы.";
   const rows = connections
     .map(({ id, status, expiresAt }) => {
       const pairing = status === "new" || status === "pending";

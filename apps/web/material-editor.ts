@@ -157,7 +157,7 @@ function blockView(page: MaterialEditor, b: Block) {
       ...(caption === material.title ? {} : { caption }),
       ...(single && fact?.seconds ? { duration: clock(fact.seconds) } : {}),
       edit: `<button type="button" data-toggle="edit-${b.id}" aria-expanded="false" aria-controls="edit-${b.id}">Подпись и место</button>`,
-    })}<button type="button" class="btn sm sec" data-add-block="resource" data-after-video="${b.id}">Добавить ресурс под видео</button>${editorPanel(page, b)}</article>`;
+    })}<button type="button" class="btn sm sec" data-add-block="resource" data-after-video="${b.id}">Добавить ресурс под видео</button><button type="button" class="btn sm sec" data-add-block="clubComponent" data-after-video="${b.id}">Добавить компонент клуба под видео</button>${editorPanel(page, b)}</article>`;
   }
   if (b.body.kind === "file") {
     const name = b.body.text;

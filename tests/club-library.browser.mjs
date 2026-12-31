@@ -60,6 +60,11 @@ try:
     course=expect(200,"courses",dict(action="create", title="Пример курса"),author)[1]["id"]
     mid=expect(200,"courses",dict(action="addLesson",courseId=course,version=1,title="Совместная работа",text="Пример",publish=True),author)[1]["materialId"]
     expect(200,"courses",dict(action="publishProgramme",courseId=course,version=2),author)
+    if ${width} == 1280:
+        from materials_fixture import READY_VIDEO
+        expect(200,"materials",dict(action="append",materialId=mid,body=dict(kind="video",text="Запись")),author)
+        sql(READY_VIDEO,id=mid,project="00000000-0000-4000-8000-000000000034",seconds=5)
+        expect(200,"materials",dict(action="append",materialId=mid,body=dict(kind="text",style="paragraph",text="После записи")),author)
     print(json.dumps(dict(web=web,email=email,author=author,member=member,memberEmail=memberEmail,course=course,mid=mid)))
 except:
     if email: output(*role,"revoke",data=email)
@@ -77,6 +82,7 @@ except:
       locale: "ru-RU",
     });
     page.setDefaultTimeout(5000);
+    await page.route("https://**/*", (route) => route.abort());
     const context = page.context();
     await context.addCookies(cookies(author, web));
     const bundle = JSON.parse(
@@ -116,7 +122,11 @@ except:
     await button("Снять с публикации").waitFor();
     bundle.version = "1.2.0";
     await page.goto(web + "/author/courses/" + course + "/lessons/" + mid);
-    await button("Добавить компонент клуба").click();
+    await button(
+      width === 1280
+        ? "Добавить компонент клуба под видео"
+        : "Добавить компонент клуба",
+    ).click();
     const form = page.locator("#new-block");
     await form.locator("[name=component]").selectOption(bundle.id + "/review");
     await form.locator("textarea[name=text]").fill("Сверь выводы");
@@ -134,10 +144,15 @@ except:
       assert.equal(response.status(), 200);
       return response.json();
     };
-    const { publication } = await api("materials", {
+    const { publication, draft } = await api("materials", {
       action: "read",
       materialId: mid,
     });
+    if (width === 1280)
+      assert.deepEqual(
+        draft.blocks.slice(-3).map((b) => b.body.kind),
+        ["video", "clubComponent", "text"],
+      );
     await api("courses", {
       action: "publishLessons",
       lessons: [
@@ -163,58 +178,90 @@ except:
     await page.locator('a[href="' + target + '"]').click();
     await page.waitForURL(web + target);
     await fit(page);
-    await page.goto(web + "/courses/resources");
-    await page.locator('a[href="/club-library"]:visible').first().click();
-    await page
-      .getByRole("searchbox", { name: "Поиск по библиотеке" })
-      .fill(bundle.title);
-    await page
-      .getByRole("searchbox", { name: "Поиск по библиотеке" })
-      .press("Enter");
-    await page.locator('a[href="' + target + '"]').click();
-    const part = page.getByRole("combobox", { name: "Что взять" });
-    await part.selectOption("");
-    assert.equal(await page.locator("[data-included] li").count(), 6);
-    await part.selectOption("review");
-    assert.equal(await page.locator("[data-included] li").count(), 3);
-    const mode = page.getByRole("combobox", { name: "Задача" });
-    for (const key of ["setup", "explain", "diagnose", "update"]) {
-      await mode.selectOption(key);
-      await page
-        .locator("[data-steps] .cl-text")
-        .filter({ hasText: bundle.components[0].instructions[key] })
-        .first()
-        .waitFor();
-    }
-    await page.getByRole("checkbox", { name: /Диаграмма/ }).check();
-    await page.getByRole("combobox", { name: "Задача" }).selectOption("adapt");
-    await fit(page);
-    await page.evaluate(() =>
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (text) => {
-            window.copied = text;
+    const copy = async () => {
+      assert.equal(
+        await page.locator("#cl-choice select,#cl-choice input").count(),
+        0,
+      );
+      assert.equal(await page.locator("#cl-choice button").count(), 1);
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text) => {
+              window.copied = text;
+            },
           },
-        },
-      }),
+        }),
+      );
+      await button("Скопировать для агента").click();
+      await page.waitForFunction(() =>
+        window.copied?.includes("--selection-id"),
+      );
+      const task = await page.evaluate(() => window.copied);
+      assert.doesNotMatch(
+        task,
+        /secret|authorization|cookie|Сопоставьте поля/i,
+      );
+      for (const rule of [
+        "цель",
+        "Для справки",
+        "разрешение на чтение проекта",
+        "отдельное разрешение на получение файлов",
+        web + "/club-client.py.sha256",
+        "--bundle=" + bundle.id + "@" + bundle.version,
+      ])
+        assert.ok(task.includes(rule), rule);
+      return task;
+    };
+    const direct = await copy();
+    assert.match(direct, /--component=review/);
+    assert.ok(
+      direct.includes(
+        bundle.components.find((c) => c.id === "review").instructions.setup,
+      ),
     );
-    await button("Скопировать все инструкции").click();
-    await page.waitForFunction(() =>
-      window.copied?.includes("Сопоставьте поля"),
-    );
-    const text = await page.evaluate(() => window.copied);
-    assert.match(text, /Шкала/);
-    assert.doesNotMatch(text, /Повестка/);
-    await button("Скопировать поручение").click();
-    await page.waitForFunction(() => window.copied?.includes("--selection-id"));
-    const task = await page.evaluate(() => window.copied);
-    assert.doesNotMatch(task, /secret|authorization|cookie/i);
-    assert.ok(task.includes(web + "/club-client.py.sha256"));
-    assert.match(task, /отдельн/);
-    const [, origin, selectionId, digest] = task.match(
-      /--origin (\S+) --selection-id=([\w-]+) --sha256 ([a-f0-9]{64})/,
+    assert.doesNotMatch(direct, /--whole|agenda|chart/);
+    assert.equal(await page.locator("[data-included] li").count(), 3);
+    if (width === 1280) {
+      const errors = [];
+      const record = (message) => {
+        if (
+          /InvalidStateError|Transition was aborted|ViewTransition opt-in disabled/i.test(
+            message,
+          )
+        )
+          errors.push(message);
+      };
+      page.on("pageerror", (error) => record(error.toString()));
+      page.on("console", (msg) => record(msg.text()));
+      await page
+        .locator('a[href="/courses/resources"]:visible')
+        .first()
+        .click();
+      await page.waitForURL(web + "/courses/resources");
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(errors, []);
+    } else await page.goto(web + "/courses/resources");
+    await page.locator('a[href="/club-library"]:visible').first().click();
+    const search = page.getByRole("searchbox", { name: "Поиск по библиотеке" });
+    await search.fill(bundle.title);
+    await search.press("Enter");
+    await page
+      .locator('a[href="/club-library/set/' + bundle.id + '"]')
+      .first()
+      .click();
+    await fit(page);
+    const task = await copy();
+    for (const c of bundle.components)
+      for (const label of [c.title, c.purpose, c.id, c.version, ...c.required])
+        assert.ok(task.includes(label));
+    assert.match(task, /--whole/);
+    const [, origin, selectionId] = task.match(
+      /--origin (\S+) --selection-id=([\w-]+)/,
     );
     assert.equal(origin, web);
+    let digest;
     const dir = mkdtempSync(join(tmpdir(), "library-"));
     t.after(() => rmSync(dir, { force: true, recursive: true }));
     const bytes = Buffer.from(
@@ -235,8 +282,12 @@ except:
           "--origin",
           origin,
           "--selection-id=" + selectionId,
-          "--sha256",
-          digest,
+          "--bundle=" + bundle.id + "@" + bundle.version,
+          ...(action === "deny"
+            ? ["--whole"]
+            : action === "cancel"
+              ? ["--component=review"]
+              : ["--component=review", "--component=chart"]),
           "--output",
           "new",
         ],
@@ -249,6 +300,8 @@ except:
         ]();
         const href = (await lines.next()).value;
         const code = (await lines.next()).value.split(" ").at(-1);
+        digest = (await lines.next()).value.split(" ").at(-1);
+        assert.match(digest, /^[0-9a-f]{64}$/);
         assert.ok(href.startsWith(web + "/club-library/confirm/"));
         if (action === "approve") {
           await context.clearCookies();
@@ -279,7 +332,17 @@ for _ in range(50):
           await page.waitForURL(href);
         } else await page.goto(href);
         await fit(page);
-        assert.match(await page.locator("main").innerText(), /Шкала/);
+        assert.equal(
+          await page.locator("#cl-confirm").getAttribute("data-hash"),
+          digest,
+        );
+        assert.equal(
+          await page.locator(".cl-card li").count(),
+          action === "deny" ? 6 : action === "cancel" ? 3 : 5,
+        );
+        const shown = await page.locator("main").innerText();
+        assert.equal(shown.includes("Шкала"), action !== "cancel");
+        assert.equal(shown.includes("Повестка"), action === "deny");
         if (action === "approve") {
           await page
             .getByLabel("Код из клиента")
@@ -327,7 +390,7 @@ sql("UPDATE access_purchase_rights SET expires_at=now() WHERE kind='club' AND ac
 `,
       member,
     );
-    await button("Скопировать все инструкции").click();
+    await button("Скопировать для агента").click();
     await page.getByText(/Доступ закрыт/).waitFor();
     for (const path of [target, "/club-library?q=" + bundle.id]) {
       const reply = await page.goto(web + path);
@@ -381,6 +444,7 @@ print(json.dumps(dict(web=web,email=email,author=author,member=member)))
       if (r.status() >= 400) errors.push(r.status());
     });
     page.setDefaultTimeout(5000);
+    await page.route("https://**/*", (route) => route.abort());
     const context = page.context();
     const button = (name) => page.getByRole("button", { name, exact: true });
     await page.goto(web + "/club-library/mcp");

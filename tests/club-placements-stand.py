@@ -4,7 +4,11 @@ from uuid import uuid4
 import json
 from cabinet_fixture import account, expect, sql, output, revision, status
 
-email, author = account()
+from cabinet_fixture import cookie
+if sql("SELECT count(*) FROM identity.author WHERE user_id='local-author'") == "1":
+    email, author = None, cookie(expect(200, "auth/local-role", dict(role="author"))[0])
+else:
+    email, author = account()
 _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 bundle = json.loads(Path("tests/fixtures/club-library.json").read_text())
@@ -74,9 +78,9 @@ def run():
     check(buyer,False)
     command(library,"hideBundle",**key,expectedRevision=3)
 
-output(*role,"grant",data=email)
+if email: output(*role,"grant",data=email)
 try:
     run()
 finally:
-    output(*role,"revoke",data=email)
+    if email: output(*role,"revoke",data=email)
 print(json.dumps(dict(revision=revision, passed=True)))
