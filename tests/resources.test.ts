@@ -406,6 +406,9 @@ await test("templates preserve local imports and commands without retaining priv
     "?token=private",
     "https://example.org/a?x=1&%74oken=private",
     "#/view?signature=private",
+    "https://:0/auth/private",
+    "https://user:private@",
+    "?token=$1private",
     "auth/x:https://example.org/auth/session",
     "@/offers/00000000-0000-4000-8000-000000000001",
   ])

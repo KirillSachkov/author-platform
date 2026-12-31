@@ -65,7 +65,11 @@ export function withoutPersonalLinks(text: string) {
       )
         return suffix;
       // Hash-based routes can carry the same private parameters as the query.
-      if (/(?:token|secret|key|delivery|signature)=[^=&]/i.test(url.hash))
+      if (
+        /(?:token|secret|key|delivery|signature)=(?![=&]|\$?\{|\$[a-z_]|$)/i.test(
+          url.hash,
+        )
+      )
         return suffix;
       const fragment = new URLSearchParams(
         url.hash
@@ -75,9 +79,14 @@ export function withoutPersonalLinks(text: string) {
           .join("&"),
       );
       for (const [key, value] of [...url.searchParams, ...fragment]) {
-        // Code such as user?.token, a?key:b, x?.key===y or "?delivery=" + id
-        // has no parameter value, so it carries no access.
-        if (!value || value.startsWith("=") || key.startsWith(".")) continue;
+        // Code such as user?.token, a?key:b, x?.key===y, "?delivery=" + id
+        // or ?token=${token} holds no actual value, so it carries no access.
+        if (
+          !value ||
+          /^(?:=|\$?\{|\$[a-z_])/i.test(value) ||
+          key.startsWith(".")
+        )
+          continue;
         // Exact public search fields only. Composite names such as
         // author_token and apiKey still carry credentials.
         if (/^(?:keywords?|authors?)$/i.test(key)) continue;
@@ -90,9 +99,11 @@ export function withoutPersonalLinks(text: string) {
       }
       return match;
     } catch {
-      // Preserve source comments such as // and //#region. Fail closed
-      // for malformed addresses that could still carry credentials.
-      return link.startsWith("//") && !/[?@=]/.test(link) ? match : suffix;
+      // Comments, a lone https:// and patterns are not addresses. Fail closed
+      // for malformed ones that could still carry credentials.
+      return /[?@=%]|\/(?:account|auth|orders|checkout|offers)\//i.test(link)
+        ? suffix
+        : match;
     }
   });
 }
