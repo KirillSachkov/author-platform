@@ -14,13 +14,16 @@ export function personalPath(path: string) {
 const address =
   /(?:https?:\/\/|\.{1,2}\/|[/?#]|\b[\w.-]+\/)(?:(?!\]\()[^\s<>"`])+/gi;
 
-// Prose and code name local files such as auth/config.ts. Resolved against the
-// site root they would look like the private /auth route. A plain relative path
-// is a link only as a destination in Markdown or HTML. Escapes, queries,
-// fragments and personal offers are still checked everywhere.
+// Prose and code name local files such as auth/config.ts:20 or @/auth. Resolved
+// against the site root they would look like the private /auth route. A plain
+// relative path is a link only as a destination in Markdown or HTML. Escapes,
+// queries, fragments and personal offers are still checked everywhere.
 function localPath(link: string, before: string) {
-  if (!/^[^/?#%:\\][^?#%:\\]*$/.test(link)) return false;
-  return !/(?:\]\(\s*<?|^[ \t]*\[[^\]\n]+\]:\s*<?|\b(?:href|action)\s*=\s*["']?)$/im.test(
+  // The match starts at the slash after an alias, a variable or a non-Latin name.
+  const path = /[\p{L}\p{N}@~}$]$/u.test(before) ? "@" + link : link;
+  if (!/^[^/?#%:\\]+\/(?!.*:\/\/)[^?#%\\]*(?:#L\d+(?:-L?\d+)?)?$/.test(path))
+    return false;
+  return !/(?:\]\(\s*<?|(?:^|\n)[ \t>*+-]*\[[^\]\n]+\]:[ \t]*<?|\b(?:href|(?:form)?action)\s*=\s*["']?\s*)$/i.test(
     before,
   );
 }
@@ -44,7 +47,7 @@ export function withoutPersonalLinks(text: string) {
     while (end) {
       const last = match[end - 1]!;
       if (last === ")" && balance < 0) balance++;
-      else if (!/[.,;:!'»”\]]/.test(last)) break;
+      else if (!/[.,;:!?'»”\]]/.test(last)) break;
       end--;
     }
     const link = match.slice(0, end);

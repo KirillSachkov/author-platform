@@ -345,6 +345,11 @@ await test("templates preserve local imports and commands without retaining priv
     "jest.mock('./auth/config.js'); fetch('./auth/private.json')",
     "Измени `auth/config.ts` и orders/api.ts, затем checkout/[id].ts.",
     "├── orders/api.ts",
+    'import { auth } from "@/auth"; import cfg from "@/auth/config";',
+    "cp ~/auth/x ${DIR}/auth/y && cp $DIR/orders/a.ts папка/auth/b.ts",
+    "Есть ли у тебя auth/config.ts? Смотри auth/config.ts:20 и ./orders/a.ts:3:14.",
+    "Строка auth/config.ts#L20-L30, том ./auth/data:/app/auth",
+    "[Файлы]:\n- auth/config.ts",
     "chmod +x ./orders/run.sh && cp $SRC auth/*.ts && ls auth/",
     "[Справка](../docs/auth/config.md) https://example.org/docs/auth/?author=Ivan",
   ].join("\n");
@@ -380,6 +385,11 @@ await test("templates preserve local imports and commands without retaining priv
       withoutPersonalLinks(`<a href="${link}">Вход</a>`),
       '<a href="">Вход</a>',
     );
+    assert.equal(withoutPersonalLinks(`> - [вход]: ${link}`), "> - [вход]: ");
+    assert.equal(
+      withoutPersonalLinks(`<button formaction=" ${link}">`),
+      '<button formaction=" ">',
+    );
     // Outside a link a plain relative path names a file and carries no access.
     const plain = /^\.{1,2}\/(?!offers\/)[\w./-]+$/.test(link);
     assert.equal(
@@ -387,6 +397,19 @@ await test("templates preserve local imports and commands without retaining priv
       plain ? `\n${link}\n` : "\n\n",
     );
   }
+  for (const link of [
+    "@/auth/x?token=private",
+    "~/x#session=private",
+    "auth/x:https://example.org/auth/session",
+    "@/offers/00000000-0000-4000-8000-000000000001",
+  ])
+    assert.doesNotMatch(
+      withoutPersonalLinks(link),
+      /private|session|00000000/,
+      link,
+    );
+  assert.equal(withoutPersonalLinks("Открой /auth/session?"), "Открой ?");
+  assert.equal(withoutPersonalLinks("**/auth/session**"), "**");
   assert.equal(withoutPersonalLinks("[Вход](./auth/config.js)"), "[Вход]()");
   assert.equal(
     withoutPersonalLinks("import './auth/x.js?token=private';"),
