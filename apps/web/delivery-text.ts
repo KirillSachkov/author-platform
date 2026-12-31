@@ -31,9 +31,12 @@ export function withoutPersonalLinks(text: string) {
         return "";
       // Hash-based routes can carry the same private parameters as the query.
       if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash)) return "";
-      const hash = url.hash.slice(1);
       const fragment = new URLSearchParams(
-        hash.includes("=") ? hash.replace(/[?;]/g, "&") : "",
+        url.hash
+          .slice(1)
+          .split(/[?;&]/)
+          .filter((part) => part.includes("="))
+          .join("&"),
       );
       for (const key of [...url.searchParams.keys(), ...fragment.keys()]) {
         if (

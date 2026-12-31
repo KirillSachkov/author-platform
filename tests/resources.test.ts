@@ -156,7 +156,7 @@ await test("only visible placements contribute to the combined instructions, in 
     blocks: [
       "Первый шаг https://example.test/?token=private",
       "Скрытый шаг",
-      "Второй шаг https://example.test/#session=private https://example.test/#password=private https://example.test/#/go?%73ig=private https://example.test/#steps",
+      "Второй шаг https://example.test/#session=private https://example.test/#password=private https://example.test/#/go?%73ig=private https://example.test/#steps https://example.test/#/authors?page=2",
     ].map((text, i) => ({
       id: id.slice(0, -1) + String(i + 2),
       version: 1,
@@ -186,6 +186,7 @@ await test("only visible placements contribute to the combined instructions, in 
   const bundle = html.split("data-resource-bundle")[1]!;
   assert.doesNotMatch(bundle, /private/);
   assert.match(bundle, /#steps/);
+  assert.ok(bundle.includes("https://example.test/#/authors?page=2"));
   assert.match(
     html,
     /data-resource-bundle[^>]*>[^<]*Первый шаг[^<]*Пример &lt;разметки&gt;[^<]*Второй шаг[^<]*Пример &lt;разметки&gt;/,
