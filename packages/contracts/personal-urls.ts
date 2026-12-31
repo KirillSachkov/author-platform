@@ -59,11 +59,13 @@ export function withoutPersonalLinks(text: string) {
         url.password ||
         personalOffer.test(decodeAscii(link)) ||
         (personalPath(decodeAscii(url.pathname)) &&
+          // A bare /orders in code names no order.
+          !/^\/(?:account|auth|orders|checkout)\/?$/.test(link) &&
           !localPath(link, text.slice(Math.max(0, offset - 512), offset)))
       )
         return suffix;
       // Hash-based routes can carry the same private parameters as the query.
-      if (/(?:token|secret|key|delivery|signature)=/i.test(url.hash))
+      if (/(?:token|secret|key|delivery|signature)=[^=&]/i.test(url.hash))
         return suffix;
       const fragment = new URLSearchParams(
         url.hash
@@ -72,7 +74,10 @@ export function withoutPersonalLinks(text: string) {
           .filter((part) => part.includes("="))
           .join("&"),
       );
-      for (const key of [...url.searchParams.keys(), ...fragment.keys()]) {
+      for (const [key, value] of [...url.searchParams, ...fragment]) {
+        // Code such as user?.token, a?key:b, x?.key===y or "?delivery=" + id
+        // has no parameter value, so it carries no access.
+        if (!value || value.startsWith("=") || key.startsWith(".")) continue;
         // Exact public search fields only. Composite names such as
         // author_token and apiKey still carry credentials.
         if (/^(?:keywords?|authors?)$/i.test(key)) continue;

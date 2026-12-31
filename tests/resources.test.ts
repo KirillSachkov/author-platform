@@ -350,6 +350,9 @@ await test("templates preserve local imports and commands without retaining priv
     "Есть ли у тебя auth/config.ts? Смотри auth/config.ts:20 и ./orders/a.ts:3:14.",
     "Строка auth/config.ts#L20-L30, том ./auth/data:/app/auth",
     "[Файлы]:\n- auth/config.ts",
+    "if (trial?.key !== key) reset(); const id = data?.session;",
+    "return user?.token ?? x?.[key] ?? x?.auth(); if (a?.key==='x') b();",
+    'saved?key:null; a ?token : b; fn(a?:Token); open("?delivery=" + id);',
     "chmod +x ./orders/run.sh && cp $SRC auth/*.ts && ls auth/",
     "[Справка](../docs/auth/config.md) https://example.org/docs/auth/?author=Ivan",
   ].join("\n");
@@ -400,6 +403,9 @@ await test("templates preserve local imports and commands without retaining priv
   for (const link of [
     "@/auth/x?token=private",
     "~/x#session=private",
+    "?token=private",
+    "https://example.org/a?x=1&%74oken=private",
+    "#/view?signature=private",
     "auth/x:https://example.org/auth/session",
     "@/offers/00000000-0000-4000-8000-000000000001",
   ])
