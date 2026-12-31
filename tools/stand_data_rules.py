@@ -24,6 +24,7 @@ class Sql(str):
 
 # Emptied tables. The listed identifiers are still collected to search the copy for them.
 WIPED = {
+    "catalogue_library_requests": {},
     "catalogue_library_selections": {},
     "catalogue_library_editions": {},
     "catalogue_library_titles": {},

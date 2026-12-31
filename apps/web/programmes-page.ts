@@ -1,6 +1,7 @@
 import {
   libraryPath,
   libraryCommandBytes,
+  libraryClientPath,
 } from "../../packages/contracts/club-library.js";
 import { publishedResource } from "../../packages/contracts/resources.js";
 import { resourcesPage } from "./resources-page.js";
@@ -91,7 +92,7 @@ import {
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
 import { guideSource, lessonSource } from "./lesson-source.js";
-import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
+import { readJsonBody, readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { sendAsset } from "./lesson-asset.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
 export const summaries = z.array(courseSummary);
@@ -305,13 +306,32 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (url.pathname.startsWith("/api/v1/")) {
     let body;
-    if (
+    if (req.method === "POST" && req.url && libraryClientPath(req.url)) {
+      if (
+        ["cookie", "origin", "authorization", "sec-fetch-site"].some(
+          (key) => req.headers[key] !== undefined,
+        )
+      ) {
+        req.resume();
+        res
+          .writeHead(403, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ error: "forbidden" }));
+        return;
+      }
+      headers.delete("cookie");
+      body = await readJsonBody(req, res, 4096);
+      if (body === undefined) {
+        req.resume();
+        return;
+      }
+    } else if (
       req.method === "POST" &&
       (url.pathname === api ||
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
         req.url === libraryPath + "/author" ||
         req.url === libraryPath + "/select" ||
+        req.url === libraryPath + "/request" ||
         url.pathname === api + "/resources" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
@@ -322,7 +342,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       body = await readPostBody(
         req,
         res,
-        req.url === libraryPath + "/author" ? libraryCommandBytes : 160000,
+        req.url === libraryPath + "/author"
+          ? libraryCommandBytes
+          : url.pathname.startsWith(libraryPath + "/")
+            ? 4096
+            : 160000,
       );
       if (body === undefined) return;
     } else if (req.method !== "GET") {

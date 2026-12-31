@@ -236,3 +236,25 @@ export type LibrarySelection = z.infer<typeof librarySelection>;
 export type LibraryOverview = Omit<ClubBundle, "components"> & {
   components: Omit<ClubBundle["components"][number], "files">[];
 };
+
+const publicId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const libraryStart = z.strictObject({ selectionId: publicId });
+export const libraryReceive = z.strictObject({
+  id: publicId,
+  secret: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export const libraryDecision = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("inspect"), id: publicId }),
+  z.strictObject({
+    action: z.literal("approve"),
+    id: publicId,
+    code: z.string().regex(/^\d{6}$/),
+    sha256: z.hash("sha256"),
+    mode: libraryMode,
+  }),
+  z.strictObject({ action: z.enum(["deny", "cancel"]), id: publicId }),
+]);
+export type LibraryDecision = z.infer<typeof libraryDecision>;
+export function libraryClientPath(path: string) {
+  return path === libraryPath + "/start" || path === libraryPath + "/receive";
+}
