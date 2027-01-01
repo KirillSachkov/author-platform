@@ -282,17 +282,21 @@ await test("a file shown in a system part keeps its address, search, bookmark an
 
 await test("a shared file id never hides another edition's files, v1 templates or ordinary resources", () => {
   const catalogue = feed(read("tools-edition"));
-  const other = structuredClone(catalogue.bundles[0]!);
+  const other = read("tools-edition");
   other.id = "second";
   // A collection alone is not a displayed part. A requirement has no direct link either.
   const system = other.showcase!.entries[0]!;
   assert.ok(system.kind === "system");
   system.parts.shift();
+  delete other.showcase!.retired![0]!.parts;
   other.components
     .find((c) => c.id === "spelling")!
     .required.push("agenda-file");
   other.showcase!.featured!.catalogue!.push("agenda-file");
-  catalogue.bundles.push(other, ...feed(read("club-library")).bundles);
+  catalogue.bundles.push(
+    ...feed(verifiedClubBundle.parse(other)).bundles,
+    ...feed(read("club-library")).bundles,
+  );
   const raw = { resources: [resource(1, "Отдельный файл", "Шаблон")] };
   for (const query of ["", "kind=file"]) {
     const html = resourcesPage(
@@ -743,10 +747,45 @@ await test("a scene connects the two captions through the icon of the selected p
   const { html } = await open(set + "week?part=notes");
   const part = html.split('<div data-pane="notes">')[1]!.split("</figure>")[0]!;
   const tile = html.split('data-node="notes"')[1]!.match(/<svg.*?<\/svg>/)?.[0];
-  assert.ok(tile && part.includes(tile));
-  const [before, after] = part.split(tile);
+  assert.ok(tile);
+  const [before, rest] = part.split('<span class="sc-m" aria-hidden="true">');
   assert.ok(before?.includes("Записи за день"));
-  assert.ok(after?.includes("Всё в одной повестке"));
+  assert.ok(rest && rest.startsWith(tile));
+  const [arrow, after] = rest.slice(tile.length).split("</span>");
+  assert.match(arrow!, /^<svg class="sc-tip"[^>]*><path d="M5 2l5 5-5 5"/);
+  assert.ok(after?.startsWith("<small>Всё в одной повестке</small>"));
+});
+
+// Check the shipped styles alongside the rendered connector. A narrow scene
+// puts the caption below the result so the arrow still meets the block itself.
+await test("the arrow points right in a row and down in a narrow scene", () => {
+  const css = readFileSync("dist/browser/cabinet.css", "utf8");
+  const [wide, narrow] = css.split(
+    /@container \(max-width: 560px\)\{(?=\.tl-sc\{)/,
+  );
+  assert.ok(wide && narrow);
+  assert.ok(/\.tl-sc\{[^}]*"before tool after"/.test(wide));
+  assert.ok(/\.sc-m\{[^}]*grid-area:tool[^}]*display:flex/.test(wide));
+  const lines = wide.match(/\.sc-m::before,\.sc-m::after\{([^}]*)\}/)?.[1];
+  assert.ok(lines && lines.includes('content:""') && lines.includes("flex:1"));
+  assert.ok(
+    lines.includes("height:2px") && lines.includes("background:currentColor"),
+  );
+  assert.ok(/\.sc-tip\{[^}]*right:-?\d+px/.test(wide));
+  assert.ok(/\.tl-sc\{[^}]*"from" "before" "tool" "after" "to"/.test(narrow));
+  assert.ok(/\.sc-m\{[^}]*flex-direction:column/.test(narrow));
+  assert.ok(/\.sc-m::before,\.sc-m::after\{[^}]*width:2px/.test(narrow));
+  assert.ok(/\.sc-tip\{[^}]*bottom:-?\d+px[^}]*rotate\(90deg\)/.test(narrow));
+});
+
+await test("the weekly report graph draws its connections in the theme's text colour", async () => {
+  const { html } = await open(set + "week?part=weekly-report");
+  const graph = html
+    .split('<div data-pane="weekly-report">')[1]!
+    .split("</figure>")[0]!;
+  assert.match(graph, /class="sc-g"><svg[^>]*><g stroke="currentColor"/);
+  const css = readFileSync("dist/browser/cabinet.css", "utf8");
+  assert.ok(/\.sc-g svg\{[^}]*color:var\(--mfg\)/.test(css));
 });
 
 await test("a pipeline used by another shows its own illustration and link", async () => {

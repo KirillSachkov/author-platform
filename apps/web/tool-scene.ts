@@ -62,7 +62,7 @@ function draw(block: SceneBlock): string {
     case "vars":
       return `<div class="sc-v" role="img" aria-label="Три варианта, выбран второй"><div><i></i><i></i><i></i></div><div class="on"><em></em><i></i><i></i></div><div><i></i><em></em></div></div>`;
     case "graph":
-      return `<div class="sc-g"><svg viewBox="0 0 220 120" role="img" aria-label="Связанные записи"><g stroke="#c3c7c0" stroke-width="2"><path d="M110 60L50 28M110 60l62-30M110 60L60 98M110 60l56 36M50 28l122 2"/></g><g fill="#fff" stroke="#c3c7c0" stroke-width="2"><circle cx="50" cy="28" r="10"/><circle cx="172" cy="30" r="10"/><circle cx="60" cy="98" r="10"/><circle cx="166" cy="96" r="10"/></g><circle cx="110" cy="60" r="15" fill="#bd420e"/></svg></div>`;
+      return `<div class="sc-g"><svg viewBox="0 0 220 120" role="img" aria-label="Связанные записи"><g stroke="currentColor" stroke-width="2"><path d="M110 60L50 28M110 60l62-30M110 60L60 98M110 60l56 36M50 28l122 2"/></g><g fill="var(--card)" stroke="currentColor" stroke-width="2"><circle cx="50" cy="28" r="10"/><circle cx="172" cy="30" r="10"/><circle cx="60" cy="98" r="10"/><circle cx="166" cy="96" r="10"/></g><circle cx="110" cy="60" r="15" fill="var(--acct)"/></svg></div>`;
   }
 }
 /** What was, the tool, what came out. */

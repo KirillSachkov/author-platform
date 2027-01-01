@@ -1132,6 +1132,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   background: color-mix(in srgb, var(--accb) 38%, var(--card));
 }
 .sc-g svg {
+  color: var(--mfg);
   width: 100%;
   max-width: 240px;
   height: auto;
