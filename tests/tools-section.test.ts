@@ -752,7 +752,12 @@ await test("a scene connects the two captions through the icon of the selected p
   assert.ok(before?.includes("Записи за день"));
   assert.ok(rest && rest.startsWith(tile));
   const [arrow, after] = rest.slice(tile.length).split("</span>");
-  assert.match(arrow!, /^<svg class="sc-tip"[^>]*><path d="M5 2l5 5-5 5"/);
+  assert.ok(arrow);
+  assert.match(arrow, /^<svg class="sc-tip"[^>]*><path d="M5 2l5 5-5 5"/);
+  assert.match(arrow, /width="14" height="14" viewBox="0 0 14 14"/);
+  assert.match(arrow, /stroke="currentColor"/);
+  const opacity = arrow.match(/stroke-opacity="([^"]+)"/)?.[1] ?? "1";
+  assert.ok(Number(opacity) > 0, "The arrowhead must be visible");
   assert.ok(after?.startsWith("<small>Всё в одной повестке</small>"));
 });
 
@@ -771,11 +776,17 @@ await test("the arrow points right in a row and down in a narrow scene", () => {
   assert.ok(
     lines.includes("height:2px") && lines.includes("background:currentColor"),
   );
-  assert.ok(/\.sc-tip\{[^}]*right:-?\d+px/.test(wide));
+  const right = wide.match(/\.sc-tip\{[^}]*right:(-?[\d.]+)px/)?.[1];
   assert.ok(/\.tl-sc\{[^}]*"from" "before" "tool" "after" "to"/.test(narrow));
   assert.ok(/\.sc-m\{[^}]*flex-direction:column/.test(narrow));
   assert.ok(/\.sc-m::before,\.sc-m::after\{[^}]*width:2px/.test(narrow));
-  assert.ok(/\.sc-tip\{[^}]*bottom:-?\d+px[^}]*rotate\(90deg\)/.test(narrow));
+  assert.ok(/\.sc-tip\{[^}]*rotate\(90deg\)/.test(narrow));
+  const bottom = narrow.match(/\.sc-tip\{[^}]*bottom:(-?[\d.]+)px/)?.[1];
+  // The apex at (10, 7) sits 4px inside the 14px SVG, also after rotation.
+  // Keep it within one line thickness of the end of the connector.
+  for (const inset of [right, bottom]) {
+    assert.ok(Math.abs(Number(inset) + 4) <= 2, `Arrowhead inset: ${inset}px`);
+  }
 });
 
 await test("the weekly report graph draws its connections in the theme's text colour", async () => {
