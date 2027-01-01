@@ -10,6 +10,16 @@ export const need = createRequire(
   join(process.env.BROWSER_TOOLS ?? ".", "package.json"),
 );
 const built = createRequire(join(process.cwd(), "dist", "package.json"));
+// A reader page outside the main sections, rendered by the same build as the fixture.
+export function pageWithoutSection() {
+  const { cabinetPage } = built("./apps/web/cabinet-shell.js");
+  const cabinet = {
+    email: null, author: false, club: { lifetime: true, expires: null, previous: null },
+    courses: [], mine: 0, lives: false, navigator: false,
+  };
+  return cabinetPage({ cabinet, title: "Страница", body: "" });
+}
+
 export const { chromium, firefox, webkit } = need("playwright");
 export const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const course = id(1);
@@ -303,10 +313,16 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       });
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
+    if (url === "/api/v1/courses/club-library/featured")
+      return json(res,200,{tools:state.featured??[]});
     if (url === "/api/v1/courses/club-library/catalogue")
       return json(res,200,{bundles:(state.bundles??[]).map(({format,access,components,...rest})=>({
         ...rest,components:components.map(({instructions,examples,...part})=>part)
-      })),bookmarks:[]});
+      })),bookmarks:state.libraryMarks??[]});
+    if (url === "/api/v1/courses/club-library/file" && state.libraryFile) {
+      const file = state.libraryFile(await readJson(req));
+      return file ? json(res,200,file) : json(res,403,{error:"club_required"});
+    }
     if (url === "/api/v1/courses/club-library/files") {
       const target=await readJson(req);
       if(state.libraryFiles)return json(res,200,state.libraryFiles(target));

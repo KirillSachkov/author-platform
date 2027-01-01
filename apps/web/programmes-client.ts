@@ -102,7 +102,7 @@ async function send(command: ProgrammeCommand) {
         failure.error === "confirm_public_resources"
       )
         throw new Error(
-          "Открой урок и подтверди показ ресурсов гостям перед публикацией.",
+          "Открой урок и подтверди показ инструментов гостям перед публикацией.",
         );
       if (
         failure &&

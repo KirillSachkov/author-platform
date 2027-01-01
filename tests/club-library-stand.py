@@ -1,4 +1,5 @@
 """Synthetic club library via the public web proxy. Never log codes, sessions or payloads."""
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
@@ -63,7 +64,7 @@ def call(path="", body=None, cookie=None, expected=200, headers=None, raw=False)
         assert "no-store" in response.headers["Cache-Control"]
         if path == "/download" and response.status == 200:
             assert response.headers["Content-Type"] == "application/zip"
-            assert response.headers["Content-Disposition"].startswith('attachment; filename="club-')
+            assert response.headers["Content-Disposition"].startswith('attachment; filename="case-')
             assert response.headers["X-Content-Type-Options"] == "nosniff"
         data = response.read()
         return data if raw else json.loads(data)
@@ -87,7 +88,16 @@ def upload_limit():
     last["data"] += "x"
     last["sha256"] = sha256(last["data"].encode()).hexdigest()
     author("uploadBundle", 400, bundle=large)
-    author("uploadBundle", 413, bundle=large, extra="x" * 4096)
+    # The envelope fits both halves (delivery and showcase) plus 4 KiB.
+    command = dict(action="uploadBundle", bundle=large, extra="x" * 4096)
+    assert len(compact(command)) == 528431
+    call("/author", command, owner, 400)
+    limit = 1024 * 1024 + 4096
+    command["extra"] += "x" * (limit - len(compact(command)))
+    assert len(compact(command)) == limit
+    call("/author", command, owner, 400)
+    command["extra"] += "x"
+    call("/author", command, owner, 413)
 
 
 summary = dict(summary="Собрать записи", website="https://example.org/notes",
@@ -641,6 +651,95 @@ def resource_overview():
     assert change("hideResource", updated["version"])["published"] is None
 
 
+def tools_section():
+    """The showcase: its own column, pictures, Home, kept addresses and a refusal on personal data."""
+    edition = json.loads(Path("tests/fixtures/tools-edition.json").read_text())
+    edition["id"] = "case-tools-" + uuid4().hex[:24]
+    mine = dict(id=edition["id"], version=edition["version"])
+    page = edition["showcase"]["retired"][0]["id"]
+    former = {name: value for name, value in deepcopy(edition).items() if name != "showcase"}
+    former["version"] = "1.0.0"
+    gone = dict(deepcopy(former["components"][-1]), id=page)
+    gone["files"][0]["path"] = "templates/former.md"
+    former["components"].append(gone)
+    former["optional"].append(page)
+    old = dict(id=mine["id"], version="1.0.0")
+    author("uploadBundle", bundle=former)
+    author("publishBundle", **old, expectedRevision=0)
+    call("/bookmark", dict(old, componentId=page, saved=True), member)
+    call("/bookmark", dict(old, whole=True, saved=True), member)
+
+    secret = "@".join(["ivanov", "mail.ru"])
+    leak = deepcopy(edition)
+    leak["showcase"]["entries"][0]["lead"] += " " + secret
+    refused = call("/author", dict(action="uploadBundle", bundle=leak), owner, 400, raw=True).decode()
+    assert secret not in refused
+    assert json.loads(refused)["error"] == "personal_data"
+    assert json.loads(refused)["places"][0]["place"] == "showcase.entries[week].lead, строка 1", refused
+
+    author("uploadBundle", bundle=edition)
+    author("uploadBundle", 409, bundle=edition)
+    changed = deepcopy(edition)
+    changed["showcase"]["entries"][0]["lead"] += " Правка."
+    author("uploadBundle", 409, bundle=changed)
+    author("publishBundle", **mine, expectedRevision=1)
+    assert author("previewBundle", **mine)["bundle"] == edition
+    # The previous release reads the same strict bundle, the new field lives beside it.
+    assert sql("""SELECT (bundle ? 'showcase')::text||','||(showcase->'entries' IS NOT NULL)::text
+                  FROM catalogue_library_editions WHERE id=:'id' AND version=:'version'""", **mine) == "false,true"
+
+    def listed(session):
+        feed = call("/catalogue", cookie=session)
+        return next(b for b in feed["bundles"] if b["id"] == mine["id"]), [
+            m for m in feed["bookmarks"] if m["id"] == mine["id"]]
+    shown, marks = listed(member)
+    assert [e["id"] for e in shown["showcase"]["entries"]] == [e["id"] for e in edition["showcase"]["entries"]]
+    assert all("data" not in image for image in shown["showcase"]["images"])
+    # Nothing that was saved disappears: the whole edition and the page that explains its absence.
+    assert marks == [dict(mine, whole=True), dict(mine, componentId=page)], marks
+    call("/file", dict(target=dict(mine, componentId=page), path="templates/former.md"), member, 404)
+    call("/download", dict(mine, componentId=page), member, 404)
+    call("/bookmark", dict(mine, componentId=page, saved=True), member, 404)
+    for command in [dict(componentId=page), dict(componentId="week")]:
+        call("/bookmark", dict(mine, **command, saved=False), member)
+    assert listed(member)[1] == []
+
+    image = edition["showcase"]["images"][0]
+    path = f"/image/{mine['id']}/{mine['version']}/"
+    assert call(path + image["id"], cookie=member, raw=True) == b64decode(image["data"])
+    call(path + "missing", cookie=member, expected=404)
+    call(path.replace("2.0.0", "1.0.0") + image["id"], cookie=member, expected=409)
+    home = [t["id"] for t in call("/featured", cookie=member)["tools"] if t["bundleId"] == mine["id"]]
+    assert home == edition["showcase"]["featured"]["home"][:len(home)] and home, home
+
+    def archive(target, session=member):
+        with ZipFile(BytesIO(call("/download", dict(mine, **target), session, raw=True))) as packed:
+            return json.loads(packed.read("bundle.json"))
+    complete = archive(dict(whole=True))
+    assert complete == {name: value for name, value in edition.items() if name != "showcase"}
+    part = archive(dict(components=["week", "spelling"]))
+    assert [c["id"] for c in part["components"]] == ["week", "start-here", "spelling"]
+    call("/download", dict(mine, components=["week", "missing"]), member, 404)
+
+    # The author reads without a subscription. A course or an ended term opens nothing.
+    if email is None:
+        assert listed(owner)[0]["id"] == mine["id"]
+        assert archive(dict(components=["spelling"]), owner)["components"][0]["id"] == "spelling"
+        call("/featured", cookie=owner)
+        call("/select", dict(**mine, mode="adapt", choice=dict(componentId="spelling", optional=[])), owner, 403)
+    _, learner = account()
+    grant(learner, "course")
+    target = dict(mine, componentId="spelling")
+    for session, code in [(learner, 403), (None, 401)]:
+        origin = {} if session else {"Origin": web}
+        for name in ["/catalogue", "/featured", path + image["id"]]:
+            call(name, cookie=session, expected=code)
+        for name, body in [("/file", dict(target=target, path="guides/spelling.md")), ("/download", target),
+                           ("/files", target), ("/bookmark", dict(target, saved=True))]:
+            call(name, body, session, code, origin)
+    author("hideBundle", **mine, expectedRevision=2)
+
+
 if email: output(*role, "grant", data=email)
 try:
     upload_limit()
@@ -675,6 +774,7 @@ try:
     real_client(chosen)
     revoke(user)
     overview_release()
+    tools_section()
     resource_overview()
 finally:
     if email: output(*role, "revoke", data=email)

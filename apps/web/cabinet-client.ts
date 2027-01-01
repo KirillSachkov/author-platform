@@ -1,6 +1,7 @@
 import { lessonHref, lessonSource } from "./lesson-source.js";
 import { linkDirection, startReaderNavigation } from "./cabinet-navigation.js";
 import { startClubWindow } from "./club-window-client.js";
+import { startToolTrail } from "./tool-trail.js";
 import { learningDestination, commerceDestination } from "./entry-route.js";
 
 // The shell can survive navigation between different materials.
@@ -762,3 +763,4 @@ document.addEventListener("input", (event) => {
       option.dataset.choice !== "topic:" &&
       !option.textContent?.toLowerCase().includes(query);
 });
+startToolTrail(returnKey);

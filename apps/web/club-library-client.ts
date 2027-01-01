@@ -3,7 +3,9 @@ import {
   libraryPath,
   intentReply,
   libraryFiles,
+  libraryDownload,
   libraryTarget,
+  type LibraryTarget,
 } from "../../packages/contracts/club-library.js";
 import { mountPreview } from "./resource-preview.js";
 import { clubTask } from "./club-task.js";
@@ -20,9 +22,22 @@ const post = (path: string, data: unknown) =>
   });
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU");
 function chooser(form: HTMLFormElement) {
-  const target = libraryTarget.parse(
-    JSON.parse(form.closest<HTMLElement>("article")!.dataset.target!),
-  );
+  const article = form.closest<HTMLElement>("article")!;
+  const { dataset } = article;
+  const system = article.querySelector("[data-composition]");
+  // On the page of the system a part can be switched off after the page is open.
+  const chosen = () => {
+    const wanted = libraryDownload.parse(
+      JSON.parse(dataset.download ?? dataset.target!),
+    );
+    return "components" in wanted ? wanted.components : undefined;
+  };
+  const own = libraryTarget.parse(JSON.parse(dataset.target!));
+  // The composition is a choice inside the whole edition.
+  const target: LibraryTarget =
+    system || chosen()
+      ? { id: own.id, version: own.version, whole: true }
+      : own;
   const { id, version } = target;
   const componentId = "componentId" in target ? target.componentId : undefined;
   const collectionId =
@@ -32,13 +47,24 @@ function chooser(form: HTMLFormElement) {
     document.querySelector("[data-context]")
       ? (await fresh("[data-context]")).textContent
       : "";
-  mountPreview(async () => {
-    const note = await context();
-    const response = await post("/files", target);
-    if (!response.ok) throw new Error();
-    const { bundle } = libraryFiles.parse(await response.json());
-    return clubTask(intent, bundle, note, location.origin);
-  });
+  let revision = 0;
+  mountPreview(
+    async () => {
+      const note = await context();
+      const response = await post("/files", target);
+      if (!response.ok) throw new Error();
+      const { bundle } = libraryFiles.parse(await response.json());
+      return clubTask(
+        intent,
+        bundle,
+        note,
+        location.origin,
+        undefined,
+        chosen(),
+      );
+    },
+    () => revision,
+  );
   const button = form.querySelector("button")!;
   const note = form
     .closest("article")!
@@ -46,20 +72,35 @@ function chooser(form: HTMLFormElement) {
   const fallback = form
     .closest("article")!
     .querySelector<HTMLTextAreaElement>("[data-copy]")!;
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    button.disabled = true;
-    note.textContent = "Проверяем доступ…";
+  function clearCommand() {
     fallback.value = "";
     fallback.hidden = true;
+    note.textContent = "";
+  }
+  article.addEventListener("composition-change", () => {
+    revision++;
+    clearCommand();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const submitted = revision;
+    const current = () => article.isConnected && revision === submitted;
+    clearCommand();
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    note.textContent = "Проверяем доступ…";
     void context()
       .then(async (local) => {
+        if (!current()) return;
         const response = await post("/select", intent);
+        if (!current()) return;
         if (!response.ok) {
           note.textContent = libraryFailure(response.status);
           return;
         }
         const reply = intentReply.parse(await response.json());
+        if (!current()) return;
         if (
           reply.componentId !== componentId ||
           reply.collectionId !== collectionId ||
@@ -73,8 +114,11 @@ function chooser(form: HTMLFormElement) {
           local,
           location.origin,
           reply,
+          chosen(),
         );
-        if (await copyText(text))
+        const copied = await copyText(text, current);
+        if (!current()) return;
+        if (copied)
           note.textContent =
             "Скопировано. Запросить файлы можно до " +
             when(reply.expiresAt) +
@@ -88,10 +132,13 @@ function chooser(form: HTMLFormElement) {
         }
       })
       .catch(() => {
-        note.textContent = libraryFailure(500);
+        if (current()) note.textContent = libraryFailure(500);
       })
       .finally(() => {
-        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.disabled =
+          !!system &&
+          !system.querySelector('[data-switch][aria-checked="true"]');
       });
   });
 }

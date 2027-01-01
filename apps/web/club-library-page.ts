@@ -1,15 +1,33 @@
-import { resourceTile, resourceKind } from "./resource-tile.js";
+import { toolGrid } from "./tool-card.js";
 import { actions, diagram } from "./resource-overview.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import { heading, previewDialog } from "./resource-detail.js";
 import { fileBrowser, fileCount } from "./resource-files.js";
 import { catalogueQuery } from "./resource-links.js";
 import { readPlacement } from "./resource-placement.js";
-import { catalogueSearch, resourcesPage } from "./resources-page.js";
+import { resourceFeed } from "../../packages/contracts/resources.js";
+import { retiredPage, servicePage, toolPage } from "./tool-page.js";
+import {
+  editionTools,
+  entryIcon,
+  kindNames,
+  listed,
+  plainKind,
+  sectionTools,
+  setRoute,
+  showing,
+  systemOf,
+  toolsMenu,
+  toolsRoute,
+  type Catalogue,
+  type Kind,
+  type Shelf,
+} from "./tools.js";
 import { icon } from "./graphics.js";
 import type { ServerResponse } from "node:http";
 import {
   requiredParts,
+  libraryFile,
   libraryFiles,
   libraryCatalogue,
   type LibraryTarget,
@@ -18,13 +36,13 @@ import {
   connectionList,
   requestReply,
 } from "../../packages/contracts/club-library.js";
-import { cabinetPage, type Reader } from "./cabinet-shell.js";
+import { cabinetPage, isMember, type Reader } from "./cabinet-shell.js";
 import { clubRoute } from "./entry-route.js";
 import { escapeHtml as h } from "./html.js";
 import { introPart, libraryFailure } from "./club-library-view.js";
 
 const home = "/club-library";
-const back = '<a class="link" href="/club-library">← Библиотека клуба</a>';
+const back = `<a class="link" href="${toolsRoute}">← Инструменты</a>`;
 
 function choose(
   listing: ReturnType<typeof libraryFiles.parse>,
@@ -33,6 +51,7 @@ function choose(
   returnTo: string,
   note: string,
   outline: ReturnType<typeof libraryCatalogue.parse>["bundles"][number],
+  handover: boolean,
   parent?: { id: string; selected: Set<string> },
 ) {
   const { bundle, files } = listing;
@@ -45,10 +64,14 @@ function choose(
   const display = primary ?? (collection ? undefined : introPart(bundle));
   const object = primary ?? collection ?? bundle;
   const path = home + "/set/" + bundle.id;
-  const download = collection ? "Подборка" : primary ? "Ресурс" : "Весь набор";
-  const guide = outline.components.find(
-    (c) => c.id === outline.guideComponentId,
-  );
+  const download = collection
+    ? "Подборка"
+    : primary
+      ? "Инструмент"
+      : "Весь комплект";
+  const guide = outline.showcase
+    ? undefined
+    : outline.components.find((c) => c.id === outline.guideComponentId);
   const cardParams = new URLSearchParams(
     returnTo.includes("/lessons/") ? "" : returnTo.split("?")[1],
   );
@@ -60,6 +83,12 @@ function choose(
   const context = cardParams.size ? "?" + cardParams.toString() : "";
   const componentLink = (id: string) =>
     path + "/" + id + (parent?.selected.has(id) ? context : filters);
+  const collectionView = collection && outline.showcase;
+  const services = new Set(
+    collectionView?.entries
+      .filter((e) => e.kind === "service")
+      .map((e) => e.id),
+  );
   const links = (ids: string[]) =>
     ids
       .map(
@@ -68,35 +97,49 @@ function choose(
       )
       .join(", ");
   const roots = collection?.components ?? (part ? [part] : bundle.required);
+  const serviceRoots = roots.filter((id) => services.has(id));
   function group(title: string, ids: string[]) {
     const rows = bundle.components
       .filter((c) => ids.includes(c.id))
-      .map(
-        (c) => `<li>
+      .map((c) => {
+        if (services.has(c.id))
+          return `<li><strong>${h(c.title)}</strong> <small>${c.version}</small><p>${h(c.purpose)}</p></li>`;
+        return `<li>
     <a href="${h(componentLink(c.id))}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
     <p>${h(c.purpose)}</p>
-    ${c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`,
-      );
+    ${!collection && c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`;
+      });
     return rows.length
       ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
       : "";
   }
-  const cards = collection?.components.flatMap((id) => {
-    const c = bundle.components.find((item) => item.id === id);
-    if (!c || c.id === guide?.id) return [];
-    return [
-      resourceTile(
+  function collectionCards() {
+    if (!collection) return [];
+    if (collectionView)
+      return editionTools(outline).tools.flatMap((t) => {
+        const key =
+          t.target && "componentId" in t.target && t.target.componentId;
+        return key && roots.includes(key)
+          ? [{ ...t, href: componentLink(key), saved: undefined }]
+          : [];
+      });
+    // A v1 collection orders its own cards, including the intro hidden in the catalogue.
+    return roots.flatMap((id) => {
+      const item = bundle.components.find((c) => c.id === id);
+      if (!item || id === guide?.id) return [];
+      const kind = plainKind(item);
+      return [
         {
-          id: bundle.id,
-          title: c.title,
-          description: c.purpose,
-          type: "Компонент",
-          tags: c.tags,
+          title: item.title,
+          summary: item.purpose,
+          href: componentLink(id),
+          label: kindNames[kind].one,
+          icon: entryIcon(bundle, kind, undefined),
         },
-        componentLink(id),
-      ),
-    ];
-  });
+      ];
+    });
+  }
+  const cards = collectionCards();
   const skills = files.flatMap((f) =>
     f.skill
       ? [
@@ -113,18 +156,18 @@ function choose(
   const overview = display?.overview;
   const external = actions(overview);
   const scope = collection
-    ? "В подборку входят только перечисленные ресурсы и их обязательные зависимости."
+    ? "В подборку входят только перечисленные инструменты и их обязательные зависимости."
     : primary
       ? dependencies.length
-        ? "Вместе с ресурсом ты получишь все обязательные зависимости."
-        : "Ресурс можно получить отдельно, без других компонентов набора."
-      : "С агентом можно выбрать часть набора. Кнопка «Скачать всё» сохраняет полный набор.";
+        ? "Вместе с инструментом ты получишь все обязательные зависимости."
+        : "Инструмент можно получить отдельно, без других частей комплекта."
+      : "С агентом можно выбрать часть комплекта. Кнопка «Скачать всё» сохраняет весь комплект.";
   const illustration = overview?.diagram ?? {
     kind: "hub" as const,
     nodes: [
       object.title,
       collection
-        ? "Ресурсы · " + roots.length
+        ? "Инструменты · " + roots.length
         : primary
           ? "Зависимости · " + dependencies.length
           : "Основа · " + bundle.required.length,
@@ -137,18 +180,22 @@ function choose(
     caption: collection
       ? "Связи подборки"
       : primary
-        ? "Связи ресурса"
-        : "Устройство набора",
+        ? "Связи инструмента"
+        : "Устройство комплекта",
   };
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
-  ${heading(object.title, returnTo, saved, note)}
-  <div class="rs-facts"><span>${collection ? "Подборка" : primary ? resourceKind(primary.tags, "Компонент") : "Набор"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
-  <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${h(path + context)}">Набор «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
+  ${heading(object.title, returnTo, saved, note, undefined, handover)}
+  <div class="rs-facts"><span>${collection ? "Подборка" : primary ? kindNames[plainKind(primary)].one : "Комплект"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
+  <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${h(path + context)}">Комплект «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
   <p class="rs-lead">${h(withoutPersonalLinks(object.purpose))}</p>
-  <div class="rs-toolbar"><form id="cl-choice" method="post">
+  <div class="rs-toolbar">${
+    handover
+      ? `<form id="cl-choice" method="post">
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
-  </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
-  <p class="rs-hint">Вставь поручение в чат с агентом. Для получения файлов подтверди код и состав в кабинете. Изменения в проекте согласуй отдельно.</p>
+  </form>`
+      : ""
+  }<div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
+  ${handover ? `<p class="rs-hint">Вставь поручение в чат с агентом. Для получения файлов подтверди код и состав в кабинете. Изменения в проекте согласуй отдельно.</p>` : ""}
   <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
   ${fileBrowser(files)}
   <section class="rs-readme"><h2>Описание</h2>
@@ -158,14 +205,15 @@ function choose(
   ${guide && guide.id !== part ? `<a class="link rs-guide" href="${h(componentLink(guide.id))}">Памятка комплекта – ${h(guide.title)}</a>` : ""}
   ${external ? `<div><p>Внешние источники открываются отдельно. Их содержимое не входит в архив.</p>${external}</div>` : ""}</section>
   <section data-included><h2 tabindex="-1" id="composition">Полный состав (${bundle.components.length})</h2>
-  ${collection ? (cards?.length ? `<div class="rs-grid" aria-label="Ресурсы подборки">${cards.join("")}</div>` : "") : group(primary ? "Ресурс" : "Основа", roots)}
+  ${collection ? (cards.length ? `<div aria-label="Инструменты подборки">${toolGrid(cards, { kinds: true })}</div>` : "") : group(primary ? "Инструмент" : "Основа", roots)}
   ${collection && guide && roots.includes(guide.id) ? group("Документация", [guide.id]) : ""}
+  ${group("Служебные компоненты", serviceRoots)}
   ${group("Обязательные зависимости", dependencies)}
   ${group("Дополнения", bundle.optional)}
   ${extra.length ? `<h3>Дополнения вне выдачи</h3><p>${links(extra)}</p>` : ""}
   ${skills.length ? `<h3>Скиллы (${skills.length})</h3><ul class="rs-parts">${skills.join("")}</ul>` : ""}
   </section>
-  ${previewDialog()}
+  ${handover ? previewDialog() : ""}
   </article>`;
 }
 function confirm(id: string, raw: unknown) {
@@ -236,129 +284,256 @@ function connections(raw: unknown) {
  <p>Для отключения на устройстве выполни в папке клиента <code class="mono" data-disconnect></code>. Если устройство недоступно, отзови доступ здесь. Разовое получение работает без MCP.</p>`;
 }
 
+const missing = (words = "") =>
+  `<h1>Инструмент недоступен</h1>${words ? `<p>${words}</p>` : ""}${back}`;
+const frame = (body: string) =>
+  `<div class="page cl-page cl-stack">${body}</div>`;
+type Request = (path: string, body?: string) => Promise<Response>;
+type Bundle = Catalogue["bundles"][number];
+interface Place {
+  cabinet: Reader;
+  request: Request;
+  params: URLSearchParams;
+  bookmarks: LibraryTarget[];
+  /** The lesson a link came from: the way back and the words of its author. */
+  lesson?: { back: string; note: string } | undefined;
+}
+interface Page {
+  title: string;
+  body: string;
+  on?: Kind;
+  status?: number;
+}
+const refusal = (status: number): Page => ({
+  title: "Инструмент недоступен",
+  body: frame(missing(status === 404 ? "" : libraryFailure(status))),
+  status,
+});
+
+function collectionContext(
+  bundle: Bundle,
+  params: URLSearchParams,
+  part?: string,
+  collectionId?: string,
+) {
+  const origin = collectionId ?? params.get("fromCollection");
+  if (!origin || (!collectionId && params.get("edition") !== bundle.version))
+    return;
+  const collection = bundle.collections?.find((c) => c.id === origin);
+  if (!collection) return;
+  const { selected } = requiredParts(bundle, collection.components);
+  if (part && !selected.has(part)) return;
+  return {
+    id: collection.id,
+    selected,
+    href: `${home}/collection/${bundle.id}/${bundle.version}/${collection.id}${catalogueQuery(params)}`,
+    label: collection.title,
+  };
+}
+
+/** A page of an edition with the showcase. */
+async function shelfPage(
+  bundle: Shelf,
+  wanted: string,
+  { cabinet, request, params, bookmarks, lesson }: Place,
+): Promise<Page> {
+  const { tools, quiet } = editionTools(bundle, bookmarks);
+  const byId = new Map(tools.map((t) => [t.entry!.id, t]));
+  const tool = byId.get(wanted);
+  const wayBack = (kind: Kind) => {
+    if (lesson) return { href: lesson.back, label: "", lesson: true };
+    const origin =
+      !systemOf(bundle) && collectionContext(bundle, params, wanted);
+    if (origin) return origin;
+    return listed.some((k) => k === kind)
+      ? { href: toolsRoute + "?kind=" + kind, label: kindNames[kind].many }
+      : { href: toolsRoute, label: "Инструменты" };
+  };
+  const note = lesson?.note ?? "";
+  if (!tool) {
+    const other = quiet.find(
+      ({ target: t }) => t && "componentId" in t && t.componentId === wanted,
+    );
+    if (!other) return refusal(404);
+    const way = wayBack(other.kind);
+    return {
+      title: other.title,
+      body:
+        other.kind === "service"
+          ? servicePage(bundle, other, way, note)
+          : retiredPage(bundle, other, byId, way, note),
+    };
+  }
+  const entry = tool.entry!;
+  const paths = "text" in entry ? entry.text : undefined;
+  const path = paths?.find((p) => p === params.get("file")) ?? paths?.[0];
+  let file;
+  if (path) {
+    const reply = await request(
+      libraryPath + "/file",
+      JSON.stringify({ target: tool.target, path }),
+    );
+    if (reply.status === 403 || reply.status === 409)
+      return refusal(reply.status);
+    // The rest of the page does not depend on one text.
+    if (reply.ok) file = libraryFile.parse(await reply.json());
+  }
+  return {
+    title: tool.title,
+    on: tool.kind,
+    body: toolPage({
+      bundle,
+      tools: byId,
+      tool,
+      entry,
+      back: wayBack(tool.kind),
+      note,
+      params,
+      file,
+      handover: isMember(cabinet),
+    }),
+  };
+}
+
+/** Legacy addresses with their own file projection, including standalone collections. */
+async function plainPage(
+  bundle: Bundle,
+  address: { part?: string; version?: string; collectionId?: string },
+  { cabinet, request, params, bookmarks, lesson }: Place,
+): Promise<Page> {
+  const { part, collectionId } = address;
+  const component = bundle.components.find((c) => c.id === part);
+  const collection = bundle.collections?.find((c) => c.id === collectionId);
+  if (
+    (part && !component) ||
+    (collectionId && (!collection || bundle.version !== address.version))
+  )
+    return refusal(404);
+  // Navigation context never changes the target sent to /files or /select.
+  const parent = lesson
+    ? undefined
+    : collectionContext(bundle, params, part, collectionId);
+  const returnTo =
+    lesson?.back ??
+    (parent && !collection ? parent.href : toolsRoute + catalogueQuery(params));
+  const { id, version } = bundle;
+  const target: LibraryTarget = collectionId
+    ? { id, version, collectionId }
+    : part
+      ? { id, version, componentId: part }
+      : { id, version, whole: true };
+  const contents = await request(
+    libraryPath + "/files",
+    JSON.stringify(target),
+  );
+  if (!contents.ok) return refusal(contents.status);
+  const saved = collection
+    ? undefined
+    : bookmarks.some(
+        (m) =>
+          m.id === id && ("componentId" in m ? m.componentId === part : !part),
+      );
+  return {
+    title: component?.title ?? collection?.title ?? bundle.title,
+    ...(component ? { on: plainKind(component) } : {}),
+    body: choose(
+      libraryFiles.parse(await contents.json()),
+      target,
+      saved,
+      returnTo,
+      lesson?.note ?? "",
+      bundle,
+      isMember(cabinet),
+      parent,
+    ),
+  };
+}
+
 export async function serveLibrary(
   res: ServerResponse,
   url: URL,
   cabinet: Reader | null,
-  request: (path: string, body?: string) => Promise<Response>,
+  request: Request,
 ) {
   const path = url.pathname;
+  const params = url.searchParams;
   res.setHeader("Referrer-Policy", "no-referrer");
   if (!clubRoute.test(path)) {
     res.writeHead(404).end();
     return;
   }
-  if (!cabinet) {
-    res
-      .writeHead(303, {
-        Location: "/account?returnTo=" + encodeURIComponent(path),
-      })
-      .end();
-    return;
-  }
+  const redirect = (location: string) => {
+    res.writeHead(303, { Location: location }).end();
+  };
+  if (!cabinet)
+    return redirect("/account?returnTo=" + encodeURIComponent(path));
   const [, , kind, id, leaf, collectionId] = path.split("/");
-  const part = kind === "set" ? leaf : undefined;
-  const ticket = path.startsWith(home + "/confirm/") && id;
-  const mcp = path === home + "/mcp";
-  const response = mcp
-    ? await request(memberPath + "/manage", JSON.stringify({ action: "list" }))
-    : ticket
-      ? await request(
-          libraryPath + "/request",
-          JSON.stringify({ action: "inspect", id: ticket }),
-        )
-      : await request(
-          libraryPath + "/catalogue",
-          !id ? catalogueSearch(url.searchParams) : undefined,
-        );
-  const title = "Библиотека клуба";
-  const show = (body: string, name = title, status = 200) => {
-    res.statusCode = status;
+  const mcp = kind === "mcp";
+  const ticket = kind === "confirm" ? id : undefined;
+  const readOwn = () =>
+    mcp
+      ? request(memberPath + "/manage", JSON.stringify({ action: "list" }))
+      : ticket
+        ? request(
+            libraryPath + "/request",
+            JSON.stringify({ action: "inspect", id: ticket }),
+          )
+        : undefined;
+  const [own, library, ordinary] = await Promise.all([
+    readOwn(),
+    request(libraryPath + "/catalogue"),
+    request("/api/v1/courses/resources"),
+  ]);
+  const catalogue = library.ok
+    ? libraryCatalogue.parse(await library.json())
+    : undefined;
+  const section = sectionTools(
+    catalogue,
+    ordinary.ok ? resourceFeed.parse(await ordinary.json()).resources : [],
+  );
+  const show = (page: Page, on: Kind | "mcp" | undefined = page.on) => {
+    res.statusCode = page.status ?? 200;
     res.end(
       cabinetPage({
-        title: name,
+        title: page.title,
         cabinet,
         section: "resources",
-        scripts: ["/club-library.js"],
-        menu: response.ok
-          ? [
-              {
-                label: "Все ресурсы",
-                route: "/courses/resources",
-                icon: "template",
-              },
-              {
-                label: "Закладки",
-                route: "/courses/resources?filter=saved",
-                icon: "mark",
-              },
-              { label: title, route: home, icon: "book", on: true },
-            ]
+        scripts: ["/club-library.js", "/resources.js", "/tools.js"],
+        menu: catalogue
+          ? toolsMenu(
+              cabinet,
+              section,
+              on,
+              kind === "set" || kind === "collection" ? id : undefined,
+            )
           : [],
-        body: `<div class="page cl-page cl-stack">${body}</div>`,
+        body: page.body,
       }),
     );
   };
-  if (!response.ok) {
-    const msg = libraryFailure(response.status);
-    show(
-      `<h1>${ticket ? "Разовое получение" : title}</h1><p>${msg}</p>${response.status === 403 ? '<a class="link" href="/club">Подписка</a>' : back}`,
+  const refuse = (title: string, status: number) =>
+    show({
       title,
-      response.status,
-    );
-    return;
+      body: frame(
+        `<h1>${title}</h1><p>${libraryFailure(status)}</p>${status === 403 ? '<a class="link" href="/club">Подписка</a>' : back}`,
+      ),
+      status,
+    });
+  if (own) {
+    const title = mcp ? "Подключение MCP" : "Разовое получение";
+    if (!own.ok) return refuse(title, own.status);
+    const data: unknown = await own.json();
+    const body = frame(ticket ? confirm(ticket, data) : connections(data));
+    return show({ title, body }, mcp ? "mcp" : undefined);
   }
-  const data: unknown = await response.json();
-  if (mcp) {
-    show(connections(data), "Подключение MCP");
-    return;
-  }
-  if (ticket) {
-    show(confirm(ticket, data), "Разовое получение");
-    return;
-  }
-  const { bundles, bookmarks } = libraryCatalogue.parse(data);
-  if (!id) {
-    const ordinary = await request("/api/v1/courses/resources");
-    if (!ordinary.ok) throw new Error("Resources unavailable");
-    res.end(
-      resourcesPage(cabinet, url.searchParams, await ordinary.json(), data),
-    );
-    return;
-  }
-  const bundle = bundles.find((b) => b.id === id);
-  const component = bundle?.components.find((c) => c.id === part);
-  const missing = () => show(back + "<h1>Ресурс недоступен</h1>", title, 404);
-  const collection = bundle?.collections?.find((c) => c.id === collectionId);
-  if (
-    !bundle ||
-    (part && !component) ||
-    (collectionId && (!collection || bundle.version !== leaf))
-  )
-    return missing();
-  const params = url.searchParams;
-  let returnTo = "/courses/resources" + catalogueQuery(params),
-    note = "";
-  const origin =
-    collection ??
-    bundle.collections?.find((c) => c.id === params.get("fromCollection"));
-  // Navigation context never changes the target sent to /files or /select.
-  let parent;
-  if (origin && (collection || params.get("edition") === bundle.version)) {
-    const { selected } = requiredParts(bundle, origin.components);
-    if (!part || selected.has(part)) parent = { id: origin.id, selected };
-  }
-  if (parent && !collection) {
-    returnTo =
-      home +
-      "/collection/" +
-      id +
-      "/" +
-      bundle.version +
-      "/" +
-      parent.id +
-      catalogueQuery(params);
-  }
+  if (!catalogue) return refuse("Инструменты", library.status);
+  // The list stands at the common address of the section.
+  if (!kind) return redirect(toolsRoute + catalogueQuery(params));
+  const bundle = catalogue.bundles.find((b) => b.id === id);
+  if (!bundle) return show(refusal(404));
+  const part = kind === "set" ? leaf : undefined;
+  const { bookmarks } = catalogue;
+  const place: Place = { cabinet, request, params, bookmarks };
   if (["lesson", "block", "course", "received"].some((k) => params.has(k))) {
     const ref = await readPlacement(params, request);
     if (
@@ -370,49 +545,23 @@ export async function serveLibrary(
       ref.component.bundleVersion !== bundle.version ||
       params.has("received")
     )
-      return missing();
-    parent = undefined;
-    returnTo = ref.back;
-    note = ref.note;
+      return show(refusal(404));
+    place.lesson = ref;
   }
-  const target: LibraryTarget = collectionId
-    ? { id, version: bundle.version, collectionId }
-    : part
-      ? { id, version: bundle.version, componentId: part }
-      : { id, version: bundle.version, whole: true };
-  const contents = await request(
-    libraryPath + "/files",
-    JSON.stringify(target),
-  );
-  if (!contents.ok)
-    return show(
-      back +
-        `<h1>Ресурс недоступен</h1><p>${libraryFailure(contents.status)}</p>`,
-      title,
-      contents.status,
+  if (part && showing(bundle))
+    return show(await shelfPage(bundle, part, place));
+  const system = systemOf(bundle);
+  if (system) {
+    const same = system.parts.some((p) => p.collectionId === collectionId);
+    return redirect(
+      setRoute(bundle, system.id) + (same ? "?part=" + collectionId : ""),
     );
-  const listing = libraryFiles.parse(await contents.json());
-  const saved = collection
-    ? undefined
-    : bookmarks.some(
-        (m) =>
-          m.id === id && ("componentId" in m ? m.componentId === part : !part),
-      );
-  res.end(
-    cabinetPage({
-      title: component?.title ?? collection?.title ?? bundle.title,
-      cabinet,
-      section: "resources",
-      scripts: ["/club-library.js", "/resources.js"],
-      menu: [
-        { label: "Все ресурсы", route: "/courses/resources", icon: "template" },
-        {
-          label: "Закладки",
-          route: "/courses/resources?filter=saved",
-          icon: "mark",
-        },
-      ],
-      body: choose(listing, target, saved, returnTo, note, bundle, parent),
-    }),
+  }
+  show(
+    await plainPage(
+      bundle,
+      collectionId ? { version: leaf!, collectionId } : part ? { part } : {},
+      place,
+    ),
   );
 }

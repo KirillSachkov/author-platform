@@ -68,6 +68,21 @@ def run():
         assert key["id"] not in str(raw) and link["text"] not in str(raw)
         assert not sql("SELECT id FROM catalogue_resources WHERE published IS NOT NULL AND id=:'ref'::uuid",ref=stored["resourceId"])
     check(buyer,False)
+    check(author,True)
+    address = f"courses/{cid}/lessons/{mid}?placement={block['id']}"
+    expect(404, address, session=buyer)
+    assert expect(200, address, session=author)[1]["components"][0]["componentId"] == "review"
+    for session, code in [(author, 200), (buyer, 403)]:
+        path = f"/club-library/set/{key['id']}/review?course={cid}&lesson={mid}&block={block['id']}"
+        try:
+            response = urlopen(Request(web+path, headers={"Cookie":session}), timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == code, response.status
+            text = response.read().decode()
+            assert (link["text"] in text) == (code == 200)
+            assert "cl-choice" not in text
     publish(True)
     check(None,False,False)
     check(buyer,False)
@@ -114,6 +129,11 @@ def run():
             return response.read().decode()
     before = int(visits())
     assert "data-resource-bundle" in lesson()
+    # The stored type stays compatible, only its visible name changes.
+    for path,session in [("/author/resources",author),("/courses/resources/"+cards[0]["id"],buyer)]:
+        with urlopen(Request(web+path,headers={"Cookie":session}),timeout=10) as response:
+            html = response.read().decode()
+            assert "Файл для агента" in html and ">Шаблон<" not in html and "· Шаблон" not in html
     for _ in range(2):
         result = lesson(True)
         assert "data-resource-bundle" in result and "Задание" in result

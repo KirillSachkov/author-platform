@@ -716,11 +716,14 @@ async function readLesson(
         }
       : {};
   const refs = material.blocks.flatMap(({ body }) =>
-    body.kind === "clubComponent" && edition.access.club?.active ? [body] : [],
+    body.kind === "clubComponent" &&
+    (account?.role === "author" || edition.access.club?.active)
+      ? [body]
+      : [],
   );
   const components =
     account && (refs.length || placement !== null)
-      ? await lessonComponents(account.accountId, refs)
+      ? await lessonComponents(account, refs)
       : [];
   if (!components) return error(401, "sign_in_required");
   material.blocks = material.blocks.filter(

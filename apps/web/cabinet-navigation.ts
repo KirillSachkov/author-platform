@@ -292,12 +292,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
     if (pending) press = undefined;
     else cancelPress();
     const active = pending?.controller ?? new AbortController();
-    const dock = document.querySelector<HTMLElement>("body > .nav");
-    const slot = dock
-      ? [...dock.querySelectorAll("a")].findIndex((a) => a.href === url.href)
-      : -1;
-    if (dock && slot >= 0) dock.style.setProperty("--offset", slot * 100 + "%");
-    else dock?.style.removeProperty("--offset");
     request = active;
     const targetState = traverse ? readerState() : null;
     const busy = window.setTimeout(
@@ -423,7 +417,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       clearTimeout(busy);
       if (request === active) {
         workspace.removeAttribute("aria-busy");
-        dock?.style.removeProperty("--offset");
       }
     }
   }

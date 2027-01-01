@@ -6,7 +6,11 @@ import { verifiedClubBundle } from "./club-library-bundle.js";
 
 export async function clubArchive(
   source: unknown,
-  target: { componentId: string } | { whole: true } | { collectionId: string },
+  target:
+    | { componentId: string }
+    | { whole: true }
+    | { collectionId: string }
+    | { components: string[] },
 ) {
   const bundle = projectClubBundle(
     verifiedClubBundle.parse(source),
@@ -14,7 +18,9 @@ export async function clubArchive(
       ? { components: [target.componentId] }
       : "collectionId" in target
         ? { collectionId: target.collectionId }
-        : { whole: true },
+        : "components" in target
+          ? { components: target.components }
+          : { whole: true },
   );
   const zip = new JSZip();
   const sums: string[] = [];

@@ -1,6 +1,7 @@
 import { mountPreview } from "./resource-preview.js";
-import { catalogueQuery } from "./resource-links.js";
 import {
+  archiveName,
+  libraryDownload,
   libraryPath,
   libraryTarget,
 } from "../../packages/contracts/club-library.js";
@@ -12,7 +13,9 @@ import { copyText } from "./copy-text.js";
 const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
-  const controls = card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]');
+  const controls = [
+    ...card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]'),
+  ].filter((control) => control.closest("[data-resource]") === card);
   if (button.disabled) return;
   controls.forEach((b) => (b.disabled = true));
   const saved = button.getAttribute("aria-pressed") !== "true";
@@ -52,6 +55,7 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
       );
     });
     button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
+    if (!saved && button.hasAttribute("data-remove-only")) button.remove();
   } catch {
     toast("Не удалось изменить закладку. Попробуй ещё раз.");
   } finally {
@@ -72,12 +76,14 @@ async function action(button: HTMLButtonElement, kind: string) {
   button.disabled = true;
   const status = card?.querySelector<HTMLElement>('[role="status"]');
   const message = (s: string) => {
-    if (status) status.textContent = s;
+    if (status && !card?.matches(".tl")) status.textContent = s;
     else toast(s);
   };
   try {
     if (kind === "archive" && card) {
-      const target = libraryTarget.parse(JSON.parse(card.dataset.target!));
+      const target = libraryDownload.parse(
+        JSON.parse(card.dataset.download ?? card.dataset.target!),
+      );
       const response = await fetch(libraryPath + "/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -91,18 +97,8 @@ async function action(button: HTMLButtonElement, kind: string) {
       }
       if (response.headers.get("Content-Type") !== "application/zip")
         throw new Error();
-      const filename =
-        target.id +
-        ("componentId" in target
-          ? "-" + target.componentId
-          : "collectionId" in target
-            ? "-collection-" + target.collectionId
-            : "") +
-        "-" +
-        target.version +
-        ".zip";
       const blob = await response.blob();
-      if (button.isConnected) download(blob, filename);
+      if (button.isConnected) download(blob, archiveName(target));
       return;
     }
     const selector =
@@ -172,16 +168,9 @@ window.addEventListener("pageshow", (event) => {
 
 const browser = document.querySelector<HTMLElement>("[data-files]");
 if (browser) mountFiles(browser);
-else mountPreview(async () => (await fresh("[data-agent]")).textContent);
+else if (!document.querySelector("#cl-choice"))
+  mountPreview(async () => (await fresh("[data-agent]")).textContent);
 let shelfSize: ResizeObserver | undefined;
-function syncLinks() {
-  const query = catalogueQuery(new URL(location.href).searchParams);
-  for (const link of document.querySelectorAll<HTMLAnchorElement>(
-    ".rs-collections a, .rs-page #materials .rs-card a",
-  )) {
-    link.setAttribute("href", link.pathname + query);
-  }
-}
 function mountCollections() {
   shelfSize?.disconnect();
   const shelf = document.querySelector<HTMLElement>(".rs-collections");
@@ -209,12 +198,74 @@ function mountCollections() {
     else url.searchParams.delete("expanded");
     history.replaceState(history.state, "", url);
     layout();
-    syncLinks();
   };
   layout();
   shelfSize = new ResizeObserver(layout);
   shelfSize.observe(cards);
 }
 mountCollections();
-document.addEventListener("cabinet:visit", mountCollections);
-document.addEventListener("cabinet:filter", syncLinks);
+
+// The search of the section looks through every kind. It changes the list in
+// place, and the address keeps it for a reload and for «Назад».
+let asked: AbortController | undefined;
+async function search(form: HTMLFormElement) {
+  asked?.abort();
+  const mine = (asked = new AbortController());
+  const url = new URL(form.action);
+  for (const [name, value] of new FormData(form))
+    if (typeof value === "string" && value.trim())
+      url.searchParams.set(name, value.trim());
+  const list = document.querySelector<HTMLElement>("[data-tool-list]")!;
+  const ask = new URL(url);
+  ask.searchParams.set("fragment", "results");
+  const reply = await fetch(ask, {
+    signal: mine.signal,
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!reply.ok) throw new Error();
+  const next = new DOMParser()
+    .parseFromString(await reply.text(), "text/html")
+    .querySelector("[data-tool-list]");
+  if (!next) throw new Error();
+  if (mine.signal.aborted || !list.isConnected) return;
+  list.replaceChildren(...next.childNodes);
+  history.replaceState(history.state, "", url);
+  document.dispatchEvent(new Event("cabinet:filter"));
+  mountCollections();
+}
+function mountSearch() {
+  const form = document.querySelector<HTMLFormElement>("[data-tool-search]");
+  if (!form) return;
+  let timer = 0;
+  const run = (delay: number) => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      search(form).catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === "AbortError"))
+          toast("Не удалось выполнить поиск. Попробуй ещё раз.");
+      });
+    }, delay);
+  };
+  form.oninput = () => run(180);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    run(0);
+  };
+}
+mountSearch();
+document.addEventListener("cabinet:visit", () => {
+  asked?.abort();
+  mountCollections();
+  mountSearch();
+});
+// The menu counts bookmarks. The list keeps a card whose mark was just removed:
+// it can be returned by the same press.
+document.addEventListener("bookmark-change", ({ target }) => {
+  const count = document.querySelector(
+    'a[href="/courses/resources?filter=saved"] .fmc',
+  );
+  if (!count || !(target instanceof Element)) return;
+  const step = target.getAttribute("aria-pressed") === "true" ? 1 : -1;
+  count.textContent = String(Math.max(0, Number(count.textContent) + step));
+});

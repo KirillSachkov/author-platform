@@ -1,17 +1,24 @@
 import { resourceOverview } from "./resource-overview.js";
+import {
+  libraryId as id,
+  showcase,
+  showcaseBytes,
+  showcaseIndex,
+  showcaseProblems,
+  unicode,
+  type Showcase,
+} from "./showcase.js";
 import { z } from "zod";
 
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 export const componentRef = z.strictObject({ bundleId: id, componentId: id });
 export type ComponentRef = z.infer<typeof componentRef>;
 const version = z
   .string()
   .regex(/^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/);
+// The limit of a delivery. Clients already installed refuse a larger one.
 export const clubBundleBytes = 512 * 1024;
+export const libraryEditionBytes = clubBundleBytes + showcaseBytes;
 const bytes = (value: string) => new TextEncoder().encode(value).length;
-const unicode = z
-  .string()
-  .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
 const text = (max: number) => unicode.max(max).regex(/\S/);
 const ids = z.array(id).max(64);
 const description = {
@@ -78,8 +85,16 @@ const edition = z.strictObject({
   ...presentation,
   required: ids.min(1),
   components: z.array(component).min(1).max(64),
+  showcase: showcase.optional(),
 });
 export type ClubBundle = z.infer<typeof edition>;
+
+/** What a member can receive. The showcase describes the whole edition and stays here. */
+export function withoutShowcase(bundle: ClubBundle) {
+  const delivered = { ...bundle };
+  delete delivered.showcase;
+  return delivered;
+}
 
 function validGraph(bundle: ClubBundle) {
   const { components, required, optional } = bundle;
@@ -157,9 +172,25 @@ export const clubBundle = edition
   .refine(validGraph, "Некорректный состав или зависимости")
   .refine(portableFiles, "Небезопасный путь или совпадение имён файлов")
   .refine(
-    (bundle) => bytes(JSON.stringify(bundle)) <= clubBundleBytes,
+    (bundle) =>
+      bytes(JSON.stringify(withoutShowcase(bundle))) <= clubBundleBytes,
     "Слишком большой комплект",
-  );
+  )
+  .refine(
+    (bundle) =>
+      !bundle.showcase ||
+      bytes(JSON.stringify(bundle.showcase)) <= showcaseBytes,
+    { path: ["showcase"], message: "Слишком большая витрина" },
+  )
+  .superRefine((bundle, context) => {
+    if (!bundle.showcase) return;
+    for (const { path, message } of showcaseProblems(bundle.showcase, bundle))
+      context.addIssue({
+        code: "custom",
+        path: ["showcase", ...path],
+        message,
+      });
+  });
 
 export const clubChoice = z.strictObject({
   componentId: id.optional(),
@@ -242,11 +273,35 @@ function explicitComposition(bundle: ClubBundle, choice: ExplicitChoice) {
   return requiredParts(bundle, choice.components);
 }
 
+/** The system with any set of its parts. Requirements follow in the projection. */
+export function systemChoice(
+  {
+    showcase,
+    collections,
+  }: Pick<ClubBundle, "collections"> & {
+    showcase?: Pick<Showcase, "entries"> | undefined;
+  },
+  partIds: string[],
+) {
+  const system = showcase?.entries.find((e) => e.kind === "system");
+  const parts = new Set(system?.parts.map((part) => part.collectionId));
+  const chosen = new Set(partIds);
+  if (!system || !chosen.size || chosen.size !== partIds.length)
+    throw new Error("Некорректный выбор частей");
+  const components = new Set([system.id]);
+  for (const key of chosen) {
+    const part = collections?.find((c) => c.id === key);
+    if (!part || !parts.has(key)) throw new Error("Неизвестная часть системы");
+    part.components.forEach((c) => components.add(c));
+  }
+  return { components: [...components] };
+}
+
 export function projectClubBundle(
   source: unknown,
   choice: unknown,
 ): ClubBundle {
-  const bundle = clubBundle.parse(source);
+  const bundle = withoutShowcase(clubBundle.parse(source));
   const parsed = z.union([clubChoice, explicitChoice]).parse(choice);
   const { required, selected } =
     "optional" in parsed
@@ -281,7 +336,7 @@ export function projectClubBundle(
 }
 
 export const libraryPath = "/api/v1/courses/club-library";
-export const libraryCommandBytes = clubBundleBytes + 4096;
+export const libraryCommandBytes = libraryEditionBytes + 4096;
 const revision = z.int().nonnegative();
 export const componentLinks = z.array(
   componentRef.extend({
@@ -303,6 +358,30 @@ export const libraryTarget = z.union([
   collectionTarget,
 ]);
 export type LibraryTarget = z.infer<typeof libraryTarget>;
+// The system without some of its parts. Requirements follow in the projection.
+const compositionTarget = z.strictObject({
+  ...editionKey,
+  components: ids.min(1).refine(unique),
+});
+export const libraryDownload = z.union([libraryTarget, compositionTarget]);
+export type LibraryDownload = z.infer<typeof libraryDownload>;
+/** Why an edition was refused. The places are named, what was found there is not. */
+export const privacyRefusal = z.strictObject({
+  error: z.literal("personal_data"),
+  places: z.array(z.strictObject({ place: z.string(), kind: z.string() })),
+});
+/** The same name in the reply of the server and in the browser. */
+export function archiveName(target: LibraryDownload) {
+  const part =
+    "componentId" in target
+      ? "-" + target.componentId
+      : "collectionId" in target
+        ? "-collection-" + target.collectionId
+        : "components" in target
+          ? "-selection"
+          : "";
+  return target.id + part + "-" + target.version + ".zip";
+}
 export const libraryBookmark = z.union([
   singleTarget.extend({ saved: z.boolean() }),
   wholeTarget.extend({ saved: z.boolean() }),
@@ -368,7 +447,7 @@ export const libraryIntent = z
   .strictObject({ ...editionKey, ...focus })
   .refine((intent) => !(intent.componentId && intent.collectionId));
 export type LibraryIntent = z.infer<typeof libraryIntent>;
-export const libraryOverview = edition.extend({
+export const libraryOverview = edition.omit({ showcase: true }).extend({
   components: z
     .array(component.omit({ files: true }))
     .min(1)
@@ -499,6 +578,7 @@ export const memberOutline = memberInspect.extend({
     .max(64),
 });
 export const catalogueOutline = memberOutline.extend({
+  showcase: showcaseIndex.optional(),
   components: z
     .array(
       memberOutline.shape.components.element.extend({
@@ -511,6 +591,9 @@ export const catalogueOutline = memberOutline.extend({
 export const libraryCatalogue = libraryFeed.extend({
   bundles: z.array(catalogueOutline),
 });
+export type CatalogueBundle = z.infer<typeof catalogueOutline>;
+export const libraryImage = (id: string, version: string, image: string) =>
+  `${libraryPath}/image/${id}/${version}/${image}`;
 export const libraryFile = component.shape.files.element;
 export const readLibraryFile = z.strictObject({
   target: libraryTarget,

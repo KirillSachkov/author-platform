@@ -33,8 +33,8 @@
 }
 @media (width < 960px) {
   .app.nv-top:not(.solo) > .nav {
-    left: calc(16px + env(safe-area-inset-left, 0px));
-    right: calc(16px + env(safe-area-inset-right, 0px));
+    left: calc(var(--dock-edge) + env(safe-area-inset-left, 0px));
+    right: calc(var(--dock-edge) + env(safe-area-inset-right, 0px));
   }
   .app.nv-top #programme-sheet {
     box-sizing: border-box;

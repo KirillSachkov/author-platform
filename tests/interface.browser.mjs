@@ -18,6 +18,7 @@ import {
   lessonTitles,
   open,
   openCourse,
+  pageWithoutSection,
 } from "./cabinet.fixture.mjs";
 import { gesturePlayer, videoLesson } from "./playback.fixture.mjs";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
@@ -1796,20 +1797,35 @@ test("wide workspace centers the author page beside its menu", async (t) => {
 async function checkDockHighlight(nav, label) {
   const active = nav.getByRole("link", { name: label, exact: true });
   assert.equal(await active.getAttribute("aria-current"), "page", label);
-  const { left, width, tabLeft, tabWidth } = await active.evaluate(async (tab) => {
-    const bar = tab.parentElement;
-    await Promise.all(bar.getAnimations({ subtree: true }).map((animation) => animation.finished));
-    const pill = getComputedStyle(bar, "::before");
-    // A tap briefly scales the label. Compare the unscaled hit area.
+  // A full document transition can still cover the new bar for one paint.
+  await active.click({trial:true,timeout:3500});
+  const result=await nav.evaluate(async bar=>{
+    await document.fonts.ready;
+    const tabs=[...bar.querySelectorAll("a")];
+    const current=bar.querySelector('[aria-current="page"]');
+    const pill=current.lastElementChild;
+    const {left,right,top,bottom}=pill.getBoundingClientRect();
+    const icons=tabs.map(a=>a.querySelector("svg").getBoundingClientRect());
+    const hit=(x,y)=>document.elementFromPoint(x,y)?.closest("a");
+    const safe=[left+3,(left+right)/2,right-3].every(x=>hit(x,(top+bottom)/2)===current)
+      && [left+9,right-9].every(x=>hit(x,bottom-14)===current);
     return {
-      left: parseFloat(pill.left) + new DOMMatrix(pill.transform).m41,
-      width: parseFloat(pill.width),
-      tabLeft: tab.offsetLeft,
-      tabWidth: tab.offsetWidth,
+      visible:tabs.map(a=>a.innerText.trim()).filter(Boolean),
+      active:bar.querySelectorAll("[aria-current]").length,
+      highlight:getComputedStyle(pill).backgroundColor,
+      size:parseFloat(getComputedStyle(pill).fontSize),
+      fits:left>=0 && right<=innerWidth && pill.scrollWidth<=pill.clientWidth+1,
+      safe,
+      centers:icons.map(r=>Math.round((r.left+r.width/2)*10)/10),
+      overlap:icons.some((r,i)=>tabs[i]!==current && r.left<right && r.right>left),
+      reachable:icons.every((r,i)=>hit(r.left+r.width/2,r.top+r.height/2)===tabs[i]),
     };
   });
-  assert.ok(Math.abs(left - tabLeft) < 1, `${label}: highlight at ${left}, tab at ${tabLeft}`);
-  assert.ok(Math.abs(width - tabWidth) < 1, `${label}: highlight width ${width}, tab width ${tabWidth}`);
+  assert.deepEqual(result.visible,[label]);
+  assert.equal(result.active,1);
+  assert.notEqual(result.highlight,"rgba(0, 0, 0, 0)");
+  assert.ok(result.fits && result.size>=11.5 && !result.overlap && result.reachable && result.safe,JSON.stringify(result));
+  return result;
 }
 
 test("the phone highlights each destination when resources are available", async (t) => {
@@ -1821,7 +1837,7 @@ test("the phone highlights each destination when resources are available", async
   await go("/");
   const nav = page.locator("body > .nav");
   for (const [label, path] of [
-    ["Ресурсы", "/courses/resources"],
+    ["Инструменты", "/courses/resources"],
     ["Кабинет", "/account"],
     ["Главная", "/"],
     ["Курсы", "/courses"],
@@ -1830,6 +1846,117 @@ test("the phone highlights each destination when resources are available", async
     await nav.getByRole("link", { name: label, exact: true }).tap();
     await page.waitForURL((url) => url.pathname === path);
     await checkDockHighlight(nav, label);
+  }
+});
+
+test("reader dock keeps icon centers, names and hit targets at phone and tablet widths",async t=>{
+  const {page,go,state,path}=await openCourse(t,{membership:true,isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(4500);
+  const links=[["Главная","/"],["Курсы","/courses"],["Знания","/courses/library"],["Инструменты","/courses/resources"],["Кабинет","/account"]];
+  const nav=page.locator("body > .nav");
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:34,left:0,right:0,top:0}});
+  for(const [width,large] of [[320,false],[320,true],[360,true],[390,false],[430,false],[768,false],[959,false]]){
+    await page.setViewportSize({width,height:844});
+    let centers;
+    for(const [label,url] of links){
+      await go(url);
+      await page.evaluate(({large,dark})=>{
+        document.documentElement.dataset.scheme=dark?"dark":"light";
+        if(large)document.documentElement.style.fontSize="20px";
+      },{large,dark:large||width===430||width===959});
+      const result=await checkDockHighlight(nav,label);
+      if(large)assert.ok(result.size>=14);
+      const box=await nav.boundingBox();
+      assert.ok(box.y+box.height<=844-34);
+      centers??=result.centers;
+      assert.deepEqual(result.centers,centers,width+" "+label);
+      assert.deepEqual(await nav.locator("a").evaluateAll(as=>as.map(a=>[a.getAttribute("aria-label"),a.pathname])),links);
+    }
+  }
+  await page.setViewportSize({width:768,height:844});
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:20,left:44,right:40,top:0}});
+  const safe=await nav.boundingBox();
+  assert.ok(safe.x>=44 && safe.x+safe.width<=768-40 && safe.y+safe.height<=824);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:0,left:0,right:0,top:0}});
+  await page.setViewportSize({width:960,height:844});
+  assert.ok(await nav.isHidden());
+  assert.ok(await page.locator("body > .side").isVisible());
+  await page.setViewportSize({width:390,height:844});
+  await go(path(1));
+  await checkDockHighlight(nav,"Курсы");
+  state.membership=false;
+  await go("/");
+  assert.equal(await nav.getByRole("link").count(),4);
+  await checkDockHighlight(nav,"Главная");
+  state.author=true;
+  await go("/courses/resources");
+  await checkDockHighlight(nav,"Инструменты");
+  assert.equal(await nav.getByRole("link").count(),5);
+  const home=nav.getByRole("link",{name:"Главная"});
+  await home.focus();
+  await page.keyboard.press("Tab");
+  const courses=nav.getByRole("link",{name:"Курсы"});
+  assert.ok(await courses.evaluate(a=>a.matches(":focus-visible")&&getComputedStyle(a).outlineStyle!=="none"));
+  await page.keyboard.press("Enter");
+  await page.waitForURL(u=>u.pathname==="/courses");
+  await checkDockHighlight(nav,"Курсы");
+});
+
+test("reader dock has no false highlight without a selected section, even without scripts",async t=>{
+  const {page,go}=await openCourse(t,{membership:true,javaScriptEnabled:false});
+  await page.route("**/no-section",r=>r.fulfill({contentType:"text/html",body:pageWithoutSection()}));
+  await go("/no-section");
+  const nav=page.locator("body > .nav");
+  assert.equal(await nav.getByRole("link").count(),5);
+  assert.equal(await nav.locator("[aria-current]").count(),0);
+  assert.equal((await nav.innerText()).trim(),"");
+  assert.equal(await nav.evaluate(bar=>getComputedStyle(bar,"::before").content),"none");
+  await nav.getByRole("link",{name:"Инструменты"}).click();
+  await page.waitForURL(u=>u.pathname==="/courses/resources");
+  await checkDockHighlight(nav,"Инструменты");
+});
+
+test("reader dock follows a tool from the home widget and opens the full list",async t=>{
+  const {page,go,set,state,bundle}=await showcase(t,{isMobile:true,hasTouch:true});
+  await page.setViewportSize({width:320,height:844});
+  state.featured=[{bundleId:bundle.id,version:bundle.version,id:"week",kind:"system",summary:"Учебная неделя",title:"План"}];
+  await go("/");
+  const nav=page.locator("body > .nav");
+  const before=await checkDockHighlight(nav,"Главная");
+  await page.locator(".hm-tools a").click();
+  await page.waitForURL(u=>u.pathname===set+"week");
+  const after=await checkDockHighlight(nav,"Инструменты");
+  assert.deepEqual(after.centers,before.centers);
+  const link=nav.getByRole("link",{name:"Инструменты"});
+  const pill=await link.locator(".tab-label").boundingBox();
+  const slot=await link.boundingBox();
+  assert.ok(pill.x<slot.x-2);
+  await page.touchscreen.tap(pill.x+2,pill.y+pill.height/2);
+  await page.waitForURL(u=>u.pathname==="/courses/resources");
+  await page.locator("[data-tool-list]").waitFor();
+  await go("/courses/resources/"+id(890));
+  await checkDockHighlight(nav,"Инструменты");
+});
+
+test("reader dock opens the tool list on taps just inside both edges of the active label",async t=>{
+  const {page,go,set}=await showcase(t,{isMobile:true,hasTouch:true});
+  const cdp=await page.context().newCDPSession(page);
+  const link=page.locator("body > .nav").getByRole("link",{name:"Инструменты"});
+  for(const [width,bottom] of [[959,0],[959,34],[768,0],[390,0]]){
+    await page.setViewportSize({width,height:844});
+    await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom,top:0,left:0,right:0}});
+    for(const inset of [1,2,-1,-2]){
+      await go(set+"spelling");
+      await page.evaluate(()=>document.fonts.ready);
+      const box=await link.locator(".tab-label").boundingBox();
+      const x=Math.round(inset>0?box.x+box.width-inset:box.x-inset);
+      const y=Math.round(box.y+box.height/2);
+      t.diagnostic(`width ${width}, bottom ${bottom}, tap (${x}, ${y})`);
+      await page.touchscreen.tap(x,y);
+      await page.waitForURL(u=>u.pathname==="/courses/resources");
+      await page.locator("[data-tool-list]").waitFor();
+    }
   }
 });
 
@@ -2757,7 +2884,7 @@ for (const engine of engines) for(const width of [320,390,1320]) test(engine.nam
   await page.waitForURL(u=>u.pathname===path(3));
 });
 
-test("mobile studio keeps course filters, vertical cards and a sliding dock while navigating", async t => {
+test("mobile studio keeps course filters, vertical cards and stationary icons while navigating", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
@@ -2779,7 +2906,19 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await page.screenshot({path:join(args.out,"mobile-personal.png")});
   await dock.locator('[href="/"]').tap();
   await page.locator(".hm").waitFor();
-  assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
+  const before=await checkDockHighlight(dock,"Главная");
+  await dock.evaluate(bar=>{
+    window.dockSamples=[];
+    function sample(){
+      const centers=[...bar.querySelectorAll("svg")].map(icon=>{
+        const box=icon.getBoundingClientRect();
+        return Math.round((box.left+box.width/2)*10)/10;
+      });
+      window.dockSamples.push({centers,labels:bar.innerText.trim()});
+      window.dockFrame=requestAnimationFrame(sample);
+    }
+    sample();
+  });
   const requests = [];
   const gate = Promise.withResolvers();
   await page.route("**/courses", async route => {
@@ -2794,12 +2933,8 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await started;
   await page.mouse.up();
   try {
-    await page.waitForFunction(() => {
-      const dock = document.querySelector("body > .nav");
-      const indicator = getComputedStyle(dock, "::before");
-      const matrix = new DOMMatrix(indicator.transform);
-      return matrix.m41 > 0.5 && matrix.m41 < parseFloat(indicator.width) - 0.5;
-    });
+    await page.waitForFunction(()=>window.dockSamples.length>=4);
+    assert.deepEqual((await checkDockHighlight(dock,"Главная")).centers,before.centers);
     assert.equal(new URL(page.url()).pathname, "/");
   } finally {
     gate.resolve();
@@ -2807,7 +2942,15 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await page.waitForURL("**/courses");
   assert.equal(requests.length,1);
   await page.emulateMedia({reducedMotion:"reduce"});
-  assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
+  assert.deepEqual((await checkDockHighlight(dock,"Курсы")).centers,before.centers);
+  const frames=await page.evaluate(()=>{
+    cancelAnimationFrame(window.dockFrame);
+    return window.dockSamples;
+  });
+  for(const frame of frames){
+    assert.deepEqual(frame.centers,before.centers);
+    assert.ok(["Главная","Курсы"].includes(frame.labels),frame.labels);
+  }
 });
 
 test("the author can move the cover to an earlier image and reload the saved draft", async t => {
@@ -3661,7 +3804,7 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
     };
     return {bundle:overview(edition),files:edition.components.flatMap(c=>c.files.map(({data,...f})=>f))};
   };
-  const filter="?q=weekly&expanded=1&group=skills%2Cpipelines";
+  const filter="?q=weekly&expanded=1&group=skills";
   const set="/club-library/set/weekly/";
   const address="/club-library/collection/weekly/1.2.0/reading"+filter;
   await go(set+"review");
@@ -3678,7 +3821,7 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(new URL(page.url()).searchParams.get("fromCollection"),"reading");
   assert.equal(await page.locator('[data-included] a[href*="/review"]').count(),0);
   assert.equal(await page.locator('[data-included] a[href*="/notes?"]').first().evaluate(a=>new URL(a.href).searchParams.get("fromCollection")),"reading");
-  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.locator("a[data-back]").click();
   await page.waitForURL(u=>u.pathname+u.search===address);
   assert.ok(Math.abs((await top())-before)<4);
   const guide=page.getByRole("link",{name:/Памятка комплекта/});
@@ -3690,16 +3833,16 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(new URL(page.url()).pathname+new URL(page.url()).search,set+"notes"+context);
   const target=()=>page.locator("[data-target]").evaluate(el=>JSON.parse(el.dataset.target));
   assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",componentId:"notes"});
-  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.locator("a[data-back]").click();
   await page.waitForURL(u=>u.pathname+u.search===address);
   assert.ok(Math.abs((await top())-guideTop)<4);
-  const bundle=page.getByRole("link",{name:/Набор «Итоги недели»/});
+  const bundle=page.getByRole("link",{name:/Комплект «Итоги недели»/});
   await bundle.click();
   assert.equal(new URL(page.url()).search,context);
   assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",whole:true});
   assert.equal(await guide.getAttribute("href"),set+"notes"+context);
   assert.equal(await page.locator('[data-included] a[href*="/chart"]').getAttribute("href"),set+"chart"+filter);
-  await page.getByRole("link",{name:"Назад к подборке"}).click();
+  await page.locator("a[data-back]").click();
   await page.waitForURL(u=>u.pathname+u.search===address);
   await page.locator("a[data-return]").click();
   await page.waitForURL(u=>u.pathname+u.search==="/courses/resources"+filter);
@@ -3707,9 +3850,349 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources");
   await go(set+"notes"+filter+"&fromCollection=reading&edition=1.1.0");
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources"+filter);
+
+  // Both roots are already in the reading projection. The guide remains a dependency.
+  source.collections[0].components=["review","summary"];
+  state.bundles=[overview(source)];
+  await go(address);
+  const cards=page.locator("[data-included] .rs-card h3 a");
+  assert.deepEqual(await cards.allTextContents(),["Разбор","Сводка"]);
+  await cards.filter({hasText:"Сводка"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===set+"summary"+context);
+  assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",componentId:"summary"});
+  await page.getByRole("link",{name:"Назад: Разбор заметок"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===address);
 });
 
-for(const width of [390,1280,1440]) test("resource cards separate link, advice, copy and backdrop at "+width, async t=>{
+async function showcase(t,options={}) {
+  const {page,go,state}=await openCourse(t,{membership:true,...options});
+  page.setDefaultTimeout(3500);
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  const source=JSON.parse(await readFile("tests/fixtures/tools-edition.json","utf8"));
+  const {showcase,components,...rest}=source;
+  const bundle={...rest,components:components.map(({files,...part})=>part)};
+  state.bundles=[{...bundle,showcase:{...showcase,images:showcase.images.map(({data,...image})=>image)}}];
+  const file=components.find(c=>c.id==="agenda-file").files[0];
+  state.libraryFile=({target,path})=>components.find(c=>c.id===target.componentId)?.files.find(f=>f.path===path);
+  return {page,go,state,bundle,file,set:"/club-library/set/sample-week/"};
+}
+
+test("showcase diagram and nested bookmarks stay independent",async t=>{
+  const {page,go,state,set}=await showcase(t);
+  const sent=[];
+  await page.route("**/club-library/bookmark",route=>{
+    const command=route.request().postDataJSON();
+    sent.push(command.componentId);
+    return route.fulfill({json:{saved:command.saved}});
+  });
+  await go(set+"report");
+  await page.locator('[data-node="check-facts"]').click();
+  await page.locator('[data-pane="check-facts"]:visible').waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const own=page.locator('.object-heading [data-rs="save"]');
+  await own.click();
+  await page.locator('.object-heading [aria-pressed=true]').waitFor();
+  assert.equal(await page.locator(".tl-card [aria-pressed=false]").count(),1);
+  state.libraryMarks=[{id:"sample-week",version:"2.0.0",componentId:"old-table"}];
+  await go(set+"old-table");
+  await own.click();
+  await own.waitFor({state:"detached"});
+  assert.equal(await page.locator(".tl-card [aria-pressed=false]").count(),1);
+  assert.deepEqual(sent,["report","old-table"]);
+});
+
+test("showcase lets a member remove a whole bookmark after the system is gone",async t=>{
+  const {page,go,state,bundle}=await showcase(t);
+  const {showcase:view}=state.bundles[0];
+  view.entries[0]={id:"week",kind:"service"};
+  view.featured.home=["report"];
+  delete view.retired[0].parts;
+  const target={id:bundle.id,version:bundle.version,whole:true};
+  state.libraryMarks=[target];
+  state.libraryFiles=()=>({bundle,files:[{path:"notes.txt",sha256:"a".repeat(64)}]});
+  await go("/courses/resources?filter=saved");
+  await page.locator("[data-tool-list] .tl-card h3 a").click();
+  const mark=page.locator('.object-heading [data-rs="save"]');
+  assert.equal(await mark.getAttribute("aria-pressed"),"true");
+  let sent;
+  await page.route("**/club-library/bookmark",route=>{
+    sent=route.request().postDataJSON();
+    return route.fulfill({json:{saved:false}});
+  });
+  await mark.click();
+  await page.locator('.object-heading [aria-pressed=false]').waitFor();
+  assert.deepEqual(sent,{...target,saved:false});
+});
+
+test("showcase copies the actual instructions, including changes and both program tabs",async t=>{
+  const {page,go,set}=await showcase(t);
+  const check=async id=>{
+    const scope=page.locator("#"+id);
+    const text=await scope.locator("[data-copy-source]").textContent();
+    assert.ok(text.trim());
+    await page.evaluate(()=>window.copied=null);
+    await scope.locator("[data-copy-text]").click();
+    await page.waitForFunction(()=>window.copied!==null);
+    assert.equal(await page.evaluate(()=>window.copied),text);
+    return text;
+  };
+  await go(set+"week");
+  const original=await check("by-agent");
+  await page.locator('[data-node="language"]').click();
+  await page.locator('[data-switch="language"]').click();
+  const changed=await check("by-agent");
+  assert.notEqual(changed,original);
+  await page.reload();
+  assert.equal(await check("by-agent"),changed);
+  for(const id of ["report","report-lead","spelling","sheet-viewer"]){
+    await go(set+id);
+    await check("by-agent");
+  }
+  await page.getByRole("tab",{name:"Терминал"}).click();
+  assert.match(await check("by-terminal"),/^git clone .*\ncd sheet-viewer$/);
+  await go(set+"week");
+  await page.locator(".tl-rows [data-copy-text]").first().click();
+  await page.waitForFunction(()=>window.copied!==undefined);
+  assert.equal(await page.evaluate(()=>window.copied),"Подготовь отчёт за неделю");
+});
+
+test("showcase refuses instructions and requests after revocation or a change of edition",async t=>{
+  const {page,go,set,state}=await showcase(t);
+  const [active]=state.bundles;
+  for(const [id,control] of [
+    ["week",".tl-rows [data-copy-text]"],["week","#by-agent button"],
+    ["sheet-viewer","#by-terminal button"],
+  ]){
+    state.bundles=[active];
+    await go(set+id);
+    if(id==="sheet-viewer")await page.getByRole("tab",{name:"Терминал"}).click();
+    await page.evaluate(()=>{
+      window.copied=null;
+      window.messages=[];
+      document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail));
+    });
+    await page.route("**/club-library/set/**",route=>route.fulfill({status:403,body:""}),{times:1});
+    for(const next of [[active],[],[{...active,version:"2.0.1"}]]){
+      state.bundles=next;
+      await page.locator(control).first().click();
+      await page.waitForFunction(()=>window.messages.length);
+      assert.equal(await page.evaluate(()=>window.copied),null);
+      assert.match(await page.evaluate(()=>window.messages.shift()),/Обнови страницу/);
+    }
+  }
+});
+
+test("showcase ignores late access checks after a change with or without a new copy",async t=>{
+  const {page,go,set}=await showcase(t);
+  for(const [status,again] of [[200,true],[403,true],[200,false],[403,false]]){
+    await go(set+"week");
+    const button=page.locator("#by-agent button");
+    await page.evaluate(status=>{
+      window.messages=[];
+      window.writes=[];
+      document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail));
+      navigator.clipboard.writeText=async text=>window.writes.push(text);
+      const send=window.fetch;
+      window.fetch=async(...args)=>{
+        window.fetch=send;
+        const body=await (await send(...args)).text();
+        return new Promise(resolve=>window.finish=()=>resolve(new Response(body,{status})));
+      };
+    },status);
+    await button.click();
+    await page.waitForFunction(()=>window.finish);
+    await page.locator('[data-node="language"]').click();
+    await page.locator('[data-switch="language"]').click();
+    const text=await page.locator("#by-agent [data-copy-source]").textContent();
+    if(again){
+      await button.click();
+      await page.waitForFunction(()=>window.messages.length);
+    }
+    await page.evaluate(()=>window.finish());
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+    assert.deepEqual(await page.evaluate(()=>window.writes),again?[text]:[]);
+    assert.deepEqual(await page.evaluate(()=>window.messages),again?["Скопировано"]:[]);
+  }
+});
+
+test("showcase never copies a previous choice while the approval request is pending",async t=>{
+  const {page,go,set,bundle}=await showcase(t);
+  await go(set+"week");
+  const endpoint="**/club-library/select";
+  const proceed=Promise.withResolvers();
+  const button=page.locator("#cl-choice button[type=submit]");
+  await page.locator(".tl-hand summary").click();
+  await page.route(endpoint,async route=>{
+    await proceed.promise;
+    await route.fulfill({json:{bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z"}});
+  },{times:1});
+  await page.evaluate(()=>window.copied=null);
+  try{
+    await Promise.all([page.waitForRequest(endpoint),button.click()]);
+    await page.locator('[data-node="language"]').click();
+    await page.locator('[data-switch="language"]').click();
+    assert.ok(await button.isDisabled());
+    await page.locator('[data-switch="language"]').click();
+  }finally{proceed.resolve();}
+  await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
+  assert.equal(await page.locator(".tl-hand [role=status]").textContent(),"");
+  assert.equal(await page.evaluate(()=>window.copied),null);
+});
+
+test("showcase one-time copy and preview reject revoked access and stale editions",async t=>{
+  const {page,go,set,bundle,file}=await showcase(t);
+  await go(set+"week");
+  await page.locator(".tl-hand summary").click();
+  const status=page.locator(".tl-hand [role=status]");
+  const old={...bundle,version:"2.0.1"};
+  for(const code of [403,409,200]){
+    await page.route("**/club-library/select",route=>route.fulfill({status:code,json:{
+      bundle:old,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+    }}),{times:1});
+    await page.locator("#cl-choice button[type=submit]").click();
+    await status.filter({hasText:/Доступ закрыт|Состав изменился|Обнови страницу/}).waitFor();
+    assert.equal(await page.evaluate(()=>window.copied),undefined);
+    assert.ok(await page.locator(".tl-hand textarea").isHidden());
+    await page.route("**/club-library/files",route=>route.fulfill({status:code,json:{
+      bundle:old,files:[{path:file.path,sha256:file.sha256}],
+    }}),{times:1});
+    await page.locator("#cl-choice [data-preview]").click();
+    await status.filter({hasText:"Не удалось подтвердить доступ"}).waitFor();
+    assert.ok(await page.locator(".rs-preview").isHidden());
+  }
+});
+
+async function changingChoice(t){
+  const {page,go,set,bundle}=await showcase(t);
+  await page.route("**/club-library/select", route=>route.fulfill({json:{
+    bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+  }}));
+  await go(set+"week");
+  await page.locator('[data-node="language"]').click();
+  await page.locator(".tl-hand summary").click();
+  const submit=page.locator("#cl-choice button[type=submit]");
+  const toggle=page.locator('[data-switch="language"]');
+  const manual=page.locator(".tl-hand [data-copy]");
+  const status=page.locator(".tl-hand [role=status]");
+  const cleared=async()=>{
+    assert.ok(await manual.isHidden());
+    assert.equal(await manual.inputValue(),"");
+    assert.equal(await status.textContent(),"");
+  };
+  return {page,submit,toggle,manual,status,cleared};
+}
+
+test("showcase clears the manual command and previous success when changing parts",async t=>{
+  const {page,submit,toggle,manual,status,cleared}=await changingChoice(t);
+  await page.evaluate(()=>{
+    document.execCommand=()=>false;
+    navigator.clipboard.writeText=async()=>{throw new Error()};
+  });
+  await submit.click();
+  await manual.waitFor();
+  assert.match(await manual.inputValue(),/--component=spelling/);
+  await toggle.click();
+  await cleared();
+  await submit.click();
+  await manual.waitFor();
+  assert.doesNotMatch(await manual.inputValue(),/--component=spelling/);
+  await page.evaluate(()=>navigator.clipboard.writeText=async text=>window.copied=text);
+  await submit.click();
+  await status.filter({hasText:"Скопировано"}).waitFor();
+  await toggle.click();
+  await cleared();
+});
+
+test("showcase ignores late clipboard completions and never retries a stale command",async t=>{
+  const {page,submit,toggle,cleared}=await changingChoice(t);
+  await page.evaluate(()=>document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail)));
+  for(const button of [submit,page.locator("#by-agent button")]){
+    for(const outcome of ["reject","resolve"]){
+      await page.evaluate(()=>{
+        window.attempts=0;
+        window.messages=[];
+        document.execCommand=()=>{window.attempts++;return true};
+        window.pending=null;
+        navigator.clipboard.writeText=()=>new Promise((resolve,reject)=>window.pending={resolve,reject});
+      });
+      await button.click();
+      await page.waitForFunction(()=>window.pending);
+      await toggle.click();
+      await page.evaluate(async outcome=>{
+        window.pending[outcome]();
+        await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+      },outcome);
+      assert.equal(await page.evaluate(()=>window.attempts),0);
+      assert.deepEqual(await page.evaluate(()=>window.messages),[]);
+      await cleared();
+    }
+  }
+});
+
+test("showcase selection recovers after reloading an empty system",async t=>{
+  const {page,go,set,bundle}=await showcase(t);
+  await page.route("**/club-library/select", route=>route.fulfill({json:{
+    bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+  }}));
+  await go(set+"week");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const toggle=async id=>{
+    await page.locator('[data-node="'+id+'"]').click();
+    await page.locator('[data-switch="'+id+'"]').press("Space");
+  };
+  for(const id of ["language","notes","weekly-report"])await toggle(id);
+  await page.reload();
+  const submit=page.locator("#cl-choice button[type=submit]");
+  assert.ok(await submit.isDisabled());
+  assert.ok(await page.locator("#by-agent button").isDisabled());
+  await toggle("language");
+  assert.ok(await page.locator("#by-agent button").isEnabled());
+  await page.locator(".tl-hand summary").click();
+  await submit.click();
+  await page.waitForFunction(()=>window.copied);
+  const text=await page.evaluate(()=>window.copied);
+  assert.match(text,/--component=spelling/);
+  assert.doesNotMatch(text,/--whole|--component=report/);
+});
+
+test("showcase file buttons recheck access for each copy and download",async t=>{
+  const {page,go,set,state,file}=await showcase(t);
+  file.data=file.data.replaceAll("\n","\r\n")+"\t  & < >\r\n";
+  file.sha256=(await import("node:crypto")).createHash("sha256").update(file.data).digest("hex");
+  await go(set+"agenda-file");
+  await page.locator("[data-copy-file]").click();
+  await page.waitForFunction(()=>window.copied);
+  assert.equal(await page.evaluate(()=>window.copied),file.data);
+  await page.evaluate(()=>window.copied=null);
+  await page.locator(".tl-tp [data-copy-text]").click();
+  await page.waitForFunction(()=>window.copied);
+  assert.equal(await page.evaluate(()=>window.copied),file.data);
+  const downloads=[];
+  page.on("download",d=>downloads.push(d));
+  const [download]=await Promise.all([page.waitForEvent("download"),page.locator("[data-save-file]").click()]);
+  assert.equal(await readFile(await download.path(),"utf8"),file.data);
+  await page.evaluate(()=>window.copied=null);
+  state.libraryFile=()=>({...file,data:"Changed",sha256:"f".repeat(64)});
+  await page.evaluate(()=>document.addEventListener("cabinet-toast",event=>window.message=event.detail));
+  await page.locator("[data-copy-file]").click();
+  await page.waitForFunction(()=>window.message);
+  assert.equal(await page.evaluate(()=>window.copied),null);
+  state.libraryFile=()=>null;
+  for(const status of [403,409]){
+    if(status===409)await page.route("**/club-library/file",route=>route.fulfill({status,json:{}}));
+    for(const button of ["[data-copy-file]",".tl-tp [data-copy-text]","[data-save-file]"]){
+      const checked=page.waitForResponse(r=>r.url().endsWith("/club-library/file")&&r.status()===status);
+      await page.locator(button).click();
+      const request=(await checked).request().postDataJSON();
+      assert.equal(request.target.version,"2.0.0");
+    }
+  }
+  assert.equal(await page.evaluate(()=>window.copied),null);
+  assert.equal(downloads.length,1);
+});
+
+for(const width of [390,1280,1440]) test("the list of tools leads to a page, a kind, a search and a bookmark at "+width, async t=>{
   const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
   page.setDefaultTimeout(3500);
   await page.setViewportSize({width,height:844});
@@ -3726,13 +4209,14 @@ for(const width of [390,1280,1440]) test("resource cards separate link, advice, 
   };
   state.bundles=[bundle];
   await go("/courses/resources");
-  const card=page.locator("article").filter({hasText:"Студия света"});
+  const list=page.locator("[data-tool-list]");
+  const cards=list.locator("article:visible");
+  const card=cards.filter({hasText:"Студия света"});
   await card.waitFor();
-  assert.equal(await page.locator("article:visible").count(),9);
-  assert.doesNotMatch(await page.locator("#materials").innerText(),/клуб|Скопировать/i);
-  assert.equal(await card.locator("small").innerText(),"Приложение");
-  await page.getByRole("link",{name:"Заметки",exact:true}).click();
-  await page.getByRole("heading",{level:1,name:"Заметки"}).waitFor();
+  assert.equal(await cards.count(),9);
+  assert.doesNotMatch(await list.innerText(),/клуб|Скопировать|набор|шаблон/i);
+  await list.getByRole("link",{name:"Заметки",exact:true}).click();
+  await page.getByRole("heading",{level:1,name:/^Заметки/}).waitFor();
   await page.getByText("Уровни заметки",{exact:true}).waitFor();
   assert.equal(await page.getByRole("link",{name:/Репозиторий/}).getAttribute("href"),"https://example.org/repository");
   assert.equal(await page.getByRole("link",{name:/Сайт/}).getAttribute("href"),"https://example.org/docs");
@@ -3740,15 +4224,17 @@ for(const width of [390,1280,1440]) test("resource cards separate link, advice, 
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByRole("link",{name:/Назад/}).click();
   await page.waitForURL(/courses\/resources$/);
-  await page.getByRole("button",{name:"Наборы",exact:true}).click();
-  await page.waitForURL(/group=/);
-  assert.equal(await page.locator("article:visible").count(),1);
-  await page.getByRole("button",{name:"Все",exact:true}).click();
-  await page.waitForURL(u=>!u.searchParams.has("group"));
-  await page.getByRole("button",{name:"Фильтры",exact:true}).click();
-  await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
-  await page.waitForURL(/topic=/);
-  assert.equal(await page.locator("article:visible").count(),1);
+  const menu=page.locator(width===390?".section-tabs":".side");
+  await menu.getByRole("link",{name:/^Программы/}).first().click();
+  await page.waitForURL(/kind=program/);
+  assert.equal(await page.getByRole("heading",{level:1}).innerText(),"Программы");
+  assert.equal(await cards.count(),2);
+  await menu.getByRole("link",{name:/^Все/}).first().click();
+  await page.waitForURL(/courses\/resources$/);
+  const field=page.getByRole("searchbox",{name:"Поиск инструментов"});
+  await field.fill("свет");
+  await page.waitForURL(u=>u.searchParams.get("q")==="свет");
+  await page.waitForFunction(()=>document.querySelectorAll("[data-tool-list] article").length===1);
   await card.getByRole("link").focus();
   await page.keyboard.press("Enter");
   await page.waitForURL(u=>u.pathname==="/courses/resources/"+id(890));
@@ -3774,28 +4260,19 @@ for(const width of [390,1280,1440]) test("resource cards separate link, advice, 
   await page.getByRole("button",{name:"Только ссылку"}).click();
   await page.waitForFunction(()=>window.copied==="https://example.test/lamp");
   await page.getByRole("link",{name:/Назад/}).click();
-  await page.waitForURL(/topic=/);
-  if(!await page.getByRole("button",{name:"Инструменты автора",exact:true}).isVisible())
-    await page.getByRole("button",{name:"Фильтры",exact:true}).click();
-  await page.getByRole("button",{name:"Инструменты автора",exact:true}).click();
-  await page.waitForURL(url=>!url.searchParams.has("topic"));
-  await page.getByText("Сценарии",{exact:true}).first().waitFor();
-  await go("/courses/resources?source=repo");
-  assert.deepEqual(await page.locator("article:visible h3").allTextContents(),["Сценарии","Заметки"]);
-  assert.match(await page.locator("article:visible h3").first().innerText(),/Сценарии/);
-  await go("/courses/resources");
-  await card.getByRole("button",{name:/В закладки/}).click();
-  await card.getByRole("button",{name:/Убрать из закладок/}).waitFor();
-  if (width===390) assert.equal(await page.locator('a[href="/courses/resources?filter=saved"] [data-resource-count]').textContent(),"1");
+  // «Назад» brings the same search, and the bookmark counts at once.
+  await page.waitForURL(u=>u.pathname==="/courses/resources"&&u.searchParams.get("q")==="свет");
+  assert.equal(await field.inputValue(),"свет");
+  await card.getByRole("button",{name:/^В закладки/}).click();
+  await card.getByRole("button",{name:/^Убрать из закладок/}).waitFor();
   await page.reload();
   await page.locator('a[href="/courses/resources?filter=saved"]:visible').first().click();
   await page.waitForURL(/filter=saved/);
-  await page.locator("article:visible").nth(1).waitFor({state:"hidden"});
   await card.waitFor();
-  assert.equal(await page.locator("article:visible").count(),1);
-  await page.evaluate(()=>document.addEventListener("click",event=>{event.preventDefault();window.destination=event.target.closest("a")?.href},{once:true}));
+  assert.equal(await cards.count(),1);
+  // The whole card leads to its page.
   await card.click({position:{x:18,y:70}});
-  assert.equal(new URL(await page.evaluate(()=>window.destination)).pathname,"/courses/resources/"+id(890));
+  await page.waitForURL(u=>u.pathname==="/courses/resources/"+id(890));
 });
 for (const width of [390,1280]) test("resource links in preview and clipboard at "+width,async t=>{
   const {state,go,path,page}=await openCourse(t,{membership:true});
@@ -3917,7 +4394,7 @@ test("lesson resources retain a replacement after clearing search and report cat
   state.catalogueDown=true;
   for(const url of [path,path+"?preview=1"]){
     assert.equal((await go(url)).status(),503);
-    assert.match(await page.locator("body").innerText(),/загрузить ресурсы/);
+    assert.match(await page.locator("body").innerText(),/загрузить инструменты/);
   }
 });
 test("author retains instructions while editing a template with an example",async t=>{

@@ -33,6 +33,7 @@ import {
   recordingRoute,
   whenSession,
 } from "./live-parts.js";
+import { entryIcon, kindNames, setRoute, toolsRoute } from "./tools.js";
 import { onboardingDone, renderSteps, onboarding } from "./onboarding.js";
 import type {
   KnowledgeCard,
@@ -302,6 +303,21 @@ function recording(r: Recorded) {
     card?.fresh ? fresh : "",
   );
 }
+/** On a phone it is the main way into the section. */
+export function tools({ tools = [] }: HomeData) {
+  const items = tools.map((tool) => {
+    const icon = entryIcon(
+      { id: tool.bundleId, version: tool.version },
+      tool.kind,
+      tool.icon,
+    );
+    return `<a href="${h(setRoute({ id: tool.bundleId }, tool.id))}" title="${h(tool.summary)}">${icon(40)}<span><b>${h(tool.title)}</b><small>${kindNames[tool.kind].one}</small></span></a>`;
+  });
+  return items.length
+    ? `<section>${heading("Инструменты", more("Все инструменты", toolsRoute))}<div class="hm-card hm-tools">${items.join("")}</div></section>`
+    : "";
+}
+
 export function sessions(data: HomeData) {
   const lives = data.lives ?? [];
   const event = nextSession(lives);

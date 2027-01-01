@@ -6,24 +6,48 @@ import {
   agentText,
   type PublishedResource,
 } from "../../packages/contracts/resources.js";
-import { cabinetPage, type Reader } from "./cabinet-shell.js";
+import { cabinetPage, type PanelItem, type Reader } from "./cabinet-shell.js";
 import { readPlacement } from "./resource-placement.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { bookmark } from "./resource-tile.js";
+import {
+  resourceLabel,
+  resourceTypeLabel,
+  resourceToolKind,
+  sectionTools,
+  toolsMenu,
+  toolsRoute,
+} from "./tools.js";
+import {
+  libraryCatalogue,
+  libraryPath,
+} from "../../packages/contracts/club-library.js";
 
 export function heading(
   title: string,
   back: string,
   saved?: boolean,
   note = "",
+  kind?: string,
+  preview = true,
 ) {
+  const lesson = back.includes("/lessons/");
   const context = withoutPersonalLinks(note).trim();
-  return `<div class="hero object-heading"><a data-back data-return href="${h(back)}" aria-label="Назад ${back.includes("/lessons/") ? "к материалу" : back.startsWith("/club-library/collection/") ? "к подборке" : "к ресурсам"}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}</h1>${bookmark(title, saved)}
-  <div class="rs-more"><button type="button" class="iconbtn" aria-label="Ещё действия" aria-expanded="false" aria-controls="rs-options"><span aria-hidden="true">···</span></button>
-  <div id="rs-options" hidden><button type="button" aria-haspopup="dialog">${icon("file", 18)}Текст для агента</button></div></div></div>
-  ${back.includes("/lessons/") ? `<p class="rs-context" data-context ${context ? "" : "hidden"}>${h(context)}</p>` : ""}`;
+  const label = lesson
+    ? "Назад к материалу"
+    : back.startsWith("/club-library/collection/")
+      ? "Назад к подборке"
+      : "Назад к инструментам";
+  return `<div class="hero object-heading"><a data-back data-return${lesson ? "" : " data-tool-back"} href="${h(back)}" aria-label="${label}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}${kind ? ` <span class="tl-kind">${h(kind)}</span>` : ""}</h1>${bookmark(title, saved)}
+  ${
+    preview
+      ? `<div class="rs-more"><button type="button" class="iconbtn" aria-label="Ещё действия" aria-expanded="false" aria-controls="rs-options"><span aria-hidden="true">···</span></button>
+  <div id="rs-options" hidden><button type="button" aria-haspopup="dialog">${icon("file", 18)}Текст для агента</button></div></div>`
+      : ""
+  }</div>
+  ${lesson ? `<p class="rs-context" data-context ${context ? "" : "hidden"}>${h(context)}</p>` : ""}`;
 }
 
 export function previewDialog(text?: string) {
@@ -43,17 +67,17 @@ function ordinary(
     r.instruction && withoutPersonalLinks(r.instruction).trim();
   const example = r.example && withoutPersonalLinks(r.example);
   return `<article class="page rs-detail" data-resource="${r.id}">
-  ${heading(r.title, back, r.saved, note)}
+  ${heading(r.title, back, r.saved, note, resourceLabel(r.type))}
 
-  <div class="rs-facts"><span>${r.type}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
+  <div class="rs-facts"><span>${resourceTypeLabel(r.type)}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
   <p class="rs-lead">${h(withoutPersonalLinks(r.description))}</p>
   <div class="rs-toolbar"><button class="btn btn-acc" data-rs="copy">${icon("clip", 17)}Скопировать для агента</button>
-  <div class="rs-download"><button class="btn btn-line" data-rs="export">Скачать всё</button><small>Текст ресурса · TXT</small></div></div>
+  <div class="rs-download"><button class="btn btn-line" data-rs="export">Скачать всё</button><small>Текст · TXT</small></div></div>
   <p class="rs-hint">Вставь поручение в чат с агентом. Чтение и изменения проекта согласуй отдельно.</p>
   <p role="status"></p>
   <section class="rs-readme"><h2>Описание</h2>
   ${r.overview && r.overview.summary !== r.description ? `<p>${h(r.overview.summary)}</p>` : ""}
-  ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [r.type, r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
+  ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [resourceTypeLabel(r.type), r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
   ${actions(r.overview, r)}</section>
   ${tip ? `<aside><b>Совет Кирилла</b><p>${h(tip)}</p></aside>` : ""}
   ${instruction ? `<p>${h(instruction)}</p>` : ""}
@@ -71,8 +95,9 @@ export async function serveResource(
 ) {
   const params = url.searchParams;
   let resource: (PublishedResource & { saved?: boolean }) | undefined;
-  let back = "/courses/resources" + catalogueQuery(params),
+  let back = toolsRoute + catalogueQuery(params),
     note = "";
+  let menu: PanelItem[] = [];
   if (["lesson", "block", "course", "received"].some((k) => params.has(k))) {
     const placement = await readPlacement(params, request);
     if (placement && "resource" in placement && placement.resource.id === id) {
@@ -89,23 +114,34 @@ export async function serveResource(
         .end();
       return;
     }
-    const response = await request("/api/v1/courses/resources");
-    if (response.ok)
-      resource = resourceFeed
-        .parse(await response.json())
-        .resources.find((r) => r.id === id);
-    else if (response.status >= 500) throw new Error("Resources unavailable");
+    const [response, library] = await Promise.all([
+      request("/api/v1/courses/resources"),
+      request(libraryPath + "/catalogue"),
+    ]);
+    if (response.ok) {
+      const { resources } = resourceFeed.parse(await response.json());
+      resource = resources.find((r) => r.id === id);
+      // The page itself does not wait for a library that is unavailable.
+      const catalogue = library.ok
+        ? libraryCatalogue.parse(await library.json())
+        : undefined;
+      const kind = resource && resourceToolKind(resource.type);
+      menu = toolsMenu(cabinet, sectionTools(catalogue, resources), kind);
+      if (kind && kind !== "other" && back === toolsRoute)
+        back += "?kind=" + kind;
+    } else if (response.status >= 500) throw new Error("Resources unavailable");
   }
   if (!resource) res.statusCode = 404;
   res.end(
     cabinetPage({
-      title: resource?.title ?? "Ресурс недоступен",
+      title: resource?.title ?? "Инструмент недоступен",
       cabinet,
       section: "resources",
-      scripts: ["/resources.js"],
+      scripts: ["/resources.js", "/tools.js"],
+      menu,
       body: resource
         ? ordinary(resource, back, note)
-        : '<div class="page"><h1 class="h1">Ресурс недоступен</h1></div>',
+        : '<div class="page"><h1 class="h1">Инструмент недоступен</h1></div>',
     }),
   );
 }

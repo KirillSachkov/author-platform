@@ -94,7 +94,7 @@ async function save(form: HTMLFormElement, reload = true) {
     }
     case "resource":
       if (!field("resourceId"))
-        throw new Error("Выбери опубликованный ресурс.");
+        throw new Error("Выбери опубликованный инструмент.");
       body = { kind, text, resourceId: field("resourceId") };
       break;
     case "reference":
@@ -202,7 +202,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
     const empty = !options.some((o) => o.selected);
     choices.replaceChildren(
       new Option(
-        options.length ? "Выбери ресурс" : "Нет подходящих ресурсов",
+        options.length ? "Выбери инструмент" : "Нет подходящих инструментов",
         "",
         !options.some((o) => o.defaultSelected),
         empty,
@@ -243,7 +243,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         ?.querySelector(".flab");
       if (label)
         label.textContent = choices.required
-          ? "Как использовать ресурс"
+          ? "Как использовать инструмент"
           : component?.required
             ? "Пояснение для участников клуба"
             : "Текст или подпись";

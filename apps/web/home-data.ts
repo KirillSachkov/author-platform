@@ -6,6 +6,7 @@ import type {
   KnowledgeCard,
   LearnerProgramme,
 } from "../../packages/contracts/learning.js";
+import type { FeaturedTool } from "../../packages/contracts/showcase.js";
 import type { LiveItem } from "../../packages/contracts/live.js";
 export interface HomeData {
   cabinet: Cabinet;
@@ -15,6 +16,8 @@ export interface HomeData {
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;
   cards: KnowledgeCard[] | null;
+  /** The main tools in the order of the author. Without them Home has no such block. */
+  tools?: FeaturedTool[];
   community: z.infer<typeof communityView> | null;
   // The author opens the chat of the club without a subscription.
   authorClub?: HomeData["community"];

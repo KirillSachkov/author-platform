@@ -9,14 +9,36 @@ import {
 import { adminHead, adminShell, closedPage } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
 import { modes, relations } from "./club-library-view.js";
+import { editionTools, kindNames } from "./tools.js";
 
 const tags = {
   skill: "Скиллы",
   pipeline: "Пайплайны",
-  tool: "Инструменты",
-  template: "Шаблоны",
-  bundle: "Наборы",
+  tool: "Программы",
+  template: "Файлы для агента",
+  bundle: "Комплекты",
 };
+/** What members will see in the section: how many of each kind, Home and former addresses. */
+function section(bundle: ClubBundle) {
+  const { showcase, components } = bundle;
+  const titles = new Map(components.map((c) => [c.id, c.title]));
+  const names = (ids: string[]) =>
+    ids.map((id) => h(titles.get(id) ?? id)).join(", ");
+  if (!showcase) {
+    const plain = editionTools(bundle).tools.filter(
+      (t) => t.kind === "other" && t.target && "componentId" in t.target,
+    );
+    return plain.length
+      ? `<p>Вид не определён – ${plain.map((t) => h(t.title)).join(", ")}. Участники видят их в списке «Ещё».</p>`
+      : "";
+  }
+  const kinds = Object.entries(kindNames).flatMap(([kind, { many }]) => {
+    const count = showcase.entries.filter((e) => e.kind === kind).length;
+    return count ? [`${many} – ${count}`] : [];
+  });
+  const { home } = showcase.featured ?? {};
+  return `<p>В разделе «Инструменты»: ${kinds.join(", ")}.${home ? ` На главной: ${names(home)}.` : ""}${showcase.retired?.length ? ` Прежних адресов с объяснением – ${showcase.retired.length}.` : ""}</p>`;
+}
 function preview(bundle: ClubBundle, active: string | null, revision: number) {
   const current = active === bundle.version;
   const parts = bundle.components
@@ -38,6 +60,7 @@ function preview(bundle: ClubBundle, active: string | null, revision: number) {
  <div class="card adm-stack"><h2 class="h2">${h(bundle.title)} · ${bundle.version}</h2><small>${bundle.id} · Только клуб</small><p>${h(bundle.purpose)}</p>
  <details><summary>Обязательные части и дополнения</summary><div class="adm-stack">${relations(bundle, bundle)}</div></details>
  ${bundle.collections?.map((item) => `<details><summary>Подборка «${h(item.title)}» · ${item.id}</summary><p>${h(item.purpose)}</p>${relations(bundle, { required: item.components, optional: [] })}</details>`).join("") ?? ""}
+ ${section(bundle)}
  <p>Компонентов – ${bundle.components.length}, файлов – ${bundle.components.reduce((n, c) => n + c.files.length, 0)}. Проверены состав, связи и контрольные суммы файлов. ${current ? "Эта версия доступна участникам." : active ? "Сейчас доступна версия " + active + ". При выпуске ссылки в уроках перейдут на выбранную версию." : "Комплект ещё не доступен участникам."}</p>
  <form data-switch data-id="${bundle.id}" data-version="${bundle.version}" data-revision="${revision}" data-action="${current ? "hideBundle" : "publishBundle"}">
  <button class="btn ${current ? "sec" : "acc"}">${current ? "Снять с публикации" : "Выпустить версию"}</button><p role="status"></p></form></div>
@@ -83,7 +106,7 @@ export async function libraryEditor(cookie: string, params: URLSearchParams) {
     )
     .join("");
   const title = "Библиотека клуба";
-  const upload = `<form id="bundle-upload" class="card adm-form"><label class="field"><span class="flab">Новая версия · JSON до 512 КиБ</span><input type="file" name="bundle" required accept=".json,application/json" class="inp"></label>
+  const upload = `<form id="bundle-upload" class="card adm-form"><label class="field"><span class="flab">Новая версия · JSON до 1 МиБ</span><input type="file" name="bundle" required accept=".json,application/json" class="inp"></label>
  <p class="fine">Сохранённые версии неизменяемы. Публикация – отдельный шаг.</p><button class="btn pri">Проверить и сохранить</button><p role="status"></p></form>`;
   return {
     status: 200,

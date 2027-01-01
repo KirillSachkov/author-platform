@@ -44,6 +44,7 @@ const entries = {
   "club-library-editor": "club-library-editor-client",
   "resource-editor": "resource-editor-client",
   resources: "resources-client",
+  tools: "tool-client",
   "local-roles": "local-roles-client",
   crm: "crm-client",
   support: "support-client",
@@ -202,6 +203,7 @@ style(
   "resources.css",
   "club-library.css",
   "resource-overview.css",
+  "tools.css",
   "safe-area.css",
   "scrollbar.css",
 );

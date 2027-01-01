@@ -42,7 +42,7 @@ const sections = [
   },
   {
     key: "resources",
-    label: "Ресурсы",
+    label: "Инструменты",
     route: "/courses/resources",
     icon: "template",
   },
@@ -318,10 +318,6 @@ export function cabinetPage(page: CabinetPage) {
   ]
     .filter(Boolean)
     .join(" ");
-  const current = (key: Section) =>
-    key === section && !page.profile ? " on" : "";
-  const mark = (key: Section) =>
-    key === section && !page.profile ? ' aria-current="page"' : "";
   const profile = cabinet
     ? `<a class="gcab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}>${avatar(cabinet, "sava")}<span>Кабинет</span></a>`
     : `<a class="gcab" data-guest-sign-in href="/account">${icon("person", 18)}<span>Войти</span></a>`;
@@ -332,16 +328,30 @@ export function cabinetPage(page: CabinetPage) {
   const visible = sections.filter(
     (s) => s.key !== "resources" || cabinet?.author || isMember(cabinet),
   );
+  const dockLink = (
+    route: string,
+    label: string,
+    symbol: string,
+    selected: boolean,
+  ) =>
+    `<a class="tab${selected ? " on" : ""}" href="${h(route)}" aria-label="${h(label)}"${selected ? ' aria-current="page"' : ""}><span class="tpill">${icon(symbol, 22)}</span><span class="tab-label">${h(label)}</span></a>`;
   const globalLinks = (bottom: boolean) =>
     visible
       .map((s) => {
-        const symbol = icon(s.icon, bottom ? 22 : 18);
-        return `<a class="${bottom ? "tab" : "gitem"}${current(s.key)}" href="${s.route}"${mark(s.key)}>${bottom ? `<span class="tpill">${symbol}</span>` : symbol}<span>${s.label}</span></a>`;
+        const selected = s.key === section && !page.profile;
+        if (bottom)
+          return dockLink(
+            s.route,
+            s.label,
+            s.key === "resources" ? "toolbox" : s.icon,
+            selected,
+          );
+        return `<a class="gitem${selected ? " on" : ""}" href="${s.route}"${selected ? ' aria-current="page"' : ""}>${icon(s.icon, 18)}<span>${s.label}</span></a>`;
       })
       .join("");
   const sectionTabs =
     !solo && menuVisible && menu.length
-      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}${page.section === "resources" && item.count != null ? ` · <span data-resource-count>${h(String(item.count))}</span>` : ""}</a>`).join("")}</nav>`
+      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}</a>`).join("")}</nav>`
       : "";
   const body =
     typeof page.body === "function" ? page.body(sectionTabs) : page.body;
@@ -427,7 +437,7 @@ export function cabinetPage(page: CabinetPage) {
       ? `<nav class="side" aria-label="Навигация курса"><div class="nc-jump">${groups.map((g) => `<a href="${g.route}"${g.key === active ? ' aria-current="true"' : ""}${g.attributes}>${icon(g.icon, 20)}<span>${g.label}</span></a>`).join("")}</div>${courseSide}${foot ? `<div class="nc-foot">${foot}</div>` : ""}</nav>`
       : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div>${resumeCard(cabinet)}<div class="railfoot">${rolePanel(role, "sidebar")}${term}${author}</div></nav>`;
   const profileTab = signedIn
-    ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Кабинет</span></a>`
+    ? dockLink("/account", "Кабинет", "profile", !!page.profile)
     : "";
   const bottom = solo
     ? ""

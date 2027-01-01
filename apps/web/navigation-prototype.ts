@@ -273,9 +273,7 @@ function mountLibrary() {
     more.setAttribute("aria-expanded", String(show));
     applied.hidden = show || !applied.childElementCount;
   }
-  const shelf = document.querySelector<HTMLElement>(
-    ".kf-sets:not(.rs-collections)",
-  );
+  const shelf = document.querySelector<HTMLElement>(".kf-sets");
   const sets = [...document.querySelectorAll<HTMLElement>("[data-set]")];
   function updateShelf() {
     const caption = applied.closest<HTMLElement>(".saved-caption");
@@ -392,12 +390,9 @@ function mountLibrary() {
       });
     }, delay);
   }
-  const isResources = form.closest(".rs-page") !== null;
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
-      isResources
-        ? 'a[href="/courses/resources?filter=saved"] .fm-label'
-        : 'a[href="/courses/library?filter=saved"] .fm-label',
+      'a[href="/courses/library?filter=saved"] .fm-label',
     );
     if (label && e.target instanceof HTMLButtonElement) {
       const node =
@@ -407,14 +402,8 @@ function mountLibrary() {
       const count =
         Number(node.textContent || 0) +
         (e.target.getAttribute("aria-pressed") === "true" ? 1 : -1);
-      node.textContent = count > 0 || isResources ? String(count) : "";
+      node.textContent = count > 0 ? String(count) : "";
       label.after(node);
-      if (isResources) {
-        const tab = document.querySelector(
-          'a[href="/courses/resources?filter=saved"] [data-resource-count]',
-        );
-        if (tab) tab.textContent = String(count);
-      }
     }
     if (saved) refresh();
   });

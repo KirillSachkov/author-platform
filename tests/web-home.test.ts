@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { latest, study } from "../apps/web/home-blocks.js";
+import { latest, study, tools } from "../apps/web/home-blocks.js";
 import type { HomeData } from "../apps/web/home-data.js";
 
 const id = (n: number) =>
@@ -167,4 +167,32 @@ await test("Home shows the first four, then at most two neighbours each way with
   ];
   assert.equal(show(0, false), "0");
   assert.equal(show(8), "89");
+});
+
+await test("Home offers the tools chosen by the author in their order, or nothing", () => {
+  const tool = (n: number, kind: "system" | "skill") => ({
+    bundleId: "sample-week",
+    version: "2.0.0",
+    id: "tool-" + n,
+    title: "Инструмент <" + n + ">",
+    kind,
+    summary: "Зачем он нужен",
+  });
+  const order = (html: string) =>
+    Array.from(html.matchAll(/set\/sample-week\/(tool-\d)"/g), (m) => m[1]);
+  for (const count of [1, 6]) {
+    const chosen = Array.from({ length: count }, (_, i) =>
+      tool(count - i, i ? "skill" : "system"),
+    );
+    const html = tools({ ...home(), tools: chosen });
+    assert.deepEqual(
+      order(html),
+      chosen.map((t) => t.id),
+    );
+    assert.match(html, /href="\/courses\/resources"[^>]*>Все инструменты/);
+    assert.match(html, /Инструмент &lt;1&gt;<\/b><small>/);
+  }
+  assert.equal(tools({ ...home(), tools: [] }), "");
+  // Without access or when the catalogue fails Home has no field at all.
+  assert.equal(tools(home()), "");
 });

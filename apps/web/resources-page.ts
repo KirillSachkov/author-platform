@@ -1,158 +1,213 @@
-import { collectionCard } from "./knowledge-page.js";
-import { introPart } from "./club-library-view.js";
 import { collectionArt } from "../../packages/contracts/club-guides.js";
-import { catalogueQuery, legacyRepository } from "./resource-links.js";
+import { libraryCatalogue } from "../../packages/contracts/club-library.js";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
-  libraryCatalogue,
-  type LibraryTarget,
-} from "../../packages/contracts/club-library.js";
-import { resourceTile, type Tile } from "./resource-tile.js";
-import {
+  resourceFeed,
   resourceTypes,
   resourceTopics,
-  resourceFeed,
-  type PublishedResource,
 } from "../../packages/contracts/resources.js";
-import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { cabinetPage, isMember } from "./cabinet-shell.js";
+import { cabinetPage } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { libraryControls } from "./library-tools.js";
+import { collectionCard } from "./knowledge-page.js";
+import { toolGrid } from "./tool-card.js";
+import {
+  findTools,
+  kindNames,
+  listed,
+  sectionTools,
+  toolsMenu,
+  toolsRoute,
+  type Catalogue,
+  type Listed,
+  type Section,
+  type Tool,
+} from "./tools.js";
 
-const route = "/courses/resources";
-export function catalogueSearch(params: URLSearchParams) {
-  const query = params.get("q")?.trim().slice(0, 160);
-  return query ? JSON.stringify({ query }) : undefined;
-}
-type Listing = Tile &
-  Pick<PublishedResource, "url" | "tip" | "overview"> & {
-    topics: string[];
-    href: string;
-    keywords?: string;
-    bookmarkOnly?: boolean;
-    groups: string[];
-  };
-type Catalogue = ReturnType<typeof libraryCatalogue.parse>;
-function libraryCards({ bundles, bookmarks }: Catalogue): Listing[] {
-  return bundles.flatMap((b) => {
-    const about = [b.id, b.version, b.title, b.purpose];
-    const intro = introPart(b);
-    return [b, ...b.components].map((item) => {
-      const part = "components" in item ? undefined : item;
-      const target: LibraryTarget = part
-        ? { id: b.id, version: b.version, componentId: part.id }
-        : { id: b.id, version: b.version, whole: true };
-      return {
-        id: b.id,
-        tags: part?.tags,
-        type: part ? ("Компонент" as const) : ("Набор" as const),
-        title: item.title,
-        bookmarkOnly:
-          !!part && (part === intro || part.id === b.guideComponentId),
-        description: item.purpose,
-        topics: [],
-        groups: part
-          ? part.tags?.length
-            ? part.tags.map((tag) => category[tag])
-            : ["tools"]
-          : ["sets"],
-        target,
-        href: "/club-library/set/" + b.id + (part ? "/" + part.id : ""),
-        saved: bookmarks.some(
-          (m) =>
-            m.id === b.id &&
-            ("componentId" in m ? m.componentId === part?.id : !part),
-        ),
-        overview: (part ?? intro)?.overview,
-        keywords: [
-          ...about,
-          ...(part
-            ? [part.id, part.version, ...(part.matched ?? [])]
-            : [intro?.title, intro?.purpose, ...(intro?.matched ?? [])]),
-        ].join(" "),
-      };
-    });
-  });
-}
-const types = [...resourceTypes, "Набор", "Компонент"];
-const category = {
-  skill: "skills",
-  pipeline: "pipelines",
-  tool: "tools",
-  template: "templates",
-  bundle: "sets",
+// The addresses of the former filters open the same things.
+const formerGroups: Record<string, Listed> = {
+  skills: "skill",
+  pipelines: "pipeline",
+  tools: "program",
+  templates: "file",
 };
-const groups: [string, string][] = [
-  ["", "Все"],
-  ["skills", "Скиллы"],
-  ["pipelines", "Пайплайны"],
-  ["tools", "Инструменты"],
-  ["templates", "Шаблоны"],
-  ["sets", "Наборы"],
-];
-function ordinaryGroups(r: PublishedResource) {
-  const result = new Set<string>();
-  if (r.type === "Скиллы") result.add("skills");
-  if (r.type === "Шаблон" || r.example) result.add("templates");
-  if (
-    ["CLI", "MCP", "Приложение", "Библиотека", "Сайт", "Репозиторий"].includes(
-      r.type,
-    ) ||
-    r.topics.includes("Инструменты автора")
-  )
-    result.add("tools");
-  return [...result];
+function chosenKind(params: URLSearchParams) {
+  const kind = params.get("kind");
+  const group = params.get("group");
+  return (
+    listed.find((k) => k === kind) ??
+    (group && Object.hasOwn(formerGroups, group)
+      ? formerGroups[group]
+      : undefined)
+  );
 }
-function collectionShelf(
-  catalogue: Catalogue | undefined,
-  query: string,
-  expanded: boolean,
-) {
+const nothing = (text: string, link = "") =>
+  `<div class="tl-none"><p>${text}</p>${link}</div>`;
+const groupTitle = (title: string, link = "") =>
+  `<div class="tl-sh"><h2 class="tl-h2">${h(title)}</h2>${link}</div>`;
+
+/** Skills stand by what they are for, in the order of the edition. */
+function byGroup(tools: Tool[]) {
+  const groups = new Map<string, Tool[]>();
+  for (const tool of tools) {
+    const key = tool.group ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), tool]);
+  }
+  if (groups.size < 2) return toolGrid(tools);
+  return [...groups]
+    .map(
+      ([title, items]) =>
+        groupTitle(title || kindNames.other.many) + toolGrid(items),
+    )
+    .join("");
+}
+// A catalogue selection is local to one edition and kind. An edition
+// without such a selection keeps all its cards in their original order.
+function highlights(all: Tool[], catalogue: Catalogue | undefined) {
+  const groups = new Map<string, Map<string, Tool>>();
+  for (const tool of all) {
+    if (!tool.entry || !tool.target) continue;
+    const group = groups.get(tool.target.id) ?? new Map<string, Tool>();
+    group.set(tool.entry.id, tool);
+    groups.set(tool.target.id, group);
+  }
+  let curated = false;
+  const picked =
+    catalogue?.bundles.flatMap((bundle) => {
+      const group = groups.get(bundle.id);
+      if (!group) return [];
+      const selected = bundle.showcase?.featured?.catalogue?.flatMap(
+        (id) => group.get(id) ?? [],
+      );
+      if (!selected?.length) return [...group.values()];
+      curated = true;
+      return selected;
+    }) ?? [];
+  return curated ? picked : all;
+}
+function overview({ tools }: Section, catalogue: Catalogue | undefined) {
+  const top = tools
+    .filter((t) => t.kind === "system")
+    .map(
+      (system) =>
+        `<a class="tl-sys" href="${h(system.href)}" data-tool>${system.icon(46)}<span><b>${h(system.title)}</b><small>${h(system.summary)}</small></span>${icon("arrowsmall", 20)}</a>`,
+    )
+    .join("");
+  const kinds = [...listed, "other" as const].map((kind) => {
+    const all = tools.filter((t) => t.kind === kind);
+    if (!all.length) return "";
+    const shown = highlights(all, catalogue);
+    const link =
+      shown.length < all.length
+        ? `<a class="link" href="${toolsRoute}?kind=${kind}">Все ${all.length} ${icon("arrowsmall", 16)}</a>`
+        : "";
+    return (
+      groupTitle(kindNames[kind].many, link) +
+      toolGrid(shown, { kinds: kind === "other" })
+    );
+  });
+  return top + kinds.join("");
+}
+
+/** Editions of the first format keep their collections until a new one comes. */
+function collectionShelf(catalogue: Catalogue | undefined, expanded: boolean) {
   const items =
     catalogue?.bundles.flatMap((b) =>
-      (b.collections ?? []).map((item) => ({ b, item })),
+      b.showcase ? [] : (b.collections ?? []).map((item) => ({ b, item })),
     ) ?? [];
   if (!items.length) return "";
   const cards = items.map(({ b, item }, i) => {
     const cover = collectionArt.options[i % collectionArt.options.length]!;
-    const href = `/club-library/collection/${b.id}/${b.version}/${item.id}${query}`;
+    const href = `/club-library/collection/${b.id}/${b.version}/${item.id}`;
     return `<div class="kc-item">${collectionCard({ ...item, cover }, href)}</div>`;
   });
   return `<section class="kf-sets rs-collections">
  <header><h2 class="h2">Подборки</h2><button class="link" hidden type="button" aria-expanded="${expanded}" aria-controls="rs-sets"><span>Все подборки (${items.length})</span>${icon("down", 16)}</button></header>
  <div id="rs-sets">${cards.join("")}</div></section>`;
 }
-function selectedGroups(params: URLSearchParams) {
-  return (params.get("group") ?? "")
+
+function results(
+  section: Section,
+  catalogue: Catalogue | undefined,
+  params: URLSearchParams,
+) {
+  const query = (params.get("q") ?? "").trim().slice(0, 160);
+  const saved = params.get("filter") === "saved";
+  const kind = chosenKind(params);
+  const all = `<a class="link" href="${toolsRoute}">Все инструменты</a>`;
+  const source = params.get("source");
+  const groups = (params.get("group") ?? "")
     .split(",")
-    .filter((key) => key && groups.some(([id]) => id === key));
+    .filter((g) => Object.hasOwn(formerGroups, g) || g === "sets");
+  const type = [...resourceTypes, "Компонент", "Набор"].find(
+    (t) => t === params.get("type"),
+  );
+  const topic = resourceTopics.find((t) => t === params.get("topic"));
+  const tips = params.get("tips") === "yes";
+  const order = params.get("order");
+  if (
+    groups.length ||
+    source === "repo" ||
+    source === "other" ||
+    type ||
+    topic ||
+    tips ||
+    order
+  ) {
+    const filtered = (saved ? section.saved : section.tools).filter((t) => {
+      const old = t.legacy;
+      const category = t.kind === "system" ? "Набор" : "Компонент";
+      return (
+        (!groups.length ||
+          groups.some((g) =>
+            old
+              ? old.groups.includes(g)
+              : g === "sets"
+                ? t.kind === "system"
+                : formerGroups[g] === t.kind,
+          )) &&
+        (!type || (old?.type ?? category) === type) &&
+        (!topic || old?.topics.includes(topic)) &&
+        (!tips || old?.tip) &&
+        (source !== "repo" || t.repository) &&
+        (source !== "other" || !t.repository)
+      );
+    });
+    const found = query ? findTools(filtered, query) : filtered;
+    const key = (t: Tool) =>
+      order === "title"
+        ? t.title
+        : order === "type"
+          ? (t.legacy?.type ?? t.label)
+          : (t.legacy?.topics[0] ?? "");
+    if (order === "title" || order === "type" || order === "topic")
+      found.sort((a, b) => key(a).localeCompare(key(b), "ru"));
+    return found.length
+      ? toolGrid(found, { kinds: true })
+      : nothing("Ничего не нашлось", all);
+  }
+  if (query) {
+    const found = findTools(saved ? section.saved : section.tools, query);
+    return found.length
+      ? toolGrid(found, { kinds: true })
+      : nothing("Ничего не нашлось", all);
+  }
+  if (saved)
+    return section.saved.length
+      ? toolGrid(section.saved, { kinds: true })
+      : nothing("Здесь появится то, что ты сохранишь", all);
+  if (kind) {
+    const tools = section.tools.filter((t) => t.kind === kind);
+    if (!tools.length) return nothing("Здесь пока пусто", all);
+    return kind === "skill" ? byGroup(tools) : toolGrid(tools);
+  }
+  if (!section.tools.length) return nothing("Здесь появятся инструменты");
+  return (
+    collectionShelf(catalogue, params.get("expanded") === "1") +
+    overview(section, catalogue)
+  );
 }
-function filters(params: URLSearchParams, title: string) {
-  const { select, row, value, group } = libraryControls(params);
-  return `<form class="kf" role="search">
-  <div class="rs-search"><h1 class="h1">${title}</h1><label class="kf-search">${icon("search", 18)}<input type="search" name="q" placeholder="Найти ресурс" aria-label="Поиск ресурсов" value="${h(value("q"))}"></label>
-  <button type="button" data-more aria-expanded="false" aria-controls="rs-more" aria-label="Фильтры">${icon("filter", 17)}<span data-total hidden></span></button></div>
-  <div class="rs-groups"><input data-multiple type="hidden" name="group" value="${selectedGroups(params).join(",")}">${group("group", "Вид ресурса", groups)}<button type="button" data-clear hidden>Сбросить</button></div>
-  <div class="kf-extra" id="rs-more" hidden>
-  <div class="kf-row"><span>Тип</span><div class="rs-pickers">${select("type", "Тип ресурса", [["", "Все типы"], ...types.map((t): [string, string] => [t, t])])}
-  ${select("order", "Сортировка", [
-    ["", "Сначала новые"],
-    ["title", "По названию"],
-    ["topic", "По темам"],
-    ["type", "По типу"],
-  ])}</div></div>
-  ${row("topic", "Темы", [["", "Все темы"], ...resourceTopics.map((t): [string, string] => [t, t])]).replaceAll('data-key="topic"', 'data-toggle data-key="topic"')}
-  ${row("source", "Источник", [
-    ["", "Все"],
-    ["repo", "Репозитории"],
-    ["other", "Другие источники"],
-  ])}
-  ${row("tips", "Советы", [
-    ["", "Все"],
-    ["yes", "С советами Кирилла"],
-  ])}</div>
-  <div class="kf-applied" hidden></div><output class="visually-hidden" aria-live="polite"></output></form>`;
-}
+
 export function resourcesPage(
   cabinet: Cabinet,
   params: URLSearchParams,
@@ -160,105 +215,39 @@ export function resourcesPage(
   library: unknown,
 ) {
   const catalogue = library ? libraryCatalogue.parse(library) : undefined;
-  const resources: Listing[] = [
-    ...resourceFeed.parse(raw).resources.map((r) => ({
-      ...r,
-      groups: ordinaryGroups(r),
-      href: route + "/" + r.id,
-    })),
-    ...(catalogue ? libraryCards(catalogue) : []),
-  ];
+  const section = sectionTools(catalogue, resourceFeed.parse(raw).resources);
+  const list = `<div id="tools" data-tool-list aria-live="polite">${results(section, catalogue, params)}</div>`;
+  if (params.get("fragment") === "results") return list;
   const saved = params.get("filter") === "saved";
-  const get = (k: string) => params.get(k) ?? "";
-  const topic = get("topic"),
-    type = get("type"),
-    order = get("order");
-  const terms = get("q").toLowerCase().trim().split(/\s+/);
-  const query = catalogueQuery(params);
-  const selected = selectedGroups(params);
-  const rows = resources.filter(
-    (r) =>
-      (saved ? r.saved : !r.bookmarkOnly) &&
-      (!selected.length || selected.some((key) => r.groups.includes(key))) &&
-      (!types.some((t) => t === type) || r.type === type) &&
-      (!resourceTopics.some((t) => t === topic && t) ||
-        r.topics.some((t) => t === topic)) &&
-      (get("tips") !== "yes" || r.tip) &&
-      (get("source") !== "repo" ||
-        r.overview?.repository ||
-        legacyRepository(r)) &&
-      (get("source") !== "other" ||
-        !(r.overview?.repository || legacyRepository(r))) &&
-      terms.every((word) =>
-        [
-          r.title,
-          r.url,
-          r.description,
-          r.tip,
-          r.type,
-          ...r.topics,
-          r.keywords,
-          r.overview?.summary,
-          r.overview?.website,
-          r.overview?.repository,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(word),
-      ),
-  );
-  if (order === "type" || order === "title" || order === "topic") {
-    const key = (r: Listing) =>
-      order === "topic" ? (r.topics[0] ?? "") : r[order];
-    rows.sort((a, b) => key(a).localeCompare(key(b), "ru"));
-  }
-  const n = rows.length;
-  const suffix =
-    n % 100 >= 11 && n % 100 <= 14
-      ? "ов"
-      : n % 10 === 1
-        ? ""
-        : n % 10 >= 2 && n % 10 <= 4
-          ? "а"
-          : "ов";
-  const empty = !resources.length
-    ? "Здесь появятся ресурсы: шаблоны, файлы и ссылки."
-    : saved && !resources.some((r) => r.saved)
-      ? "В закладках пока пусто"
-      : "Нет ресурсов с такими фильтрами";
-  const results = `<section class="rs-grid" id="materials" data-count="${n} ресурс${suffix}">${rows.map((r) => resourceTile(r, r.href + query)).join("") || (resources.length ? `<div><p>${empty}</p><a class="link" href="${saved && resources.some((r) => r.saved) ? route + "?filter=saved" : route}">${saved && !resources.some((r) => r.saved) ? "Все ресурсы" : "Сбросить фильтры"}</a></div>` : `<p>${empty}</p>`)}</section>`;
-  if (get("fragment") === "results") return results;
-  const title = saved ? "Закладки" : "Ресурсы";
+  const kind = chosenKind(params);
+  const title = saved
+    ? "Закладки"
+    : kind
+      ? kindNames[kind].many
+      : "Инструменты";
+  const place = [
+    "filter",
+    "kind",
+    "group",
+    "type",
+    "topic",
+    "tips",
+    "source",
+    "order",
+  ]
+    .map((name) => {
+      const value = params.get(name);
+      return value
+        ? `<input type="hidden" name="${name}" value="${h(value)}">`
+        : "";
+    })
+    .join("");
   return cabinetPage({
     title,
     cabinet,
     section: "resources",
     scripts: ["/resources.js"],
-    menu: [
-      {
-        label: "Все ресурсы",
-        route,
-        on: !saved,
-        count: String(resources.filter((r) => !r.bookmarkOnly).length),
-        icon: "template",
-      },
-      {
-        label: "Закладки",
-        route: route + "?filter=saved",
-        on: saved,
-        count: String(resources.filter((r) => r.saved).length),
-        icon: "mark",
-      },
-      ...(isMember(cabinet)
-        ? [
-            {
-              label: "Подключение MCP",
-              route: "/club-library/mcp",
-              icon: "book",
-            },
-          ]
-        : []),
-    ],
-    body: `<div class="page kp rs-page">${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять ресурсами</a></div>' : ""}${saved ? "" : collectionShelf(catalogue, query, get("expanded") === "1")}${resources.length ? `<div class="kf-layout">${filters(params, title)}${results}</div>` : `<h1 class="h1">${title}</h1>${results}`}</div>`,
+    menu: toolsMenu(cabinet, section, saved ? "saved" : (kind ?? "all")),
+    body: `<div class="page kp rs-page tl"><div class="rs-search"><h1 class="h1">${title}</h1>${section.tools.length ? `<form class="kf-search" role="search" action="${toolsRoute}" data-tool-search>${place}<label>${icon("search", 18)}<input type="search" name="q" maxlength="160" placeholder="Найти" aria-label="Поиск инструментов" value="${h(params.get("q") ?? "")}"></label></form>` : ""}</div>${cabinet.author ? '<div class="rs-row"><a class="link" href="/author/resources">Управлять инструментами</a></div>' : ""}${list}</div>`,
   });
 }
