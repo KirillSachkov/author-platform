@@ -710,11 +710,22 @@ await test("an edition of the first format stands by kinds without duplicating i
     );
   assert.doesNotMatch(grid("skills"), /weekly\/chart/);
   assert.match(grid("skills"), /weekly\/review/);
-  // One list: an entry stands under the first of its tags.
+  // A saved group URL still matches every tag; the new kind menu lists a card once.
   assert.match(grid("skills"), /weekly\/notes/);
   assert.match(grid("tools"), /weekly\/chart/);
   assert.match(grid("templates"), /weekly\/scale/);
-  assert.doesNotMatch(grid("pipelines"), /weekly\/(?:review|summary)/);
+  assert.match(grid("pipelines"), /weekly\/review/);
+  assert.doesNotMatch(grid("pipelines"), /weekly\/summary/);
+  assert.match(grid("skills,tools"), /weekly\/chart/);
+  assert.match(grid("skills,tools"), /weekly\/review/);
+  assert.doesNotMatch(grid("sets"), /weekly\/review/);
+  const byKind = resourcesPage(
+    {} as Parameters<typeof resourcesPage>[0],
+    new URLSearchParams({ fragment: "results", kind: "pipeline" }),
+    { resources: [] },
+    catalogue,
+  );
+  assert.doesNotMatch(byKind, /weekly\/(?:review|summary)/);
   assert.match(grid(""), /Подборки[\s\S]*collection\/weekly\/1.2.0\/reading/);
   assert.match(grid(""), /href="\/club-library\/set\/weekly"/);
   assert.doesNotMatch(grid(""), /weekly\/(?:summary|agenda)"/);

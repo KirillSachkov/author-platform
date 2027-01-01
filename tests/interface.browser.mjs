@@ -3734,6 +3734,7 @@ test("showcase diagram and nested bookmarks stay independent",async t=>{
   await go(set+"report");
   await page.locator('[data-node="check-facts"]').click();
   await page.locator('[data-pane="check-facts"]:visible').waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const own=page.locator('.object-heading [data-rs="save"]');
   await own.click();
   await page.locator('.object-heading [aria-pressed=true]').waitFor();
@@ -3752,6 +3753,7 @@ test("showcase selection recovers after reloading an empty system",async t=>{
     bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
   }}));
   await go(set+"week");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const toggle=async id=>{
     await page.locator('[data-node="'+id+'"]').click();
     await page.locator('[data-switch="'+id+'"]').press("Space");

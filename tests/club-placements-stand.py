@@ -129,6 +129,11 @@ def run():
             return response.read().decode()
     before = int(visits())
     assert "data-resource-bundle" in lesson()
+    # The stored type stays compatible, only its visible name changes.
+    for path,session in [("/author/resources",author),("/courses/resources/"+cards[0]["id"],buyer)]:
+        with urlopen(Request(web+path,headers={"Cookie":session}),timeout=10) as response:
+            html = response.read().decode()
+            assert "Файл для агента" in html and ">Шаблон<" not in html and "· Шаблон" not in html
     for _ in range(2):
         result = lesson(True)
         assert "data-resource-bundle" in result and "Задание" in result
