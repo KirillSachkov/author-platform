@@ -7,7 +7,22 @@ import {
 } from "../../packages/contracts/resources.js";
 import { adminHead, adminShell, closedPage } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
-import { resourceLabel, resourceToolKind } from "./tools.js";
+import { kindNames, listed, resourceLabel, resourceToolKind } from "./tools.js";
+
+/** The types stand under the kind that the members will see. */
+function typeOptions(chosen: (typeof resourceTypes)[number]) {
+  const option = (type: typeof chosen) =>
+    `<option value="${type}"${type === chosen ? " selected" : ""}>${type === "Шаблон" ? resourceLabel(type) : type}</option>`;
+  return [...listed, "other" as const]
+    .map((kind) => {
+      const types = resourceTypes.filter((t) => resourceToolKind(t) === kind);
+      const label = kind === "other" ? "Вид не определён" : kindNames[kind].one;
+      return types.length
+        ? `<optgroup label="${label}">${types.map(option).join("")}</optgroup>`
+        : "";
+    })
+    .join("");
+}
 
 export async function resourceEditor(cookie: string, id: string | null) {
   const reply = await fetch(
@@ -58,7 +73,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
  <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" name="url" maxlength="2048" placeholder="HTTPS · для шаблона необязательно" value="${h(d?.url ?? "")}"></label>
  <label class="field"><span class="flab">Название</span><input class="inp" required name="title" maxlength="100" value="${h(d?.title ?? "")}"></label>
  <label class="field"><span class="flab">Краткое описание</span><input class="inp" required name="description" maxlength="280" value="${h(d?.description ?? "")}"></label>
- <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${resourceTypes.map((t) => `<option ${t === (d?.type ?? "Репозиторий") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+ <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${typeOptions(d?.type ?? "Репозиторий")}</select></label>
  <fieldset class="adm-stack"><legend class="flab">Темы</legend><div class="adm-actions">${resourceTopics.map((t) => `<label class="chip"><input type="checkbox" name="topics" value="${t}" ${d?.topics.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div></fieldset>
  <label class="field"><span class="flab">Инструкция для агента</span><textarea rows="4" class="inp" name="instruction" maxlength="4000" placeholder="Необязательное дополнение к стандартной инструкции">${h(d?.instruction ?? "")}</textarea></label>
  <label class="field"><span class="flab">Готовый пример · до 16 000 знаков</span><textarea rows="8" class="inp" name="example" maxlength="16000" placeholder="Вставь полный текст для копирования">\n${h(d?.example ?? "")}</textarea></label>
@@ -83,7 +98,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
   ) as [typeof resources, typeof resources];
   const entries =
     (plain.length
-      ? `<h2 class="h2">Вид не определён · ${plain.length}</h2><p class="fine">Участники видят их в списке «Ещё». Чтобы отнести к виду, выбери тип: «Скиллы» – скилл, «Шаблон» – файл для агента, «CLI», «MCP», «Приложение» или «Библиотека» – программа.</p>${rows(plain)}`
+      ? `<h2 class="h2">Вид не определён · ${plain.length}</h2><p class="fine">Участники видят их в списке «Ещё». Чтобы отнести инструмент к виду, открой его и выбери тип.</p>${rows(plain)}`
       : "") +
     (known.length
       ? `${plain.length ? '<h2 class="h2">По видам</h2>' : ""}${rows(known)}`
