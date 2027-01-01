@@ -13,6 +13,10 @@
     transform: none;
     transition: none;
   }
+  /* Keep the tap inside the link until click, including at the label edges. */
+  body.app.nv-top > .nav a.tab:active {
+    scale: none;
+  }
   .app.nv-top > .nav .tab[href="/courses/resources"] {
     flex-grow: 1.42;
   }

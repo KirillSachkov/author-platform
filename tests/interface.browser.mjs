@@ -1939,6 +1939,27 @@ test("reader dock follows a tool from the home widget and opens the full list",a
   await checkDockHighlight(nav,"Инструменты");
 });
 
+test("reader dock opens the tool list on taps just inside both edges of the active label",async t=>{
+  const {page,go,set}=await showcase(t,{isMobile:true,hasTouch:true});
+  const cdp=await page.context().newCDPSession(page);
+  const link=page.locator("body > .nav").getByRole("link",{name:"Инструменты"});
+  for(const [width,bottom] of [[959,0],[959,34],[768,0],[390,0]]){
+    await page.setViewportSize({width,height:844});
+    await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom,top:0,left:0,right:0}});
+    for(const inset of [1,2,-1,-2]){
+      await go(set+"spelling");
+      await page.evaluate(()=>document.fonts.ready);
+      const box=await link.locator(".tab-label").boundingBox();
+      const x=Math.round(inset>0?box.x+box.width-inset:box.x-inset);
+      const y=Math.round(box.y+box.height/2);
+      t.diagnostic(`width ${width}, bottom ${bottom}, tap (${x}, ${y})`);
+      await page.touchscreen.tap(x,y);
+      await page.waitForURL(u=>u.pathname==="/courses/resources");
+      await page.locator("[data-tool-list]").waitFor();
+    }
+  }
+});
+
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,
@@ -3950,39 +3971,61 @@ test("showcase refuses instructions and requests after revocation or a change of
   }
 });
 
+test("showcase ignores late access checks after a change with or without a new copy",async t=>{
+  const {page,go,set}=await showcase(t);
+  for(const [status,again] of [[200,true],[403,true],[200,false],[403,false]]){
+    await go(set+"week");
+    const button=page.locator("#by-agent button");
+    await page.evaluate(status=>{
+      window.messages=[];
+      window.writes=[];
+      document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail));
+      navigator.clipboard.writeText=async text=>window.writes.push(text);
+      const send=window.fetch;
+      window.fetch=async(...args)=>{
+        window.fetch=send;
+        const body=await (await send(...args)).text();
+        return new Promise(resolve=>window.finish=()=>resolve(new Response(body,{status})));
+      };
+    },status);
+    await button.click();
+    await page.waitForFunction(()=>window.finish);
+    await page.locator('[data-node="language"]').click();
+    await page.locator('[data-switch="language"]').click();
+    const text=await page.locator("#by-agent [data-copy-source]").textContent();
+    if(again){
+      await button.click();
+      await page.waitForFunction(()=>window.messages.length);
+    }
+    await page.evaluate(()=>window.finish());
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+    assert.deepEqual(await page.evaluate(()=>window.writes),again?[text]:[]);
+    assert.deepEqual(await page.evaluate(()=>window.messages),again?["Скопировано"]:[]);
+  }
+});
+
 test("showcase never copies a previous choice while the approval request is pending",async t=>{
   const {page,go,set,bundle}=await showcase(t);
-  for(const handover of [false,true]){
-    await go(set+"week");
-    const endpoint=handover?"**/club-library/select":"**/club-library/set/**";
-    const proceed=Promise.withResolvers();
-    const button=page.locator(handover?"#cl-choice button[type=submit]":"#by-agent button");
-    if(handover)await page.locator(".tl-hand summary").click();
-    await page.route(endpoint,async route=>{
-      await proceed.promise;
-      if(handover)return route.fulfill({json:{bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z"}});
-      await route.continue();
-    },{times:1});
-    await page.evaluate(()=>{
-      window.copied=null;
-      document.addEventListener("cabinet-toast",event=>window.message=event.detail);
-    });
-    try{
-      await Promise.all([page.waitForRequest(endpoint),button.click()]);
-      await page.locator('[data-node="language"]').click();
-      await page.locator('[data-switch="language"]').click();
-      if(handover){
-        assert.ok(await button.isDisabled());
-        await page.locator('[data-switch="language"]').click();
-      }
-    }finally{proceed.resolve();}
-    if(handover){
-      await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
-      assert.equal(await page.locator(".tl-hand [role=status]").textContent(),"");
-    }
-    else await page.waitForFunction(()=>window.message);
-    assert.equal(await page.evaluate(()=>window.copied),null);
-  }
+  await go(set+"week");
+  const endpoint="**/club-library/select";
+  const proceed=Promise.withResolvers();
+  const button=page.locator("#cl-choice button[type=submit]");
+  await page.locator(".tl-hand summary").click();
+  await page.route(endpoint,async route=>{
+    await proceed.promise;
+    await route.fulfill({json:{bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z"}});
+  },{times:1});
+  await page.evaluate(()=>window.copied=null);
+  try{
+    await Promise.all([page.waitForRequest(endpoint),button.click()]);
+    await page.locator('[data-node="language"]').click();
+    await page.locator('[data-switch="language"]').click();
+    assert.ok(await button.isDisabled());
+    await page.locator('[data-switch="language"]').click();
+  }finally{proceed.resolve();}
+  await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
+  assert.equal(await page.locator(".tl-hand [role=status]").textContent(),"");
+  assert.equal(await page.evaluate(()=>window.copied),null);
 });
 
 test("showcase one-time copy and preview reject revoked access and stale editions",async t=>{

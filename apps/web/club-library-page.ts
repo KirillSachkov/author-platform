@@ -82,6 +82,12 @@ function choose(
   const context = cardParams.size ? "?" + cardParams.toString() : "";
   const componentLink = (id: string) =>
     path + "/" + id + (parent?.selected.has(id) ? context : filters);
+  const collectionView = collection && outline.showcase;
+  const services = new Set(
+    collectionView?.entries
+      .filter((e) => e.kind === "service")
+      .map((e) => e.id),
+  );
   const links = (ids: string[]) =>
     ids
       .map(
@@ -90,15 +96,18 @@ function choose(
       )
       .join(", ");
   const roots = collection?.components ?? (part ? [part] : bundle.required);
+  const serviceRoots = roots.filter((id) => services.has(id));
   function group(title: string, ids: string[]) {
     const rows = bundle.components
       .filter((c) => ids.includes(c.id))
-      .map(
-        (c) => `<li>
+      .map((c) => {
+        if (services.has(c.id))
+          return `<li><strong>${h(c.title)}</strong> <small>${c.version}</small><p>${h(c.purpose)}</p></li>`;
+        return `<li>
     <a href="${h(componentLink(c.id))}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
     <p>${h(c.purpose)}</p>
-    ${c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`,
-      );
+    ${!collectionView && c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`;
+      });
     return rows.length
       ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
       : "";
@@ -179,6 +188,7 @@ function choose(
   <section data-included><h2 tabindex="-1" id="composition">Полный состав (${bundle.components.length})</h2>
   ${collection ? (cards?.length ? `<div aria-label="Инструменты подборки">${toolGrid(cards, { kinds: true })}</div>` : "") : group(primary ? "Инструмент" : "Основа", roots)}
   ${collection && guide && roots.includes(guide.id) ? group("Документация", [guide.id]) : ""}
+  ${group("Служебные компоненты", serviceRoots)}
   ${group("Обязательные зависимости", dependencies)}
   ${group("Дополнения", bundle.optional)}
   ${extra.length ? `<h3>Дополнения вне выдачи</h3><p>${links(extra)}</p>` : ""}

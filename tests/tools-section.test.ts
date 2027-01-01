@@ -418,6 +418,55 @@ await test("a collection without a system keeps its own projection and the way b
   assert.equal((await open(path, { edition, status: 403 })).status, 403);
 });
 
+await test("a collection lists service components once as text, even when required indirectly", async () => {
+  for (const { roots, linked } of [
+    { roots: ["start-here"], linked: [] },
+    { roots: ["start-here", "spelling"], linked: ["spelling"] },
+    { roots: ["week"], linked: [] },
+    {
+      roots: ["week", "start-here", "report"],
+      linked: [
+        "report",
+        "report-lead",
+        "collect-notes",
+        "group-topics",
+        "check-facts",
+        "name-topics",
+      ],
+    },
+  ]) {
+    const edition = withoutSystem();
+    edition.collections!.find((c) => c.id === "language")!.components = roots;
+    const page = await open(
+      "/club-library/collection/sample-week/2.0.0/language",
+      {
+        edition: verifiedClubBundle.parse(edition),
+      },
+    );
+    assert.equal(page.status, 200);
+    const section = page.html
+      .split("<section data-included>")[1]!
+      .split("</section>")[0]!;
+    const count = linked.length + (roots.includes("week") ? 2 : 1);
+    assert.ok(section.includes(`Полный состав (${count})`));
+    assert.equal(section.match(/Как начать/g)?.length, 1);
+    if (roots.includes("week"))
+      assert.equal(section.match(/Рабочая неделя/g)?.length, 1);
+    assert.deepEqual(
+      [
+        ...section.matchAll(
+          /href="\/club-library\/set\/sample-week\/([^"?]+)/g,
+        ),
+      ].map((m) => m[1]),
+      linked,
+    );
+    assert.equal(
+      section.match(/class="rs-card /g)?.length ?? 0,
+      linked.length ? 1 : 0,
+    );
+  }
+});
+
 await test("v1 editor and catalogue agree on visible components without a kind", async (t) => {
   const bundle = read("club-library");
   bundle.components[0]!.tags = ["bundle"];

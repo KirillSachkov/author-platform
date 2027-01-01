@@ -108,9 +108,9 @@ function nextNode(event: KeyboardEvent) {
 const composed = page.querySelector<HTMLElement>("[data-composition]");
 const composition =
   composed && (JSON.parse(composed.dataset.composition!) as Composition);
-let revision = 0;
+let copyAttempt = 0;
 function chooseParts(whole: Composition, off: string[]) {
-  revision++;
+  copyAttempt++;
   page.dispatchEvent(new Event("composition-change"));
   for (const detail of [copied, copyFailure])
     document.dispatchEvent(
@@ -208,24 +208,32 @@ function wording(button: HTMLElement) {
       ?.textContent ?? button.dataset.copyText
   );
 }
-async function copyWording(button: HTMLElement) {
+function copyWording(button: HTMLElement) {
+  const attempt = ++copyAttempt;
   const selector = "[data-copy-text]";
   const index = all(selector).indexOf(button);
-  const selected = revision;
   const active = () =>
-    selected === revision && button.isConnected && !button.closest("[hidden]");
+    attempt === copyAttempt &&
+    button.isConnected &&
+    !button.closest("[hidden]");
   const text = wording(button);
-  const next = await freshTool(new URL(location.href));
-  const current = all(selector, next)[index];
-  if (
-    !current ||
-    !active() ||
-    !text?.trim() ||
-    text !== wording(current) ||
-    text !== wording(button)
-  )
-    throw new Error();
-  await copy(text, active);
+  freshTool(new URL(location.href))
+    .then(async (next) => {
+      if (!active()) return;
+      const current = all(selector, next)[index];
+      if (
+        !current ||
+        !text?.trim() ||
+        text !== wording(current) ||
+        text !== wording(button)
+      )
+        throw new Error();
+      await copy(text, active);
+    })
+    .catch(() => {
+      if (active())
+        toast("Не удалось подтвердить доступ и актуальность. Обнови страницу.");
+    });
 }
 async function deliverFile(download: boolean) {
   const field = source();
@@ -304,9 +312,7 @@ page.addEventListener("click", (event) => {
       toast("Не удалось подтвердить доступ к файлу. Обнови страницу."),
     );
   } else if ("copyText" in dataset) {
-    copyWording(control).catch(() =>
-      toast("Не удалось подтвердить доступ и актуальность. Обнови страницу."),
-    );
+    copyWording(control);
   } else if ("file" in dataset) {
     answer();
     openFile(control as HTMLAnchorElement).catch(() =>
