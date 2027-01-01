@@ -717,6 +717,11 @@ def tools_section():
             return json.loads(packed.read("bundle.json"))
     complete = archive(dict(whole=True))
     assert complete == {name: value for name, value in edition.items() if name != "showcase"}
+    # A contextual file still has its own delivery and remains in its system part.
+    example = archive(dict(componentId="agenda-file"))
+    assert [c["id"] for c in example["components"]] == ["agenda-file"]
+    notes = archive(dict(collectionId="notes"))
+    assert "agenda-file" in [c["id"] for c in notes["components"]]
     part = archive(dict(components=["week", "spelling"]))
     assert [c["id"] for c in part["components"]] == ["week", "start-here", "spelling"]
     call("/download", dict(mine, components=["week", "missing"]), member, 404)

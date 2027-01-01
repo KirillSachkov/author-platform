@@ -62,15 +62,16 @@ function draw(block: SceneBlock): string {
     case "vars":
       return `<div class="sc-v" role="img" aria-label="Три варианта, выбран второй"><div><i></i><i></i><i></i></div><div class="on"><em></em><i></i><i></i></div><div><i></i><em></em></div></div>`;
     case "graph":
-      return `<svg class="sc-g" viewBox="0 0 220 120" role="img" aria-label="Связанные записи"><g stroke="#c3c7c0" stroke-width="2"><path d="M110 60L50 28M110 60l62-30M110 60L60 98M110 60l56 36M50 28l122 2"/></g><g fill="#fff" stroke="#c3c7c0" stroke-width="2"><circle cx="50" cy="28" r="10"/><circle cx="172" cy="30" r="10"/><circle cx="60" cy="98" r="10"/><circle cx="166" cy="96" r="10"/></g><circle cx="110" cy="60" r="15" fill="#bd420e"/></svg>`;
+      return `<div class="sc-g"><svg viewBox="0 0 220 120" role="img" aria-label="Связанные записи"><g stroke="#c3c7c0" stroke-width="2"><path d="M110 60L50 28M110 60l62-30M110 60L60 98M110 60l56 36M50 28l122 2"/></g><g fill="#fff" stroke="#c3c7c0" stroke-width="2"><circle cx="50" cy="28" r="10"/><circle cx="172" cy="30" r="10"/><circle cx="60" cy="98" r="10"/><circle cx="166" cy="96" r="10"/></g><circle cx="110" cy="60" r="15" fill="#bd420e"/></svg></div>`;
   }
 }
 /** What was, the tool, what came out. */
 export function sceneView(scene: Scene | undefined, icon: string) {
   if (!scene) return "";
   const side = ({ caption, block }: Scene["before"]) =>
-    `<div><small>${h(caption)}</small>${draw(block)}</div>`;
-  return `<figure class="tl-scw"><div class="tl-sc">${side(scene.before)}<span class="sc-m" aria-hidden="true">${icon}</span>${side(scene.after)}</div></figure>`;
+    `<small>${h(caption)}</small>${draw(block)}`;
+  const tip = `<svg class="sc-tip" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2l5 5-5 5"/></svg>`;
+  return `<figure class="tl-scw"><div class="tl-sc">${side(scene.before)}<span class="sc-m" aria-hidden="true">${icon}${tip}</span>${side(scene.after)}</div></figure>`;
 }
 
 export interface Node {

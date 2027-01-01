@@ -207,7 +207,7 @@ await test("the section lists the system and four kinds, and a service part stay
   // An ordinary resource stands beside the edition, and an undefined kind is not lost.
   assert.match(all, /Пример правил/);
   assert.match(all, /Курс по цвету/);
-  assert.match(all, /Все инструменты[\s\S]{0,80}13/);
+  assert.match(all, /Все инструменты[\s\S]{0,80}12/);
   assert.match(all, /href="\/club-library\/mcp"/);
   assert.doesNotMatch(all, /[Нн]абор|[Шш]аблон|[Рр]есурс/);
   assert.match(page("kind=file"), /<h1 class="h1">Файлы для агента<\/h1>/);
@@ -235,6 +235,78 @@ await test("the section lists the system and four kinds, and a service part stay
   assert.match(page("filter=saved"), /Здесь появится то, что ты сохранишь/);
   assert.match(page("q=%3Cb%3E"), /Ничего не нашлось/);
   assert.doesNotMatch(page("q=%3Cb%3E"), /value="<b>/);
+});
+
+await test("a file shown in a system part keeps its address, search, bookmark and delivery without a duplicate shelf", async () => {
+  const edition = read("tools-edition");
+  edition.showcase!.featured!.catalogue!.push("agenda-file");
+  const catalogue = feed(edition, ["agenda-file"]);
+  const page = (query = "") =>
+    resourcesPage(
+      person(),
+      new URLSearchParams(query),
+      { resources: [] },
+      catalogue,
+    );
+  const all = page();
+  assert.ok(!all.includes("agenda-file"));
+  assert.doesNotMatch(all, /kind=file|Файлы для агента/);
+  assert.match(all, /Все инструменты[\s\S]{0,80}10/);
+  assert.match(all, /Закладки[\s\S]{0,80}1/);
+  for (const query of [
+    "filter=saved",
+    "q=повестка",
+    "group=templates",
+    "kind=file",
+  ]) {
+    assert.ok(page(query).includes(set + "agenda-file"), query);
+  }
+  const part = await open(set + "week?part=notes");
+  assert.ok(part.html.includes('href="' + set + 'agenda-file" data-tool'));
+  const file = await open(set + "agenda-file");
+  assert.ok(
+    file.html.includes(
+      'data-tool-back href="' + set + 'week?part=notes#scheme"',
+    ),
+  );
+  assert.doesNotMatch(file.html, /kind=file/);
+  assert.deepEqual(file.calls.at(-1)?.body, {
+    target: {
+      id: edition.id,
+      version: edition.version,
+      componentId: "agenda-file",
+    },
+    path: "templates/agenda.md",
+  });
+});
+
+await test("a shared file id never hides another edition's files, v1 templates or ordinary resources", () => {
+  const catalogue = feed(read("tools-edition"));
+  const other = structuredClone(catalogue.bundles[0]!);
+  other.id = "second";
+  // A collection alone is not a displayed part. A requirement has no direct link either.
+  const system = other.showcase!.entries[0]!;
+  assert.ok(system.kind === "system");
+  system.parts.shift();
+  other.components
+    .find((c) => c.id === "spelling")!
+    .required.push("agenda-file");
+  other.showcase!.featured!.catalogue!.push("agenda-file");
+  catalogue.bundles.push(other, ...feed(read("club-library")).bundles);
+  const raw = { resources: [resource(1, "Отдельный файл", "Шаблон")] };
+  for (const query of ["", "kind=file"]) {
+    const html = resourcesPage(
+      person(),
+      new URLSearchParams(query),
+      raw,
+      catalogue,
+    );
+    assert.ok(!html.includes(set + "agenda-file"));
+    assert.ok(html.includes("/club-library/set/second/agenda-file"));
+    assert.ok(html.includes("/club-library/set/weekly/scale"));
+    assert.ok(html.includes("Отдельный файл"));
+    assert.match(html, /Файлы для агента[\s\S]{0,80}3/);
+  }
 });
 
 await test("featured cards respect the edition, their order and the full list at every size", () => {
@@ -609,7 +681,7 @@ await test("a page of each kind shows its own blocks and marks its kind in the m
     ["report", "Пайплайны", /Отдельный исполнитель/, /Понадобится/],
     ["group-topics", "Скиллы", /topics\.md/, /Ограничения/],
     ["sheet-viewer", "Программы", /Ограничения[\s\S]*до 1000 строк/, /tl-ft/],
-    ["agenda-file", "Файлы для агента", /data-copy-file/, /id="install"/],
+    ["agenda-file", "Агентская система", /data-copy-file/, /id="install"/],
   ] as const) {
     const { status, html } = await open(set + id);
     assert.equal(status, 200, id);
@@ -665,6 +737,16 @@ await test("a node, a part and a switch work by their address, without a script"
   const none = (await open(set + "week?without=language,notes,weekly-report"))
     .html;
   assert.match(none, /Ничего не выбрано/);
+});
+
+await test("a scene connects the two captions through the icon of the selected part", async () => {
+  const { html } = await open(set + "week?part=notes");
+  const part = html.split('<div data-pane="notes">')[1]!.split("</figure>")[0]!;
+  const tile = html.split('data-node="notes"')[1]!.match(/<svg.*?<\/svg>/)?.[0];
+  assert.ok(tile && part.includes(tile));
+  const [before, after] = part.split(tile);
+  assert.ok(before?.includes("Записи за день"));
+  assert.ok(after?.includes("Всё в одной повестке"));
 });
 
 await test("a pipeline used by another shows its own illustration and link", async () => {
