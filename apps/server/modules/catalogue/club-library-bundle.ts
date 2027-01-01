@@ -1,24 +1,38 @@
 import { parseDocument } from "yaml";
 import { createHash } from "node:crypto";
+import { webpProblem } from "./webp.js";
 import {
   type ClubBundle,
   type LibraryOverview,
   clubBundle,
   libraryFiles,
   projectClubBundle,
+  withoutShowcase,
 } from "../../../../packages/contracts/club-library.js";
 
 function sha256(data: string) {
   return createHash("sha256").update(data, "utf8").digest("hex");
 }
 
-export const verifiedClubBundle = clubBundle.refine(
-  (bundle) =>
-    bundle.components.every((c) =>
-      c.files.every((file) => sha256(file.data) === file.sha256),
-    ),
-  "Контрольная сумма файла не совпадает",
-);
+export const verifiedClubBundle = clubBundle
+  .refine(
+    (bundle) =>
+      bundle.components.every((c) =>
+        c.files.every((file) => sha256(file.data) === file.sha256),
+      ),
+    "Контрольная сумма файла не совпадает",
+  )
+  .superRefine((bundle, context) => {
+    bundle.showcase?.images?.forEach((image, index) => {
+      const message = webpProblem(Buffer.from(image.data, "base64"), image);
+      if (message)
+        context.addIssue({
+          code: "custom",
+          path: ["showcase", "images", index],
+          message,
+        });
+    });
+  });
 
 // activeClub comes from the current rights of the selection owner, never from a request body.
 export function prepareClubDelivery(
@@ -34,7 +48,7 @@ export function prepareClubDelivery(
 
 export function overview(bundle: ClubBundle): LibraryOverview {
   return {
-    ...bundle,
+    ...withoutShowcase(bundle),
     components: bundle.components.map(
       ({
         id,

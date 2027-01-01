@@ -9,7 +9,7 @@ const label = (max: number) =>
     .regex(/^[^<>\p{Cc}\p{Cs}]+$/u);
 const node = label(26);
 // Links are for explicit navigation only. Never fetch, embed or resolve them.
-const publicLink = z
+export const publicLink = z
   .string()
   .max(2048)
   .refine((value) => {

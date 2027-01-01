@@ -1,5 +1,5 @@
 import {
-  clubBundleBytes,
+  libraryEditionBytes,
   libraryPath,
   libraryAuthorCommand,
   parseLibraryReply,
@@ -10,7 +10,8 @@ async function submit(form: HTMLFormElement) {
   const file = new FormData(form).get("bundle");
   let bundle: unknown;
   if (file instanceof File) {
-    if (file.size > clubBundleBytes) throw new Error("Выбери JSON до 512 КиБ.");
+    if (file.size > libraryEditionBytes)
+      throw new Error("Выбери JSON до 1 МиБ.");
     try {
       bundle = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(

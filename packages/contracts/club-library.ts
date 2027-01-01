@@ -1,17 +1,22 @@
 import { resourceOverview } from "./resource-overview.js";
+import {
+  libraryId as id,
+  showcase,
+  showcaseBytes,
+  showcaseProblems,
+  unicode,
+} from "./showcase.js";
 import { z } from "zod";
 
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 export const componentRef = z.strictObject({ bundleId: id, componentId: id });
 export type ComponentRef = z.infer<typeof componentRef>;
 const version = z
   .string()
   .regex(/^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/);
+// The limit of a delivery. Clients already installed refuse a larger one.
 export const clubBundleBytes = 512 * 1024;
+export const libraryEditionBytes = clubBundleBytes + showcaseBytes;
 const bytes = (value: string) => new TextEncoder().encode(value).length;
-const unicode = z
-  .string()
-  .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
 const text = (max: number) => unicode.max(max).regex(/\S/);
 const ids = z.array(id).max(64);
 const description = {
@@ -78,8 +83,16 @@ const edition = z.strictObject({
   ...presentation,
   required: ids.min(1),
   components: z.array(component).min(1).max(64),
+  showcase: showcase.optional(),
 });
 export type ClubBundle = z.infer<typeof edition>;
+
+/** What a member can receive. The showcase describes the whole edition and stays here. */
+export function withoutShowcase(bundle: ClubBundle) {
+  const delivered = { ...bundle };
+  delete delivered.showcase;
+  return delivered;
+}
 
 function validGraph(bundle: ClubBundle) {
   const { components, required, optional } = bundle;
@@ -157,9 +170,25 @@ export const clubBundle = edition
   .refine(validGraph, "Некорректный состав или зависимости")
   .refine(portableFiles, "Небезопасный путь или совпадение имён файлов")
   .refine(
-    (bundle) => bytes(JSON.stringify(bundle)) <= clubBundleBytes,
+    (bundle) =>
+      bytes(JSON.stringify(withoutShowcase(bundle))) <= clubBundleBytes,
     "Слишком большой комплект",
-  );
+  )
+  .refine(
+    (bundle) =>
+      !bundle.showcase ||
+      bytes(JSON.stringify(bundle.showcase)) <= showcaseBytes,
+    { path: ["showcase"], message: "Слишком большая витрина" },
+  )
+  .superRefine((bundle, context) => {
+    if (!bundle.showcase) return;
+    for (const { path, message } of showcaseProblems(bundle.showcase, bundle))
+      context.addIssue({
+        code: "custom",
+        path: ["showcase", ...path],
+        message,
+      });
+  });
 
 export const clubChoice = z.strictObject({
   componentId: id.optional(),
@@ -242,11 +271,30 @@ function explicitComposition(bundle: ClubBundle, choice: ExplicitChoice) {
   return requiredParts(bundle, choice.components);
 }
 
+/** The system with any set of its parts. Requirements follow in the projection. */
+export function systemChoice(
+  { showcase, collections }: Pick<ClubBundle, "showcase" | "collections">,
+  partIds: string[],
+): ExplicitChoice {
+  const system = showcase?.entries.find((e) => e.kind === "system");
+  const parts = new Set(system?.parts.map((part) => part.collectionId));
+  const chosen = new Set(partIds);
+  if (!system || !chosen.size || chosen.size !== partIds.length)
+    throw new Error("Некорректный выбор частей");
+  const components = new Set([system.id]);
+  for (const key of chosen) {
+    const part = collections?.find((c) => c.id === key);
+    if (!part || !parts.has(key)) throw new Error("Неизвестная часть системы");
+    part.components.forEach((c) => components.add(c));
+  }
+  return { components: [...components] };
+}
+
 export function projectClubBundle(
   source: unknown,
   choice: unknown,
 ): ClubBundle {
-  const bundle = clubBundle.parse(source);
+  const bundle = withoutShowcase(clubBundle.parse(source));
   const parsed = z.union([clubChoice, explicitChoice]).parse(choice);
   const { required, selected } =
     "optional" in parsed
@@ -281,7 +329,7 @@ export function projectClubBundle(
 }
 
 export const libraryPath = "/api/v1/courses/club-library";
-export const libraryCommandBytes = clubBundleBytes + 4096;
+export const libraryCommandBytes = libraryEditionBytes + 4096;
 const revision = z.int().nonnegative();
 export const componentLinks = z.array(
   componentRef.extend({
@@ -368,7 +416,7 @@ export const libraryIntent = z
   .strictObject({ ...editionKey, ...focus })
   .refine((intent) => !(intent.componentId && intent.collectionId));
 export type LibraryIntent = z.infer<typeof libraryIntent>;
-export const libraryOverview = edition.extend({
+export const libraryOverview = edition.omit({ showcase: true }).extend({
   components: z
     .array(component.omit({ files: true }))
     .min(1)
