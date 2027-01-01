@@ -10,6 +10,16 @@ export const need = createRequire(
   join(process.env.BROWSER_TOOLS ?? ".", "package.json"),
 );
 const built = createRequire(join(process.cwd(), "dist", "package.json"));
+// A reader page outside the main sections, rendered by the same build as the fixture.
+export function pageWithoutSection() {
+  const { cabinetPage } = built("./apps/web/cabinet-shell.js");
+  const cabinet = {
+    email: null, author: false, club: { lifetime: true, expires: null, previous: null },
+    courses: [], mine: 0, lives: false, navigator: false,
+  };
+  return cabinetPage({ cabinet, title: "Страница", body: "" });
+}
+
 export const { chromium, firefox, webkit } = need("playwright");
 export const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 export const course = id(1);

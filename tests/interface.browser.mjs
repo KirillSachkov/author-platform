@@ -18,6 +18,7 @@ import {
   lessonTitles,
   open,
   openCourse,
+  pageWithoutSection,
 } from "./cabinet.fixture.mjs";
 import { gesturePlayer, videoLesson } from "./playback.fixture.mjs";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
@@ -1904,9 +1905,7 @@ test("reader dock keeps icon centers, names and hit targets at phone and tablet 
 
 test("reader dock has no false highlight without a selected section, even without scripts",async t=>{
   const {page,go}=await openCourse(t,{membership:true,javaScriptEnabled:false});
-  const {cabinetPage}=await import("../dist/apps/web/cabinet-shell.js");
-  const cabinet={email:null,author:false,club:{lifetime:true,expires:null,previous:null},courses:[],mine:0,lives:false,navigator:false};
-  await page.route("**/no-section",r=>r.fulfill({contentType:"text/html",body:cabinetPage({cabinet,title:"Страница",body:""})}));
+  await page.route("**/no-section",r=>r.fulfill({contentType:"text/html",body:pageWithoutSection()}));
   await go("/no-section");
   const nav=page.locator("body > .nav");
   assert.equal(await nav.getByRole("link").count(),5);
