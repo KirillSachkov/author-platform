@@ -763,4 +763,4 @@ document.addEventListener("input", (event) => {
       option.dataset.choice !== "topic:" &&
       !option.textContent?.toLowerCase().includes(query);
 });
-startToolTrail();
+startToolTrail(returnKey);

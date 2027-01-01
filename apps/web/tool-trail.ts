@@ -7,17 +7,20 @@ const toolPath =
 
 interface From {
   label: string;
+  path: string;
 }
 function cameFrom() {
   const state = history.state as { toolFrom?: From } | null;
   return state?.toolFrom;
 }
 const thisPlace = (): From => ({
+  path: location.pathname + location.search,
   label:
     document.querySelector("main h1")?.firstChild?.textContent?.trim() ?? "",
 });
 
-export function startToolTrail() {
+/** The key under which the shell is told which page to scroll back. */
+export function startToolTrail(returnKey: string) {
   try {
     const kept = JSON.parse(sessionStorage.getItem(key) ?? "null") as {
       to: string;
@@ -53,8 +56,14 @@ export function startToolTrail() {
     )
       return;
     if (link.hasAttribute("data-tool-back")) {
-      if (!cameFrom()) return;
+      const place = cameFrom();
+      if (!place) return;
       event.preventDefault();
+      try {
+        sessionStorage.setItem(returnKey, place.path);
+      } catch {
+        // Browser storage may be disabled.
+      }
       history.back();
       return;
     }

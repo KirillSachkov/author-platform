@@ -17,7 +17,7 @@ html[data-scheme="dark"] .tl {
   display: block;
   flex: none;
 }
-.tl :is(ul, ol) {
+.tl :where(ul, ol) {
   padding: 0;
   margin: 0;
   list-style: none;
@@ -50,6 +50,9 @@ img.tl-ic {
 }
 
 /* The list. */
+.rs-page.tl {
+  container-type: inline-size;
+}
 .rs-search form.kf-search {
   margin: 0;
 }
@@ -216,6 +219,9 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   font-size: 16px;
   line-height: 1.6;
   max-width: 66ch;
+}
+.tl-act + .tl-p {
+  margin: 18px 0 0;
 }
 .tl-rows,
 .tl-file,
@@ -426,9 +432,10 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   margin-top: 24px;
   scroll-margin-top: 16px;
 }
-.app .tl-page #text {
+.app .tl-page section#text {
   border: 0;
   padding: 0;
+  margin-top: 24px;
   scroll-margin-top: 16px;
 }
 .tl-line {
@@ -675,6 +682,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   line-height: 1.3;
 }
 .tl-lead b {
+  flex: none;
   font-weight: 650;
   letter-spacing: -0.02em;
 }

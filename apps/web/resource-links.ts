@@ -1,5 +1,6 @@
 export function catalogueQuery(params: URLSearchParams) {
-  const allowed = ["expanded", "filter", "kind", "q"];
+  // «group» is the former name of a kind in the links that were kept.
+  const allowed = ["expanded", "filter", "group", "kind", "q"];
   const query = new URLSearchParams(
     [...params].filter(([key]) => allowed.includes(key)),
   );

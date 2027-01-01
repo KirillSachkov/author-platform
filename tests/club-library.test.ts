@@ -672,7 +672,7 @@ await test("only bounded display metadata from SKILL.md reaches the file listing
 });
 
 import { resourcesPage } from "../apps/web/resources-page.js";
-await test("catalogue groups resources by every tag without duplicating introduction or guide", () => {
+await test("an edition of the first format stands by kinds without duplicating introduction or guide", () => {
   const bundle = {
     ...example,
     components: example.components.map(
@@ -710,13 +710,14 @@ await test("catalogue groups resources by every tag without duplicating introduc
     );
   assert.doesNotMatch(grid("skills"), /weekly\/chart/);
   assert.match(grid("skills"), /weekly\/review/);
-  assert.match(grid("skills"), /Скилл · Пайплайн/);
-  assert.match(grid("skills"), /Скилл · Шаблон/);
-  assert.match(grid("tools"), />Инструмент</);
-  assert.match(grid("pipelines"), /weekly\/review/);
-  assert.match(grid("skills,tools"), /weekly\/chart/);
-  assert.doesNotMatch(grid("sets"), /weekly\/review/);
-  assert.doesNotMatch(grid(""), /weekly\/(?:summary|agenda)/);
+  // One list: an entry stands under the first of its tags.
+  assert.match(grid("skills"), /weekly\/notes/);
+  assert.match(grid("tools"), /weekly\/chart/);
+  assert.match(grid("templates"), /weekly\/scale/);
+  assert.doesNotMatch(grid("pipelines"), /weekly\/(?:review|summary)/);
+  assert.match(grid(""), /Подборки[\s\S]*collection\/weekly\/1.2.0\/reading/);
+  assert.match(grid(""), /href="\/club-library\/set\/weekly"/);
+  assert.doesNotMatch(grid(""), /weekly\/(?:summary|agenda)"/);
   assert.match(grid("", "saved"), /weekly\/summary/);
   assert.match(grid("", "saved"), /weekly\/agenda/);
   assert.doesNotMatch(grid("", "saved"), /weekly\/review/);
@@ -770,7 +771,7 @@ await test("preview uses the chosen edition and prompt without issuing a command
   );
 });
 
-await test("whole prompts distinguish the base of the set from each component's own options", () => {
+await test("whole prompts distinguish the base of the whole from each component's own options", () => {
   const edition = structuredClone(example);
   edition.components.find((c) => c.id === "chart")!.optional.push("notes");
   edition.components.find((c) => c.id === "review")!.optional.push("notes");
@@ -786,7 +787,7 @@ await test("whole prompts distinguish the base of the set from each component's 
       "https://example.org",
       ticket,
     );
-    assert.match(text, /Основа набора – notes, summary, review, agenda/);
+    assert.match(text, /Основа комплекта – notes, summary, review, agenda/);
     assert.match(text, /chart@.*Нужны – scale.*По выбору – notes/);
     assert.match(text, /review@.*Нужны – summary.*По выбору – chart/);
     assert.match(text, /review@.*уже обязательные по цепочке – notes/);
