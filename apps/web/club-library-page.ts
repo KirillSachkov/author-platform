@@ -342,6 +342,7 @@ async function shelfPage(
   const tool = byId.get(wanted);
   const wayBack = (kind: Kind) => {
     if (lesson) return { href: lesson.back, label: "", lesson: true };
+    if (tool?.fileContext) return tool.fileContext;
     const origin =
       !systemOf(bundle) && collectionContext(bundle, params, wanted);
     if (origin) return origin;
@@ -380,7 +381,7 @@ async function shelfPage(
   }
   return {
     title: tool.title,
-    on: tool.kind,
+    on: tool.fileContext ? "system" : tool.kind,
     body: toolPage({
       bundle,
       tools: byId,

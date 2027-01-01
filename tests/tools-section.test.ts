@@ -207,7 +207,7 @@ await test("the section lists the system and four kinds, and a service part stay
   // An ordinary resource stands beside the edition, and an undefined kind is not lost.
   assert.match(all, /Пример правил/);
   assert.match(all, /Курс по цвету/);
-  assert.match(all, /Все инструменты[\s\S]{0,80}13/);
+  assert.match(all, /Все инструменты[\s\S]{0,80}12/);
   assert.match(all, /href="\/club-library\/mcp"/);
   assert.doesNotMatch(all, /[Нн]абор|[Шш]аблон|[Рр]есурс/);
   assert.match(page("kind=file"), /<h1 class="h1">Файлы для агента<\/h1>/);
@@ -235,6 +235,82 @@ await test("the section lists the system and four kinds, and a service part stay
   assert.match(page("filter=saved"), /Здесь появится то, что ты сохранишь/);
   assert.match(page("q=%3Cb%3E"), /Ничего не нашлось/);
   assert.doesNotMatch(page("q=%3Cb%3E"), /value="<b>/);
+});
+
+await test("a file shown in a system part keeps its address, search, bookmark and delivery without a duplicate shelf", async () => {
+  const edition = read("tools-edition");
+  edition.showcase!.featured!.catalogue!.push("agenda-file");
+  const catalogue = feed(edition, ["agenda-file"]);
+  const page = (query = "") =>
+    resourcesPage(
+      person(),
+      new URLSearchParams(query),
+      { resources: [] },
+      catalogue,
+    );
+  const all = page();
+  assert.ok(!all.includes("agenda-file"));
+  assert.doesNotMatch(all, /kind=file|Файлы для агента/);
+  assert.match(all, /Все инструменты[\s\S]{0,80}10/);
+  assert.match(all, /Закладки[\s\S]{0,80}1/);
+  for (const query of [
+    "filter=saved",
+    "q=повестка",
+    "group=templates",
+    "kind=file",
+  ]) {
+    assert.ok(page(query).includes(set + "agenda-file"), query);
+  }
+  const part = await open(set + "week?part=notes");
+  assert.ok(part.html.includes('href="' + set + 'agenda-file" data-tool'));
+  const file = await open(set + "agenda-file");
+  assert.ok(
+    file.html.includes(
+      'data-tool-back href="' + set + 'week?part=notes#scheme"',
+    ),
+  );
+  assert.doesNotMatch(file.html, /kind=file/);
+  assert.deepEqual(file.calls.at(-1)?.body, {
+    target: {
+      id: edition.id,
+      version: edition.version,
+      componentId: "agenda-file",
+    },
+    path: "templates/agenda.md",
+  });
+});
+
+await test("a shared file id never hides another edition's files, v1 templates or ordinary resources", () => {
+  const catalogue = feed(read("tools-edition"));
+  const other = read("tools-edition");
+  other.id = "second";
+  // A collection alone is not a displayed part. A requirement has no direct link either.
+  const system = other.showcase!.entries[0]!;
+  assert.ok(system.kind === "system");
+  system.parts.shift();
+  delete other.showcase!.retired![0]!.parts;
+  other.components
+    .find((c) => c.id === "spelling")!
+    .required.push("agenda-file");
+  other.showcase!.featured!.catalogue!.push("agenda-file");
+  catalogue.bundles.push(
+    ...feed(verifiedClubBundle.parse(other)).bundles,
+    ...feed(read("club-library")).bundles,
+  );
+  const raw = { resources: [resource(1, "Отдельный файл", "Шаблон")] };
+  for (const query of ["", "kind=file"]) {
+    const html = resourcesPage(
+      person(),
+      new URLSearchParams(query),
+      raw,
+      catalogue,
+    );
+    assert.ok(!html.includes(set + "agenda-file"));
+    assert.ok(html.includes("/club-library/set/second/agenda-file"));
+    assert.ok(html.includes("/club-library/set/weekly/scale"));
+    assert.ok(html.includes("Отдельный файл"));
+    assert.match(html, /Файлы для агента[\s\S]{0,80}3/);
+  }
 });
 
 await test("featured cards respect the edition, their order and the full list at every size", () => {
@@ -609,7 +685,7 @@ await test("a page of each kind shows its own blocks and marks its kind in the m
     ["report", "Пайплайны", /Отдельный исполнитель/, /Понадобится/],
     ["group-topics", "Скиллы", /topics\.md/, /Ограничения/],
     ["sheet-viewer", "Программы", /Ограничения[\s\S]*до 1000 строк/, /tl-ft/],
-    ["agenda-file", "Файлы для агента", /data-copy-file/, /id="install"/],
+    ["agenda-file", "Агентская система", /data-copy-file/, /id="install"/],
   ] as const) {
     const { status, html } = await open(set + id);
     assert.equal(status, 200, id);
@@ -665,6 +741,62 @@ await test("a node, a part and a switch work by their address, without a script"
   const none = (await open(set + "week?without=language,notes,weekly-report"))
     .html;
   assert.match(none, /Ничего не выбрано/);
+});
+
+await test("a scene connects the two captions through the icon of the selected part", async () => {
+  const { html } = await open(set + "week?part=notes");
+  const part = html.split('<div data-pane="notes">')[1]!.split("</figure>")[0]!;
+  const tile = html.split('data-node="notes"')[1]!.match(/<svg.*?<\/svg>/)?.[0];
+  assert.ok(tile);
+  const [before, rest] = part.split('<span class="sc-m" aria-hidden="true">');
+  assert.ok(before?.includes("Записи за день"));
+  assert.ok(rest && rest.startsWith(tile));
+  const [arrow, after] = rest.slice(tile.length).split("</span>");
+  assert.ok(arrow);
+  assert.match(arrow, /^<svg class="sc-tip"[^>]*><path d="M5 2l5 5-5 5"/);
+  assert.match(arrow, /width="14" height="14" viewBox="0 0 14 14"/);
+  assert.match(arrow, /stroke="currentColor"/);
+  const opacity = arrow.match(/stroke-opacity="([^"]+)"/)?.[1] ?? "1";
+  assert.ok(Number(opacity) > 0, "The arrowhead must be visible");
+  assert.ok(after?.startsWith("<small>Всё в одной повестке</small>"));
+});
+
+// Check the shipped styles alongside the rendered connector. A narrow scene
+// puts the caption below the result so the arrow still meets the block itself.
+await test("the arrow points right in a row and down in a narrow scene", () => {
+  const css = readFileSync("dist/browser/cabinet.css", "utf8");
+  const [wide, narrow] = css.split(
+    /@container \(max-width: 560px\)\{(?=\.tl-sc\{)/,
+  );
+  assert.ok(wide && narrow);
+  assert.ok(/\.tl-sc\{[^}]*"before tool after"/.test(wide));
+  assert.ok(/\.sc-m\{[^}]*grid-area:tool[^}]*display:flex/.test(wide));
+  const lines = wide.match(/\.sc-m::before,\.sc-m::after\{([^}]*)\}/)?.[1];
+  assert.ok(lines && lines.includes('content:""') && lines.includes("flex:1"));
+  assert.ok(
+    lines.includes("height:2px") && lines.includes("background:currentColor"),
+  );
+  const right = wide.match(/\.sc-tip\{[^}]*right:(-?[\d.]+)px/)?.[1];
+  assert.ok(/\.tl-sc\{[^}]*"from" "before" "tool" "after" "to"/.test(narrow));
+  assert.ok(/\.sc-m\{[^}]*flex-direction:column/.test(narrow));
+  assert.ok(/\.sc-m::before,\.sc-m::after\{[^}]*width:2px/.test(narrow));
+  assert.ok(/\.sc-tip\{[^}]*rotate\(90deg\)/.test(narrow));
+  const bottom = narrow.match(/\.sc-tip\{[^}]*bottom:(-?[\d.]+)px/)?.[1];
+  // The apex at (10, 7) sits 4px inside the 14px SVG, also after rotation.
+  // Keep it within one line thickness of the end of the connector.
+  for (const inset of [right, bottom]) {
+    assert.ok(Math.abs(Number(inset) + 4) <= 2, `Arrowhead inset: ${inset}px`);
+  }
+});
+
+await test("the weekly report graph draws its connections in the theme's text colour", async () => {
+  const { html } = await open(set + "week?part=weekly-report");
+  const graph = html
+    .split('<div data-pane="weekly-report">')[1]!
+    .split("</figure>")[0]!;
+  assert.match(graph, /class="sc-g"><svg[^>]*><g stroke="currentColor"/);
+  const css = readFileSync("dist/browser/cabinet.css", "utf8");
+  assert.ok(/\.sc-g svg\{[^}]*color:var\(--mfg\)/.test(css));
 });
 
 await test("a pipeline used by another shows its own illustration and link", async () => {

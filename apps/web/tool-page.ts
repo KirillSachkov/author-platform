@@ -187,7 +187,7 @@ function system(view: ToolView, entry: Entry<"system">) {
       label: part.title,
       kind: "часть системы",
       icon: drawing,
-      pane: `<div class="tl-ph"><h2>${h(part.title)}</h2><a class="tl-sw" role="switch" href="${h(toggle)}" data-switch="${id}" aria-checked="${!off.includes(id)}" aria-label="Ставлю: ${h(part.title)}"><i></i><span aria-hidden="true">Ставлю</span></a></div><p>${prose(part.purpose)}</p><div class="tl-parts">${inside.map((t) => `<a class="tl-part" href="${h(t.href)}" data-tool>${t.icon(34)}<span><b>${h(t.title)}</b><small>${partLabel(t)}</small></span></a>`).join("")}</div>${sceneView(scene, inside[0]!.icon(44))}`,
+      pane: `<div class="tl-ph"><h2>${h(part.title)}</h2><a class="tl-sw" role="switch" href="${h(toggle)}" data-switch="${id}" aria-checked="${!off.includes(id)}" aria-label="Ставлю: ${h(part.title)}"><i></i><span aria-hidden="true">Ставлю</span></a></div><p>${prose(part.purpose)}</p><div class="tl-parts">${inside.map((t) => `<a class="tl-part" href="${h(t.href)}" data-tool>${t.icon(34)}<span><b>${h(t.title)}</b><small>${partLabel(t)}</small></span></a>`).join("")}</div>${sceneView(scene, drawing(44))}`,
     };
   });
   return `<div data-composition="${h(JSON.stringify(all))}">${partsView(nodes, view.params.get("part") ?? "", off)}</div>`;

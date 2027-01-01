@@ -83,9 +83,14 @@ function highlights(all: Tool[], catalogue: Catalogue | undefined) {
       curated = true;
       return selected;
     }) ?? [];
-  return curated ? picked : all;
+  if (!curated) return all;
+  // These files have no showcase of their own and cannot be featured there.
+  return picked.concat(all.filter((t) => t.kind === "file" && !t.entry));
 }
-function overview({ tools }: Section, catalogue: Catalogue | undefined) {
+function overview(
+  { shelves: tools }: Section,
+  catalogue: Catalogue | undefined,
+) {
   const top = tools
     .filter((t) => t.kind === "system")
     .map(
@@ -197,7 +202,12 @@ function results(
       ? toolGrid(section.saved, { kinds: true })
       : nothing("Здесь появится то, что ты сохранишь", all);
   if (kind) {
-    const tools = section.tools.filter((t) => t.kind === kind);
+    const shelf = section.shelves.filter((t) => t.kind === kind);
+    // Keep old file-list URLs usable even when the last standalone file is gone.
+    const tools =
+      kind === "file" && !shelf.length
+        ? section.tools.filter((t) => t.kind === kind)
+        : shelf;
     if (!tools.length) return nothing("Здесь пока пусто", all);
     return kind === "skill" ? byGroup(tools) : toolGrid(tools);
   }

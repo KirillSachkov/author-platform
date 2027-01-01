@@ -801,70 +801,69 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
 }
 .tl-sc {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  gap: 10px 22px;
+  grid-template-areas:
+    "from . to"
+    "before tool after";
+  grid-template-columns:
+    minmax(0, var(--before, 2fr)) minmax(116px, 1fr)
+    minmax(0, var(--after, 2fr));
+  gap: 10px;
+  align-items: center;
   background: var(--sec);
   border-radius: 18px;
   padding: 18px 24px 24px;
+  overflow-wrap: anywhere;
 }
-.tl-sc > div {
-  display: grid;
-  grid-row: 1/3;
-  grid-template-rows: subgrid;
-  grid-template-columns: minmax(0, 1fr);
+/* Short bubbles share spare room with the connector and the other panel. */
+.tl-sc:has(> .sc-say:not(:last-child)) {
+  --before: 1.4fr;
+}
+.tl-sc:has(> .sc-say:last-child) {
+  --after: 1.4fr;
+}
+.tl-sc > * {
   min-width: 0;
 }
-.tl-sc > div > :last-child {
-  align-self: center;
-}
-.tl-sc > div > small {
+.tl-sc > small {
+  grid-area: from;
+  align-self: end;
   font-size: 13px;
   font-weight: 500;
   color: var(--mfg);
 }
+.tl-sc > small + * {
+  grid-area: before;
+}
+.tl-sc > .sc-m + small {
+  grid-area: to;
+}
+.tl-sc > :last-child {
+  grid-area: after;
+}
 .tl-sc p {
   margin: 0;
 }
+/* Each line fills the distance from the tile to the adjacent block. */
 .sc-m {
+  grid-area: tool;
   position: relative;
-  display: block;
-  grid-row: 2;
-  grid-column: 2;
-  align-self: center;
-  padding: 0 36px;
-}
-.sc-m .tl-ic {
-  position: relative;
-  z-index: 1;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--acct);
 }
 .sc-m::before,
 .sc-m::after {
   content: "";
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.sc-tip {
   position: absolute;
-  border: 0 solid var(--wire);
-}
-.sc-m::before {
-  left: 0;
-  right: 3px;
-  top: 50%;
-  border-top-width: 2px;
-  margin-top: -1px;
-  mask: linear-gradient(
-    90deg,
-    #000 28px,
-    transparent 28px calc(100% - 28px),
-    #000 calc(100% - 28px)
-  );
-}
-.sc-m::after {
-  right: 3px;
-  top: calc(50% - 4px);
-  width: 8px;
-  height: 8px;
-  border-width: 2px 2px 0 0;
-  rotate: 45deg;
+  right: -3px;
+  top: calc(50% - 7px);
 }
 .sc-say {
   justify-self: start;
@@ -875,6 +874,12 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   font-size: 15px;
   line-height: 1.4;
   max-width: 280px;
+}
+.tl-sc > .sc-say:where(:not(:last-child)) {
+  justify-self: end;
+}
+.tl-sc > small:where(:first-child:has(+ .sc-say)) {
+  text-align: right;
 }
 .sc-l,
 .sc-d,
@@ -914,6 +919,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   overflow-wrap: anywhere;
 }
 .sc-l small {
+  max-width: 45%;
   font-size: 12.5px;
   color: var(--mfg);
   font-weight: 500;
@@ -1015,6 +1021,13 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   background: #5b2f1e;
   color: #ffd2bb;
 }
+.sc-ch,
+.sc-g {
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--mut);
+  border: 1px solid var(--bd);
+}
 .sc-ch {
   display: grid;
   gap: 7px;
@@ -1075,7 +1088,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   background: none;
   border: 1px solid var(--bd);
   color: var(--mfg);
-  flex: 1;
+  flex: 1 1 auto;
 }
 .sc-w small {
   position: absolute;
@@ -1118,53 +1131,45 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
 .sc-v .on em {
   background: color-mix(in srgb, var(--accb) 38%, var(--card));
 }
-.sc-g {
+.sc-g svg {
+  color: var(--mfg);
   width: 100%;
   max-width: 240px;
   height: auto;
-  justify-self: center;
+  margin: auto;
 }
 @container (max-width: 560px) {
   .tl-sc {
+    grid-template-areas: "from" "before" "tool" "after" "to";
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    gap: 12px;
+    gap: 8px;
     padding: 15px 15px 17px;
   }
-  .tl-sc > div {
-    grid-row: auto;
-    grid-template-rows: none;
-    gap: 8px;
+  .tl-sc > small {
+    text-align: center;
+  }
+  .tl-sc > .sc-say {
+    justify-self: center;
   }
   .sc-m {
-    grid-row: auto;
-    grid-column: auto;
-    justify-self: center;
-    padding: 22px 0;
+    flex-direction: column;
+    height: 88px;
+    gap: 6px;
   }
   .sc-m .tl-ic {
     width: 36px;
     height: 36px;
   }
-  .sc-m::before {
-    left: 50%;
-    right: auto;
-    top: 0;
-    bottom: 3px;
-    margin: 0 0 0 -1px;
-    border-width: 0 0 0 2px;
-    mask: linear-gradient(
-      #000 17px,
-      transparent 17px calc(100% - 17px),
-      #000 calc(100% - 17px)
-    );
-  }
+  .sc-m::before,
   .sc-m::after {
+    width: 2px;
+  }
+  .sc-tip {
     right: auto;
-    left: calc(50% - 4px);
+    left: calc(50% - 7px);
     top: auto;
-    bottom: 3px;
-    rotate: 135deg;
+    bottom: -3px;
+    transform: rotate(90deg);
   }
 }
 

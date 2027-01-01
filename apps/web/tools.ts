@@ -58,6 +58,8 @@ export interface Tool {
   names: string;
   text: string;
   entry?: Shown;
+  /** A file already linked from a system part returns there by default. */
+  fileContext?: { href: string; label: string };
 }
 
 const symbols = {
@@ -257,20 +259,35 @@ export function editionTools(
     };
   }
   const tools: Tool[] = [];
-  const quiet: Tool[] = systemOf(bundle) ? [] : [whole];
+  const system = systemOf(bundle);
+  const quiet: Tool[] = system ? [] : [whole];
+  const collections = new Map(bundle.collections?.map((c) => [c.id, c]));
   const entries = new Map(bundle.showcase.entries.map((e) => [e.id, e]));
   for (const part of bundle.components) {
     const entry = entries.get(part.id)!;
     if (entry.kind === "service") quiet.push(tool(part, "service"));
-    else
-      tools.push(
-        tool(
-          part,
-          entry.kind,
-          entry,
-          marked.has(part.id) || (entry.kind === "system" && marked.has("")),
-        ),
+    else {
+      const item = tool(
+        part,
+        entry.kind,
+        entry,
+        marked.has(part.id) || (entry.kind === "system" && marked.has("")),
       );
+      if (system && entry.kind === "file") {
+        // Only direct links in a displayed part count, never transitive requirements.
+        for (const { collectionId } of system.parts) {
+          const collection = collections.get(collectionId);
+          if (!collection?.components.includes(part.id)) continue;
+          item.fileContext = {
+            href:
+              setRoute(bundle, system.id) + "?part=" + collectionId + "#scheme",
+            label: collection.title,
+          };
+          break;
+        }
+      }
+      tools.push(item);
+    }
   }
   for (const page of bundle.showcase.retired ?? [])
     quiet.push({
@@ -301,14 +318,18 @@ export function sectionTools(
     ...resources.map(resourceTool),
   ];
   const quiet = editions.flatMap((e) => e.quiet);
-  return { tools, saved: [...tools, ...quiet].filter((t) => t.saved) };
+  return {
+    tools,
+    shelves: tools.filter((t) => !t.fileContext),
+    saved: [...tools, ...quiet].filter((t) => t.saved),
+  };
 }
 export type Section = ReturnType<typeof sectionTools>;
 
 /** The menu stands beside every page of the section and marks the kind of the open card. */
 export function toolsMenu(
   cabinet: Cabinet,
-  { tools, saved }: Section,
+  { shelves: tools, saved }: Section,
   on?: Kind | "all" | "saved" | "mcp",
   bundleId?: string,
 ): PanelItem[] {
@@ -337,7 +358,7 @@ export function toolsMenu(
       : []),
     ...listed.flatMap((kind) => {
       const count = tools.filter((t) => t.kind === kind).length;
-      return count || on === kind
+      return count || (on === kind && kind !== "file")
         ? [
             {
               label: kindNames[kind].many,
