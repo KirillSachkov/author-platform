@@ -47,11 +47,17 @@ function chooser(form: HTMLFormElement) {
     document.querySelector("[data-context]")
       ? (await fresh("[data-context]")).textContent
       : "";
+  const stillCurrent = (selection: string | undefined) => {
+    if (!article.isConnected || dataset.download !== selection)
+      throw new Error();
+  };
   mountPreview(async () => {
+    const selection = dataset.download;
     const note = await context();
     const response = await post("/files", target);
     if (!response.ok) throw new Error();
     const { bundle } = libraryFiles.parse(await response.json());
+    stillCurrent(selection);
     return clubTask(intent, bundle, note, location.origin, undefined, chosen());
   });
   const button = form.querySelector("button")!;
@@ -64,18 +70,22 @@ function chooser(form: HTMLFormElement) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (button.disabled) return;
+    const selection = dataset.download;
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     note.textContent = "Проверяем доступ…";
     fallback.value = "";
     fallback.hidden = true;
     void context()
       .then(async (local) => {
+        stillCurrent(selection);
         const response = await post("/select", intent);
         if (!response.ok) {
           note.textContent = libraryFailure(response.status);
           return;
         }
         const reply = intentReply.parse(await response.json());
+        stillCurrent(selection);
         if (
           reply.componentId !== componentId ||
           reply.collectionId !== collectionId ||
@@ -108,6 +118,7 @@ function chooser(form: HTMLFormElement) {
         note.textContent = libraryFailure(500);
       })
       .finally(() => {
+        button.removeAttribute("aria-busy");
         button.disabled =
           !!system &&
           !system.querySelector('[data-switch][aria-checked="true"]');

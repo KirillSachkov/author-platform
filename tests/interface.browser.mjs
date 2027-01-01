@@ -3719,7 +3719,7 @@ async function showcase(t) {
   const bundle={...rest,components:components.map(({files,...part})=>part)};
   state.bundles=[{...bundle,showcase:{...showcase,images:showcase.images.map(({data,...image})=>image)}}];
   const file=components.find(c=>c.id==="agenda-file").files[0];
-  state.libraryFile=({target,path})=>target.componentId==="agenda-file"&&path===file.path?file:null;
+  state.libraryFile=({target,path})=>components.find(c=>c.id===target.componentId)?.files.find(f=>f.path===path);
   return {page,go,state,bundle,file,set:"/club-library/set/sample-week/"};
 }
 
@@ -3747,6 +3747,139 @@ test("showcase diagram and nested bookmarks stay independent",async t=>{
   assert.deepEqual(sent,["report","old-table"]);
 });
 
+test("showcase lets a member remove a whole bookmark after the system is gone",async t=>{
+  const {page,go,state,bundle}=await showcase(t);
+  const {showcase:view}=state.bundles[0];
+  view.entries[0]={id:"week",kind:"service"};
+  view.featured.home=["report"];
+  delete view.retired[0].parts;
+  const target={id:bundle.id,version:bundle.version,whole:true};
+  state.libraryMarks=[target];
+  state.libraryFiles=()=>({bundle,files:[{path:"notes.txt",sha256:"a".repeat(64)}]});
+  await go("/courses/resources?filter=saved");
+  await page.locator("[data-tool-list] .tl-card h3 a").click();
+  const mark=page.locator('.object-heading [data-rs="save"]');
+  assert.equal(await mark.getAttribute("aria-pressed"),"true");
+  let sent;
+  await page.route("**/club-library/bookmark",route=>{
+    sent=route.request().postDataJSON();
+    return route.fulfill({json:{saved:false}});
+  });
+  await mark.click();
+  await page.locator('.object-heading [aria-pressed=false]').waitFor();
+  assert.deepEqual(sent,{...target,saved:false});
+});
+
+test("showcase copies the actual instructions, including changes and both program tabs",async t=>{
+  const {page,go,set}=await showcase(t);
+  const check=async id=>{
+    const scope=page.locator("#"+id);
+    const text=await scope.locator("[data-copy-source]").textContent();
+    assert.ok(text.trim());
+    await page.evaluate(()=>window.copied=null);
+    await scope.locator("[data-copy-text]").click();
+    await page.waitForFunction(()=>window.copied!==null);
+    assert.equal(await page.evaluate(()=>window.copied),text);
+    return text;
+  };
+  await go(set+"week");
+  const original=await check("by-agent");
+  await page.locator('[data-node="language"]').click();
+  await page.locator('[data-switch="language"]').click();
+  const changed=await check("by-agent");
+  assert.notEqual(changed,original);
+  await page.reload();
+  assert.equal(await check("by-agent"),changed);
+  for(const id of ["report","report-lead","spelling","sheet-viewer"]){
+    await go(set+id);
+    await check("by-agent");
+  }
+  await page.getByRole("tab",{name:"Терминал"}).click();
+  assert.match(await check("by-terminal"),/^git clone .*\ncd sheet-viewer$/);
+  await go(set+"week");
+  await page.locator(".tl-rows [data-copy-text]").first().click();
+  await page.waitForFunction(()=>window.copied!==undefined);
+  assert.equal(await page.evaluate(()=>window.copied),"Подготовь отчёт за неделю");
+});
+
+test("showcase refuses instructions and requests after revocation or a change of edition",async t=>{
+  const {page,go,set,state}=await showcase(t);
+  const [active]=state.bundles;
+  for(const [id,control] of [
+    ["week",".tl-rows [data-copy-text]"],["week","#by-agent button"],
+    ["sheet-viewer","#by-terminal button"],
+  ]){
+    state.bundles=[active];
+    await go(set+id);
+    if(id==="sheet-viewer")await page.getByRole("tab",{name:"Терминал"}).click();
+    await page.evaluate(()=>{
+      window.copied=null;
+      window.messages=[];
+      document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail));
+    });
+    await page.route("**/club-library/set/**",route=>route.fulfill({status:403,body:""}),{times:1});
+    for(const next of [[active],[],[{...active,version:"2.0.1"}]]){
+      state.bundles=next;
+      await page.locator(control).first().click();
+      await page.waitForFunction(()=>window.messages.length);
+      assert.equal(await page.evaluate(()=>window.copied),null);
+      assert.match(await page.evaluate(()=>window.messages.shift()),/Обнови страницу/);
+    }
+  }
+});
+
+test("showcase never copies a previous choice while the approval request is pending",async t=>{
+  const {page,go,set,bundle}=await showcase(t);
+  for(const handover of [false,true]){
+    await go(set+"week");
+    const endpoint=handover?"**/club-library/select":"**/club-library/set/**";
+    const proceed=Promise.withResolvers();
+    const button=page.locator(handover?"#cl-choice button[type=submit]":"#by-agent button");
+    if(handover)await page.locator(".tl-hand summary").click();
+    await page.route(endpoint,async route=>{
+      await proceed.promise;
+      if(handover)return route.fulfill({json:{bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z"}});
+      await route.continue();
+    },{times:1});
+    await page.evaluate(()=>{
+      window.copied=null;
+      document.addEventListener("cabinet-toast",event=>window.message=event.detail);
+    });
+    try{
+      await Promise.all([page.waitForRequest(endpoint),button.click()]);
+      await page.locator('[data-node="language"]').click();
+      await page.locator('[data-switch="language"]').click();
+      if(handover)assert.ok(await button.isDisabled());
+    }finally{proceed.resolve();}
+    if(handover)await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
+    else await page.waitForFunction(()=>window.message);
+    assert.equal(await page.evaluate(()=>window.copied),null);
+  }
+});
+
+test("showcase one-time copy and preview reject revoked access and stale editions",async t=>{
+  const {page,go,set,bundle,file}=await showcase(t);
+  await go(set+"week");
+  await page.locator(".tl-hand summary").click();
+  const status=page.locator(".tl-hand [role=status]");
+  const old={...bundle,version:"2.0.1"};
+  for(const code of [403,409,200]){
+    await page.route("**/club-library/select",route=>route.fulfill({status:code,json:{
+      bundle:old,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+    }}),{times:1});
+    await page.locator("#cl-choice button[type=submit]").click();
+    await status.filter({hasText:/Доступ закрыт|Состав изменился|Обнови страницу/}).waitFor();
+    assert.equal(await page.evaluate(()=>window.copied),undefined);
+    assert.ok(await page.locator(".tl-hand textarea").isHidden());
+    await page.route("**/club-library/files",route=>route.fulfill({status:code,json:{
+      bundle:old,files:[{path:file.path,sha256:file.sha256}],
+    }}),{times:1});
+    await page.locator("#cl-choice [data-preview]").click();
+    await status.filter({hasText:"Не удалось подтвердить доступ"}).waitFor();
+    assert.ok(await page.locator(".rs-preview").isHidden());
+  }
+});
+
 test("showcase selection recovers after reloading an empty system",async t=>{
   const {page,go,set,bundle}=await showcase(t);
   await page.route("**/club-library/select", route=>route.fulfill({json:{
@@ -3762,7 +3895,9 @@ test("showcase selection recovers after reloading an empty system",async t=>{
   await page.reload();
   const submit=page.locator("#cl-choice button[type=submit]");
   assert.ok(await submit.isDisabled());
+  assert.ok(await page.locator("#by-agent button").isDisabled());
   await toggle("language");
+  assert.ok(await page.locator("#by-agent button").isEnabled());
   await page.locator(".tl-hand summary").click();
   await submit.click();
   await page.waitForFunction(()=>window.copied);
@@ -3773,8 +3908,14 @@ test("showcase selection recovers after reloading an empty system",async t=>{
 
 test("showcase file buttons recheck access for each copy and download",async t=>{
   const {page,go,set,state,file}=await showcase(t);
+  file.data=file.data.replaceAll("\n","\r\n")+"\t  & < >\r\n";
+  file.sha256=(await import("node:crypto")).createHash("sha256").update(file.data).digest("hex");
   await go(set+"agenda-file");
   await page.locator("[data-copy-file]").click();
+  await page.waitForFunction(()=>window.copied);
+  assert.equal(await page.evaluate(()=>window.copied),file.data);
+  await page.evaluate(()=>window.copied=null);
+  await page.locator(".tl-tp [data-copy-text]").click();
   await page.waitForFunction(()=>window.copied);
   assert.equal(await page.evaluate(()=>window.copied),file.data);
   const downloads=[];
@@ -3782,11 +3923,20 @@ test("showcase file buttons recheck access for each copy and download",async t=>
   const [download]=await Promise.all([page.waitForEvent("download"),page.locator("[data-save-file]").click()]);
   assert.equal(await readFile(await download.path(),"utf8"),file.data);
   await page.evaluate(()=>window.copied=null);
+  state.libraryFile=()=>({...file,data:"Changed",sha256:"f".repeat(64)});
+  await page.evaluate(()=>document.addEventListener("cabinet-toast",event=>window.message=event.detail));
+  await page.locator("[data-copy-file]").click();
+  await page.waitForFunction(()=>window.message);
+  assert.equal(await page.evaluate(()=>window.copied),null);
   state.libraryFile=()=>null;
-  for(const button of ["[data-copy-file]",".tl-tp [data-copy-text]","[data-save-file]"]){
-    const checked=page.waitForResponse(r=>r.url().endsWith("/club-library/file")&&r.status()===403);
-    await page.locator(button).click();
-    await checked;
+  for(const status of [403,409]){
+    if(status===409)await page.route("**/club-library/file",route=>route.fulfill({status,json:{}}));
+    for(const button of ["[data-copy-file]",".tl-tp [data-copy-text]","[data-save-file]"]){
+      const checked=page.waitForResponse(r=>r.url().endsWith("/club-library/file")&&r.status()===status);
+      await page.locator(button).click();
+      const request=(await checked).request().postDataJSON();
+      assert.equal(request.target.version,"2.0.0");
+    }
   }
   assert.equal(await page.evaluate(()=>window.copied),null);
   assert.equal(downloads.length,1);

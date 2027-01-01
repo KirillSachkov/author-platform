@@ -13,6 +13,7 @@ import {
   verifiedClubBundle,
 } from "../../dist/apps/server/modules/catalogue/club-library-bundle.js";
 import {
+  diagnosticLabel,
   mentions,
   personalData,
 } from "../../dist/apps/server/modules/catalogue/edition-privacy.js";
@@ -51,7 +52,7 @@ if (!result.success) {
   console.error("Издание не подходит под формат.");
   for (const issue of result.error.issues)
     console.error(
-      `– ${place(issue.path, source) || "издание"}: ${issue.code === "custom" ? issue.message : issue.code}`,
+      diagnosticLabel(`– ${place(issue.path, source) || "издание"}: ${issue.code === "custom" ? issue.message : issue.code}`),
     );
   process.exit(1);
 }

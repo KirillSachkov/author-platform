@@ -9,7 +9,7 @@ import {
 import { adminHead, adminShell, closedPage } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
 import { modes, relations } from "./club-library-view.js";
-import { kindNames } from "./tools.js";
+import { editionTools, kindNames } from "./tools.js";
 
 const tags = {
   skill: "Скиллы",
@@ -19,14 +19,17 @@ const tags = {
   bundle: "Комплекты",
 };
 /** What members will see in the section: how many of each kind, Home and former addresses. */
-function section({ showcase, components }: ClubBundle) {
+function section(bundle: ClubBundle) {
+  const { showcase, components } = bundle;
   const titles = new Map(components.map((c) => [c.id, c.title]));
   const names = (ids: string[]) =>
     ids.map((id) => h(titles.get(id) ?? id)).join(", ");
   if (!showcase) {
-    const plain = components.filter((c) => !c.tags?.length);
+    const plain = editionTools(bundle).tools.filter(
+      (t) => t.kind === "other" && t.target && "componentId" in t.target,
+    );
     return plain.length
-      ? `<p>Вид не определён – ${names(plain.map((c) => c.id))}. Участники видят их в списке «Ещё».</p>`
+      ? `<p>Вид не определён – ${plain.map((t) => h(t.title)).join(", ")}. Участники видят их в списке «Ещё».</p>`
       : "";
   }
   const kinds = Object.entries(kindNames).flatMap(([kind, { many }]) => {

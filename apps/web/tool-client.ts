@@ -139,9 +139,9 @@ function chooseParts(whole: Composition, off: string[]) {
     components: choice.components,
   });
   for (const button of all<HTMLButtonElement>(
-    '[data-rs="archive"],#cl-choice button',
+    '[data-rs="archive"],#cl-choice button,#by-agent [data-copy-text]',
   ))
-    button.disabled = !choice.count;
+    button.disabled = !choice.count || button.hasAttribute("aria-busy");
 }
 function toggle(control: HTMLElement, whole: Composition) {
   const id = control.dataset.switch!;
@@ -187,6 +187,43 @@ function copy(text: string) {
     )
     .catch(() => undefined);
 }
+// A fresh page checks access to the placement as well as to the edition.
+// Equal wording alone does not mean the edition is still current.
+async function freshTool(url: URL) {
+  const reply = await fetch(url, { cache: "no-store", redirect: "error" });
+  if (!reply.ok) throw new Error();
+  const next = new DOMParser()
+    .parseFromString(await reply.text(), "text/html")
+    .querySelector<HTMLElement>(".tl-page");
+  if (!page.dataset.target || next?.dataset.target !== page.dataset.target)
+    throw new Error();
+  return next;
+}
+function wording(button: HTMLElement) {
+  return (
+    button.closest("[data-copy-scope]")?.querySelector("[data-copy-source]")
+      ?.textContent ?? button.dataset.copyText
+  );
+}
+async function copyWording(button: HTMLElement) {
+  const selector = "[data-copy-text]";
+  const index = all(selector).indexOf(button);
+  const selection = page.dataset.download;
+  const text = wording(button);
+  const next = await freshTool(new URL(location.href));
+  const current = all(selector, next)[index];
+  if (
+    !current ||
+    !button.isConnected ||
+    selection !== page.dataset.download ||
+    !text?.trim() ||
+    text !== wording(current) ||
+    text !== wording(button) ||
+    button.closest("[hidden]")
+  )
+    throw new Error();
+  copy(text);
+}
 async function deliverFile(download: boolean) {
   const field = source();
   if (!field) throw new Error();
@@ -201,7 +238,12 @@ async function deliverFile(download: boolean) {
   });
   if (!response.ok) throw new Error();
   const file = libraryFile.parse(await response.json());
-  if (!field.isConnected || file.path !== path) throw new Error();
+  if (
+    !field.isConnected ||
+    file.path !== path ||
+    file.sha256 !== field.dataset.sha256
+  )
+    throw new Error();
   if (!download) return copy(file.data);
   const link = document.createElement("a");
   link.download = field.dataset.name!;
@@ -218,11 +260,7 @@ async function openFile(link: HTMLAnchorElement) {
   const file = url.searchParams.get("file")!;
   const ask = new URL(location.href);
   ask.searchParams.set("file", file);
-  const reply = await fetch(ask, { cache: "no-store", redirect: "error" });
-  if (!reply.ok) throw new Error();
-  const next = new DOMParser()
-    .parseFromString(await reply.text(), "text/html")
-    .querySelector("[data-file-region]");
+  const next = (await freshTool(ask)).querySelector("[data-file-region]");
   if (!next) throw new Error();
   if (mine !== turn) return;
   page.querySelector("[data-file-region]")!.replaceWith(next);
@@ -263,11 +301,8 @@ page.addEventListener("click", (event) => {
       toast("Не удалось подтвердить доступ к файлу. Обнови страницу."),
     );
   } else if ("copyText" in dataset) {
-    copy(
-      dataset.copyText ??
-        control
-          .closest("[data-copy-scope]")!
-          .querySelector("[data-copy-source]")!.textContent,
+    copyWording(control).catch(() =>
+      toast("Не удалось подтвердить доступ и актуальность. Обнови страницу."),
     );
   } else if ("file" in dataset) {
     answer();

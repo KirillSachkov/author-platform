@@ -85,6 +85,15 @@ const rules: {
   },
 ];
 
+// A key or network address can itself be a syntactically valid identifier
+// or filename. Even labels in a diagnostic must not reproduce one.
+export function diagnosticLabel(text: string) {
+  return rules.reduce(
+    (label, rule) => label.replace(rule.pattern, "«скрыто»"),
+    text,
+  );
+}
+
 type Visit = (text: string, place: string) => void;
 /** Matches come in order, so the lines are counted once for a whole text. */
 function lines(text: string, place: string) {
@@ -104,7 +113,7 @@ function everyText(bundle: ClubBundle, visit: Visit) {
       value.forEach((item: unknown, index) => {
         const id =
           item && typeof item === "object" && "id" in item ? item.id : index;
-        walk(item, `${place}[${String(id)}]`);
+        walk(item, `${place}[${diagnosticLabel(String(id))}]`);
       });
     else if (value && typeof value === "object")
       for (const [key, item] of Object.entries(value))
@@ -113,11 +122,11 @@ function everyText(bundle: ClubBundle, visit: Visit) {
   const { components, showcase, ...rest } = bundle;
   walk(rest, "");
   for (const { files, ...component } of components) {
-    const place = `components[${component.id}]`;
+    const place = `components[${diagnosticLabel(component.id)}]`;
     walk(component, place);
     for (const file of files) {
       walk(file.path, `${place}.files.path`);
-      visit(file.data, `${place}, файл ${file.path}`);
+      visit(file.data, `${place}, файл ${diagnosticLabel(file.path)}`);
     }
   }
   if (showcase) {

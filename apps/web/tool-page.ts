@@ -33,6 +33,7 @@ import { toolGrid } from "./tool-card.js";
 
 type Entry<K extends Shown["kind"]> = Extract<Shown, { kind: K }>;
 export interface OpenFile {
+  sha256: string;
   path: string;
   data: string;
 }
@@ -55,8 +56,8 @@ const prose = (text: string) =>
   h(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const title = (text: string, id = "") =>
   `<h2 class="tl-h2"${id ? ` id="${id}"` : ""}>${text}</h2>`;
-const copy = (text: string | null, label: string) =>
-  `<button type="button" class="tl-cp" data-copy-text${text === null ? "" : `="${h(text)}"`} aria-label="${h(label)}">${sign("copy")}</button>`;
+const copy = (text: string | null, label: string, disabled = false) =>
+  `<button type="button" class="tl-cp"${disabled ? " disabled" : ""} data-copy-text${text === null ? "" : `="${h(text)}"`} aria-label="${h(label)}">${sign("copy")}</button>`;
 const lower = (text: string) =>
   // «Git и агент» keeps its capital, «Нужен Git» loses it inside a sentence.
   /^[А-ЯЁ][а-яё\s]/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
@@ -226,7 +227,7 @@ function fileBody(view: ToolView, entry: Entry<"file">) {
   const { file } = view;
   if (!file) return unavailable;
   return (
-    `<section id="text" data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
+    `<section id="text" data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-sha256="${h(file.sha256)}" data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
     (entry.highlight
       ? '<p class="tl-note">Выделенное – пример, замени на своё.</p>'
       : "") +
@@ -325,7 +326,7 @@ function install(view: ToolView) {
       ? withoutPersonalLinks(entry.install.terminal)
       : undefined;
   const code = (text: string, id: string, label: string) =>
-    `<div class="tl-cod" id="${id}"${terminal ? ` role="tabpanel" aria-label="${label}"` : ""} data-copy-scope><div data-copy-source data-prompt>${h(text)}</div>${copy(null, "Скопировать")}</div>`;
+    `<div class="tl-cod" id="${id}"${terminal ? ` role="tabpanel" aria-label="${label}"` : ""} data-copy-scope><div data-copy-source data-prompt>${h(text)}</div>${copy(null, "Скопировать", entry.kind === "system" && !chosen(view).choice.count)}</div>`;
   const tabs = terminal
     ? `<div class="tl-seg" role="tablist" aria-label="Способ установки" hidden><button type="button" role="tab" aria-selected="true" aria-controls="by-agent">Через агента</button><button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="by-terminal">Терминал</button></div>`
     : "";

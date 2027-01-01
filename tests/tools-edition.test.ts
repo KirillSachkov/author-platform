@@ -426,6 +426,35 @@ await test("the check command accepts the example and names the place of a refus
     assert.equal(wrongFile.status, 1);
     assert.match(wrongFile.stderr, /showcase\.entries\[check-facts\]\.text/);
     assert.ok(!wrongFile.stderr.includes(badPath));
+    const privateLink = "https://example.org/doc?token=hidden-value";
+    const badIds = edition();
+    entry(badIds, "skill").id = badPath;
+    entry(badIds, "program").imageId = privateLink;
+    entry(badIds, "program").website = "file://" + badPath;
+    entry(badIds, "pipeline").members.push(address);
+    entry(badIds, "pipeline").flow.lead = privateLink;
+    entry(badIds, "system").parts[0]!.collectionId = address;
+    badIds.showcase!.featured = { home: [badPath], catalogue: [privateLink] };
+    badIds.showcase!.retired![0]!.parts = [address];
+    badIds.components[0]!.id = privateLink;
+    writeFileSync(file, JSON.stringify(badIds));
+    const rejected = run(file);
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /entries\[\d+\]\.id/);
+    assert.match(rejected.stderr, /featured\.home/);
+    assert.doesNotMatch(
+      rejected.stdout + rejected.stderr,
+      /ivanov|hidden-value/,
+    );
+    // Some secrets fit even the slug grammar. They must not be printed as
+    // either a reference in the message or the name of the offending row.
+    const key = "sk-" + "a1".repeat(12);
+    const credential = edition();
+    entry(credential, "service").id = key;
+    writeFileSync(file, JSON.stringify(credential));
+    const keyError = run(file);
+    assert.equal(keyError.status, 1);
+    assert.ok(!(keyError.stderr + keyError.stdout).includes(key));
     const broken = edition();
     entry(broken, "skill", "check-facts").calls = ["missing"];
     writeFileSync(file, JSON.stringify(broken));

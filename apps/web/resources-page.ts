@@ -61,27 +61,42 @@ function byGroup(tools: Tool[]) {
     )
     .join("");
 }
-const shownAtOnce = 9;
+// A catalogue selection is local to one edition and kind. An edition
+// without such a selection keeps all its cards in their original order.
+function highlights(all: Tool[], catalogue: Catalogue | undefined) {
+  const groups = new Map<string, Map<string, Tool>>();
+  for (const tool of all) {
+    if (!tool.entry || !tool.target) continue;
+    const group = groups.get(tool.target.id) ?? new Map<string, Tool>();
+    group.set(tool.entry.id, tool);
+    groups.set(tool.target.id, group);
+  }
+  let curated = false;
+  const picked =
+    catalogue?.bundles.flatMap((bundle) => {
+      const group = groups.get(bundle.id);
+      if (!group) return [];
+      const selected = bundle.showcase?.featured?.catalogue?.flatMap(
+        (id) => group.get(id) ?? [],
+      );
+      if (!selected?.length) return [...group.values()];
+      curated = true;
+      return selected;
+    }) ?? [];
+  return curated ? picked : all;
+}
 function overview({ tools }: Section, catalogue: Catalogue | undefined) {
-  const system = tools.find((t) => t.kind === "system");
-  const order = catalogue?.bundles.flatMap(
-    (b) => b.showcase?.featured?.catalogue ?? [],
-  );
-  const top = system
-    ? `<a class="tl-sys" href="${h(system.href)}" data-tool>${system.icon(46)}<span><b>${h(system.title)}</b><small>${h(system.summary)}</small></span>${icon("arrowsmall", 20)}</a>`
-    : "";
+  const top = tools
+    .filter((t) => t.kind === "system")
+    .map(
+      (system) =>
+        `<a class="tl-sys" href="${h(system.href)}" data-tool>${system.icon(46)}<span><b>${h(system.title)}</b><small>${h(system.summary)}</small></span>${icon("arrowsmall", 20)}</a>`,
+    )
+    .join("");
   const kinds = [...listed, "other" as const].map((kind) => {
     const all = tools.filter((t) => t.kind === kind);
     if (!all.length) return "";
-    const chosen = (order ?? []).flatMap(
-      (id) => all.find((t) => t.entry?.id === id) ?? [],
-    );
-    const shown =
-      all.length <= shownAtOnce || kind === "other"
-        ? all
-        : chosen.length
-          ? chosen
-          : all.slice(0, 6);
+    const shown = highlights(all, catalogue);
     const link =
       shown.length < all.length
         ? `<a class="link" href="${toolsRoute}?kind=${kind}">Все ${all.length} ${icon("arrowsmall", 16)}</a>`

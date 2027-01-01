@@ -7,6 +7,7 @@ import type { ServerResponse } from "node:http";
 import test from "node:test";
 import {
   archiveName,
+  libraryAuthorCommand,
   libraryCatalogue,
   libraryIntent,
   projectClubBundle,
@@ -21,6 +22,7 @@ import {
   mentions,
   personalData,
 } from "../apps/server/modules/catalogue/edition-privacy.js";
+import { libraryEditor } from "../apps/web/club-library-editor.js";
 import { serveLibrary } from "../apps/web/club-library-page.js";
 import { clubTask } from "../apps/web/club-task.js";
 import { resourcesPage } from "../apps/web/resources-page.js";
@@ -223,6 +225,131 @@ await test("the section lists the system and four kinds, and a service part stay
   assert.match(page("filter=saved"), /Здесь появится то, что ты сохранишь/);
   assert.match(page("q=%3Cb%3E"), /Ничего не нашлось/);
   assert.doesNotMatch(page("q=%3Cb%3E"), /value="<b>/);
+});
+
+await test("featured cards respect the edition, their order and the full list at every size", () => {
+  const edition = read("tools-edition");
+  const catalogue = feed(edition);
+  const show = (extra: number, kind = "") =>
+    resourcesPage(
+      person(),
+      new URLSearchParams({ fragment: "results", kind }),
+      {
+        resources: Array.from({ length: extra }, (_, n) =>
+          resource(n, "Ещё " + n, "Скиллы"),
+        ),
+      },
+      catalogue,
+    );
+  const skills = (html: string) =>
+    html.split(">Скиллы</h2>")[1]!.split(">Программы</h2>")[0]!;
+  const links = (html: string) =>
+    [...html.matchAll(/<h3><a href="([^"]+)"/g)].map((m) => m[1]);
+  for (const n of [0, 2, 3]) {
+    const block = skills(show(n));
+    assert.deepEqual(links(block), [
+      set + "check-facts",
+      set + "collect-notes",
+    ]);
+    assert.ok(
+      block.includes(
+        'href="/courses/resources?kind=skill">Все ' + (7 + n) + " ",
+      ),
+    );
+    assert.equal(links(show(n, "skill")).length, 7 + n);
+  }
+  const second = structuredClone(catalogue.bundles[0]!);
+  second.id = "second";
+  second.showcase!.featured!.catalogue = ["collect-notes", "check-facts"];
+  catalogue.bundles.push(second);
+  const both = show(0);
+  assert.deepEqual(links(skills(both)), [
+    set + "check-facts",
+    set + "collect-notes",
+    "/club-library/set/second/collect-notes",
+    "/club-library/set/second/check-facts",
+  ]);
+  assert.match(both, /href="\/club-library\/set\/second\/week"/);
+  assert.equal(links(show(0, "skill")).length, 14);
+  delete second.showcase!.featured;
+  assert.equal(links(skills(show(0))).length, 9);
+  catalogue.bundles.pop();
+  delete catalogue.bundles[0]!.showcase!.featured;
+  for (const n of [2, 3]) {
+    assert.equal(links(skills(show(n))).length, 7 + n);
+    assert.doesNotMatch(skills(show(n)), />Все /);
+  }
+});
+
+await test("a former whole bookmark opens and can be removed even without a system", async () => {
+  const edition = read("tools-edition");
+  const view = edition.showcase!;
+  view.entries[0] = { id: "week", kind: "service" };
+  view.featured!.home = ["report"];
+  delete view.retired![0]!.parts;
+  verifiedClubBundle.parse(edition);
+  const { tools, saved } = sectionTools(feed(edition, [undefined]), []);
+  assert.equal(saved.length, 1);
+  assert.ok(!tools.includes(saved[0]!));
+  assert.deepEqual(saved[0]!.target, {
+    id: edition.id,
+    version: edition.version,
+    whole: true,
+  });
+  const page = await open(saved[0]!.href, { edition, saved: [undefined] });
+  assert.equal(page.status, 200);
+  assert.match(page.html, /aria-pressed="true"/);
+  assert.deepEqual(
+    page.calls.find((c) => c.path.endsWith("/files"))?.body,
+    saved[0]!.target,
+  );
+  assert.equal(sectionTools(feed(edition), []).saved.length, 0);
+  const alias = sectionTools(
+    feed(read("tools-edition"), [undefined, "week"]),
+    [],
+  );
+  assert.deepEqual(
+    alias.saved.map((t) => t.href),
+    [set + "week"],
+  );
+});
+
+await test("v1 editor and catalogue agree on visible components without a kind", async (t) => {
+  const bundle = read("club-library");
+  bundle.components[0]!.tags = ["bundle"];
+  bundle.components[1]!.tags = ["bundle"];
+  bundle.components[2]!.tags = ["bundle", "skill"];
+  const { id, version } = bundle;
+  const { tools } = sectionTools(feed(bundle), []);
+  assert.deepEqual(
+    tools
+      .filter(
+        (t) => t.kind === "other" && t.target && "componentId" in t.target,
+      )
+      .map((t) => t.title),
+    ["Заметки"],
+  );
+  const api = process.env.API_URL;
+  process.env.API_URL = "https://example.org";
+  t.after(() => {
+    if (api === undefined) delete process.env.API_URL;
+    else process.env.API_URL = api;
+  });
+  t.mock.method(globalThis, "fetch", (_: unknown, init: { body: string }) => {
+    const command = libraryAuthorCommand.parse(JSON.parse(init.body));
+    return Promise.resolve(
+      Response.json(
+        command.action === "bundles"
+          ? { editions: [] }
+          : { bundle, active: version, revision: 1 },
+      ),
+    );
+  });
+  const { page } = await libraryEditor(
+    "",
+    new URLSearchParams({ id, version }),
+  );
+  assert.match(page, /Вид не определён – Заметки\. Участники/);
 });
 
 await test("search puts names first, forgives endings and the letter ё", () => {

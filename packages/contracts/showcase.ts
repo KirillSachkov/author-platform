@@ -351,6 +351,12 @@ type Edition = {
 };
 type Problem = { path: (string | number)[]; message: string };
 
+// Cross-reference checks may still run after a field failed its format check.
+// A rejected identifier could be a personal path, address or credential.
+function diagnosticId(value: string) {
+  return libraryId.safeParse(value).success ? value : "«недопустимый ID»";
+}
+
 /** Everything in the showcase that names a part of the edition must find it. */
 export function showcaseProblems(view: Showcase, edition: Edition) {
   const problems: Problem[] = [];
@@ -363,7 +369,8 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
 
   if (kinds.size !== view.entries.length) say(["entries"], "Повтор компонента");
   for (const id of components.keys())
-    if (!kinds.has(id)) say(["entries"], `Не указан вид компонента ${id}`);
+    if (!kinds.has(id))
+      say(["entries"], `Не указан вид компонента ${diagnosticId(id)}`);
   if (images.size !== (view.images?.length ?? 0))
     say(["images"], "Повтор картинки");
 
@@ -374,9 +381,9 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
   ) {
     for (const id of ids ?? []) {
       const kind = components.has(id) ? kinds.get(id) : undefined;
-      if (!kind) say(path, `Нет компонента ${id}`);
+      if (!kind) say(path, `Нет компонента ${diagnosticId(id)}`);
       else if (!allowed.includes(kind))
-        say(path, `Вид компонента ${id} здесь не подходит`);
+        say(path, `Вид компонента ${diagnosticId(id)} здесь не подходит`);
     }
   }
   const visible = toolKinds.filter((kind) => kind !== "service");
@@ -385,14 +392,15 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
     const at = ["entries", index];
     const component = components.get(e.id);
     if (!component) {
-      say([...at, "id"], `Нет компонента ${e.id}`);
+      say([...at, "id"], `Нет компонента ${diagnosticId(e.id)}`);
       return;
     }
     if (e.kind === "service") return;
     if (component.title.length > 48)
       say([...at, "id"], "Название на странице – до 48 знаков");
     const picture = (ref: string | undefined, key: string) => {
-      if (ref && !images.has(ref)) say([...at, key], `Нет картинки ${ref}`);
+      if (ref && !images.has(ref))
+        say([...at, key], `Нет картинки ${diagnosticId(ref)}`);
     };
     const glyph = (value: typeof e.icon, key: string) =>
       picture(value && "imageId" in value ? value.imageId : undefined, key);
@@ -406,10 +414,14 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
         if (parts.size) say(at, "Система в издании одна");
         for (const { collectionId, icon } of e.parts) {
           const part = collections.get(collectionId);
-          if (!part) say([...at, "parts"], `Нет подборки ${collectionId}`);
+          if (!part)
+            say([...at, "parts"], `Нет подборки ${diagnosticId(collectionId)}`);
           else {
             if (parts.has(collectionId))
-              say([...at, "parts"], `Повтор части ${collectionId}`);
+              say(
+                [...at, "parts"],
+                `Повтор части ${diagnosticId(collectionId)}`,
+              );
             if (part.title.length > 32)
               say([...at, "parts"], "Название части – до 32 знаков");
             expect(
@@ -428,14 +440,17 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
           if (![...component.required, ...component.optional].includes(id))
             say(
               [...at, "members"],
-              `Скилл ${id} не связан с пайплайном ни обязательно, ни по выбору`,
+              `Скилл ${diagnosticId(id)} не связан с пайплайном ни обязательно, ни по выбору`,
             );
         const nodes = e.flow.lead ? [e.flow.lead] : [];
         for (const step of e.flow.steps)
           if ("componentId" in step) nodes.push(step.componentId);
         for (const id of nodes)
           if (!e.members.includes(id))
-            say([...at, "flow"], `Шаг ${id} не входит в пайплайн`);
+            say(
+              [...at, "flow"],
+              `Шаг ${diagnosticId(id)} не входит в пайплайн`,
+            );
         for (const { helpers } of e.flow.steps) {
           expect(helpers, [...at, "flow"], ["skill", "pipeline", "program"]);
           nodes.push(...(helpers ?? []));
@@ -448,12 +463,15 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
         expect(e.calls, [...at, "calls"], ["skill", "pipeline"]);
         if (e.calls?.includes(e.id)) say([...at, "calls"], "Вызов самого себя");
         if (!e.text && !e.repository && !e.website)
-          say(at, `У скилла ${e.id} нет ни текста, ни внешнего источника`);
+          say(
+            at,
+            `У скилла ${diagnosticId(e.id)} нет ни текста, ни внешнего источника`,
+          );
         break;
       case "program":
         picture(e.imageId, "imageId");
         if (!e.repository && !e.website)
-          say(at, `У программы ${e.id} нет внешней ссылки`);
+          say(at, `У программы ${diagnosticId(e.id)} нет внешней ссылки`);
         break;
       case "file": {
         const example = component.files.find((f) => f.path === e.text[0]);
@@ -473,14 +491,15 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
   view.retired?.forEach((page, index) => {
     const at = ["retired", index];
     if (components.has(page.id))
-      say(at, `Адрес ${page.id} занят действующим компонентом`);
-    if (retired.has(page.id)) say(at, `Повтор адреса ${page.id}`);
+      say(at, `Адрес ${diagnosticId(page.id)} занят действующим компонентом`);
+    if (retired.has(page.id)) say(at, `Повтор адреса ${diagnosticId(page.id)}`);
     retired.add(page.id);
     expect(page.components, [...at, "components"], visible);
     for (const id of page.parts ?? [])
-      if (!parts.has(id)) say([...at, "parts"], `Нет части системы ${id}`);
+      if (!parts.has(id))
+        say([...at, "parts"], `Нет части системы ${diagnosticId(id)}`);
     if (!page.components && !page.parts)
-      say(at, `Для адреса ${page.id} нужен хотя бы один вариант`);
+      say(at, `Для адреса ${diagnosticId(page.id)} нужен хотя бы один вариант`);
   });
   return problems;
 }

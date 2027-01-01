@@ -232,24 +232,22 @@ export function editionTools(
     ...(entry ? { entry } : {}),
   });
 
+  const intro = introPart(bundle);
+  const whole: Tool = {
+    kind: "other",
+    title: bundle.title,
+    summary: bundle.purpose,
+    href: setRoute(bundle),
+    icon: entryIcon(bundle, "system", undefined),
+    saved: marked.has(""),
+    label: "Комплект",
+    repository: !!intro?.overview?.repository,
+    legacy: { type: "Набор", topics: [], tip: false, groups: ["sets"] },
+    target: { id, version, whole: true },
+    names: [id, bundle.title, intro?.title, "комплект"].join(" "),
+    text: [bundle.purpose, intro?.purpose, ...(intro?.matched ?? [])].join(" "),
+  };
   if (!showing(bundle)) {
-    const intro = introPart(bundle);
-    const whole: Tool = {
-      kind: "other",
-      title: bundle.title,
-      summary: bundle.purpose,
-      href: setRoute(bundle),
-      icon: entryIcon(bundle, "system", undefined),
-      saved: marked.has(""),
-      label: "Комплект",
-      repository: !!intro?.overview?.repository,
-      legacy: { type: "Набор", topics: [], tip: false, groups: ["sets"] },
-      target: { id, version, whole: true },
-      names: [id, bundle.title, intro?.title, "комплект"].join(" "),
-      text: [bundle.purpose, intro?.purpose, ...(intro?.matched ?? [])].join(
-        " ",
-      ),
-    };
     const shown = bundle.components.filter(
       (c) => c !== intro && c.id !== bundle.guideComponentId,
     );
@@ -260,7 +258,7 @@ export function editionTools(
     };
   }
   const tools: Tool[] = [];
-  const quiet: Tool[] = [];
+  const quiet: Tool[] = systemOf(bundle) ? [] : [whole];
   for (const entry of bundle.showcase.entries) {
     const part = parts.get(entry.id)!;
     if (entry.kind === "service") quiet.push(tool(part, "service"));

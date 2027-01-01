@@ -506,7 +506,8 @@ export async function serveLibrary(
       return show(refusal(404));
     place.lesson = ref;
   }
-  if (!showing(bundle))
+  // A showcase without a system still has the old whole-edition address.
+  if (!showing(bundle) || (!collectionId && !part && !systemOf(bundle)))
     return show(
       await plainPage(
         bundle,
