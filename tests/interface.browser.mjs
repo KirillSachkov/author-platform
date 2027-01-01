@@ -2474,7 +2474,10 @@ async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}
         const handlers = {};
         window.mediaFailure = () => handlers.error?.forEach(fn=>fn({data:{error:Error("Media unavailable")}}));
         return {Events:{Play:"play", TimeUpdate:"time", Error:"error"},
-          async setPlaylistItemOptions(item){instance.annotations = item;},
+          async setPlaylistItemOptions(item){
+            if (window.refusal === "setup") window.mediaFailure();
+            instance.annotations = item;
+          },
           async seekTo(seconds){window.position = seconds;},
           async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
@@ -2482,6 +2485,8 @@ async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}
             window.starts++;
             if (${retry} && window.starts === 1) throw Error("Provider refused");
             handlers.play?.forEach(fn=>fn());
+            if (window.refusal === "event") return window.mediaFailure();
+            if (window.refusal === "reject") throw Error("Provider refused");
             handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
         };
@@ -2540,6 +2545,30 @@ await test("protected lesson offers a retry for an iframe load error after choos
   assert.ok(await page.getByRole("button",{name:"Воспроизвести"}).isVisible());
 });
 
+await test("protected lesson catches fatal failure while installing chapters", async t => {
+  const {page,visit} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.addInitScript(() => {window.refusal = "setup"});
+  await page.reload();
+  await page.getByRole("button",{name:"Повторить"}).waitFor();
+  assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),0);
+  await page.evaluate(() => {window.refusal = null});
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+});
+
+for (const refusal of ["event","reject"]) await test("protected lesson retries a refusal after Play via " + refusal, async t => {
+  const {page,visit,permits} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  await page.evaluate(mode => {window.refusal = mode},refusal);
+  await page.getByRole("button",{name:"Воспроизвести"}).click();
+  await page.evaluate(() => {window.refusal = null});
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.locator('[data-saved="7.0"]').waitFor({state:"attached"});
+  assert.equal(permits(),2);
+});
+
 await test("protected lesson retries loading without starting playback", async t => {
   const {page, visit, permits} = await protectedLesson(t, chromium, {failLoad:true});
   visit.resolve();
@@ -2587,7 +2616,7 @@ for (const engine of [webkit, chromium]) await test(engine.name() + " automatic 
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{author:false,completed:false,deferPlayback:true,
         fact:{kind:"video",excerpt:null,files:[],minutes:3,publishedAt:null,seconds:180,position,topic:null,image:null},
-        material:{id:id(64),title:"Инструменты рисования в мастерской",blocks:[
+        material:{id:id(64),title:position ? "プログラミング入門 mmmmmmmm" : "Инструменты рисования в мастерской",blocks:[
           {id:id(1),version:1,body:{kind:"video",text:"Запись"},alternatives:[]}
         ]}})
     : json(res,404,{}));
@@ -2614,12 +2643,13 @@ for (const engine of [webkit, chromium]) await test(engine.name() + " automatic 
     // The triangular glyph carries more weight near its left edge.
     assert.ok(Math.abs(triangle.x + triangle.width/3 - x) <= 1);
     assert.ok(Math.abs(triangle.y + triangle.height/2 - y) <= 1);
-    const lines = await video.locator("svg text").all();
-    assert.equal(lines.length,2);
-    for (const line of lines) {
-      const box = await line.boundingBox();
-      assert.ok(box.width > 0 && box.x + box.width < play.x);
-    }
+    const caption = video.locator(".vposter > span");
+    const box = await caption.boundingBox();
+    assert.ok(box.width > 0 && box.x + box.width < play.x);
+    assert.ok(await caption.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.overflow === "hidden" && el.clientHeight <= 2 * parseFloat(style.lineHeight) + 1;
+    }));
     assert.ok((await video.locator(".vtime").boundingBox()).y > play.y + play.height);
     assert.match(await video.innerText(),position ? /Остановился на 00:30/ : /00:00/);
     await button.click();

@@ -160,7 +160,7 @@ summary::-webkit-details-marker {
   flex-direction: column;
   justify-content: space-between;
 }
-[data-video-cover] > :is(img, svg),
+[data-video-cover] > :is(img, .vposter),
 [data-recording-player] [data-video-cover]::before {
   position: absolute;
   inset: 0;
@@ -168,6 +168,23 @@ summary::-webkit-details-marker {
   height: 100%;
   object-fit: cover;
   z-index: -2;
+}
+[data-video-cover] .vposter {
+  display: flex;
+  align-items: center;
+  container-type: inline-size;
+}
+.vposter > span {
+  margin-left: 5%;
+  width: calc(45% - 44px);
+  color: #202934;
+  font: bold clamp(12px, 4cqw, 36px) / 1.2 Arial, sans-serif;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 [data-recording-player] [data-video-cover]::before {
   content: "";
