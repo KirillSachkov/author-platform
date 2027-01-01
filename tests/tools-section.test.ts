@@ -467,6 +467,84 @@ await test("a collection lists service components once as text, even when requir
   }
 });
 
+await test("v1 collections keep their own card order, documentation and dependencies", async (t) => {
+  const path = "/club-library/collection/weekly/1.2.0/reading?group=skills";
+  const setPath = "/club-library/set/weekly/";
+  const context = "?group=skills&fromCollection=reading&edition=1.2.0";
+  const cases: [
+    intro: string,
+    guide: string,
+    roots: string[],
+    dependencies: string[],
+    implicit?: boolean,
+  ][] = [
+    ["notes", "agenda", ["notes"], []],
+    ["notes", "agenda", ["notes", "chart"], ["scale"]],
+    ["summary", "agenda", ["summary"], ["notes"]],
+    ["summary", "agenda", ["summary", "chart"], ["notes", "scale"]],
+    ["summary", "agenda", ["chart", "summary", "notes"], ["scale"]],
+    ["notes", "agenda", ["chart", "notes"], ["scale"], true],
+    ["summary", "notes", ["review"], ["notes", "summary"]],
+    ["notes", "summary", ["review", "notes"], ["summary"]],
+    ["notes", "summary", ["summary", "notes", "review"], []],
+    ["notes", "summary", ["summary"], ["notes"]],
+    ["summary", "agenda", ["chart"], ["scale"]],
+  ];
+  for (const [intro, guide, roots, dependencies, implicit] of cases) {
+    await t.test(
+      `${implicit ? "implicit " : ""}${intro}, guide ${guide}, roots ${roots.join(", ")}`,
+      async () => {
+        const edition = read("club-library");
+        if (implicit) {
+          delete edition.introComponentId;
+          edition.title = edition.components.find((c) => c.id === intro)!.title;
+        } else edition.introComponentId = intro;
+        edition.guideComponentId = guide;
+        edition.collections![0]!.components = roots;
+        const options = { edition: verifiedClubBundle.parse(edition) };
+        const catalogue = sectionTools(feed(edition), []).tools.map(
+          (tool) => tool.href,
+        );
+        assert.ok(!catalogue.includes(setPath + intro));
+        assert.ok(!catalogue.includes(setPath + edition.guideComponentId));
+        const page = await open(path, options);
+        assert.equal(page.status, 200);
+        const section = page.html
+          .split("<section data-included>")[1]!
+          .split("</section>")[0]!;
+        const cards = roots.filter((id) => id !== guide);
+        const docs = roots.filter((id) => id === guide);
+        const items = [...cards, ...docs, ...dependencies];
+        assert.ok(section.includes(`Полный состав (${items.length})`));
+        assert.equal(
+          section.match(/class="rs-card /g)?.length ?? 0,
+          cards.length,
+        );
+        assert.deepEqual(
+          [...section.matchAll(/href="([^"]+)"/g)].map((m) =>
+            m[1]!.replaceAll("&amp;", "&"),
+          ),
+          items.map((id) => setPath + id + context),
+        );
+        assert.equal(section.includes("Документация"), items.includes(guide));
+        for (const id of items) {
+          const direct = await open(setPath + id + context, options);
+          assert.equal(direct.status, 200);
+          assert.ok(
+            direct.html.includes(
+              `href="${path}" aria-label="Назад к подборке"`,
+            ),
+          );
+          assert.deepEqual(
+            direct.calls.find((c) => c.path.endsWith("/files"))?.body,
+            { id: edition.id, version: edition.version, componentId: id },
+          );
+        }
+      },
+    );
+  }
+});
+
 await test("v1 editor and catalogue agree on visible components without a kind", async (t) => {
   const bundle = read("club-library");
   bundle.components[0]!.tags = ["bundle"];

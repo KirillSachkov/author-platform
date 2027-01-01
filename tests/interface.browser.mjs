@@ -3850,6 +3850,18 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources");
   await go(set+"notes"+filter+"&fromCollection=reading&edition=1.1.0");
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources"+filter);
+
+  // Both roots are already in the reading projection. The guide remains a dependency.
+  source.collections[0].components=["review","summary"];
+  state.bundles=[overview(source)];
+  await go(address);
+  const cards=page.locator("[data-included] .rs-card h3 a");
+  assert.deepEqual(await cards.allTextContents(),["Разбор","Сводка"]);
+  await cards.filter({hasText:"Сводка"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===set+"summary"+context);
+  assert.deepEqual(await target(),{id:"weekly",version:"1.2.0",componentId:"summary"});
+  await page.getByRole("link",{name:"Назад: Разбор заметок"}).click();
+  await page.waitForURL(u=>u.pathname+u.search===address);
 });
 
 async function showcase(t,options={}) {

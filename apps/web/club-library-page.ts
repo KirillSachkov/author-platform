@@ -9,6 +9,7 @@ import { resourceFeed } from "../../packages/contracts/resources.js";
 import { retiredPage, servicePage, toolPage } from "./tool-page.js";
 import {
   editionTools,
+  entryIcon,
   kindNames,
   listed,
   plainKind,
@@ -106,21 +107,39 @@ function choose(
         return `<li>
     <a href="${h(componentLink(c.id))}"><span>${h(c.title)} <small>${c.version}</small></span>${c.id === guide?.id ? "<small>Документация</small>" : ""}</a>
     <p>${h(c.purpose)}</p>
-    ${!collectionView && c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`;
+    ${!collection && c.required.length ? `<p>Обязательные зависимости – ${links(c.required)}</p>` : ""}</li>`;
       });
     return rows.length
       ? `<h3>${title}</h3><ul class="rs-parts">${rows.join("")}</ul>`
       : "";
   }
-  const cards = collection
-    ? editionTools(outline).tools.flatMap((t) => {
+  function collectionCards() {
+    if (!collection) return [];
+    if (collectionView)
+      return editionTools(outline).tools.flatMap((t) => {
         const key =
           t.target && "componentId" in t.target && t.target.componentId;
-        return key && key !== guide?.id && collection.components.includes(key)
+        return key && roots.includes(key)
           ? [{ ...t, href: componentLink(key), saved: undefined }]
           : [];
-      })
-    : undefined;
+      });
+    // A v1 collection orders its own cards, including the intro hidden in the catalogue.
+    return roots.flatMap((id) => {
+      const item = bundle.components.find((c) => c.id === id);
+      if (!item || id === guide?.id) return [];
+      const kind = plainKind(item);
+      return [
+        {
+          title: item.title,
+          summary: item.purpose,
+          href: componentLink(id),
+          label: kindNames[kind].one,
+          icon: entryIcon(bundle, kind, undefined),
+        },
+      ];
+    });
+  }
+  const cards = collectionCards();
   const skills = files.flatMap((f) =>
     f.skill
       ? [
@@ -186,7 +205,7 @@ function choose(
   ${guide && guide.id !== part ? `<a class="link rs-guide" href="${h(componentLink(guide.id))}">Памятка комплекта – ${h(guide.title)}</a>` : ""}
   ${external ? `<div><p>Внешние источники открываются отдельно. Их содержимое не входит в архив.</p>${external}</div>` : ""}</section>
   <section data-included><h2 tabindex="-1" id="composition">Полный состав (${bundle.components.length})</h2>
-  ${collection ? (cards?.length ? `<div aria-label="Инструменты подборки">${toolGrid(cards, { kinds: true })}</div>` : "") : group(primary ? "Инструмент" : "Основа", roots)}
+  ${collection ? (cards.length ? `<div aria-label="Инструменты подборки">${toolGrid(cards, { kinds: true })}</div>` : "") : group(primary ? "Инструмент" : "Основа", roots)}
   ${collection && guide && roots.includes(guide.id) ? group("Документация", [guide.id]) : ""}
   ${group("Служебные компоненты", serviceRoots)}
   ${group("Обязательные зависимости", dependencies)}
