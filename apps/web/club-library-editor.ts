@@ -83,7 +83,7 @@ export async function libraryEditor(cookie: string, params: URLSearchParams) {
     )
     .join("");
   const title = "Библиотека клуба";
-  const upload = `<form id="bundle-upload" class="card adm-form"><label class="field"><span class="flab">Новая версия · JSON до 512 КиБ</span><input type="file" name="bundle" required accept=".json,application/json" class="inp"></label>
+  const upload = `<form id="bundle-upload" class="card adm-form"><label class="field"><span class="flab">Новая версия · JSON до 1 МиБ</span><input type="file" name="bundle" required accept=".json,application/json" class="inp"></label>
  <p class="fine">Сохранённые версии неизменяемы. Публикация – отдельный шаг.</p><button class="btn pri">Проверить и сохранить</button><p role="status"></p></form>`;
   return {
     status: 200,

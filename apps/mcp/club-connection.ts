@@ -20,7 +20,7 @@ import {
   memberCredential,
   memberPath,
   memberStart,
-  libraryCommandBytes,
+  clubBundleBytes,
 } from "../../packages/contracts/club-library.js";
 
 const fail = (): never => {
@@ -85,7 +85,7 @@ export function connection(origin: string) {
     if (!response.ok || !response.body) return fail();
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
-    const limit = route === "/read" ? libraryCommandBytes : 4096;
+    const limit = route === "/read" ? clubBundleBytes + 4096 : 4096;
     let size = 0;
     for (;;) {
       const part = await reader.read();

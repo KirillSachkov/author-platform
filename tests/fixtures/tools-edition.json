@@ -1,0 +1,853 @@
+{
+  "format": 1,
+  "id": "sample-week",
+  "version": "2.0.0",
+  "title": "Рабочая неделя",
+  "purpose": "Учебное издание для проверки формата.",
+  "access": "club",
+  "required": ["week", "start-here"],
+  "optional": [
+    "report",
+    "report-lead",
+    "collect-notes",
+    "group-topics",
+    "check-facts",
+    "name-topics",
+    "draw-chart",
+    "spelling",
+    "sheet-viewer",
+    "agenda-file"
+  ],
+  "collections": [
+    {
+      "id": "notes",
+      "title": "Заметки",
+      "purpose": "Записи и план встречи лежат рядом.",
+      "components": ["collect-notes", "agenda-file"]
+    },
+    {
+      "id": "weekly-report",
+      "title": "Отчёт",
+      "purpose": "Путь от записей до проверенного текста.",
+      "components": ["report", "sheet-viewer"]
+    },
+    {
+      "id": "language",
+      "title": "Язык",
+      "purpose": "Отчёт без опечаток.",
+      "components": ["spelling"]
+    }
+  ],
+  "components": [
+    {
+      "id": "week",
+      "version": "1.0.0",
+      "title": "Рабочая неделя",
+      "purpose": "Заметки, отчёт и проверка текста для одной недели.",
+      "required": ["start-here"],
+      "optional": [],
+      "instructions": {
+        "explain": "Рабочая неделя – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «Рабочая неделя». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «Рабочая неделя» со своими заметками.",
+        "diagnose": "Если «Рабочая неделя» не работает, проверь первую строку файла.",
+        "update": "Сравни «Рабочая неделя» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «Рабочая неделя» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "WEEK.md",
+          "data": "# Рабочая неделя\n\nНачни с файла start/README.md.\n",
+          "sha256": "68dd5238a1cc76ce7d111099b024b17e88c30705a0de86f8b073291d10580d91"
+        }
+      ]
+    },
+    {
+      "id": "start-here",
+      "version": "1.0.0",
+      "title": "Как начать",
+      "purpose": "Порядок первой настройки.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "Как начать – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «Как начать». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «Как начать» со своими заметками.",
+        "diagnose": "Если «Как начать» не работает, проверь первую строку файла.",
+        "update": "Сравни «Как начать» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «Как начать» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "start/README.md",
+          "data": "# Как начать\n\n1. Выбери папку для заметок.\n2. Проверь один день.\n",
+          "sha256": "38165f7e6975270bf8f8c7d1af953a0a4244fb51755cb8f1f8a29615a133505a"
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "version": "1.0.0",
+      "title": "Отчёт недели",
+      "purpose": "Собирает отчёт из заметок.",
+      "required": [
+        "report-lead",
+        "collect-notes",
+        "group-topics",
+        "check-facts",
+        "name-topics"
+      ],
+      "optional": ["draw-chart"],
+      "instructions": {
+        "explain": "Отчёт недели – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «Отчёт недели». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «Отчёт недели» со своими заметками.",
+        "diagnose": "Если «Отчёт недели» не работает, проверь первую строку файла.",
+        "update": "Сравни «Отчёт недели» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «Отчёт недели» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "report/README.md",
+          "data": "# Отчёт недели\n\nПорядок – заметки, темы, проверка.\n",
+          "sha256": "c81dba0821b4bdd0c2dbbefcd3c9b3290dda79ffb609aa78e9f3e93b6de7faa3"
+        }
+      ]
+    },
+    {
+      "id": "report-lead",
+      "version": "1.0.0",
+      "title": "report-lead",
+      "purpose": "Ведёт отчёт от заметок до проверки.",
+      "required": ["collect-notes", "group-topics", "check-facts"],
+      "optional": [],
+      "instructions": {
+        "explain": "report-lead – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «report-lead». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «report-lead» со своими заметками.",
+        "diagnose": "Если «report-lead» не работает, проверь первую строку файла.",
+        "update": "Сравни «report-lead» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «report-lead» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/report-lead/SKILL.md",
+          "data": "---\nname: report-lead\ndescription: \"Ведёт отчёт от заметок до проверки.\"\n---\n\n# report-lead\n\n1. Вызови collect-notes.\n2. Вызови group-topics.\n3. Вызови check-facts.\n4. Покажи отчёт и остановись.\n",
+          "sha256": "dafed4cb483c2c9713f9bf05b56ee917610aed680f27044b87efa05060e2b145"
+        }
+      ]
+    },
+    {
+      "id": "collect-notes",
+      "version": "1.0.0",
+      "title": "collect-notes",
+      "purpose": "Собирает заметки за неделю.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "collect-notes – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «collect-notes». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «collect-notes» со своими заметками.",
+        "diagnose": "Если «collect-notes» не работает, проверь первую строку файла.",
+        "update": "Сравни «collect-notes» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «collect-notes» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/collect-notes/SKILL.md",
+          "data": "---\nname: collect-notes\ndescription: \"Собирает заметки за неделю.\"\n---\n\n# collect-notes\n\nПрочитай заметки по дням. Дату сохрани.\n",
+          "sha256": "747f6838b57d991cede6b1bd3ab5cc05e5c7d6f45f8726fe8d5782fe09419207"
+        }
+      ]
+    },
+    {
+      "id": "group-topics",
+      "version": "1.0.0",
+      "title": "group-topics",
+      "purpose": "Раскладывает заметки по темам.",
+      "required": ["collect-notes"],
+      "optional": [],
+      "instructions": {
+        "explain": "group-topics – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «group-topics». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «group-topics» со своими заметками.",
+        "diagnose": "Если «group-topics» не работает, проверь первую строку файла.",
+        "update": "Сравни «group-topics» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «group-topics» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/group-topics/SKILL.md",
+          "data": "---\nname: group-topics\ndescription: \"Раскладывает заметки по темам.\"\n---\n\n# group-topics\n\nОдна заметка – одна тема. Правила лежат в [topics.md](topics.md).\n",
+          "sha256": "0dc3c46670291880632bb0efebe9d61602c2c0debaf03da3dc7a513b03f42e4d"
+        },
+        {
+          "path": "skills/group-topics/topics.md",
+          "data": "# Темы\n\n- Дело\n- Вопрос\n- Решение\n",
+          "sha256": "e0f5e144d4c8c24da0a955b284b02a19a5cda274d969a4e71ac3b6c6340be482"
+        }
+      ]
+    },
+    {
+      "id": "check-facts",
+      "version": "1.0.0",
+      "title": "check-facts",
+      "purpose": "Сверяет отчёт с заметками.",
+      "required": ["group-topics"],
+      "optional": [],
+      "instructions": {
+        "explain": "check-facts – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «check-facts». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «check-facts» со своими заметками.",
+        "diagnose": "Если «check-facts» не работает, проверь первую строку файла.",
+        "update": "Сравни «check-facts» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «check-facts» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/check-facts/SKILL.md",
+          "data": "---\nname: check-facts\ndescription: \"Сверяет отчёт с заметками.\"\n---\n\n# check-facts\n\nК каждому выводу найди заметку. Без неё вывод убери.\n",
+          "sha256": "46289512cd8848437fb4150ae40fedf9ddf2e60399d361ff2601ee5f4d8b1fd9"
+        }
+      ]
+    },
+    {
+      "id": "name-topics",
+      "version": "1.0.0",
+      "title": "name-topics",
+      "purpose": "Даёт темам понятные названия.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "name-topics – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «name-topics». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «name-topics» со своими заметками.",
+        "diagnose": "Если «name-topics» не работает, проверь первую строку файла.",
+        "update": "Сравни «name-topics» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «name-topics» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/name-topics/SKILL.md",
+          "data": "---\nname: name-topics\ndescription: \"Даёт темам понятные названия.\"\n---\n\n# name-topics\n\nПредложи три названия и объясни разницу.\n",
+          "sha256": "d1b16b1fa51e2d010fca495057be44e20da2f7ef115a53a93fab426234ef45db"
+        }
+      ]
+    },
+    {
+      "id": "draw-chart",
+      "version": "1.0.0",
+      "title": "draw-chart",
+      "purpose": "Рисует простой график по отчёту.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "draw-chart – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «draw-chart». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «draw-chart» со своими заметками.",
+        "diagnose": "Если «draw-chart» не работает, проверь первую строку файла.",
+        "update": "Сравни «draw-chart» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «draw-chart» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "skills/draw-chart/SKILL.md",
+          "data": "---\nname: draw-chart\ndescription: \"Рисует простой график по отчёту.\"\n---\n\n# draw-chart\n\nПокажи число заметок по дням.\n",
+          "sha256": "9d368ae8adeaf19193880d8f9d531135c93a59a101ff403d682a4bffc68efbcb"
+        }
+      ]
+    },
+    {
+      "id": "spelling",
+      "version": "1.0.0",
+      "title": "spelling",
+      "purpose": "Находит опечатки в отчёте.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "spelling – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «spelling». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «spelling» со своими заметками.",
+        "diagnose": "Если «spelling» не работает, проверь первую строку файла.",
+        "update": "Сравни «spelling» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «spelling» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "guides/spelling.md",
+          "data": "# spelling\n\nИсточник открыт отдельно. Поставь его по ссылке и проверь на одном абзаце.\n",
+          "sha256": "195f811d5c61c5a10bcbde13d2486f1e9690652d0bb4fcd5346b8d945af54d52"
+        }
+      ]
+    },
+    {
+      "id": "sheet-viewer",
+      "version": "1.0.0",
+      "title": "Sheet Viewer",
+      "purpose": "Открывает таблицу рядом с отчётом.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "Sheet Viewer – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «Sheet Viewer». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «Sheet Viewer» со своими заметками.",
+        "diagnose": "Если «Sheet Viewer» не работает, проверь первую строку файла.",
+        "update": "Сравни «Sheet Viewer» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «Sheet Viewer» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "guides/sheet-viewer.md",
+          "data": "# Sheet Viewer\n\nПрограмма ставится из открытого источника.\n",
+          "sha256": "f66fe02884cda0a91aa84501e4b7a1cc201bd8082df9bb47fdac4cc92514a598"
+        }
+      ]
+    },
+    {
+      "id": "agenda-file",
+      "version": "1.0.0",
+      "title": "Повестка встречи",
+      "purpose": "План короткой встречи.",
+      "required": [],
+      "optional": [],
+      "instructions": {
+        "explain": "Повестка встречи – часть учебного примера.",
+        "setup": "Помоги мне с компонентом «Повестка встречи». Если цель неясна, коротко спроси о ней.",
+        "adapt": "Сопоставь «Повестка встречи» со своими заметками.",
+        "diagnose": "Если «Повестка встречи» не работает, проверь первую строку файла.",
+        "update": "Сравни «Повестка встречи» с прежней версией и согласуй изменения."
+      },
+      "examples": ["Результат «Повестка встречи» можно проверить по заметкам."],
+      "files": [
+        {
+          "path": "templates/agenda.md",
+          "data": "# Встреча в среду\n\n- Тема – макет отчёта\n- Решить – кто проверит график\n- Готово, когда у каждого дела есть срок\n",
+          "sha256": "897d9f328d08534e42a7ef71207f3ca1a733b1322c60a7ad20c2f4572b9051a4"
+        }
+      ]
+    }
+  ],
+  "showcase": {
+    "entries": [
+      {
+        "kind": "system",
+        "id": "week",
+        "summary": "Три части для записей, отчёта и чистого текста.",
+        "lead": "Учебная система на одну неделю. Каждую часть можно взять отдельно.",
+        "icon": {
+          "glyph": "tiles",
+          "tone": "accent"
+        },
+        "fit": [
+          "Ведёшь заметки каждый день",
+          "Отчёт готов, осталось сверить числа"
+        ],
+        "unfit": "записей меньше трёх в неделю",
+        "asks": [
+          {
+            "say": "Подготовь отчёт за неделю",
+            "result": "Соберёт заметки и покажет черновик"
+          }
+        ],
+        "parts": [
+          {
+            "collectionId": "notes",
+            "icon": {
+              "glyph": "open-book",
+              "tone": "plain"
+            },
+            "scene": {
+              "before": {
+                "caption": "Записи за день",
+                "block": {
+                  "type": "list",
+                  "rows": [
+                    {
+                      "text": "Макет готов"
+                    },
+                    {
+                      "text": "Таблица не открылась"
+                    }
+                  ]
+                }
+              },
+              "after": {
+                "caption": "Всё в одной повестке",
+                "block": {
+                  "type": "doc",
+                  "name": "agenda.md",
+                  "lines": [
+                    {
+                      "text": "Тема – макет отчёта",
+                      "mark": "add"
+                    },
+                    {
+                      "text": "Решить – кто проверит график"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "collectionId": "weekly-report",
+            "icon": {
+              "glyph": "checklist",
+              "tone": "plain"
+            },
+            "scene": {
+              "before": {
+                "caption": "Ты просишь",
+                "block": {
+                  "type": "say",
+                  "text": "Собери отчёт за неделю"
+                }
+              },
+              "after": {
+                "caption": "Связи видны",
+                "block": {
+                  "type": "graph"
+                }
+              }
+            }
+          },
+          {
+            "collectionId": "language",
+            "icon": {
+              "glyph": "letters",
+              "tone": "plain"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "service",
+        "id": "start-here"
+      },
+      {
+        "kind": "pipeline",
+        "id": "report",
+        "summary": "От заметок до проверенного отчёта.",
+        "lead": "Собирает заметки, раскладывает их по темам и сверяет выводы. Отправляешь отчёт ты.",
+        "icon": {
+          "glyph": "path",
+          "tone": "accent"
+        },
+        "keywords": "отчёт итоги неделя",
+        "members": [
+          "report-lead",
+          "collect-notes",
+          "group-topics",
+          "check-facts",
+          "name-topics",
+          "draw-chart"
+        ],
+        "flow": {
+          "lead": "report-lead",
+          "start": "Просишь обычными словами.",
+          "finish": "Читаешь отчёт и решаешь, отправлять ли его.",
+          "steps": [
+            {
+              "componentId": "collect-notes"
+            },
+            {
+              "componentId": "group-topics",
+              "helpers": ["draw-chart"]
+            },
+            {
+              "performer": "Отдельный исполнитель открывает таблицу и сверяет числа.",
+              "helpers": ["sheet-viewer"]
+            },
+            {
+              "componentId": "check-facts"
+            }
+          ]
+        },
+        "asks": [
+          {
+            "say": "Давай обсудим отчёт",
+            "result": "Останется разговором"
+          },
+          {
+            "say": "Собери отчёт",
+            "result": "Покажет черновик и остановится"
+          }
+        ],
+        "fit": ["Пишешь отчёт каждую неделю"],
+        "unfit": "заметок пока нет"
+      },
+      {
+        "kind": "skill",
+        "id": "report-lead",
+        "group": "Отчёт",
+        "summary": "Проводит отчёт через три шага.",
+        "lead": "Начинает с записей, потом просит темы и сверку. Черновик отдаёт тебе.",
+        "icon": {
+          "glyph": "chevrons",
+          "tone": "rose"
+        },
+        "calls": ["collect-notes", "group-topics", "check-facts"],
+        "steps": [
+          {
+            "title": "Собирает заметки",
+            "text": "По дням, с датами."
+          },
+          {
+            "title": "Показывает отчёт",
+            "text": "И ждёт твоего решения."
+          }
+        ],
+        "text": ["skills/report-lead/SKILL.md"],
+        "scene": {
+          "before": {
+            "caption": "Ты пишешь",
+            "block": {
+              "type": "say",
+              "text": "Собери отчёт"
+            }
+          },
+          "after": {
+            "caption": "Все шаги пройдены",
+            "block": {
+              "type": "list",
+              "rows": [
+                {
+                  "text": "Заметки",
+                  "state": "ok"
+                },
+                {
+                  "text": "Темы",
+                  "state": "ok"
+                },
+                {
+                  "text": "Отправить?",
+                  "state": "wait",
+                  "note": "решаешь ты"
+                }
+              ]
+            }
+          }
+        },
+        "asks": [
+          {
+            "say": "Собери отчёт",
+            "result": "Черновик со ссылками на заметки"
+          }
+        ]
+      },
+      {
+        "kind": "skill",
+        "id": "collect-notes",
+        "group": "Отчёт",
+        "summary": "Собирает записи за неделю в одном месте.",
+        "icon": {
+          "glyph": "clipboard",
+          "tone": "green"
+        },
+        "steps": [
+          {
+            "title": "Читает записи",
+            "text": "Команда `notes list` покажет их по дням."
+          }
+        ],
+        "text": ["skills/collect-notes/SKILL.md"],
+        "scene": {
+          "before": {
+            "caption": "Разные записи",
+            "block": {
+              "type": "list",
+              "rows": [
+                {
+                  "text": "Понедельник"
+                },
+                {
+                  "text": "Среда"
+                }
+              ]
+            }
+          },
+          "after": {
+            "caption": "Одна папка",
+            "block": {
+              "type": "code",
+              "lines": [
+                {
+                  "text": "notes/mon.md",
+                  "mark": "add"
+                },
+                {
+                  "text": " "
+                },
+                {
+                  "text": "2 записи найдено",
+                  "mark": "ok"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "skill",
+        "id": "group-topics",
+        "group": "Отчёт",
+        "summary": "Раскладывает записи по темам.",
+        "icon": {
+          "glyph": "layers",
+          "tone": "violet"
+        },
+        "calls": ["name-topics"],
+        "text": [
+          "skills/group-topics/SKILL.md",
+          "skills/group-topics/topics.md"
+        ],
+        "scene": {
+          "before": {
+            "caption": "Записи подряд",
+            "block": {
+              "type": "list",
+              "rows": [
+                {
+                  "text": "Макет готов"
+                },
+                {
+                  "text": "Кто проверит?"
+                }
+              ]
+            }
+          },
+          "after": {
+            "caption": "Порядок понятен",
+            "block": {
+              "type": "list",
+              "rows": [
+                {
+                  "text": "Дело",
+                  "state": "number"
+                },
+                {
+                  "text": "Вопрос",
+                  "state": "number"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "skill",
+        "id": "check-facts",
+        "group": "Отчёт",
+        "summary": "Ищет выводы без подтверждения.",
+        "icon": {
+          "glyph": "code-search",
+          "tone": "sand"
+        },
+        "text": ["skills/check-facts/SKILL.md"],
+        "scene": {
+          "before": {
+            "caption": "Черновик",
+            "block": {
+              "type": "doc",
+              "name": "Отчёт",
+              "lines": [
+                {
+                  "text": "Макет готов"
+                },
+                {
+                  "text": "Все довольны",
+                  "mark": "hl"
+                }
+              ]
+            }
+          },
+          "after": {
+            "caption": "Что проверить",
+            "block": {
+              "type": "list",
+              "rows": [
+                {
+                  "text": "Макет готов",
+                  "state": "ok"
+                },
+                {
+                  "text": "Все довольны",
+                  "state": "bad",
+                  "note": "нет записи"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "skill",
+        "id": "name-topics",
+        "group": "На каждый день",
+        "summary": "Предлагает три названия на выбор.",
+        "icon": {
+          "glyph": "letters",
+          "tone": "green"
+        },
+        "text": ["skills/name-topics/SKILL.md"],
+        "scene": {
+          "before": {
+            "caption": "Нужно название",
+            "block": {
+              "type": "say",
+              "text": "Как назвать тему?"
+            }
+          },
+          "after": {
+            "caption": "Варианты",
+            "block": {
+              "type": "vars"
+            }
+          }
+        }
+      },
+      {
+        "kind": "skill",
+        "id": "draw-chart",
+        "group": "На каждый день",
+        "summary": "Показывает неделю одним графиком.",
+        "icon": {
+          "glyph": "gauge",
+          "tone": "blue"
+        },
+        "text": ["skills/draw-chart/SKILL.md"],
+        "scene": {
+          "before": {
+            "caption": "Вопрос",
+            "block": {
+              "type": "chat",
+              "messages": [
+                {
+                  "from": "agent",
+                  "text": "Показать по дням или по темам?"
+                },
+                {
+                  "from": "me",
+                  "text": "По дням"
+                }
+              ]
+            }
+          },
+          "after": {
+            "caption": "График",
+            "block": {
+              "type": "win",
+              "parts": [
+                {
+                  "as": "title",
+                  "text": "Записи по дням"
+                },
+                {
+                  "as": "field",
+                  "text": "Неделя",
+                  "tag": "1"
+                },
+                {
+                  "as": "button",
+                  "text": "Показать",
+                  "tag": "2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "kind": "skill",
+        "id": "spelling",
+        "group": "На каждый день",
+        "summary": "Находит опечатки. Текст – в открытом источнике.",
+        "icon": {
+          "glyph": "pencil",
+          "tone": "sand"
+        },
+        "repository": "https://github.com/example/spelling",
+        "install": {
+          "agent": "Открой https://github.com/example/spelling и расскажи, как это поставить."
+        }
+      },
+      {
+        "kind": "program",
+        "id": "sheet-viewer",
+        "summary": "Открывает таблицу рядом с отчётом.",
+        "lead": "Небольшая программа для таблиц. Показывает числа, на которые ссылается отчёт.",
+        "icon": {
+          "imageId": "viewer-logo"
+        },
+        "imageId": "viewer-screen",
+        "repository": "https://github.com/example/sheet-viewer",
+        "website": "https://example.org/sheet-viewer",
+        "needs": "Python 3.12 или новее",
+        "limits": ["Открывает таблицы до 1000 строк."],
+        "features": [
+          {
+            "title": "Просмотр",
+            "text": "Таблица и отчёт рядом"
+          },
+          {
+            "title": "`viewer check`",
+            "text": "Находит пустые ячейки"
+          }
+        ],
+        "install": {
+          "agent": "Открой https://github.com/example/sheet-viewer и помоги с установкой.",
+          "terminal": "git clone https://github.com/example/sheet-viewer\ncd sheet-viewer"
+        },
+        "fit": ["Числа для отчёта лежат в таблице"],
+        "unfit": "таблиц нет"
+      },
+      {
+        "kind": "file",
+        "id": "agenda-file",
+        "summary": "План короткой встречи.",
+        "icon": {
+          "glyph": "page-list",
+          "tone": "plain"
+        },
+        "text": ["templates/agenda.md"],
+        "where": "Положи рядом с заметками недели.",
+        "highlight": ["макет отчёта", "кто проверит график"]
+      }
+    ],
+    "featured": {
+      "home": ["week", "report", "check-facts", "agenda-file"],
+      "catalogue": ["check-facts", "collect-notes"]
+    },
+    "retired": [
+      {
+        "id": "old-table",
+        "title": "Таблица недели",
+        "text": "Раньше здесь была общая таблица. Теперь числа открывает программа, а записи лежат в заметках.",
+        "components": ["sheet-viewer"],
+        "parts": ["notes"]
+      },
+      {
+        "id": "old-summary",
+        "title": "Сводка",
+        "text": "Сводку заменил отчёт с проверкой.",
+        "components": ["report", "check-facts"]
+      }
+    ],
+    "images": [
+      {
+        "id": "viewer-logo",
+        "alt": "Значок Sheet Viewer",
+        "width": 96,
+        "height": 96,
+        "data": "UklGRpQAAABXRUJQVlA4IIgAAADwBgCdASpgAGAAPrVSo0unJKMhq4gA4BaJZQDT2CK/zd1Xerfv1dLI5NM8Sp178IEy+R/cOngrx/LThPsQONcAAP7sup/1976vKlK9+w9EgGonsj4Ovs83sq/qrzPZWX87sjDQ9nTki20ZOGF8/1kiqXw1/GMAgAW/1V5gLDVSkA+P8cAAAAAA"
+      },
+      {
+        "id": "viewer-screen",
+        "alt": "Таблица рядом с отчётом",
+        "width": 640,
+        "height": 360,
+        "data": "UklGRl4CAABXRUJQVlA4IFICAACQPQCdASqAAmgBPrVaqFAnJKOioDVYmOAWiWlu4XdhGsegADY4vZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBPMzF7IJ5mYvZBNQdSkJ7J3PQHHjDCT2TuegOPGGEnsnc9AceKGxBmlGQY8y5/Rbv2weYVI5w0W79sGE4PiszMXsgdL08zMXsgnmZi9j1uD4rMzF7IHS9PMzF7IJ5mYvY9bg+KzMxeyB0vTzMxeyCeZmL2PW4PiszMXsgdL08zMXsgnmZi9j1uD4rMzF7IHS9PMzF7IJ5mYvY9bg+KzMxeyB0vTzMxeyCeZmL2PW4PiszMXsgdL08zMXsgnmZi9j1uD4rMzF7IHS9PMzF7IJ5mYvY9bg+KzMxeyB0vTzMxeyCeZmL2PW4PiszMXsgchql/XHjDCT2TuegOPGGEnsnc9AceMMJPZO55TWQTzMxeyFbTk2XohaK7f8c5Nl6IWiu3/Gk5vxWZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeZmL2QTzMxeyCeXwAA/v+/oAJHaAi/2gIv9oCL/aAi/2gnbIqIAc20fs9uve7NXqFV20BDK2gIv9oCL/aAi/2gIv9oCL/aAi/2gIv9oCL/aBMGYZu0BEDtARf7QEX+0BF/tARf7QEAAAA="
+      }
+    ]
+  }
+}
