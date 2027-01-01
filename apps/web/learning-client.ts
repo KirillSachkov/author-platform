@@ -149,10 +149,12 @@ async function mount(
     { once: true },
   );
   try {
-    const [response, factory] = await Promise.all([
-      fetch("/api/v1" + path + "/playback/" + block),
-      sdk(),
-    ]);
+    // Keep requests parallel, but report a denied permit even if the SDK fails.
+    const loading = sdk().catch(() => null);
+    const response = await fetch("/api/v1" + path + "/playback/" + block);
+    if (response.status === 401)
+      return fail("Войди заново, чтобы посмотреть видео.");
+    if (response.status === 403) return fail("Нет доступа к этой записи.");
     if (!response.ok) {
       const failure: unknown = await response.json();
       if (
@@ -167,6 +169,8 @@ async function mount(
       throw new Error("playback_unavailable");
     }
     const session = playbackReply.parse(await response.json());
+    const factory = await loading;
+    if (!factory) return fail("Не удалось загрузить плеер.");
     const chapters = session.annotations?.chapters ?? [];
     const tracks = session.annotations?.tracks ?? [];
     const item = {
@@ -238,6 +242,15 @@ async function mount(
       try {
         await player.play();
       } catch (error) {
+        // An interrupted play() can still be started with the iframe controls.
+        // A separate fatal media event must still offer a fresh permit.
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "name" in error &&
+          error.name === "AbortError"
+        )
+          return;
         if (starts === before) playbackFailed(error);
       }
     }

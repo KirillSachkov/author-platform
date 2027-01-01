@@ -172,7 +172,7 @@ summary::-webkit-details-marker {
 [data-recording-player] [data-video-cover]::before {
   content: "";
   z-index: -1;
-  background: linear-gradient(to top, #000c, transparent 64px);
+  background: linear-gradient(to top, #000c, transparent min(64px, 30%));
 }
 [data-recording-player] .vfoot {
   margin-top: auto;
@@ -185,9 +185,6 @@ summary::-webkit-details-marker {
 }
 [data-video-cover] .vtime {
   color: white;
-}
-[data-video-cover] > svg + .vplay {
-  left: 77.5%;
 }
 [data-video-cover] .vplay:disabled {
   cursor: progress;

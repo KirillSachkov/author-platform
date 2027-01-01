@@ -66,7 +66,7 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
     class Origin(BaseHTTPRequestHandler):
         def do_GET(self):
             route = urlsplit(self.path)
-            if self.headers["Host"] == "player.kinescope.io" and route.path == "/latest/iframe.player.js":
+            if self.headers["Host"] == "player.kinescope.io" and route.path == "/v2.206.0/iframe.player.js":
                 self.reply("application/javascript", SDK)
                 return
             if self.headers["Host"] == "kinescope.io" and route.path == media_path:

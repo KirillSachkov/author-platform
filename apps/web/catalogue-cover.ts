@@ -57,11 +57,17 @@ export function fallbackCover(
       ),
     ),
   );
-  const size = Math.min(24, Math.floor(166 / units));
+  // Leave the centre free even for the 60px button on a 288px player.
+  const player = kind === "player";
+  const size = Math.min(
+    player ? 18 : 24,
+    Math.floor((player ? 100 : 166) / units),
+  );
+  const baseline = player ? [96, 84, 105] : [101, 86, 115];
   const text = caption
     .map(
       (line, i) =>
-        `<text x="16" y="${caption.length === 1 ? 101 : 86 + i * 29}">${h(line)}</text>`,
+        `<text x="16" y="${baseline[caption.length === 1 ? 0 : i + 1]}">${h(line)}</text>`,
     )
     .join("");
   return `<svg aria-hidden="true" viewBox="0 0 320 180"><rect width="320" height="180" fill="${palette[seed % palette.length]}"/><g stroke="#202934" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${icons[kind]}</g><g fill="#202934" font-size="${size}" font-family="Arial,sans-serif" font-weight="700">${text}</g></svg>`;

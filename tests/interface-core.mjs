@@ -34,6 +34,10 @@ const core = [
   "a card of the CRM opens over its list and returns the focus at 390",
   "a card of the CRM opens over its list and returns the focus at 1440",
   // Player
+  "protected lesson reports access failures even when the SDK fails",
+  "chromium automatic poster centers Play clear of the title and progress",
+  "chromium manual playback after aborted before Play",
+  "chromium lesson loads the player compatibility script before creating the frame",
   "chromium manual playback after blocked",
   "chromium manual playback after seek failed",
   "chromium manual playback after paused",

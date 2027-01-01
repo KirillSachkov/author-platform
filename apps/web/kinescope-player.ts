@@ -1,6 +1,6 @@
+import { playerScript as source } from "./kinescope-scripts.js";
 import type { Kinescope } from "@kinescope/player-iframe-api-loader/types/index.js";
 let loading: Promise<Kinescope.IframePlayer> | undefined;
-const source = "https://player.kinescope.io/latest/iframe.player.js";
 let attempt = 0;
 function load() {
   return new Promise<Kinescope.IframePlayer>((resolve, reject) => {
