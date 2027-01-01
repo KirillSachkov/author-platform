@@ -28,6 +28,10 @@ export function fallbackCover(
     (s, c) => (31 * s + c.codePointAt(0)!) >>> 0,
     0,
   );
+  // The actual Play control has a fixed pixel size. Let the browser wrap
+  // variable-width glyphs inside the space left of it, independent of the SVG.
+  if (kind === "player")
+    return `<div class="vposter" aria-hidden="true" style="background-color:${palette[seed % palette.length]}"><span>${h(title)}</span></div>`;
   const words = title.trim().split(/\s+/);
   const lines: string[] = [];
   for (const word of words) {

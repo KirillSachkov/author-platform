@@ -149,10 +149,12 @@ async function mount(
     { once: true },
   );
   try {
-    const [response, factory] = await Promise.all([
-      fetch("/api/v1" + path + "/playback/" + block),
-      sdk(),
-    ]);
+    // Keep requests parallel, but report a denied permit even if the SDK fails.
+    const loading = sdk().catch(() => null);
+    const response = await fetch("/api/v1" + path + "/playback/" + block);
+    if (response.status === 401)
+      return fail("Войди заново, чтобы посмотреть видео.");
+    if (response.status === 403) return fail("Нет доступа к этой записи.");
     if (!response.ok) {
       const failure: unknown = await response.json();
       if (
@@ -167,6 +169,8 @@ async function mount(
       throw new Error("playback_unavailable");
     }
     const session = playbackReply.parse(await response.json());
+    const factory = await loading;
+    if (!factory) return fail("Не удалось загрузить плеер.");
     const chapters = session.annotations?.chapters ?? [];
     const tracks = session.annotations?.tracks ?? [];
     const item = {
@@ -198,18 +202,8 @@ async function mount(
       // The SDK encodes create options into the iframe URL.
       ...(session.drm ? { playlist: [{ drm: session.drm }] } : {}),
     });
-    if (chapters.length || tracks.length) {
-      try {
-        await player.setPlaylistItemOptions(item);
-      } catch {
-        notify("Не удалось загрузить главы или субтитры плеера.");
-      }
-    }
-    if (session.seconds > 0)
-      await player
-        .seekTo(session.seconds)
-        .catch(() => notify("Не удалось продолжить с места остановки."));
-    let starts = 0;
+    let started = false;
+    let attempt = 0;
     function playbackFailed(error: unknown) {
       // The SDK forwards errors from another window via postMessage.
       if (
@@ -227,27 +221,56 @@ async function mount(
     // A chapter can expose the iframe before the first Play. Its own controls
     // report a failed load through an event, without a play() promise.
     player.on(player.Events.Error, ({ data }) => {
-      if (!starts) playbackFailed(data.error);
+      playbackFailed(data.error);
     });
+    if (chapters.length || tracks.length) {
+      try {
+        await player.setPlaylistItemOptions(item);
+      } catch {
+        if (!listeners.signal.aborted)
+          notify("Не удалось загрузить главы или субтитры плеера.");
+      }
+    }
+    if (listeners.signal.aborted) return;
+    if (session.seconds > 0)
+      await player.seekTo(session.seconds).catch(() => {
+        if (!listeners.signal.aborted)
+          notify("Не удалось продолжить с места остановки.");
+      });
+    if (listeners.signal.aborted) return;
     async function startPlayback() {
       if (!facade || listeners.signal.aborted) return;
       playRequested = true;
       // The browser may require a gesture inside the iframe.
       facade.hidden = true;
-      const before = starts;
+      const current = ++attempt;
       try {
         await player.play();
       } catch (error) {
-        if (starts === before) playbackFailed(error);
+        // An interrupted play() can still be started with the iframe controls.
+        // A separate fatal media event must still offer a fresh permit.
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "name" in error &&
+          error.name === "AbortError"
+        )
+          return;
+        if (current === attempt) playbackFailed(error);
       }
     }
     let playing = false;
     player.on(player.Events.Play, () => {
-      starts++;
+      if (listeners.signal.aborted) return;
+      started = true;
       playing = true;
-      // Until the recording plays, a repeated attempt starts from the same place.
-      wanted.delete(section);
       if (facade) facade.hidden = true;
+    });
+    // Play signals intent. Only Playing proves that this attempt succeeded.
+    player.on(player.Events.Playing, () => {
+      if (listeners.signal.aborted) return;
+      attempt++;
+      wanted.delete(section);
     });
     let follow: ((seconds: number) => void) | undefined;
     if (chapters.length) {
@@ -342,17 +365,28 @@ async function mount(
       });
     }
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
-      if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
+      if (
+        listeners.signal.aborted ||
+        !playing ||
+        !Number.isFinite(currentTime) ||
+        currentTime < 0
+      )
+        return;
       latest = currentTime;
       if (Math.abs(latest - sent) >= 4) checkpoint();
     });
     let sample = 0;
     function readPosition(ended = false) {
-      if (!starts) return;
+      if (!started || listeners.signal.aborted) return;
       const order = ++sample;
       (ended ? player.getDuration() : player.getCurrentTime())
         .then((seconds) => {
-          if (order !== sample || !Number.isFinite(seconds) || seconds < 0)
+          if (
+            listeners.signal.aborted ||
+            order !== sample ||
+            !Number.isFinite(seconds) ||
+            seconds < 0
+          )
             return;
           latest = seconds;
           checkpoint();

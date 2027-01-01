@@ -160,7 +160,7 @@ summary::-webkit-details-marker {
   flex-direction: column;
   justify-content: space-between;
 }
-[data-video-cover] > :is(img, svg),
+[data-video-cover] > :is(img, .vposter),
 [data-recording-player] [data-video-cover]::before {
   position: absolute;
   inset: 0;
@@ -169,10 +169,27 @@ summary::-webkit-details-marker {
   object-fit: cover;
   z-index: -2;
 }
+[data-video-cover] .vposter {
+  display: flex;
+  align-items: center;
+  container-type: inline-size;
+}
+.vposter > span {
+  margin-left: 5%;
+  width: calc(45% - 44px);
+  color: #202934;
+  font: bold clamp(12px, 4cqw, 36px) / 1.2 Arial, sans-serif;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 [data-recording-player] [data-video-cover]::before {
   content: "";
   z-index: -1;
-  background: linear-gradient(to top, #000c, transparent 64px);
+  background: linear-gradient(to top, #000c, transparent min(64px, 30%));
 }
 [data-recording-player] .vfoot {
   margin-top: auto;
@@ -185,9 +202,6 @@ summary::-webkit-details-marker {
 }
 [data-video-cover] .vtime {
   color: white;
-}
-[data-video-cover] > svg + .vplay {
-  left: 77.5%;
 }
 [data-video-cover] .vplay:disabled {
   cursor: progress;

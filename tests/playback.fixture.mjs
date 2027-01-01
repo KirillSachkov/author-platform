@@ -58,7 +58,7 @@ export async function videoLesson(t) {
 }
 
 // A ready iframe can require a gesture inside its own document.
-export function gesturePlayer(resume = true, interrupted = false) {
+export function gesturePlayer(resume = true, interrupted = false, aborted = false) {
   window.Kinescope = {
     IframePlayer: {
       async create(target, options) {
@@ -102,6 +102,7 @@ export function gesturePlayer(resume = true, interrupted = false) {
               throw new DOMException("Playback interrupted", "AbortError");
             }
             button.textContent = "Начать с " + at;
+            if (aborted) throw new DOMException("Playback interrupted", "AbortError");
             throw new DOMException("User gesture required", "NotAllowedError");
           },
         };

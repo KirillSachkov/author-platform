@@ -350,9 +350,6 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
   color: #c0400f;
   box-shadow: 0 10px 30px #0006;
 }
-.app .lpad .vplay svg {
-  margin-left: 3px;
-}
 /* One list under the video. It scrolls inside, a soft edge tells there is more. */
 .app .lpad .prose .linked-recording nav,
 .app .lpad .prose .timecodes {

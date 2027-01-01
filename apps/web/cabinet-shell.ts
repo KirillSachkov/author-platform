@@ -1,3 +1,4 @@
+import { playerScripts } from "./kinescope-scripts.js";
 import {
   moduleParts,
   moduleScript,
@@ -27,7 +28,7 @@ const policy = (script: string, frames: string) =>
 export const pagePolicy = policy("", " media-src 'self';");
 // Only pages that may hold a lesson load the provider's player.
 export const lessonPolicy = policy(
-  " https://player.kinescope.io/latest/iframe.player.js",
+  " " + playerScripts,
   " frame-src https://kinescope.io https://*.kinescope.io;",
 );
 

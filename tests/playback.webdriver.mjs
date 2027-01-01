@@ -40,7 +40,7 @@ await test(
     const append = document.head.append.bind(document.head);
     document.head.append = (...nodes) => {
       const script = nodes[0];
-      if (script.src !== "https://player.kinescope.io/latest/iframe.player.js")
+      if (script.src !== "https://player.kinescope.io/v2.206.0/iframe.player.js")
         return append(...nodes);
       document.head.append = append;
       (${gesturePlayer})();

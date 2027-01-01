@@ -2288,7 +2288,68 @@ test("the states of a lesson differ without colour on every width and in both th
 
 // Someone with the site. Everyone else reads a single page without its navigation.
 const subscriber = {email:"member@example.test",author:false,club:{lifetime:true,expires:null,previous:null},mine:0,lives:false,navigator:false,courses:[]};
-for (const engine of engines) for (const scenario of ["blocked", "seek failed", "paused"]) await test(engine.name() + " manual playback after " + scenario, async t => {
+// The iframe API loads compatibility scripts relative to its own release before
+// creating the frame. Exercise the actual page policy, including the negative case.
+for (const engine of [webkit, chromium]) await test(engine.name() + " lesson loads the player compatibility script before creating the frame", async t => {
+  const { url, state } = await videoLesson(t);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: {width:390,height:844}, isMobile:true, hasTouch:true });
+  page.setDefaultTimeout(5000);
+  await page.context().addCookies([{name:"session",value:"subscriber",url}]);
+  const scripts = [];
+  await page.route("https://player.kinescope.io/**", r => {
+    const path = new URL(r.request().url()).pathname;
+    scripts.push(path);
+    return r.fulfill({ contentType:"application/javascript",body:path.endsWith("/iframe.player.js") ? `
+      const load = path => new Promise((resolve,reject) => {
+        const script = document.createElement("script");
+        script.onload = resolve;
+        script.onerror = reject;
+        script.src = new URL(path, "https://player.kinescope.io/v2.206.0/");
+        document.head.append(script);
+      });
+      (${gesturePlayer})();
+      const create = window.Kinescope.IframePlayer.create;
+      window.Kinescope.IframePlayer.create = async (...args) => {
+        await load("polyfills/explicit-resource-management.df7d4d66.js");
+        await load("unrelated.js").then(() => { throw Error("unexpected script") }, () => {});
+        return create(...args);
+      };
+    ` : ""});
+  });
+  await page.goto(url);
+  await page.locator(".video iframe, [data-video-error]:visible").first().waitFor({state:"attached"});
+  assert.equal(await page.locator(".video iframe").count(),1);
+  assert.deepEqual(scripts,["/v2.206.0/iframe.player.js","/v2.206.0/polyfills/explicit-resource-management.df7d4d66.js"]);
+  await page.getByRole("button",{name:"Воспроизвести"}).tap();
+  await page.frameLocator(".video iframe").getByRole("button",{name:"Начать с 30"}).tap();
+  await page.locator('[data-saved="35.0"]').waitFor({state:"attached"});
+  assert.deepEqual(state,{permits:1,saved:[35]});
+});
+
+await test("protected lesson reports access failures even when the SDK fails", async t => {
+  const {url} = await videoLesson(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.context().addCookies([{name:"session",value:"subscriber",url}]);
+  await page.route("https://player.kinescope.io/**", r => r.abort());
+  for (const [status, message] of [
+    [401,"Войди заново, чтобы посмотреть видео."],
+    [403,"Нет доступа к этой записи."],
+    [409,"Видео сейчас недоступно. Обнови страницу и попробуй снова."],
+  ]) {
+    await page.route("**/playback/*", r => r.fulfill({status,json:{error:status===409?"viewer_session_unverified":"course_required"}}),{times:1});
+    await page.goto(url);
+    await page.locator("[data-video-error]:visible").waitFor();
+    assert.equal(await page.locator("[data-video-error] .bt").innerText(),message);
+    assert.equal(await page.locator(".video iframe").count(),0);
+  }
+});
+
+for (const engine of engines) for (const scenario of ["blocked", "seek failed", "paused", "aborted before Play"]) await test(engine.name() + " manual playback after " + scenario, async t => {
   const resume = scenario !== "seek failed";
   const interrupted = scenario === "paused";
   const { url, state } = await videoLesson(t);
@@ -2297,8 +2358,8 @@ for (const engine of engines) for (const scenario of ["blocked", "seek failed", 
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   await page.context().addCookies([{ name: "session", value: "subscriber", url }]);
-  await page.route("https://player.kinescope.io/latest/iframe.player.js", r =>
-    r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted})` }));
+  await page.route("https://player.kinescope.io/v2.206.0/iframe.player.js", r =>
+    r.fulfill({ contentType: "application/javascript", body: `(${gesturePlayer})(${resume}, ${interrupted}, ${scenario === "aborted before Play"})` }));
   await page.goto(url);
   await page.locator("[data-visit-ready]").waitFor();
   await page.locator(".video iframe").waitFor({state:"attached"});
@@ -2342,7 +2403,7 @@ for (const engine of engines) await test(engine.name() + " lesson poster fills t
       await permit.promise;
       return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:30}});
     });
-    await page.route("https://player.kinescope.io/latest/iframe.player.js*", r => {
+    await page.route("https://player.kinescope.io/v2.206.0/iframe.player.js*", r => {
       requests.push("sdk");
       if (offline) {
         offline = false;
@@ -2403,7 +2464,7 @@ async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}
   const page = await browser.newPage();
   await page.context().addCookies([{ name: "session", value: "subscriber", url: web.url }]);
   page.setDefaultTimeout(4000);
-  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+  await page.route("https://player.kinescope.io/v2.206.0/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
       window.starts = 0;
       window.instances = [];
@@ -2413,7 +2474,10 @@ async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}
         const handlers = {};
         window.mediaFailure = () => handlers.error?.forEach(fn=>fn({data:{error:Error("Media unavailable")}}));
         return {Events:{Play:"play", TimeUpdate:"time", Error:"error"},
-          async setPlaylistItemOptions(item){instance.annotations = item;},
+          async setPlaylistItemOptions(item){
+            if (window.refusal === "setup") window.mediaFailure();
+            instance.annotations = item;
+          },
           async seekTo(seconds){window.position = seconds;},
           async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
@@ -2421,6 +2485,8 @@ async function protectedLesson(t, engine, {retry = false, failLoad = false} = {}
             window.starts++;
             if (${retry} && window.starts === 1) throw Error("Provider refused");
             handlers.play?.forEach(fn=>fn());
+            if (window.refusal === "event") return window.mediaFailure();
+            if (window.refusal === "reject") throw Error("Provider refused");
             handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
         };
@@ -2479,6 +2545,30 @@ await test("protected lesson offers a retry for an iframe load error after choos
   assert.ok(await page.getByRole("button",{name:"Воспроизвести"}).isVisible());
 });
 
+await test("protected lesson catches fatal failure while installing chapters", async t => {
+  const {page,visit} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.addInitScript(() => {window.refusal = "setup"});
+  await page.reload();
+  await page.getByRole("button",{name:"Повторить"}).waitFor();
+  assert.equal(await page.getByRole("navigation",{name:"Таймкоды"}).count(),0);
+  await page.evaluate(() => {window.refusal = null});
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+});
+
+for (const refusal of ["event","reject"]) await test("protected lesson retries a refusal after Play via " + refusal, async t => {
+  const {page,visit,permits} = await protectedLesson(t, chromium);
+  visit.resolve();
+  await page.getByRole("navigation",{name:"Таймкоды"}).waitFor();
+  await page.evaluate(mode => {window.refusal = mode},refusal);
+  await page.getByRole("button",{name:"Воспроизвести"}).click();
+  await page.evaluate(() => {window.refusal = null});
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await page.locator('[data-saved="7.0"]').waitFor({state:"attached"});
+  assert.equal(permits(),2);
+});
+
 await test("protected lesson retries loading without starting playback", async t => {
   const {page, visit, permits} = await protectedLesson(t, chromium, {failLoad:true});
   visit.resolve();
@@ -2520,28 +2610,51 @@ for (const engine of engines) for (const retry of [false, true]) await test(engi
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });
 
-await test("automatic poster leaves a long title clear of Play on a phone", async t => {
+for (const engine of [webkit, chromium]) await test(engine.name() + " automatic poster centers Play clear of the title and progress", async t => {
   const path = "/lessons/" + id(64);
+  let position = 0;
   const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
     ? json(res,200,{author:false,completed:false,deferPlayback:true,
-        material:{id:id(64),title:"Инструменты рисования в мастерской",blocks:[
+        fact:{kind:"video",excerpt:null,files:[],minutes:3,publishedAt:null,seconds:180,position,topic:null,image:null},
+        material:{id:id(64),title:position ? "プログラミング入門 mmmmmmmm" : "Инструменты рисования в мастерской",blocks:[
           {id:id(1),version:1,body:{kind:"video",text:"Запись"},alternatives:[]}
         ]}})
     : json(res,404,{}));
   t.after(web.close);
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:320,height:680}});
-  await page.route("https://player.kinescope.io/**", r => r.fulfill({contentType:"application/javascript",body:"window.Kinescope={IframePlayer:{async create(){return {Events:{},on(){}}}}}"}));
-  await page.route("**/playback/*", r => r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example"}}));
-  await page.goto(web.url+path);
-  await page.evaluate(()=>document.fonts.ready);
-  const play = await page.getByRole("button",{name:"Воспроизвести"}).boundingBox();
-  const lines = await page.locator("[data-video-cover] svg text").all();
-  assert.equal(lines.length,2);
-  for (const line of lines) {
-    const box = await line.boundingBox();
+  for (const width of [320,390,1280]) for (position of [0,30]) {
+    const page = await browser.newPage({viewport:{width,height:840},isMobile:width<700,hasTouch:width<700});
+    page.setDefaultTimeout(5000);
+    await page.route("https://player.kinescope.io/**", r => r.fulfill({contentType:"application/javascript",body:`(${gesturePlayer})()`}));
+    await page.route("**/playback/*", r => r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",seconds:position,drm:{auth:{token:"synthetic"}}}}));
+    await page.goto(web.url+path);
+    await page.evaluate(()=>document.fonts.ready);
+    const video = page.locator(".video");
+    await video.locator("iframe").waitFor({state:"attached"});
+    const button = page.getByRole("button",{name:"Воспроизвести"});
+    await video.screenshot({path:join(args.out,`poster-${engine.name()}-${width}-${position}.png`)});
+    const play = await button.boundingBox();
+    const frame = await video.boundingBox();
+    const triangle = await button.locator("path").boundingBox();
+    const x = frame.x + frame.width/2, y = frame.y + frame.height/2;
+    assert.ok(Math.abs(play.x + play.width/2 - x) <= 1, JSON.stringify({play,frame}));
+    assert.ok(Math.abs(play.y + play.height/2 - y) <= 1);
+    // The triangular glyph carries more weight near its left edge.
+    assert.ok(Math.abs(triangle.x + triangle.width/3 - x) <= 1);
+    assert.ok(Math.abs(triangle.y + triangle.height/2 - y) <= 1);
+    const caption = video.locator(".vposter > span");
+    const box = await caption.boundingBox();
     assert.ok(box.width > 0 && box.x + box.width < play.x);
+    assert.ok(await caption.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.overflow === "hidden" && el.clientHeight <= 2 * parseFloat(style.lineHeight) + 1;
+    }));
+    assert.ok((await video.locator(".vtime").boundingBox()).y > play.y + play.height);
+    assert.match(await video.innerText(),position ? /Остановился на 00:30/ : /00:00/);
+    await button.click();
+    await video.frameLocator("iframe").getByRole("button",{name:"Начать с "+position}).click();
+    await page.close();
   }
 });
 
@@ -2557,7 +2670,7 @@ for (const defer of [true, false]) await test("times in the text lead into the p
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);
-  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+  await page.route("https://player.kinescope.io/v2.206.0/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
       window.calls = [];
       window.Kinescope = {IframePlayer:{async create(target, options){

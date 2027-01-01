@@ -1,3 +1,4 @@
+import { playerScripts } from "./kinescope-scripts.js";
 import { moduleParts, moduleScript, styleLink, themeScript } from "./assets.js";
 import { rolePanel } from "./local-roles.js";
 import { icon, workIcon } from "./graphics.js";
@@ -134,7 +135,7 @@ const policy = (script: string, connect: string, frames: string) =>
 export const workPolicy = policy("", "", "");
 // The editor of a material uploads and previews a recording.
 export const workVideoPolicy = policy(
-  " https://player.kinescope.io/latest/iframe.player.js",
+  " " + playerScripts,
   " https://*.kinescope.io",
   " media-src blob:; frame-src https://kinescope.io https://*.kinescope.io;",
 );

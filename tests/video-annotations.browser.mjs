@@ -23,7 +23,7 @@ const source = await readFile(
 async function provider(reader) {
   reader.setDefaultTimeout(20000);
   await reader.route(
-    "https://player.kinescope.io/latest/iframe.player.js",
+    "https://player.kinescope.io/v2.206.0/iframe.player.js",
     (r) =>
       r.fulfill({
         contentType: "application/javascript",
