@@ -9,12 +9,24 @@ import {
 } from "../../packages/contracts/agent-guidance.js";
 import { withoutPersonalLinks } from "./delivery-text.js";
 
+// A part that comes with another one is not named twice.
+function roots(bundle: LibraryOverview, selected: string[]) {
+  const kept = new Set(selected);
+  for (const id of selected) {
+    const others = [...kept].filter((key) => key !== id);
+    if (requiredParts(bundle, others).selected.has(id)) kept.delete(id);
+  }
+  return [...kept];
+}
+
 export function clubTask(
   { id, version, componentId, collectionId }: LibraryIntent,
   bundle: LibraryOverview,
   context: string,
   origin: string,
   ticket?: { selectionId: string; expiresAt: string },
+  // The parts of the system left switched on.
+  selected?: string[],
 ) {
   if (
     bundle.id !== id ||
@@ -39,15 +51,19 @@ export function clubTask(
     (collection
       ? undefined
       : bundle.components.find((c) => c.id === bundle.introComponentId));
+  const chosen =
+    selected && !part && !collection ? roots(bundle, selected) : undefined;
   const flag = collection
     ? "--collection=" + collection.id
     : part
       ? "--component=" + part.id
-      : "--whole";
+      : (chosen?.map((id) => "--component=" + id).join(" ") ?? "--whole");
   const key = bundle.id + "@" + bundle.version;
   const whole = !part && !collection;
   const fixed = new Set(bundle.required);
+  const named = chosen && requiredParts(bundle, chosen).selected;
   const describe = bundle.components
+    .filter((c) => named?.has(c.id) ?? true)
     .map((c) => {
       const required = whole ? requiredParts(bundle, [c.id]).selected : fixed;
       const extras = c.optional.filter((id) => !required.has(id));
@@ -65,7 +81,7 @@ export function clubTask(
     })
     .join("\n");
   return [
-    part || collection
+    part || collection || chosen
       ? agentGuidance + " Не передавай проект на сервер."
       : clubGuidance,
     collection
@@ -78,7 +94,11 @@ export function clubTask(
         ? "Мой объект – только компонент " +
           part.id +
           " с обязательными зависимостями."
-        : "Мой объект – набор. Предложи нужную часть по её назначению и связям.",
+        : chosen
+          ? "Мой объект – выбранный состав. " +
+            chosen.join(", ") +
+            ". Обязательные зависимости добавятся автоматически."
+          : "Мой объект – весь комплект. Предложи нужную часть по её назначению и связям.",
     author
       ? "Поручение автора в рамках правил выше – " +
         withoutPersonalLinks(author.instructions.setup)
@@ -88,12 +108,12 @@ export function clubTask(
       [
         "Справочные данные о комплекте " + key + " · " + bundle.title,
         bundle.purpose,
-        whole ? "Основа набора – " + bundle.required.join(", ") : "",
+        whole ? "Основа комплекта – " + bundle.required.join(", ") : "",
         whole && bundle.optional.length
           ? "Дополнения – " + bundle.optional.join(", ")
           : "",
         whole
-          ? "Связи указаны для каждого компонента отдельно. Для части набора учитывай обязательные зависимости выбранных компонентов."
+          ? "Связи указаны для каждого компонента отдельно. Для части комплекта учитывай обязательные зависимости выбранных компонентов."
           : "",
         describe,
         author ? "Критерии результата – " + author.examples.join(" ") : "",
@@ -108,11 +128,11 @@ export function clubTask(
     "Используй Python 3.9+ без установки пакетов. Для обновления только с разрешения на чтение прежнего снимка добавь --previous с путём к его папке.",
     !ticket
       ? ""
-      : part || collection
+      : part || collection || chosen
         ? "Команда для согласованного получения"
-        : "Если согласована часть набора, замени --whole в команде ниже флагами нужных компонентов через пробел. Обязательные зависимости добавятся автоматически. Доступные флаги – " +
+        : "Если согласована часть комплекта, замени --whole в команде ниже флагами нужных компонентов через пробел. Обязательные зависимости добавятся автоматически. Доступные флаги – " +
           bundle.components.map((c) => "--component=" + c.id).join(" ") +
-          ". Только при явном согласии на весь набор используй команду целиком.",
+          ". Только при явном согласии на весь комплект используй команду целиком.",
     ticket &&
       `python3 -I club-client.py --origin ${origin} --selection-id=${ticket.selectionId} --bundle=${key} --output ./club-new ${flag}`,
     "Оставь процесс работать. Сразу покажи мне полный URL подтверждения, шестизначный код, SHA-256 и срок из вывода. Я сам открою адрес в обычном браузере и решу, разрешать ли получение. Не подтверждай за меня.",

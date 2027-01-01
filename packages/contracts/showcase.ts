@@ -280,6 +280,17 @@ const entry = z.discriminatedUnion("kind", [
 ]);
 export type ToolEntry = z.infer<typeof entry>;
 
+const image = z.strictObject({
+  id: libraryId,
+  alt: line(200),
+  width: z.int().min(16).max(2000),
+  height: z.int().min(16).max(2000),
+  // WebP. The server also refuses metadata, which could name a person.
+  data: z
+    .base64()
+    .min(1)
+    .max(Math.ceil(showcaseImageBytes / 3) * 4),
+});
 export const showcase = z.strictObject({
   entries: z.array(entry).min(1).max(64),
   featured: z
@@ -300,24 +311,32 @@ export const showcase = z.strictObject({
     )
     .max(64)
     .optional(),
+  images: z.array(image).max(24).optional(),
+});
+export type Showcase = z.infer<typeof showcase>;
+// The pages of the section ask for a picture by its address, never for all of them.
+export const showcaseIndex = showcase.extend({
   images: z
-    .array(
-      z.strictObject({
-        id: libraryId,
-        alt: line(200),
-        width: z.int().min(16).max(2000),
-        height: z.int().min(16).max(2000),
-        // WebP. The server also refuses metadata, which could name a person.
-        data: z
-          .base64()
-          .min(1)
-          .max(Math.ceil(showcaseImageBytes / 3) * 4),
-      }),
-    )
+    .array(image.omit({ data: true }))
     .max(24)
     .optional(),
 });
-export type Showcase = z.infer<typeof showcase>;
+export type ShowcaseIndex = z.infer<typeof showcaseIndex>;
+
+const named = { bundleId: libraryId, title: prose(160) };
+export const featuredTools = z.strictObject({
+  tools: z.array(
+    z.strictObject({
+      ...named,
+      version: z.string(),
+      id: libraryId,
+      kind: z.enum(toolKinds),
+      summary: shown.summary,
+      icon: icon.optional(),
+    }),
+  ),
+});
+export type FeaturedTool = z.infer<typeof featuredTools>["tools"][number];
 
 type Edition = {
   components: {

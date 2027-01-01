@@ -8,6 +8,7 @@ import {
   type LibraryAuthorCommand,
 } from "../../../../../packages/contracts/club-library.js";
 import { verifiedClubBundle } from "../club-library-bundle.js";
+import { personalData } from "../edition-privacy.js";
 import { catalogueTransaction } from "./database.js";
 
 type State = { active: string | null; revision: number };
@@ -32,15 +33,23 @@ export const editionDocument = `presentation || CASE WHEN component_overviews='{
  jsonb_set(bundle,'{components}',(SELECT jsonb_agg(c || ${partPresentation} ORDER BY n)
  FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) END AS bundle`;
 
-export async function edition(client: PoolClient, id: string, version: string) {
+// A delivery never reads the showcase, so nothing in it can hold files back.
+export async function edition(
+  client: PoolClient,
+  id: string,
+  version: string,
+  complete = false,
+) {
   const row = (
-    await client.query<{ bundle: unknown }>(
-      `SELECT ${editionDocument} FROM catalogue_library_editions WHERE id=$1 AND version=$2`,
+    await client.query<{ bundle: object; showcase: unknown }>(
+      `SELECT ${editionDocument}${complete ? ",showcase" : ""} FROM catalogue_library_editions WHERE id=$1 AND version=$2`,
       [id, version],
     )
   ).rows[0];
   if (!row) return;
-  const result = verifiedClubBundle.safeParse(row.bundle);
+  const result = verifiedClubBundle.safeParse(
+    row.showcase ? { ...row.bundle, showcase: row.showcase } : row.bundle,
+  );
   if (
     result.success &&
     result.data.id === id &&
@@ -50,13 +59,15 @@ export async function edition(client: PoolClient, id: string, version: string) {
   return undefined;
 }
 
-// Only current titles are needed for the picker and for lesson links.
+// Only current titles are needed for the picker and for lesson links. A lesson
+// may also hold a retired address: it opens the page that explains the change.
 async function links(client: PoolClient, refs?: ComponentRef[]) {
   const rows = await client.query(
     `SELECT t.id AS "bundleId", t.active AS "bundleVersion", bundle->>'title' AS "bundleTitle",
- c->>'id' AS "componentId", c->>'version' AS version, c->>'title' AS title
+ c->>'id' AS "componentId", coalesce(c->>'version',t.active) AS version, c->>'title' AS title
  FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version,
- LATERAL jsonb_array_elements(bundle->'components') c
+ LATERAL (SELECT jsonb_array_elements(bundle->'components') UNION ALL
+  SELECT jsonb_array_elements(coalesce(showcase->'retired','[]')) WHERE $1::text[] IS NOT NULL) parts(c)
  WHERE ($1::text[] IS NULL OR (t.id || '/' || (c->>'id'))=ANY($1))
  ORDER BY t.id, title FOR SHARE OF t`,
     [refs?.map((r) => r.bundleId + "/" + r.componentId) ?? null],
@@ -98,6 +109,13 @@ export function editLibrary(command: LibraryAuthorCommand) {
       if (!result.success)
         return Response.json({ error: "invalid_bundle" }, { status: 400 });
       const bundle = result.data;
+      const places = personalData(bundle);
+      // Only places: the values are private and stay with the author.
+      if (places.length)
+        return Response.json(
+          { error: "personal_data", places: places.slice(0, 50) },
+          { status: 400 },
+        );
       const { id, version, title } = bundle;
       await client.query(
         "INSERT INTO catalogue_library_titles(id) VALUES($1) ON CONFLICT DO NOTHING",
@@ -120,8 +138,13 @@ export function editLibrary(command: LibraryAuthorCommand) {
         string,
         ClubBundle["components"][number]["overview"]
       >();
-      const { collections, introComponentId, guideComponentId, ...document } =
-        bundle;
+      const {
+        collections,
+        introComponentId,
+        guideComponentId,
+        showcase,
+        ...document
+      } = bundle;
       const presentation = { collections, introComponentId, guideComponentId };
       const categories = new Map<string, string[]>();
       const components = bundle.components.map(({ overview, tags, ...c }) => {
@@ -130,7 +153,7 @@ export function editLibrary(command: LibraryAuthorCommand) {
         return c;
       });
       const saved = await client.query(
-        `INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews,presentation,component_tags) VALUES($1,$2,$3,$4,$5,$6)
+        `INSERT INTO catalogue_library_editions(id,version,bundle,component_overviews,presentation,component_tags,showcase) VALUES($1,$2,$3,$4,$5,$6,$7)
  ON CONFLICT DO NOTHING`,
         [
           id,
@@ -139,6 +162,7 @@ export function editLibrary(command: LibraryAuthorCommand) {
           Object.fromEntries(overviews),
           presentation,
           Object.fromEntries(categories),
+          showcase ?? null,
         ],
       );
       return saved.rowCount
@@ -151,7 +175,7 @@ export function editLibrary(command: LibraryAuthorCommand) {
       id,
       command.action !== "previewBundle",
     );
-    const bundle = await edition(client, id, version);
+    const bundle = await edition(client, id, version, true);
     if (!state || !bundle)
       return Response.json({ error: "edition_unavailable" }, { status: 404 });
     if (command.action === "previewBundle")

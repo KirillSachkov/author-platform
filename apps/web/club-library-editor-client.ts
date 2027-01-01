@@ -3,8 +3,22 @@ import {
   libraryPath,
   libraryAuthorCommand,
   parseLibraryReply,
+  privacyRefusal,
 } from "../../packages/contracts/club-library.js";
 
+/** The server names each place and never repeats what it found there. */
+async function personalPlaces(res: Response) {
+  const refusal = privacyRefusal.safeParse(
+    await res
+      .clone()
+      .json()
+      .catch(() => null),
+  );
+  return refusal.success
+    ? "В комплекте есть личные данные. Убери их и собери версию заново:\n" +
+        refusal.data.places.map((p) => `– ${p.place}: ${p.kind}`).join("\n")
+    : undefined;
+}
 async function submit(form: HTMLFormElement) {
   const { id, version, action, revision } = form.dataset;
   const file = new FormData(form).get("bundle");
@@ -47,9 +61,10 @@ async function submit(form: HTMLFormElement) {
   }
   if (!res.ok)
     throw new Error(
-      res.status === 400
-        ? "Проверь контрольные суммы файлов и состав комплекта."
-        : "Не удалось сохранить. Обнови страницу и проверь доступ.",
+      (await personalPlaces(res)) ??
+        (res.status === 400
+          ? "Проверь контрольные суммы файлов и состав комплекта."
+          : "Не удалось сохранить. Обнови страницу и проверь доступ."),
     );
   const row = parseLibraryReply(input.data, await res.json());
   if ("id" in row)

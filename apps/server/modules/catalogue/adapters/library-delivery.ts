@@ -1,4 +1,5 @@
 import {
+  archiveName,
   catalogueOutline,
   projectClubBundle,
 } from "../../../../../packages/contracts/club-library.js";
@@ -6,6 +7,7 @@ import { randomBytes, randomInt, createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
   ClubBundle,
+  LibraryDownload,
   LibraryTarget,
   LibraryBookmark,
   LibrarySelection,
@@ -13,6 +15,10 @@ import type {
   ExplicitChoice,
   LibraryDecision,
 } from "../../../../../packages/contracts/club-library.js";
+import {
+  featuredTools,
+  type Showcase,
+} from "../../../../../packages/contracts/showcase.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import { clubRights, lockClubRead } from "../../access/index.js";
 import {
@@ -42,13 +48,19 @@ async function member(client: PoolClient, account: string) {
   return (await clubRights(account, client)).active;
 }
 
+// The author reads the section without a subscription. A one-time request and a
+// connection of an agent stay with members.
+type Reader = { accountId: string; role: string };
+async function reads(client: PoolClient, { accountId, role }: Reader) {
+  return role === "author" || member(client, accountId);
+}
+
 // Serialize first, then check the current term just before returning private data.
-async function checked(
-  client: PoolClient,
-  account: string,
-  response: Response,
-) {
-  return (await clubRights(account, client)).active ? response : denied();
+async function checked(client: PoolClient, reader: Reader, response: Response) {
+  return reader.role === "author" ||
+    (await clubRights(reader.accountId, client)).active
+    ? response
+    : denied();
 }
 
 // Stable across editions. The UUIDv8 namespace is separate from ordinary
@@ -81,37 +93,138 @@ const outlineDocument = `presentation || jsonb_set(bundle-'access'-'format','{co
  ${partPresentation} ORDER BY n)
  FROM jsonb_array_elements(bundle->'components') WITH ORDINALITY AS parts(c,n))) AS bundle`;
 
-export function browseLibrary(account: string, compact = false, query = "") {
+// The pictures stay behind: a page asks for each by its own address.
+const showcaseDocument = `CASE WHEN showcase ? 'images' THEN jsonb_set(showcase,'{images}',
+ (SELECT coalesce(jsonb_agg(i-'data' ORDER BY n),'[]') FROM jsonb_array_elements(showcase->'images') WITH ORDINALITY AS pictures(i,n)))
+ ELSE showcase END AS showcase`;
+
+export function browseLibrary(reader: Reader, compact = false, query = "") {
   return catalogueTransaction(async (client) => {
-    if (!(await member(client, account))) return denied();
-    const result = await client.query<{ bundle: unknown }>(
-      `SELECT ${compact ? outlineDocument : editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id FOR SHARE OF t`,
+    if (!(await reads(client, reader))) return denied();
+    const result = await client.query<{
+      bundle: object;
+      showcase?: Showcase | null;
+    }>(
+      `SELECT ${compact ? outlineDocument + "," + showcaseDocument : editionDocument} FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version ORDER BY t.id FOR SHARE OF t`,
       compact ? [query.toLowerCase().split(/\s+/).filter(Boolean)] : [],
     );
     const bundles = result.rows.map((row) =>
       compact
-        ? catalogueOutline.parse(row.bundle)
+        ? catalogueOutline.parse(
+            row.showcase
+              ? { ...row.bundle, showcase: row.showcase }
+              : row.bundle,
+          )
         : overview(verifiedClubBundle.parse(row.bundle)),
     );
-    const saved = await savedResources(account);
+    const saved = await savedResources(reader.accountId);
     const bookmarks: LibraryTarget[] = [];
-    for (const { id, version, components } of bundles) {
+    for (const { id, version, components, ...rest } of bundles) {
+      const retired = "showcase" in rest ? rest.showcase?.retired : undefined;
       const targets: LibraryTarget[] = [
         { id, version, whole: true },
-        ...components.map((c) => ({ id, version, componentId: c.id })),
+        ...[...components, ...(retired ?? [])].map((c) => ({
+          id,
+          version,
+          componentId: c.id,
+        })),
       ];
       for (const target of targets)
         if (saved.has(bookmarkId(target))) bookmarks.push(target);
     }
-    return checked(client, account, Response.json({ bundles, bookmarks }));
+    return checked(client, reader, Response.json({ bundles, bookmarks }));
   });
 }
 
+/** What the author put on Home, in the author's order. */
+export function browseFeatured(reader: Reader) {
+  return catalogueTransaction(async (client) => {
+    if (!(await reads(client, reader))) return denied();
+    const { rows } = await client.query<Record<string, unknown>>(
+      `SELECT e.id AS "bundleId",e.version,part->>'title' AS title,entry->>'id' AS id,
+ entry->>'kind' AS kind,entry->>'summary' AS summary,entry->'icon' AS icon
+ FROM catalogue_library_titles t JOIN catalogue_library_editions e ON t.id=e.id AND t.active=e.version,
+ LATERAL jsonb_array_elements_text(showcase->'featured'->'home') WITH ORDINALITY AS home(id,n),
+ LATERAL jsonb_array_elements(showcase->'entries') entry,
+ LATERAL jsonb_array_elements(bundle->'components') part
+ WHERE entry->>'id'=home.id AND part->>'id'=home.id ORDER BY t.id,n LIMIT 6 FOR SHARE OF t`,
+    );
+    const tools = rows.map(({ icon, ...row }) =>
+      icon ? { ...row, icon } : row,
+    );
+    return checked(
+      client,
+      reader,
+      Response.json(featuredTools.parse({ tools })),
+    );
+  });
+}
+
+export function libraryPicture(
+  reader: Reader,
+  [id, version, image]: [string, string, string],
+) {
+  return catalogueTransaction(async (client) => {
+    if (!(await reads(client, reader))) return denied();
+    const state = await lockTitle(client, id);
+    if (state?.active !== version) return changed();
+    const row = (
+      await client.query<{ data: string }>(
+        `SELECT i->>'data' AS data FROM catalogue_library_editions,
+ LATERAL jsonb_array_elements(showcase->'images') i
+ WHERE id=$1 AND version=$2 AND i->>'id'=$3`,
+        [id, version, image],
+      )
+    ).rows[0];
+    if (!row) return missing();
+    return checked(
+      client,
+      reader,
+      new Response(Buffer.from(row.data, "base64"), {
+        headers: {
+          "Content-Type": "image/webp",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      }),
+    );
+  });
+}
+
+// The system took the place of the whole edition. A bookmark on either is the
+// same one, and a retired page can only lose its bookmark.
+async function bookmarkTargets(client: PoolClient, target: LibraryBookmark) {
+  const row = (
+    await client.query<{ system: string | null; retired: string[] }>(
+      `SELECT (SELECT entry->>'id' FROM jsonb_array_elements(showcase->'entries') entry WHERE entry->>'kind'='system') AS system,
+ ARRAY(SELECT page->>'id' FROM jsonb_array_elements(showcase->'retired') page) AS retired
+ FROM catalogue_library_editions WHERE id=$1 AND version=$2`,
+      [target.id, target.version],
+    )
+  ).rows[0];
+  const { id, version } = target;
+  const system = row?.system;
+  const same =
+    system &&
+    ("whole" in target || target.componentId === system) &&
+    !target.saved;
+  return {
+    targets: same
+      ? [
+          { id, version, whole: true as const },
+          { id, version, componentId: system },
+        ]
+      : [target],
+    retired: new Set(row?.retired),
+  };
+}
+
 export function libraryAction(
-  account: string,
-  target: LibraryTarget | LibraryBookmark,
+  reader: Reader,
+  target: LibraryDownload | LibraryBookmark,
   operation: "download" | "bookmark" | "files" | { path: string },
 ) {
+  const account = reader.accountId;
   return catalogueTransaction(async (client) => {
     // A write also locks the account in learning. Match the user → club
     // order of account merge and roster release before taking the shared lock.
@@ -120,16 +233,26 @@ export function libraryAction(
       !(await lockCurrentAccount(client.query.bind(client), account))
     )
       return denied();
-    if (!(await member(client, account))) return denied();
+    if (!(await reads(client, reader))) return denied();
     const { id, version } = target;
     const state = await lockTitle(client, id);
     if (state?.active !== version) return changed();
     const bundle = await edition(client, id, version);
     if (!bundle) return changed();
+    const known = new Set(bundle.components.map((c) => c.id));
+    const marks =
+      "saved" in target ? await bookmarkTargets(client, target) : undefined;
     if (
       "componentId" in target &&
-      !bundle.components.some((c) => c.id === target.componentId)
+      !known.has(target.componentId) &&
+      !(
+        "saved" in target &&
+        !target.saved &&
+        marks?.retired.has(target.componentId)
+      )
     )
+      return missing();
+    if ("components" in target && target.components.some((c) => !known.has(c)))
       return missing();
     if (
       "collectionId" in target &&
@@ -137,13 +260,17 @@ export function libraryAction(
     )
       return missing();
     if ("saved" in target) {
-      const written = await saveResourceBookmark(
-        account,
-        bookmarkId(target),
-        target.saved,
-        client.query.bind(client),
-      );
-      return written ? Response.json(target) : denied();
+      for (const mark of marks!.targets)
+        if (
+          !(await saveResourceBookmark(
+            account,
+            bookmarkId(mark),
+            target.saved,
+            client.query.bind(client),
+          ))
+        )
+          return denied();
+      return Response.json(target);
     }
     if (operation === "files" || typeof operation === "object") {
       const selected = projectClubBundle(
@@ -157,7 +284,7 @@ export function libraryAction(
       if (operation === "files")
         return checked(
           client,
-          account,
+          reader,
           Response.json({
             bundle: overview(selected),
             files: files.map((f) => ({
@@ -169,32 +296,25 @@ export function libraryAction(
         );
       // Exact lookup in the authorised projection. Never open a filesystem path.
       const file = files.find((f) => f.path === operation.path);
-      return file ? checked(client, account, Response.json(file)) : missing();
+      return file ? checked(client, reader, Response.json(file)) : missing();
     }
     const bytes = await clubArchive(
       bundle,
       "whole" in target ? { whole: true } : target,
     );
-    if (!(await clubRights(account, client)).active) return denied();
-    const name =
-      "club-" +
-      id +
-      ("componentId" in target
-        ? "-" + target.componentId
-        : "collectionId" in target
-          ? "-collection-" + target.collectionId
-          : "") +
-      "-" +
-      version +
-      ".zip";
-    return new Response(Buffer.from(bytes), {
-      headers: {
-        "Content-Type": "application/zip",
-        "Content-Disposition": 'attachment; filename="' + name + '"',
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    return checked(
+      client,
+      reader,
+      new Response(Buffer.from(bytes), {
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition":
+            'attachment; filename="' + archiveName(target) + '"',
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      }),
+    );
   });
 }
 

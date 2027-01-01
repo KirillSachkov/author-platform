@@ -42,7 +42,7 @@ const sections = [
   },
   {
     key: "resources",
-    label: "Ресурсы",
+    label: "Инструменты",
     route: "/courses/resources",
     icon: "template",
   },
@@ -341,7 +341,7 @@ export function cabinetPage(page: CabinetPage) {
       .join("");
   const sectionTabs =
     !solo && menuVisible && menu.length
-      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}${page.section === "resources" && item.count != null ? ` · <span data-resource-count>${h(String(item.count))}</span>` : ""}</a>`).join("")}</nav>`
+      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}</a>`).join("")}</nav>`
       : "";
   const body =
     typeof page.body === "function" ? page.body(sectionTabs) : page.body;

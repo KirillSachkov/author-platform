@@ -79,20 +79,14 @@ const rules: {
   },
 ];
 
-function scan(text: string, place: string, findings: Finding[]) {
-  for (const { kind, pattern, real } of rules)
-    for (const match of text.matchAll(pattern)) {
-      if (real && !real(match)) continue;
-      const line = text.slice(0, match.index).split("\n").length;
-      findings.push({ place: `${place}, строка ${line}`, kind });
-    }
-}
+type Visit = (text: string, place: string) => void;
+const at = (text: string, place: string, index: number) =>
+  `${place}, строка ${text.slice(0, index).split("\n").length}`;
 
-/** Paths, addresses and keys of a person in any text of an edition, by place. */
-export function personalData(bundle: ClubBundle): Finding[] {
-  const findings: Finding[] = [];
+// Every text of an edition with its place, the contents of files included.
+function everyText(bundle: ClubBundle, visit: Visit) {
   function walk(value: unknown, place: string) {
-    if (typeof value === "string") scan(value, place, findings);
+    if (typeof value === "string") visit(value, place);
     else if (Array.isArray(value))
       value.forEach((item: unknown, index) => {
         const id =
@@ -110,12 +104,47 @@ export function personalData(bundle: ClubBundle): Finding[] {
     walk(component, place);
     for (const file of files) {
       walk(file.path, `${place}.files.path`);
-      scan(file.data, `${place}, файл ${file.path}`, findings);
+      visit(file.data, `${place}, файл ${file.path}`);
     }
   }
   if (showcase) {
     const images = showcase.images?.map(({ id, alt }) => ({ id, alt }));
     walk({ ...showcase, images }, "showcase");
   }
+}
+
+/** Paths, addresses and keys of a person in any text of an edition, by place. */
+export function personalData(bundle: ClubBundle): Finding[] {
+  const findings: Finding[] = [];
+  everyText(bundle, (text, place) => {
+    for (const { kind, pattern, real } of rules)
+      for (const match of text.matchAll(pattern))
+        if (!real || real(match))
+          findings.push({ place: at(text, place, match.index), kind });
+  });
   return findings;
+}
+
+/** What no rule can judge: a person reads these before the edition leaves. */
+export function mentions(bundle: ClubBundle) {
+  const paths = new Map<string, string[]>();
+  const links = new Map<string, string[]>();
+  const collect = (
+    found: Map<string, string[]>,
+    pattern: RegExp,
+    text: string,
+    place: string,
+  ) => {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[0].replace(/[.,:;!?]+$/, "");
+      const places = found.get(value) ?? [];
+      places.push(at(text, place, match.index));
+      found.set(value, places);
+    }
+  };
+  everyText(bundle, (text, place) => {
+    collect(paths, /(?<![\w/~])~\/[^\s"'`<>()[\]{},;|]*/g, text, place);
+    collect(links, /https?:\/\/[^\s"'`<>()[\]{}|\\]+/g, text, place);
+  });
+  return { paths, links };
 }

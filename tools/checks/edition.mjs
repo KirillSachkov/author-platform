@@ -12,7 +12,10 @@ import {
   overview,
   verifiedClubBundle,
 } from "../../dist/apps/server/modules/catalogue/club-library-bundle.js";
-import { personalData } from "../../dist/apps/server/modules/catalogue/edition-privacy.js";
+import {
+  mentions,
+  personalData,
+} from "../../dist/apps/server/modules/catalogue/edition-privacy.js";
 
 const size = (value) => Buffer.byteLength(JSON.stringify(value) ?? "");
 const share = (value, limit) =>
@@ -65,27 +68,37 @@ console.log(
   `Компоненты ${components.length} из 64, файлы ${components.flatMap((c) => c.files).length} из 256.`,
 );
 console.log(`Выдача ${share(withoutShowcase(edition), clubBundleBytes)}.`);
-if (!showcase) {
-  console.log("Витрины нет, издание показывается в прежнем виде.");
-  process.exit(0);
+if (showcase) describe(showcase);
+else console.log("Витрины нет, издание показывается в прежнем виде.");
+const { paths, links } = mentions(edition);
+review("Пути от домашней папки", paths);
+review("Внешние ссылки", links);
+
+// Nothing here is an error. A person decides whether each may be published.
+function review(title, found) {
+  console.log(`\n${title} – ${found.size}. Просмотри глазами.`);
+  for (const [value, places] of [...found].sort())
+    console.log(`– ${value}\n    ${places.join("\n    ")}`);
 }
-console.log(`Витрина ${share(showcase, showcaseBytes)}.`);
-const kinds = Map.groupBy(showcase.entries, (e) => e.kind);
-console.log(
-  [...kinds].map(([kind, list]) => `${kind} ${list.length}`).join(", "),
-);
-console.log(`Снятые адреса – ${showcase.retired?.length ?? 0}.`);
-const system = kinds.get("system")?.[0];
-if (system)
-  for (const { collectionId } of system.parts) {
-    const { title } = collections.find((c) => c.id === collectionId);
-    const chosen = projectClubBundle(
-      edition,
-      systemChoice(edition, [collectionId]),
-    );
-    console.log(
-      `Часть «${title}» с зависимостями – ${overview(chosen)
-        .components.map((c) => c.id)
-        .join(", ")}`,
-    );
-  }
+function describe(showcase) {
+  console.log(`Витрина ${share(showcase, showcaseBytes)}.`);
+  const kinds = Map.groupBy(showcase.entries, (e) => e.kind);
+  console.log(
+    [...kinds].map(([kind, list]) => `${kind} ${list.length}`).join(", "),
+  );
+  console.log(`Снятые адреса – ${showcase.retired?.length ?? 0}.`);
+  const system = kinds.get("system")?.[0];
+  if (system)
+    for (const { collectionId } of system.parts) {
+      const { title } = collections.find((c) => c.id === collectionId);
+      const chosen = projectClubBundle(
+        edition,
+        systemChoice(edition, [collectionId]),
+      );
+      console.log(
+        `Часть «${title}» с зависимостями – ${overview(chosen)
+          .components.map((c) => c.id)
+          .join(", ")}`,
+      );
+    }
+}

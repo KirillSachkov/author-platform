@@ -3,7 +3,9 @@ import {
   libraryPath,
   intentReply,
   libraryFiles,
+  libraryDownload,
   libraryTarget,
+  type LibraryTarget,
 } from "../../packages/contracts/club-library.js";
 import { mountPreview } from "./resource-preview.js";
 import { clubTask } from "./club-task.js";
@@ -20,9 +22,19 @@ const post = (path: string, data: unknown) =>
   });
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU");
 function chooser(form: HTMLFormElement) {
-  const target = libraryTarget.parse(
-    JSON.parse(form.closest<HTMLElement>("article")!.dataset.target!),
-  );
+  const { dataset } = form.closest<HTMLElement>("article")!;
+  // On the page of the system a part can be switched off after the page is open.
+  const chosen = () => {
+    const wanted = libraryDownload.parse(
+      JSON.parse(dataset.download ?? dataset.target!),
+    );
+    return "components" in wanted ? wanted.components : undefined;
+  };
+  const own = libraryTarget.parse(JSON.parse(dataset.target!));
+  // The composition is a choice inside the whole edition.
+  const target: LibraryTarget = chosen()
+    ? { id: own.id, version: own.version, whole: true }
+    : own;
   const { id, version } = target;
   const componentId = "componentId" in target ? target.componentId : undefined;
   const collectionId =
@@ -37,7 +49,7 @@ function chooser(form: HTMLFormElement) {
     const response = await post("/files", target);
     if (!response.ok) throw new Error();
     const { bundle } = libraryFiles.parse(await response.json());
-    return clubTask(intent, bundle, note, location.origin);
+    return clubTask(intent, bundle, note, location.origin, undefined, chosen());
   });
   const button = form.querySelector("button")!;
   const note = form
@@ -73,6 +85,7 @@ function chooser(form: HTMLFormElement) {
           local,
           location.origin,
           reply,
+          chosen(),
         );
         if (await copyText(text))
           note.textContent =

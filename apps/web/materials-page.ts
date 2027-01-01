@@ -4,7 +4,8 @@ import {
   libraryPath,
   type ComponentLink,
 } from "../../packages/contracts/club-library.js";
-import { resourceTile, resourceBundle } from "./resource-tile.js";
+import { resourceBundle } from "./resource-tile.js";
+import { lessonCard } from "./tool-card.js";
 import {
   resourceWorkspace,
   type PublishedResource,
@@ -209,7 +210,7 @@ export function lessonContent(
         flush();
         placements.push({ resource, note: body.text });
         out.push(
-          `<section class="lesson-resource" id="${id}">${resourceTile(resource, preview ? "/author/resources?id=" + resource.id : "/courses/resources/" + resource.id + placementQuery(source, id), body.text)}</section>`,
+          `<section class="lesson-resource" id="${id}">${lessonCard(resource, preview ? "/author/resources?id=" + resource.id : "/courses/resources/" + resource.id + placementQuery(source, id), body.text)}</section>`,
         );
       }
       continue;
@@ -496,7 +497,7 @@ export async function serveMaterials(
     res.setHeader("Content-Security-Policy", workPolicy);
     res.end(
       closedPage(
-        "Не удалось загрузить ресурсы",
+        "Не удалось загрузить инструменты",
         "Обнови страницу перед публикацией.",
       ),
     );

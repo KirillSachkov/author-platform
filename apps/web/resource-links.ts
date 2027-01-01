@@ -1,15 +1,5 @@
 export function catalogueQuery(params: URLSearchParams) {
-  const allowed = [
-    "expanded",
-    "filter",
-    "q",
-    "order",
-    "type",
-    "topic",
-    "group",
-    "source",
-    "tips",
-  ];
+  const allowed = ["expanded", "filter", "kind", "q"];
   const query = new URLSearchParams(
     [...params].filter(([key]) => allowed.includes(key)),
   );

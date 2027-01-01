@@ -13,8 +13,10 @@ import { memberOperation } from "./adapters/library-connections.js";
 
 import { catalogueAccount } from "./catalogue-account.js";
 import {
+  browseFeatured,
   browseLibrary,
   libraryAction,
+  libraryPicture,
   selectLibrary,
   processLibraryRequest,
   startLibrary,
@@ -29,6 +31,7 @@ import {
   readLibraryFile,
   libraryIntent,
   libraryClientPath,
+  libraryDownload,
   libraryDecision,
   libraryStart,
   libraryReceive,
@@ -43,11 +46,21 @@ export async function handleClubLibrary(req: Request) {
   const url = new URL(req.url);
   if (url.search) return fail(400, "invalid_command");
   const compact = url.pathname === libraryPath + "/catalogue";
-  if (req.method === "GET" && (url.pathname === libraryPath || compact)) {
+  const featured = url.pathname === libraryPath + "/featured";
+  const picture =
+    /^\/image\/([a-z][a-z0-9-]{0,47})\/([\d.]{5,20})\/([a-z][a-z0-9-]{0,47})$/.exec(
+      url.pathname.slice(libraryPath.length),
+    );
+  if (
+    req.method === "GET" &&
+    (url.pathname === libraryPath || compact || featured || picture)
+  ) {
     const account = await catalogueAccount(req.headers);
-    return account
-      ? browseLibrary(account.accountId, compact)
-      : fail(401, "sign_in_required");
+    if (!account) return fail(401, "sign_in_required");
+    if (featured) return browseFeatured(account);
+    return picture
+      ? libraryPicture(account, [picture[1]!, picture[2]!, picture[3]!])
+      : browseLibrary(account, compact);
   }
   if (req.method !== "POST") return fail(405, "method");
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
@@ -106,22 +119,24 @@ export async function handleClubLibrary(req: Request) {
           })
           .safeParse(body);
         return input.success
-          ? browseLibrary(account.accountId, true, input.data.query)
+          ? browseLibrary(account, true, input.data.query)
           : fail(400, "invalid_command");
       }
       if (resourceAction === "file") {
         const input = readLibraryFile.safeParse(body);
         return input.success
-          ? libraryAction(account.accountId, input.data.target, {
+          ? libraryAction(account, input.data.target, {
               path: input.data.path,
             })
           : fail(400, "invalid_command");
       }
-      const target = (
-        resourceAction === "bookmark" ? libraryBookmark : libraryTarget
-      ).safeParse(body);
+      const target = {
+        bookmark: libraryBookmark,
+        download: libraryDownload,
+        files: libraryTarget,
+      }[resourceAction].safeParse(body);
       return target.success
-        ? libraryAction(account.accountId, target.data, resourceAction)
+        ? libraryAction(account, target.data, resourceAction)
         : fail(400, "invalid_command");
     }
     if (url.pathname === libraryPath + "/request") {

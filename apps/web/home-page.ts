@@ -7,6 +7,7 @@ import {
   sessions,
   shelf,
   study,
+  tools,
 } from "./home-blocks.js";
 import { liveRoute, nextSession } from "./live-parts.js";
 import { type HomeData, communityLink } from "./home-data.js";
@@ -71,6 +72,7 @@ export function homePage(data: HomeData) {
   const body =
     top(data) +
       (errors ? `<div class="hm-errors">${errors}</div>` : "") +
+      tools(data) +
       sessions(data) +
       shelf(data) +
       own(data) ||

@@ -7,6 +7,7 @@ import {
   learnerProgrammeReply,
   libraryReply,
 } from "../../packages/contracts/learning.js";
+import { featuredTools } from "../../packages/contracts/showcase.js";
 import { accountPage } from "./account-page.js";
 import { openedNews, readNews } from "./announcements-page.js";
 import {
@@ -88,32 +89,43 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   }
   const member = isMember(cabinet);
   const course = currentCourse(cabinet.courses);
-  const [authorClub, programme, news, lives, knowledge, community, orders] =
-    await Promise.all([
-      canPreviewClub(cabinet)
-        ? part(
-            api("community/club", cookie).then((v) => communityView.parse(v)),
-          )
-        : null,
-      course
-        ? part(
-            api("courses/" + course.id, cookie).then((v) =>
-              learnerProgrammeReply.parse(v),
-            ),
-          )
-        : null,
-      part(readNews(cookie)),
-      part(readLives(cookie)),
-      part(
-        api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v)),
+  const [
+    authorClub,
+    programme,
+    news,
+    lives,
+    knowledge,
+    community,
+    orders,
+    featured,
+  ] = await Promise.all([
+    canPreviewClub(cabinet)
+      ? part(api("community/club", cookie).then((v) => communityView.parse(v)))
+      : null,
+    course
+      ? part(
+          api("courses/" + course.id, cookie).then((v) =>
+            learnerProgrammeReply.parse(v),
+          ),
+        )
+      : null,
+    part(readNews(cookie)),
+    part(readLives(cookie)),
+    part(api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v))),
+    part(
+      api(member ? "community/club" : "community/mine", cookie).then((v) =>
+        communityView.parse(v),
       ),
-      part(
-        api(member ? "community/club" : "community/mine", cookie).then((v) =>
-          communityView.parse(v),
-        ),
-      ),
-      part(readOrders(cookie)),
-    ]);
+    ),
+    part(readOrders(cookie)),
+    member || cabinet.author
+      ? part(
+          api("courses/club-library/featured", cookie).then((v) =>
+            featuredTools.parse(v),
+          ),
+        )
+      : null,
+  ]);
   res.end(
     homePage({
       cabinet,
@@ -123,6 +135,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       news,
       lives,
       cards: knowledge?.cards ?? null,
+      tools: featured?.tools ?? [],
       authorClub,
       authorChat: canPreviewClub(cabinet) ? authorChatLink() : null,
       community,

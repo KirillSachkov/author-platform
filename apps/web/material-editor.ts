@@ -66,7 +66,7 @@ const kinds = {
   image: "Изображение или графика",
   interactive: "Вопрос с ответом",
   reference: "Ссылка на материал",
-  resource: "Ресурс",
+  resource: "Инструмент",
   clubComponent: "Компонент клуба",
 };
 const styles = {
@@ -95,7 +95,7 @@ function blockLabel(body: BlockBody) {
     interactive: "вопрос",
     reference: "ссылка",
     clubComponent: "компонент клуба",
-    resource: "ресурс",
+    resource: "инструмент",
   }[body.kind];
 }
 function editorForm(material: string, b?: Block) {
@@ -110,8 +110,8 @@ function editorForm(material: string, b?: Block) {
     `<input class="inp file" type="file" name="${name}"${accept ? ` accept="${accept}"` : ""}>`;
   const picker = `<div data-kind="resource" data-placement="${body?.kind === "resource" ? body.resourceId : ""}">
   ${field("Поиск по названию или типу", '<input class="inp" type="search" data-resource-search>')}
-  ${field("Опубликованный ресурс", select("resourceId", ""))}
-  <p class="fine">Карточку и пояснение увидят все читатели материала. <a class="link" href="/author/resources">Управлять ресурсами</a></p></div>`;
+  ${field("Опубликованный инструмент", select("resourceId", ""))}
+  <p class="fine">Карточку и пояснение увидят все читатели материала. <a class="link" href="/author/resources">Управлять инструментами</a></p></div>`;
   const clubPicker = `<div data-kind="clubComponent" data-component="${body?.kind === "clubComponent" ? body.bundleId + "/" + body.componentId : ""}">
   ${field("Компонент из библиотеки клуба", select("component", ""))}
   <p class="fine">Ссылку и пояснение увидят только участники клуба. При смене версии ссылка обновится. <a class="link" href="/author/club-library">Библиотека клуба</a></p></div>`;
@@ -139,7 +139,7 @@ function editorPanel(page: MaterialEditor, b: Block) {
   const remove =
     (b.body.kind === "resource" || b.body.kind === "clubComponent") &&
     !b.alternatives.length
-      ? `<form data-material="${material.id}" data-remove-resource data-block="${b.id}" data-version="${b.version}"><button class="btn sm sec">${b.body.kind === "clubComponent" ? "Убрать компонент" : "Убрать ресурс"}</button></form>`
+      ? `<form data-material="${material.id}" data-remove-resource data-block="${b.id}" data-version="${b.version}"><button class="btn sm sec">${b.body.kind === "clubComponent" ? "Убрать компонент" : "Убрать инструмент"}</button></form>`
       : "";
   const moves = moveControls(material, b) + remove;
   return `${conflict}<div class="edpanel" id="edit-${b.id}" hidden>${editorForm(material.id, b)}${moves ? `<div class="edlgb">${moves}</div>` : ""}</div>`;
@@ -157,7 +157,7 @@ function blockView(page: MaterialEditor, b: Block) {
       ...(caption === material.title ? {} : { caption }),
       ...(single && fact?.seconds ? { duration: clock(fact.seconds) } : {}),
       edit: `<button type="button" data-toggle="edit-${b.id}" aria-expanded="false" aria-controls="edit-${b.id}">Подпись и место</button>`,
-    })}<button type="button" class="btn sm sec" data-add-block="resource" data-after-video="${b.id}">Добавить ресурс под видео</button><button type="button" class="btn sm sec" data-add-block="clubComponent" data-after-video="${b.id}">Добавить компонент клуба под видео</button>${editorPanel(page, b)}</article>`;
+    })}<button type="button" class="btn sm sec" data-add-block="resource" data-after-video="${b.id}">Добавить инструмент под видео</button><button type="button" class="btn sm sec" data-add-block="clubComponent" data-after-video="${b.id}">Добавить компонент клуба под видео</button>${editorPanel(page, b)}</article>`;
   }
   if (b.body.kind === "file") {
     const name = b.body.text;
@@ -174,7 +174,7 @@ function blockView(page: MaterialEditor, b: Block) {
   if (b.body.kind === "resource") {
     const { resourceId, text } = b.body;
     const r = page.resources?.find((r) => r.id === resourceId);
-    return `<article class="ed" id="${b.id}"><span class="edl">Ресурс</span><div class="edc"><a class="link" href="/author/resources?id=${resourceId}">${r ? h(r.type + " · " + r.title) : "Снят с публикации"}</a><p>${h(text)}</p></div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
+    return `<article class="ed" id="${b.id}"><span class="edl">Инструмент</span><div class="edc"><a class="link" href="/author/resources?id=${resourceId}">${r ? h(r.type + " · " + r.title) : "Снят с публикации"}</a><p>${h(text)}</p></div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
   }
   const callout = b.body.kind === "text" && b.body.style === "quote";
   return `<article class="ed" style="margin-top: 14px" id="${b.id}"><span class="edl">${blockLabel(b.body)}</span><div class="edc${callout ? " imp" : ""}" data-edit-block="edit-${b.id}">${page.view(b.body, material.id)}</div>${toggleEdit(b, "edp", "edit", 16)}${editorPanel(page, b)}</article>`;
@@ -235,7 +235,7 @@ function content(page: MaterialEditor, lesson: boolean) {
       ),
     )
     .join("");
-  const panel = `<template id="component-choices"><select>${option("", components ? "Выбери компонент" : "Нет опубликованных компонентов")}${components}</select></template><button type="button" class="addb wide" data-add-block="clubComponent">${workIcon("plus", 16)}Добавить компонент клуба</button><template id="resource-choices"><select>${choices}</select></template><button type="button" class="addb wide" data-add-block="resource">${workIcon("plus", 16)}Добавить ресурс</button><div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
+  const panel = `<template id="component-choices"><select>${option("", components ? "Выбери компонент" : "Нет опубликованных компонентов")}${components}</select></template><button type="button" class="addb wide" data-add-block="clubComponent">${workIcon("plus", 16)}Добавить компонент клуба</button><template id="resource-choices"><select>${choices}</select></template><button type="button" class="addb wide" data-add-block="resource">${workIcon("plus", 16)}Добавить инструмент</button><div class="edpanel" id="new-block" hidden>${editorForm(page.material.id)}</div>`;
   const add = lesson
     ? `<button type="button" class="addb wide" style="margin-top: 12px" data-toggle="new-block" aria-expanded="false" aria-controls="new-block">${workIcon("plus", 16)}Добавить блок</button>`
     : "";
@@ -279,7 +279,7 @@ function access(page: MaterialEditor, closed: string, open: string) {
 function releaseForm(page: MaterialEditor, inner: string) {
   const { publication, material } = page;
   const notice = material.blocks.some((b) => b.body.kind === "resource")
-    ? `<p class="fine">Все читатели материала увидят пояснения и последние опубликованные версии прикреплённых ресурсов, даже без доступа к каталогу.</p><div data-guests ${publication?.open ? "" : "hidden"}>${toggle("showResourcesToGuests", "Показывать ресурсы всем, включая гостей")}</div>`
+    ? `<p class="fine">Все читатели материала увидят пояснения и последние опубликованные версии прикреплённых инструментов, даже без доступа к каталогу.</p><div data-guests ${publication?.open ? "" : "hidden"}>${toggle("showResourcesToGuests", "Показывать инструменты всем, включая гостей")}</div>`
     : "";
   return publication
     ? `<form id="release-lesson" class="sideform" data-generation="${publication.generation}" data-material-id="${material.id}" data-version="${publication.version}">${inner}${notice}</form>`
