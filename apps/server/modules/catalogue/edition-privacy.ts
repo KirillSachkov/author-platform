@@ -1,3 +1,4 @@
+import { withoutPersonalLinks } from "../../../../packages/contracts/personal-urls.js";
 import type { ClubBundle } from "../../../../packages/contracts/club-library.js";
 
 export type Finding = { place: string; kind: string };
@@ -33,7 +34,7 @@ const rules: {
     kind: "личный путь",
     // From the root of a disk: «~/work/home/notes» names nobody.
     pattern:
-      /(?:(?<![\w.~)}-])\/(?:Users|home)|\b[a-z]:\\{1,2}Users)[/\\]{1,2}([\w.-]+)/gi,
+      /(?:(?<![\w.~)}-])\/(?:Users|home)|\b[a-z]:\\{1,2}Users)[/\\]{1,2}([\p{L}\p{M}\p{N}_.-]+)/giu,
     real: (m) => !placeholder.test(m[1]!),
   },
   { kind: "личный путь", pattern: /\/var\/folders\/\w+\/|(?<!\w)-Users-\w+-/g },
@@ -76,7 +77,7 @@ const rules: {
   {
     kind: "ключ доступа",
     pattern:
-      /(?:api[_-]?key|secret|token|passw(?:or)?d)["']?\s*[:=]\s*["']([\w+/=-]{20,})["']/gi,
+      /(?:api[_-]?key|secret|token|passw(?:or)?d)["']?\s*[:=]\s*["']?([\w+/=-]{20,})/gi,
     real: (m) =>
       /\d/.test(m[1]!) &&
       /[a-z]/i.test(m[1]!) &&
@@ -129,6 +130,17 @@ function everyText(bundle: ClubBundle, visit: Visit) {
 export function personalData(bundle: ClubBundle): Finding[] {
   const findings: Finding[] = [];
   everyText(bundle, (text, place) => {
+    // Check query and fragment credentials with the same rules as copied text.
+    const lineAt = lines(text, place);
+    for (const match of text.matchAll(/[^\s<>"`]+/g)) {
+      const [word] = match;
+      if (
+        /[?#]/.test(word) &&
+        word.includes("=") &&
+        withoutPersonalLinks(word) !== word
+      )
+        findings.push({ place: lineAt(match.index), kind: "личная ссылка" });
+    }
     for (const { kind, pattern, real } of rules) {
       const at = lines(text, place);
       for (const match of text.matchAll(pattern))
@@ -151,7 +163,18 @@ export function mentions(bundle: ClubBundle) {
   ) => {
     const at = lines(text, place);
     for (const match of text.matchAll(pattern)) {
-      const value = match[0].replace(/[.,:;!?]+$/, "");
+      // Keep balanced parentheses in URLs, discard the Markdown delimiter.
+      const raw = match[0];
+      let end = raw.length;
+      let extra =
+        (raw.match(/\)/g)?.length ?? 0) - (raw.match(/\(/g)?.length ?? 0);
+      while (end > 0) {
+        const c = raw[end - 1]!;
+        if (c === ")" && extra > 0) extra--;
+        else if (!/[.,:;!?]/.test(c)) break;
+        end--;
+      }
+      const value = raw.slice(0, end);
       const places = found.get(value) ?? [];
       places.push(at(match.index));
       found.set(value, places);
@@ -159,7 +182,7 @@ export function mentions(bundle: ClubBundle) {
   };
   everyText(bundle, (text, place) => {
     collect(paths, /(?<![\w/~])~\/[^\s"'`<>()[\]{},;|]*/g, text, place);
-    collect(links, /https?:\/\/[^\s"'`<>()[\]{}|\\]+/g, text, place);
+    collect(links, /https?:\/\/[^\s"'`<>[\]{}|\\]+/gi, text, place);
   });
   return { paths, links };
 }

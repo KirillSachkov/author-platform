@@ -1,3 +1,8 @@
+import {
+  libraryFile,
+  libraryPath,
+  libraryTarget,
+} from "../../packages/contracts/club-library.js";
 import { copyText } from "./copy-text.js";
 import { installChosen, type Composition } from "./tool-composition.js";
 
@@ -182,11 +187,26 @@ function copy(text: string) {
     )
     .catch(() => undefined);
 }
-function save({ dataset, textContent }: HTMLElement) {
+async function deliverFile(download: boolean) {
+  const field = source();
+  if (!field) throw new Error();
+  const target = libraryTarget.parse(JSON.parse(page.dataset.target!));
+  const path = field.dataset.path;
+  const response = await fetch(libraryPath + "/file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target, path }),
+    redirect: "error",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error();
+  const file = libraryFile.parse(await response.json());
+  if (!field.isConnected || file.path !== path) throw new Error();
+  if (!download) return copy(file.data);
   const link = document.createElement("a");
-  link.download = dataset.name!;
+  link.download = field.dataset.name!;
   link.href = URL.createObjectURL(
-    new Blob([textContent], { type: "text/plain;charset=utf-8" }),
+    new Blob([file.data], { type: "text/plain;charset=utf-8" }),
   );
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -234,17 +254,21 @@ page.addEventListener("click", (event) => {
   } else if (dataset.switch && composition) {
     answer();
     toggle(control, composition);
+  } else if (
+    "copyFile" in dataset ||
+    "saveFile" in dataset ||
+    ("copyText" in dataset && control.closest("[data-file-region]"))
+  ) {
+    deliverFile("saveFile" in dataset).catch(() =>
+      toast("Не удалось подтвердить доступ к файлу. Обнови страницу."),
+    );
   } else if ("copyText" in dataset) {
     copy(
-      dataset.copyText ||
+      dataset.copyText ??
         control
           .closest("[data-copy-scope]")!
           .querySelector("[data-copy-source]")!.textContent,
     );
-  } else if ("copyFile" in dataset) {
-    copy(source()!.textContent);
-  } else if ("saveFile" in dataset) {
-    save(source()!);
   } else if ("file" in dataset) {
     answer();
     openFile(control as HTMLAnchorElement).catch(() =>

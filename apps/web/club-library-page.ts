@@ -50,6 +50,7 @@ function choose(
   returnTo: string,
   note: string,
   outline: ReturnType<typeof libraryCatalogue.parse>["bundles"][number],
+  handover: boolean,
   parent?: { id: string; selected: Set<string> },
 ) {
   const { bundle, files } = listing;
@@ -155,14 +156,18 @@ function choose(
         : "Устройство комплекта",
   };
   return `<article class="page rs-detail" data-resource="${bundle.id}" data-target="${h(JSON.stringify(target))}">
-  ${heading(object.title, returnTo, saved, note)}
+  ${heading(object.title, returnTo, saved, note, undefined, handover)}
   <div class="rs-facts"><span>${collection ? "Подборка" : primary ? kindNames[plainKind(primary)].one : "Комплект"} · ${primary?.version ?? bundle.version} · ${fileCount(files.length)}</span>
   <a href="#composition" class="link">Полный состав (${bundle.components.length})</a>${primary || collection ? `<span><a href="${h(path + context)}">Комплект «${h(bundle.title)}» · ${bundle.version}</a></span>` : ""}</div>
   <p class="rs-lead">${h(withoutPersonalLinks(object.purpose))}</p>
-  <div class="rs-toolbar"><form id="cl-choice" method="post">
+  <div class="rs-toolbar">${
+    handover
+      ? `<form id="cl-choice" method="post">
   <button type="submit" class="btn btn-acc">${icon("clip", 17)}Скопировать для агента</button>
-  </form><div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
-  <p class="rs-hint">Вставь поручение в чат с агентом. Для получения файлов подтверди код и состав в кабинете. Изменения в проекте согласуй отдельно.</p>
+  </form>`
+      : ""
+  }<div class="rs-download"><button class="btn btn-line" data-rs="archive">Скачать всё</button><small>${download} · ZIP</small></div></div>
+  ${handover ? `<p class="rs-hint">Вставь поручение в чат с агентом. Для получения файлов подтверди код и состав в кабинете. Изменения в проекте согласуй отдельно.</p>` : ""}
   <p role="status"></p><textarea hidden readonly data-copy rows="8" aria-label="Текст для копирования"></textarea>
   ${fileBrowser(files)}
   <section class="rs-readme"><h2>Описание</h2>
@@ -179,7 +184,7 @@ function choose(
   ${extra.length ? `<h3>Дополнения вне выдачи</h3><p>${links(extra)}</p>` : ""}
   ${skills.length ? `<h3>Скиллы (${skills.length})</h3><ul class="rs-parts">${skills.join("")}</ul>` : ""}
   </section>
-  ${previewDialog()}
+  ${handover ? previewDialog() : ""}
   </article>`;
 }
 function confirm(id: string, raw: unknown) {
@@ -342,7 +347,7 @@ async function shelfPage(
 async function plainPage(
   bundle: Bundle,
   address: { part?: string; version?: string; collectionId?: string },
-  { request, params, bookmarks, lesson }: Place,
+  { cabinet, request, params, bookmarks, lesson }: Place,
 ): Promise<Page> {
   const { part, collectionId } = address;
   const component = bundle.components.find((c) => c.id === part);
@@ -395,6 +400,7 @@ async function plainPage(
       returnTo,
       lesson?.note ?? "",
       bundle,
+      isMember(cabinet),
       parent,
     ),
   };

@@ -398,9 +398,9 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
       picture(value && "imageId" in value ? value.imageId : undefined, key);
     glyph(e.icon, "icon");
     if ("text" in e)
-      for (const file of e.text ?? [])
+      for (const [i, file] of (e.text ?? []).entries())
         if (!component.files.some((f) => f.path === file))
-          say([...at, "text"], `Нет файла ${file} в компоненте ${e.id}`);
+          say([...at, "text", i], "Нет файла в компоненте");
     switch (e.kind) {
       case "system":
         if (parts.size) say(at, "Система в издании одна");

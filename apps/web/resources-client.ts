@@ -13,7 +13,9 @@ import { copyText } from "./copy-text.js";
 const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
-  const controls = card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]');
+  const controls = [
+    ...card.querySelectorAll<HTMLButtonElement>('[data-rs="save"]'),
+  ].filter((control) => control.closest("[data-resource]") === card);
   if (button.disabled) return;
   controls.forEach((b) => (b.disabled = true));
   const saved = button.getAttribute("aria-pressed") !== "true";
@@ -53,6 +55,7 @@ async function toggleSaved(card: HTMLElement, button: HTMLButtonElement) {
       );
     });
     button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
+    if (!saved && button.hasAttribute("data-remove-only")) button.remove();
   } catch {
     toast("Не удалось изменить закладку. Попробуй ещё раз.");
   } finally {

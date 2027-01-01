@@ -306,7 +306,11 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
     if (url === "/api/v1/courses/club-library/catalogue")
       return json(res,200,{bundles:(state.bundles??[]).map(({format,access,components,...rest})=>({
         ...rest,components:components.map(({instructions,examples,...part})=>part)
-      })),bookmarks:[]});
+      })),bookmarks:state.libraryMarks??[]});
+    if (url === "/api/v1/courses/club-library/file" && state.libraryFile) {
+      const file = state.libraryFile(await readJson(req));
+      return file ? json(res,200,file) : json(res,403,{error:"club_required"});
+    }
     if (url === "/api/v1/courses/club-library/files") {
       const target=await readJson(req);
       if(state.libraryFiles)return json(res,200,state.libraryFiles(target));

@@ -12,6 +12,8 @@ import type {
 } from "../../packages/contracts/resources.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { isMember, type PanelItem } from "./cabinet-shell.js";
+import { withoutPersonalLinks } from "./delivery-text.js";
+import { legacyRepository } from "./resource-links.js";
 import { introPart } from "./club-library-view.js";
 import { escapeHtml as h } from "./html.js";
 import type { Composition } from "./tool-composition.js";
@@ -49,6 +51,9 @@ export interface Tool {
   /** A bookmark of the library or the id of an ordinary resource. */
   target?: LibraryTarget;
   resource?: string;
+  retired?: boolean;
+  repository?: boolean;
+  legacy?: { type: string; groups: string[]; topics: string[]; tip: boolean };
   /** The words of a name weigh more in a search than the words of a text. */
   names: string;
   text: string;
@@ -87,6 +92,8 @@ export function resourceLabel(type: ResourceCard["type"]) {
   const kind = resourceToolKind(type);
   return kind === "other" ? type : kindNames[kind].one;
 }
+export const resourceTypeLabel = (type: ResourceCard["type"]) =>
+  type === "Шаблон" ? resourceLabel(type) : type;
 export function resourceTool(r: PublishedResource & { saved?: boolean }): Tool {
   return {
     kind: resourceToolKind(r.type),
@@ -97,6 +104,22 @@ export function resourceTool(r: PublishedResource & { saved?: boolean }): Tool {
     saved: Boolean(r.saved),
     label: resourceLabel(r.type),
     resource: r.id,
+    repository: !!r.overview?.repository || legacyRepository(r),
+    legacy: {
+      type: r.type,
+      topics: r.topics,
+      tip: !!r.tip,
+      groups: [
+        ...(r.type === "Скиллы" ? ["skills"] : []),
+        ...(r.type === "Шаблон" || r.example ? ["templates"] : []),
+        ...(resourceToolKind(r.type) === "program" ||
+        r.type === "Сайт" ||
+        r.type === "Репозиторий" ||
+        r.topics.includes("Инструменты автора")
+          ? ["tools"]
+          : []),
+      ],
+    },
     names: [r.title, r.type, resourceLabel(r.type)].join(" "),
     text: [
       r.url,
@@ -160,6 +183,31 @@ export function editionTools(
   ): Tool => ({
     kind,
     title: part.title,
+    repository: !!(
+      (entry && "repository" in entry && entry.repository) ||
+      part.overview?.repository
+    ),
+    ...(!entry
+      ? {
+          legacy: {
+            type: "Компонент",
+            topics: [],
+            tip: false,
+            groups: part.tags?.length
+              ? part.tags.map(
+                  (tag) =>
+                    ({
+                      skill: "skills",
+                      template: "templates",
+                      tool: "tools",
+                      pipeline: "pipelines",
+                      bundle: "sets",
+                    })[tag],
+                )
+              : ["tools"],
+          },
+        }
+      : {}),
     summary: entry?.summary ?? part.purpose,
     href: setRoute(bundle, part.id),
     icon: entryIcon(bundle, kind, entry?.icon),
@@ -194,6 +242,8 @@ export function editionTools(
       icon: entryIcon(bundle, "system", undefined),
       saved: marked.has(""),
       label: "Комплект",
+      repository: !!intro?.overview?.repository,
+      legacy: { type: "Набор", topics: [], tip: false, groups: ["sets"] },
       target: { id, version, whole: true },
       names: [id, bundle.title, intro?.title, "комплект"].join(" "),
       text: [bundle.purpose, intro?.purpose, ...(intro?.matched ?? [])].join(
@@ -232,6 +282,7 @@ export function editionTools(
       href: setRoute(bundle, page.id),
       icon: glyphIcon.bind(undefined, { glyph: "page-arrow", tone: "plain" }),
       saved: marked.has(page.id),
+      retired: true,
       label: "Страница изменилась",
       target: { id, version, componentId: page.id },
       names: page.title,
@@ -379,7 +430,7 @@ export function composition(bundle: Shelf): Composition {
                 e.id,
                 {
                   kind: e.kind,
-                  name: titles.get(e.id)!,
+                  name: withoutPersonalLinks(titles.get(e.id)!),
                   ...(e.kind === "pipeline" ? { members: e.members } : {}),
                 },
               ],

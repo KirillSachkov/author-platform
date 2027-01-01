@@ -88,7 +88,16 @@ def upload_limit():
     last["data"] += "x"
     last["sha256"] = sha256(last["data"].encode()).hexdigest()
     author("uploadBundle", 400, bundle=large)
-    author("uploadBundle", 413, bundle=large, extra="x" * 4096)
+    # The envelope fits both halves (delivery and showcase) plus 4 KiB.
+    command = dict(action="uploadBundle", bundle=large, extra="x" * 4096)
+    assert len(compact(command)) == 528431
+    call("/author", command, owner, 400)
+    limit = 1024 * 1024 + 4096
+    command["extra"] += "x" * (limit - len(compact(command)))
+    assert len(compact(command)) == limit
+    call("/author", command, owner, 400)
+    command["extra"] += "x"
+    call("/author", command, owner, 413)
 
 
 summary = dict(summary="Собрать записи", website="https://example.org/notes",
@@ -662,14 +671,14 @@ def tools_section():
 
     secret = "@".join(["ivanov", "mail.ru"])
     leak = deepcopy(edition)
-    leak["showcase"]["entries"][0]["lead"] += "\n" + secret
+    leak["showcase"]["entries"][0]["lead"] += " " + secret
     refused = call("/author", dict(action="uploadBundle", bundle=leak), owner, 400, raw=True).decode()
     assert secret not in refused
     assert json.loads(refused)["error"] == "personal_data"
-    assert json.loads(refused)["places"][0]["place"] == "showcase.entries[week].lead, строка 2", refused
+    assert json.loads(refused)["places"][0]["place"] == "showcase.entries[week].lead, строка 1", refused
 
     author("uploadBundle", bundle=edition)
-    author("uploadBundle", bundle=edition)
+    author("uploadBundle", 409, bundle=edition)
     changed = deepcopy(edition)
     changed["showcase"]["entries"][0]["lead"] += " Правка."
     author("uploadBundle", 409, bundle=changed)
@@ -717,7 +726,7 @@ def tools_section():
         assert listed(owner)[0]["id"] == mine["id"]
         assert archive(dict(components=["spelling"]), owner)["components"][0]["id"] == "spelling"
         call("/featured", cookie=owner)
-        call("/select", dict(**mine, mode="adapt", choice=dict(componentId="spelling")), owner, 403)
+        call("/select", dict(**mine, mode="adapt", choice=dict(componentId="spelling", optional=[])), owner, 403)
     _, learner = account()
     grant(learner, "course")
     target = dict(mine, componentId="spelling")

@@ -7,12 +7,18 @@ import {
 } from "../../packages/contracts/resources.js";
 import { adminHead, adminShell, closedPage } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
-import { kindNames, listed, resourceLabel, resourceToolKind } from "./tools.js";
+import {
+  kindNames,
+  listed,
+  resourceLabel,
+  resourceTypeLabel,
+  resourceToolKind,
+} from "./tools.js";
 
 /** The types stand under the kind that the members will see. */
 function typeOptions(chosen: (typeof resourceTypes)[number]) {
   const option = (type: typeof chosen) =>
-    `<option value="${type}"${type === chosen ? " selected" : ""}>${type === "Шаблон" ? resourceLabel(type) : type}</option>`;
+    `<option value="${type}"${type === chosen ? " selected" : ""}>${resourceTypeLabel(type)}</option>`;
   return [...listed, "other" as const]
     .map((kind) => {
       const types = resourceTypes.filter((t) => resourceToolKind(t) === kind);
@@ -70,7 +76,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
   </div></details>`;
   const form = `<form class="card adm-form" id="resource-editor" data-legacy="${d?.type === "Шаблон" && !d.example}" data-id="${item?.id ?? ""}" data-version="${item?.version ?? ""}">
  <h2 class="h2">${item ? (current ? "Опубликовано" : item.published ? "Есть неопубликованные изменения" : "Черновик") : "Новый инструмент"}</h2>
- <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" name="url" maxlength="2048" placeholder="HTTPS · для шаблона необязательно" value="${h(d?.url ?? "")}"></label>
+ <label class="field"><span class="flab">Ссылка</span><input class="inp" type="url" name="url" maxlength="2048" placeholder="HTTPS · для файла необязательно" value="${h(d?.url ?? "")}"></label>
  <label class="field"><span class="flab">Название</span><input class="inp" required name="title" maxlength="100" value="${h(d?.title ?? "")}"></label>
  <label class="field"><span class="flab">Краткое описание</span><input class="inp" required name="description" maxlength="280" value="${h(d?.description ?? "")}"></label>
  <label class="field"><span class="flab">Тип</span><select name="type" class="inp">${typeOptions(d?.type ?? "Репозиторий")}</select></label>
@@ -88,7 +94,7 @@ export async function resourceEditor(cookie: string, id: string | null) {
     `<div class="rows">${list
       .map(
         (r) =>
-          `<a class="row" href="/author/resources?id=${r.id}"><span class="rt"><b class="rtt">${h(r.draft.title)}</b><span class="rts">${[...new Set([resourceLabel(r.draft.type), r.draft.type])].join(" · ")} · ${r.published ? (published(r) ? "Опубликовано" : "Есть изменения") : "Черновик"}</span></span></a>`,
+          `<a class="row" href="/author/resources?id=${r.id}"><span class="rt"><b class="rtt">${h(r.draft.title)}</b><span class="rts">${[...new Set([resourceLabel(r.draft.type), resourceTypeLabel(r.draft.type)])].join(" · ")} · ${r.published ? (published(r) ? "Опубликовано" : "Есть изменения") : "Черновик"}</span></span></a>`,
       )
       .join("")}</div>`;
   const [plain, known] = [true, false].map((other) =>

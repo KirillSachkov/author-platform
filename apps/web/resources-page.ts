@@ -1,7 +1,11 @@
 import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { libraryCatalogue } from "../../packages/contracts/club-library.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { resourceFeed } from "../../packages/contracts/resources.js";
+import {
+  resourceFeed,
+  resourceTypes,
+  resourceTopics,
+} from "../../packages/contracts/resources.js";
 import { cabinetPage } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -31,7 +35,10 @@ function chosenKind(params: URLSearchParams) {
   const kind = params.get("kind");
   const group = params.get("group");
   return (
-    listed.find((k) => k === kind) ?? (group ? formerGroups[group] : undefined)
+    listed.find((k) => k === kind) ??
+    (group && Object.hasOwn(formerGroups, group)
+      ? formerGroups[group]
+      : undefined)
   );
 }
 const nothing = (text: string, link = "") =>
@@ -113,6 +120,57 @@ function results(
   const saved = params.get("filter") === "saved";
   const kind = chosenKind(params);
   const all = `<a class="link" href="${toolsRoute}">Все инструменты</a>`;
+  const source = params.get("source");
+  const groups = (params.get("group") ?? "")
+    .split(",")
+    .filter((g) => Object.hasOwn(formerGroups, g) || g === "sets");
+  const type = [...resourceTypes, "Компонент", "Набор"].find(
+    (t) => t === params.get("type"),
+  );
+  const topic = resourceTopics.find((t) => t === params.get("topic"));
+  const tips = params.get("tips") === "yes";
+  const order = params.get("order");
+  if (
+    groups.length ||
+    source === "repo" ||
+    source === "other" ||
+    type ||
+    topic ||
+    tips ||
+    order
+  ) {
+    const filtered = (saved ? section.saved : section.tools).filter((t) => {
+      const old = t.legacy;
+      const category = t.kind === "system" ? "Набор" : "Компонент";
+      return (
+        (!groups.length ||
+          groups.some((g) =>
+            old
+              ? old.groups.includes(g)
+              : g === "sets"
+                ? t.kind === "system"
+                : formerGroups[g] === t.kind,
+          )) &&
+        (!type || (old?.type ?? category) === type) &&
+        (!topic || old?.topics.includes(topic)) &&
+        (!tips || old?.tip) &&
+        (source !== "repo" || t.repository) &&
+        (source !== "other" || !t.repository)
+      );
+    });
+    const found = query ? findTools(filtered, query) : filtered;
+    const key = (t: Tool) =>
+      order === "title"
+        ? t.title
+        : order === "type"
+          ? (t.legacy?.type ?? t.label)
+          : (t.legacy?.topics[0] ?? "");
+    if (order === "title" || order === "type" || order === "topic")
+      found.sort((a, b) => key(a).localeCompare(key(b), "ru"));
+    return found.length
+      ? toolGrid(found, { kinds: true })
+      : nothing("Ничего не нашлось", all);
+  }
   if (query) {
     const found = findTools(saved ? section.saved : section.tools, query);
     return found.length
@@ -152,11 +210,23 @@ export function resourcesPage(
     : kind
       ? kindNames[kind].many
       : "Инструменты";
-  const place = saved
-    ? '<input type="hidden" name="filter" value="saved">'
-    : kind
-      ? `<input type="hidden" name="kind" value="${kind}">`
-      : "";
+  const place = [
+    "filter",
+    "kind",
+    "group",
+    "type",
+    "topic",
+    "tips",
+    "source",
+    "order",
+  ]
+    .map((name) => {
+      const value = params.get(name);
+      return value
+        ? `<input type="hidden" name="${name}" value="${h(value)}">`
+        : "";
+    })
+    .join("");
   return cabinetPage({
     title,
     cabinet,

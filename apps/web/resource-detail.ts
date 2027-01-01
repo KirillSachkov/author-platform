@@ -14,6 +14,7 @@ import { escapeHtml as h } from "./html.js";
 import { bookmark } from "./resource-tile.js";
 import {
   resourceLabel,
+  resourceTypeLabel,
   resourceToolKind,
   sectionTools,
   toolsMenu,
@@ -30,6 +31,7 @@ export function heading(
   saved?: boolean,
   note = "",
   kind?: string,
+  preview = true,
 ) {
   const lesson = back.includes("/lessons/");
   const context = withoutPersonalLinks(note).trim();
@@ -39,8 +41,12 @@ export function heading(
       ? "Назад к подборке"
       : "Назад к инструментам";
   return `<div class="hero object-heading"><a data-back data-return${lesson ? "" : " data-tool-back"} href="${h(back)}" aria-label="${label}">${icon("arrow", 20)}</a><h1 class="h1">${h(title)}${kind ? ` <span class="tl-kind">${h(kind)}</span>` : ""}</h1>${bookmark(title, saved)}
-  <div class="rs-more"><button type="button" class="iconbtn" aria-label="Ещё действия" aria-expanded="false" aria-controls="rs-options"><span aria-hidden="true">···</span></button>
-  <div id="rs-options" hidden><button type="button" aria-haspopup="dialog">${icon("file", 18)}Текст для агента</button></div></div></div>
+  ${
+    preview
+      ? `<div class="rs-more"><button type="button" class="iconbtn" aria-label="Ещё действия" aria-expanded="false" aria-controls="rs-options"><span aria-hidden="true">···</span></button>
+  <div id="rs-options" hidden><button type="button" aria-haspopup="dialog">${icon("file", 18)}Текст для агента</button></div></div>`
+      : ""
+  }</div>
   ${lesson ? `<p class="rs-context" data-context ${context ? "" : "hidden"}>${h(context)}</p>` : ""}`;
 }
 
@@ -63,7 +69,7 @@ function ordinary(
   return `<article class="page rs-detail" data-resource="${r.id}">
   ${heading(r.title, back, r.saved, note, resourceLabel(r.type))}
 
-  <div class="rs-facts"><span>${r.type}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
+  <div class="rs-facts"><span>${resourceTypeLabel(r.type)}</span>${r.topics.map((t) => `<span>${h(t)}</span>`).join("")}</div>
   <p class="rs-lead">${h(withoutPersonalLinks(r.description))}</p>
   <div class="rs-toolbar"><button class="btn btn-acc" data-rs="copy">${icon("clip", 17)}Скопировать для агента</button>
   <div class="rs-download"><button class="btn btn-line" data-rs="export">Скачать всё</button><small>Текст · TXT</small></div></div>
@@ -71,7 +77,7 @@ function ordinary(
   <p role="status"></p>
   <section class="rs-readme"><h2>Описание</h2>
   ${r.overview && r.overview.summary !== r.description ? `<p>${h(r.overview.summary)}</p>` : ""}
-  ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [r.type, r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
+  ${diagram(r.overview?.diagram ?? { kind: "hub", nodes: [resourceTypeLabel(r.type), r.topics[0]!, r.url ? new URL(r.url).hostname : "Готовый пример"], caption: "Тема, формат и источник" })}
   ${actions(r.overview, r)}</section>
   ${tip ? `<aside><b>Совет Кирилла</b><p>${h(tip)}</p></aside>` : ""}
   ${instruction ? `<p>${h(instruction)}</p>` : ""}

@@ -147,7 +147,7 @@ await test("the showcase names only what the edition has, and every refusal says
     [
       "a text that is not among the files",
       (b) => entry(b, "skill", "check-facts").text!.push("missing.md"),
-      /Нет файла missing.md/,
+      /Нет файла в компоненте/,
     ],
     [
       "a program without a link",
@@ -305,6 +305,9 @@ await test("personal paths, addresses and keys are found by place, in texts and 
   const join = (...parts: string[]) => parts.join("");
   const cases: [string, string][] = [
     [join("/Us", "ers/ivanov/work"), "личный путь"],
+    [join("/Us", "ers/Иванов/work"), "личный путь"],
+    [join("API_KEY=", "q7".repeat(12)), "ключ доступа"],
+    [join("https://example.org/doc?", "token=abc"), "личная ссылка"],
     [join("C:\\Us", "ers\\ivanov\\work"), "личный путь"],
     [join("file:///ho", "me/ivanov/.config"), "личный путь"],
     [join("ivanov", "@", "mail.ru"), "адрес почты"],
@@ -415,6 +418,14 @@ await test("the check command accepts the example and names the place of a refus
       /showcase\.entries\[sheet-viewer\]\.needs, строка 1: адрес почты/,
     );
     assert.ok(!(private_.stderr + private_.stdout).includes(address));
+    const badPath = ["/Us", "ers/ivanov/private.md"].join("");
+    const invalid = edition();
+    entry(invalid, "skill", "check-facts").text = [badPath];
+    writeFileSync(file, JSON.stringify(invalid));
+    const wrongFile = run(file);
+    assert.equal(wrongFile.status, 1);
+    assert.match(wrongFile.stderr, /showcase\.entries\[check-facts\]\.text/);
+    assert.ok(!wrongFile.stderr.includes(badPath));
     const broken = edition();
     entry(broken, "skill", "check-facts").calls = ["missing"];
     writeFileSync(file, JSON.stringify(broken));

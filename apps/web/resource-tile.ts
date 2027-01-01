@@ -7,10 +7,10 @@ import {
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
-export function bookmark(title: string, saved?: boolean) {
-  return saved === undefined
+export function bookmark(title: string, saved?: boolean, removeOnly = false) {
+  return saved === undefined || (removeOnly && !saved)
     ? ""
-    : `<button type="button" class="rs-mark" data-rs="save" aria-pressed="${saved}" aria-label="${saved ? "Убрать из закладок" : "В закладки"} · ${h(title)}">${icon("mark", 18)}</button>`;
+    : `<button type="button" class="rs-mark"${removeOnly ? " data-remove-only" : ""} data-rs="save" aria-pressed="${saved}" aria-label="${saved ? "Убрать из закладок" : "В закладки"} · ${h(title)}">${icon("mark", 18)}</button>`;
 }
 
 export function resourceBundle(

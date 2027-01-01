@@ -147,5 +147,5 @@ export function flowView(flow: Flow, nodes: Map<string, Node>, chosen: string) {
 /** Parts of the system in a row, without an order between them. */
 export function partsView(nodes: Node[], chosen: string, off: string[]) {
   const current = nodes.some((n) => n.id === chosen) ? chosen : nodes[0]!.id;
-  return `<section class="tl-box" id="scheme" aria-label="Из чего состоит" data-scheme-nodes><ul class="tl-line tl-free" data-min="98">${nodes.map((n) => `<li><a class="tl-nd${off.includes(n.id) ? " tl-off" : ""}" href="${h(n.href)}" data-node="${n.id}" aria-controls="tl-pane"${n.id === current ? ' aria-current="true"' : ""}>${n.icon(44)}<span>${h(n.label)}</span><span class="visually-hidden" data-off${off.includes(n.id) ? "" : " hidden"}>, не ставлю</span></a></li>`).join("")}</ul>${panes(nodes, current)}</section>`;
+  return `<section class="tl-box" id="scheme" aria-label="Из чего состоит" data-scheme-nodes><ul class="tl-line tl-free" data-min="98">${nodes.map((n) => `<li><a class="tl-nd${off.includes(n.id) ? " tl-off" : ""}" href="${h(n.href)}" data-node="${n.id}" aria-controls="tl-pane"${n.id === current ? ' aria-current="true"' : ""}>${n.icon(44)}${caption(n)}<span class="visually-hidden" data-off${off.includes(n.id) ? "" : " hidden"}>, не ставлю</span></a></li>`).join("")}</ul>${panes(nodes, current)}</section>`;
 }

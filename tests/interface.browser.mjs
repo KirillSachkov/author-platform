@@ -3709,6 +3709,87 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources"+filter);
 });
 
+async function showcase(t) {
+  const {page,go,state}=await openCourse(t,{membership:true});
+  page.setDefaultTimeout(3500);
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));
+  const source=JSON.parse(await readFile("tests/fixtures/tools-edition.json","utf8"));
+  const {showcase,components,...rest}=source;
+  const bundle={...rest,components:components.map(({files,...part})=>part)};
+  state.bundles=[{...bundle,showcase:{...showcase,images:showcase.images.map(({data,...image})=>image)}}];
+  const file=components.find(c=>c.id==="agenda-file").files[0];
+  state.libraryFile=({target,path})=>target.componentId==="agenda-file"&&path===file.path?file:null;
+  return {page,go,state,bundle,file,set:"/club-library/set/sample-week/"};
+}
+
+test("showcase diagram and nested bookmarks stay independent",async t=>{
+  const {page,go,state,set}=await showcase(t);
+  const sent=[];
+  await page.route("**/club-library/bookmark",route=>{
+    const command=route.request().postDataJSON();
+    sent.push(command.componentId);
+    return route.fulfill({json:{saved:command.saved}});
+  });
+  await go(set+"report");
+  await page.locator('[data-node="check-facts"]').click();
+  await page.locator('[data-pane="check-facts"]:visible').waitFor();
+  const own=page.locator('.object-heading [data-rs="save"]');
+  await own.click();
+  await page.locator('.object-heading [aria-pressed=true]').waitFor();
+  assert.equal(await page.locator(".tl-card [aria-pressed=false]").count(),1);
+  state.libraryMarks=[{id:"sample-week",version:"2.0.0",componentId:"old-table"}];
+  await go(set+"old-table");
+  await own.click();
+  await own.waitFor({state:"detached"});
+  assert.equal(await page.locator(".tl-card [aria-pressed=false]").count(),1);
+  assert.deepEqual(sent,["report","old-table"]);
+});
+
+test("showcase selection recovers after reloading an empty system",async t=>{
+  const {page,go,set,bundle}=await showcase(t);
+  await page.route("**/club-library/select", route=>route.fulfill({json:{
+    bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+  }}));
+  await go(set+"week");
+  const toggle=async id=>{
+    await page.locator('[data-node="'+id+'"]').click();
+    await page.locator('[data-switch="'+id+'"]').press("Space");
+  };
+  for(const id of ["language","notes","weekly-report"])await toggle(id);
+  await page.reload();
+  const submit=page.locator("#cl-choice button[type=submit]");
+  assert.ok(await submit.isDisabled());
+  await toggle("language");
+  await page.locator(".tl-hand summary").click();
+  await submit.click();
+  await page.waitForFunction(()=>window.copied);
+  const text=await page.evaluate(()=>window.copied);
+  assert.match(text,/--component=spelling/);
+  assert.doesNotMatch(text,/--whole|--component=report/);
+});
+
+test("showcase file buttons recheck access for each copy and download",async t=>{
+  const {page,go,set,state,file}=await showcase(t);
+  await go(set+"agenda-file");
+  await page.locator("[data-copy-file]").click();
+  await page.waitForFunction(()=>window.copied);
+  assert.equal(await page.evaluate(()=>window.copied),file.data);
+  const downloads=[];
+  page.on("download",d=>downloads.push(d));
+  const [download]=await Promise.all([page.waitForEvent("download"),page.locator("[data-save-file]").click()]);
+  assert.equal(await readFile(await download.path(),"utf8"),file.data);
+  await page.evaluate(()=>window.copied=null);
+  state.libraryFile=()=>null;
+  for(const button of ["[data-copy-file]",".tl-tp [data-copy-text]","[data-save-file]"]){
+    const checked=page.waitForResponse(r=>r.url().endsWith("/club-library/file")&&r.status()===403);
+    await page.locator(button).click();
+    await checked;
+  }
+  assert.equal(await page.evaluate(()=>window.copied),null);
+  assert.equal(downloads.length,1);
+});
+
 for(const width of [390,1280,1440]) test("the list of tools leads to a page, a kind, a search and a bookmark at "+width, async t=>{
   const {page,go,state}=await openCourse(t,{membership:true,hasTouch:width===390});
   page.setDefaultTimeout(3500);

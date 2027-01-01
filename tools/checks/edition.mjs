@@ -7,7 +7,7 @@ import {
   systemChoice,
   withoutShowcase,
 } from "../../dist/packages/contracts/club-library.js";
-import { showcaseBytes } from "../../dist/packages/contracts/showcase.js";
+import { libraryId, showcaseBytes } from "../../dist/packages/contracts/showcase.js";
 import {
   overview,
   verifiedClubBundle,
@@ -27,7 +27,7 @@ function place(path, source) {
   return path
     .map((key) => {
       value = value?.[key];
-      const name = typeof value?.id === "string" ? value.id : key;
+      const name = libraryId.safeParse(value?.id).success ? value.id : key;
       return typeof key === "number" ? `[${name}]` : `.${key}`;
     })
     .join("")
@@ -51,7 +51,7 @@ if (!result.success) {
   console.error("Издание не подходит под формат.");
   for (const issue of result.error.issues)
     console.error(
-      `– ${place(issue.path, source) || "издание"}: ${issue.message}`,
+      `– ${place(issue.path, source) || "издание"}: ${issue.code === "custom" ? issue.message : issue.code}`,
     );
   process.exit(1);
 }

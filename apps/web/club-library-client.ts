@@ -22,7 +22,9 @@ const post = (path: string, data: unknown) =>
   });
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU");
 function chooser(form: HTMLFormElement) {
-  const { dataset } = form.closest<HTMLElement>("article")!;
+  const article = form.closest<HTMLElement>("article")!;
+  const { dataset } = article;
+  const system = article.querySelector("[data-composition]");
   // On the page of the system a part can be switched off after the page is open.
   const chosen = () => {
     const wanted = libraryDownload.parse(
@@ -32,9 +34,10 @@ function chooser(form: HTMLFormElement) {
   };
   const own = libraryTarget.parse(JSON.parse(dataset.target!));
   // The composition is a choice inside the whole edition.
-  const target: LibraryTarget = chosen()
-    ? { id: own.id, version: own.version, whole: true }
-    : own;
+  const target: LibraryTarget =
+    system || chosen()
+      ? { id: own.id, version: own.version, whole: true }
+      : own;
   const { id, version } = target;
   const componentId = "componentId" in target ? target.componentId : undefined;
   const collectionId =
@@ -60,6 +63,7 @@ function chooser(form: HTMLFormElement) {
     .querySelector<HTMLTextAreaElement>("[data-copy]")!;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (button.disabled) return;
     button.disabled = true;
     note.textContent = "Проверяем доступ…";
     fallback.value = "";
@@ -104,7 +108,9 @@ function chooser(form: HTMLFormElement) {
         note.textContent = libraryFailure(500);
       })
       .finally(() => {
-        button.disabled = false;
+        button.disabled =
+          !!system &&
+          !system.querySelector('[data-switch][aria-checked="true"]');
       });
   });
 }

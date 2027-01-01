@@ -1,3 +1,6 @@
+import JSZip from "jszip";
+import { clubArchive } from "../apps/server/modules/catalogue/club-archive.js";
+import { exampleText } from "../apps/web/tool-text.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
@@ -197,6 +200,14 @@ await test("the section lists the system and four kinds, and a service part stay
   assert.doesNotMatch(all, /[Нн]абор|[Шш]аблон|[Рр]есурс/);
   assert.match(page("kind=file"), /<h1 class="h1">Файлы для агента<\/h1>/);
   assert.match(page("group=templates"), /Файлы для агента<\/h1>/);
+  const mixed = page("group=skills,tools&fragment=results");
+  assert.ok(
+    mixed.includes("spelling") &&
+      mixed.includes("sheet-viewer") &&
+      !mixed.includes("agenda-file"),
+  );
+  const repos = page("source=repo&fragment=results");
+  assert.ok(repos.includes("spelling") && !repos.includes("agenda-file"));
   const skills = page("kind=skill&fragment=results");
   assert.doesNotMatch(skills, /agenda-file|sheet-viewer/);
   assert.match(skills, />Отчёт<[\s\S]*>На каждый день</);
@@ -254,6 +265,8 @@ await test("a page of each kind shows its own blocks and marks its kind in the m
     const names = Array.from(html.matchAll(marked), (m) => m[1]!.trim());
     assert.ok(names.includes(kind), id + ": " + names.join(", "));
   }
+  const steps = (await open(set + "report-lead")).html;
+  assert.ok(steps.includes("Что происходит") && steps.includes("tl-num"));
   const program = (await open(set + "sheet-viewer")).html;
   assert.match(program, /Понадобится: Python 3\.12 или новее\./);
   const report = (await open(set + "report")).html;
@@ -288,11 +301,74 @@ await test("a node, a part and a switch work by their address, without a script"
   assert.match(chosen, /<div data-pane="_start" hidden>/);
   const part = (await open(set + "week?part=language")).html;
   assert.match(part, /Отчёт без опечаток/);
+  assert.ok(part.includes("<small>часть системы</small>"));
   const off = (await open(set + "week?without=language,notes")).html;
   assert.match(off, /Поставить 1 из 3/);
   const none = (await open(set + "week?without=language,notes,weekly-report"))
     .html;
   assert.match(none, /Ничего не выбрано/);
+});
+
+await test("a pipeline used by another shows its own illustration and link", async () => {
+  const edition = read("tools-edition");
+  const report = edition.showcase!.entries.find((e) => e.kind === "pipeline")!;
+  report.scene = edition.showcase!.entries.find(
+    (e) => e.kind === "skill",
+  )!.scene!;
+  const copy = structuredClone(report);
+  copy.id = "second";
+  copy.flow.steps[0]!.helpers = ["report"];
+  edition.showcase!.entries.push(copy);
+  const original = edition.components.find((c) => c.id === "report")!;
+  edition.components.push({
+    ...original,
+    id: "second",
+    title: "Второй",
+    files: original.files.map((f) => ({ ...f, path: "second/" + f.path })),
+  });
+  edition.optional.push("second");
+  verifiedClubBundle.parse(edition);
+  const { html } = await open(set + "second?node=report", { edition });
+  const pane = html
+    .split('<div data-pane="report">')[1]
+    ?.split("data-pane=")[0];
+  assert.ok(pane?.includes("tl-scw") && pane.includes(set + "report"));
+});
+
+await test("a pipeline archive includes even optional members shown on its page", async () => {
+  const edition = read("tools-edition");
+  const { html } = await open(set + "report", { edition });
+  const target = JSON.parse(
+    /data-download="([^"]+)"/.exec(html)![1]!.replaceAll("&quot;", '"'),
+  ) as { components: string[] };
+  const zip = await JSZip.loadAsync(await clubArchive(edition, target));
+  assert.ok(zip.file("bundle.json"));
+  const content = await zip.file("bundle.json")!.async("string");
+  assert.ok(
+    verifiedClubBundle
+      .parse(JSON.parse(content))
+      .components.some((c: { id: string }) => c.id === "draw-chart"),
+  );
+});
+
+await test("copied requests and installation instructions omit private links", async () => {
+  const edition = read("tools-edition");
+  const pipeline = edition.showcase!.entries.find(
+    (e) => e.kind === "pipeline",
+  )!;
+  const link = "https://example.org/read?token=private";
+  pipeline.asks = [{ say: "Открой " + link, result: "Ответ" }];
+  pipeline.install = { agent: "Поставь " + link };
+  const { html } = await open(set + "report", { edition });
+  assert.ok(!html.includes(link));
+});
+
+await test("repeated highlights keep priority at maximum file size", () => {
+  assert.equal(exampleText("abcd<", ["bc", "ab", "cd"]), "a<em>bc</em>d&lt;");
+  const start = performance.now();
+  const result = exampleText("x".repeat(131072), ["x"]);
+  assert.ok(performance.now() - start < 1500);
+  assert.equal(result, "<em>x</em>".repeat(131072));
 });
 
 await test("the prompt names the chosen parts and keeps what they require", () => {
@@ -354,6 +430,11 @@ await test("old addresses of an edition lead to the system, its part or a page t
     /data-rs="archive"|id="cl-choice"|data-copy-file|id="install"/,
   );
   assert.match(retired.html, /aria-pressed="true"/);
+  const unsaved = await open(set + "old-table");
+  assert.doesNotMatch(
+    unsaved.html.split("</h1>")[1]!.split("</div>")[0]!,
+    /data-rs="save"/,
+  );
   const service = await open(set + "start-here");
   assert.equal(service.status, 200);
   assert.match(service.html, /приходит вместе с другими инструментами/);
@@ -390,6 +471,13 @@ await test("only a member is offered the one-time request", async () => {
     author: true,
     club: { expires: null, previous: null },
   });
+  const legacy = await open("/club-library/set/weekly/review", {
+    edition: read("club-library"),
+    cabinet: author,
+  });
+  assert.ok(
+    !legacy.html.includes("cl-choice") && !legacy.html.includes("rs-more"),
+  );
   assert.match((await open(set + "report")).html, /id="cl-choice"/);
   assert.doesNotMatch(
     (await open(set + "report", { cabinet: author })).html,
@@ -443,7 +531,7 @@ await test("paths of a home folder and outside links are listed for the eye with
   const edition = read("tools-edition");
   const system = edition.showcase!.entries.find((e) => e.kind === "system")!;
   Object.assign(system, {
-    lead: "Папка ~/Work/Notes. Описание – https://example.org/week.",
+    lead: "Папка ~/Work/Notes. Описание – https://example.org/week. [См.](HTTPS://example.org/Item_(name)).",
   });
   const { paths, links } = mentions(edition);
   assert.deepEqual([...paths.keys()], ["~/Work/Notes"]);
@@ -452,6 +540,7 @@ await test("paths of a home folder and outside links are listed for the eye with
     /showcase\.entries\[week\]\.lead/,
   );
   assert.ok(links.has("https://example.org/week"));
+  assert.ok(links.has("HTTPS://example.org/Item_(name)"));
   assert.ok(links.has("https://github.com/example/spelling"));
   assert.deepEqual(personalData(edition), []);
 });

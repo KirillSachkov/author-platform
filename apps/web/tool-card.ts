@@ -7,6 +7,7 @@ type Card = Pick<Tool, "title" | "summary" | "href" | "icon" | "label"> & {
   saved?: boolean | undefined;
   target?: Tool["target"];
   resource?: string;
+  retired?: boolean;
 };
 export function toolCard(tool: Card, { kinds = false, note = "" } = {}) {
   const { target, resource } = tool;
@@ -15,7 +16,7 @@ export function toolCard(tool: Card, { kinds = false, note = "" } = {}) {
     : resource
       ? ` data-resource="${resource}"`
       : "";
-  return `<article class="rs-card tl-card"${key}><div class="rs-head">${tool.icon(40)}<div><h3><a href="${h(tool.href)}">${h(tool.title)}</a></h3>${kinds ? `<small>${h(tool.label)}</small>` : ""}</div>${key ? bookmark(tool.title, tool.saved) : ""}</div>${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(tool.summary)}</p></article>`;
+  return `<article class="rs-card tl-card"${key}><div class="rs-head">${tool.icon(40)}<div><h3><a href="${h(tool.href)}">${h(tool.title)}</a></h3>${kinds ? `<small>${h(tool.label)}</small>` : ""}</div>${key ? bookmark(tool.title, tool.saved, tool.retired) : ""}</div>${note ? `<p class="rs-note">${h(note)}</p>` : ""}<p>${h(tool.summary)}</p></article>`;
 }
 export const toolGrid = (tools: Card[], options?: { kinds?: boolean }) =>
   `<div class="rs-grid tl-grid">${tools.map((t) => toolCard(t, options)).join("")}</div>`;

@@ -28,17 +28,23 @@ export function fileText(path: string, text: string) {
 
 /** A file with the places to replace marked. The text itself stays as it is. */
 export function exampleText(text: string, highlight: string[] = []) {
-  const ranges: [number, number][] = [];
-  for (const part of highlight)
+  // Earlier highlights take priority. Each pass visits disjoint occurrences.
+  const occupied = new Uint8Array(text.length);
+  const lengths = new Uint8Array(text.length); // highlight is at most 160 UTF-16 units
+  for (const part of highlight.filter(Boolean))
     for (let at = text.indexOf(part); at >= 0;) {
       const end = at + part.length;
-      if (!ranges.some(([from, to]) => at < to && end > from))
-        ranges.push([at, end]);
+      if (!occupied.subarray(at, end).includes(1)) {
+        occupied.fill(1, at, end);
+        lengths[at] = part.length;
+      }
       at = text.indexOf(part, end);
     }
   let result = "";
   let last = 0;
-  for (const [from, to] of ranges.sort(([a], [b]) => a - b)) {
+  for (let from = 0; from < text.length; from++) {
+    if (!lengths[from]) continue;
+    const to = from + lengths[from]!;
     result += h(text.slice(last, from)) + `<em>${h(text.slice(from, to))}</em>`;
     last = to;
   }
