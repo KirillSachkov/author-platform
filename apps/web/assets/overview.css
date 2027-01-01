@@ -1,47 +1,71 @@
-/* The bottom bar on a phone: one bubble slides to the chosen section. */
+/* Each icon has a permanent column. The selected link owns its whole
+   highlight, including the part of a long label outside that column. */
 @media (width < 960px) {
-  .app.nv-top > .nav:has(> .tab:nth-child(4)) {
-    --tab-count: 4;
+  .app.nv-top > .nav {
+    --dock-edge: 10px;
     isolation: isolate;
-    gap: 0;
   }
-  .app.nv-top > .nav:has(> .tab:nth-child(5)) {
-    --tab-count: 5;
-  }
-  .app.nv-top > .nav:has(> .tab:nth-child(4))::before {
-    content: "";
-    position: absolute;
-    inset: 5px auto 5px 5px;
-    z-index: -1;
-    width: calc((100% - 10px) / var(--tab-count));
-    border-radius: inherit;
-    background: var(--glass, var(--card));
-    box-shadow: var(--shine), inset 0 1px 1px #ffffff66;
-    transform: translateX(var(--offset, 0%));
-  }
-  .app.nv-top > .nav:has(> .tab.on:nth-child(2)) {
-    --offset: 100%;
-  }
-  .app.nv-top > .nav:has(> .tab.on:nth-child(3)) {
-    --offset: 200%;
-  }
-  .app.nv-top > .nav:has(> .tab.on:nth-child(4)) {
-    --offset: 300%;
-  }
-  .app.nv-top > .nav:has(> .tab.on:nth-child(5)) {
-    --offset: 400%;
-  }
-  .app.nv-top > .nav:has(> .tab:nth-child(4)) .tab {
+  .app.nv-top > .nav .tab {
+    position: relative;
     flex: 1 1 0;
-    padding-inline: 0;
+    font-size: max(11.5px, 0.71875rem);
+    line-height: 1.2;
+    transform: none;
+    transition: none;
   }
-  .app.nv-top > .nav:has(> .tab:nth-child(4)) .tab.on {
+  .app.nv-top > .nav .tab[href="/courses/resources"] {
+    flex-grow: 1.42;
+  }
+  .app.nv-top > .nav .tpill {
+    width: 100%;
+    pointer-events: none;
+  }
+  .app.nv-top > .nav .tab:not(.on) .tab-label {
+    display: none;
+  }
+  .app.nv-top > .nav .tab.on {
     background: none;
     box-shadow: none;
+    z-index: 1;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .app.nv-top > .nav:has(> .tab:nth-child(4))::before {
-      transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1.08);
-    }
+  .app.nv-top > .nav .on .tpill {
+    position: relative;
+    bottom: 0.65em;
+  }
+  .app.nv-top > .nav .on .tab-label {
+    position: absolute;
+    inset-block: 0;
+    z-index: -1;
+    display: grid;
+    place-items: center;
+    width: max-content;
+    min-width: 100%;
+    padding: 26px 6px 0;
+    border-radius: inherit;
+    white-space: nowrap;
+    background: var(--card);
+    box-shadow: 0 1px 7px #14141a17;
+  }
+  .app.nv-top > .nav .on:first-child .tab-label {
+    left: 0;
+  }
+  .app.nv-top > .nav .on:last-child .tab-label {
+    right: 0;
+  }
+  .app.nv-top > .nav .tab.on:focus-visible {
+    outline: none;
+  }
+  .app.nv-top > .nav .tab.on:focus-visible .tab-label {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+}
+@media (width < 360px) {
+  .app.nv-top > .nav {
+    --dock-edge: 6px;
+  }
+  .app.nv-top > .nav .on .tab-label {
+    padding-inline: 5px;
+    border-radius: 21px;
   }
 }

@@ -1796,20 +1796,35 @@ test("wide workspace centers the author page beside its menu", async (t) => {
 async function checkDockHighlight(nav, label) {
   const active = nav.getByRole("link", { name: label, exact: true });
   assert.equal(await active.getAttribute("aria-current"), "page", label);
-  const { left, width, tabLeft, tabWidth } = await active.evaluate(async (tab) => {
-    const bar = tab.parentElement;
-    await Promise.all(bar.getAnimations({ subtree: true }).map((animation) => animation.finished));
-    const pill = getComputedStyle(bar, "::before");
-    // A tap briefly scales the label. Compare the unscaled hit area.
+  // A full document transition can still cover the new bar for one paint.
+  await active.click({trial:true,timeout:3500});
+  const result=await nav.evaluate(async bar=>{
+    await document.fonts.ready;
+    const tabs=[...bar.querySelectorAll("a")];
+    const current=bar.querySelector('[aria-current="page"]');
+    const pill=current.lastElementChild;
+    const {left,right,top,bottom}=pill.getBoundingClientRect();
+    const icons=tabs.map(a=>a.querySelector("svg").getBoundingClientRect());
+    const hit=(x,y)=>document.elementFromPoint(x,y)?.closest("a");
+    const safe=[left+3,(left+right)/2,right-3].every(x=>hit(x,(top+bottom)/2)===current)
+      && [left+9,right-9].every(x=>hit(x,bottom-14)===current);
     return {
-      left: parseFloat(pill.left) + new DOMMatrix(pill.transform).m41,
-      width: parseFloat(pill.width),
-      tabLeft: tab.offsetLeft,
-      tabWidth: tab.offsetWidth,
+      visible:tabs.map(a=>a.innerText.trim()).filter(Boolean),
+      active:bar.querySelectorAll("[aria-current]").length,
+      highlight:getComputedStyle(pill).backgroundColor,
+      size:parseFloat(getComputedStyle(pill).fontSize),
+      fits:left>=0 && right<=innerWidth && pill.scrollWidth<=pill.clientWidth+1,
+      safe,
+      centers:icons.map(r=>Math.round((r.left+r.width/2)*10)/10),
+      overlap:icons.some((r,i)=>tabs[i]!==current && r.left<right && r.right>left),
+      reachable:icons.every((r,i)=>hit(r.left+r.width/2,r.top+r.height/2)===tabs[i]),
     };
   });
-  assert.ok(Math.abs(left - tabLeft) < 1, `${label}: highlight at ${left}, tab at ${tabLeft}`);
-  assert.ok(Math.abs(width - tabWidth) < 1, `${label}: highlight width ${width}, tab width ${tabWidth}`);
+  assert.deepEqual(result.visible,[label]);
+  assert.equal(result.active,1);
+  assert.notEqual(result.highlight,"rgba(0, 0, 0, 0)");
+  assert.ok(result.fits && result.size>=11.5 && !result.overlap && result.reachable && result.safe,JSON.stringify(result));
+  return result;
 }
 
 test("the phone highlights each destination when resources are available", async (t) => {
@@ -1831,6 +1846,98 @@ test("the phone highlights each destination when resources are available", async
     await page.waitForURL((url) => url.pathname === path);
     await checkDockHighlight(nav, label);
   }
+});
+
+test("reader dock keeps icon centers, names and hit targets at phone and tablet widths",async t=>{
+  const {page,go,state,path}=await openCourse(t,{membership:true,isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(4500);
+  const links=[["Главная","/"],["Курсы","/courses"],["Знания","/courses/library"],["Инструменты","/courses/resources"],["Кабинет","/account"]];
+  const nav=page.locator("body > .nav");
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:34,left:0,right:0,top:0}});
+  for(const [width,large] of [[320,false],[320,true],[360,true],[390,false],[430,false],[768,false],[959,false]]){
+    await page.setViewportSize({width,height:844});
+    let centers;
+    for(const [label,url] of links){
+      await go(url);
+      await page.evaluate(({large,dark})=>{
+        document.documentElement.dataset.scheme=dark?"dark":"light";
+        if(large)document.documentElement.style.fontSize="20px";
+      },{large,dark:large||width===430||width===959});
+      const result=await checkDockHighlight(nav,label);
+      if(large)assert.ok(result.size>=14);
+      const box=await nav.boundingBox();
+      assert.ok(box.y+box.height<=844-34);
+      centers??=result.centers;
+      assert.deepEqual(result.centers,centers,width+" "+label);
+      assert.deepEqual(await nav.locator("a").evaluateAll(as=>as.map(a=>[a.getAttribute("aria-label"),a.pathname])),links);
+    }
+  }
+  await page.setViewportSize({width:768,height:844});
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:20,left:44,right:40,top:0}});
+  const safe=await nav.boundingBox();
+  assert.ok(safe.x>=44 && safe.x+safe.width<=768-40 && safe.y+safe.height<=824);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride",{insets:{bottom:0,left:0,right:0,top:0}});
+  await page.setViewportSize({width:960,height:844});
+  assert.ok(await nav.isHidden());
+  assert.ok(await page.locator("body > .side").isVisible());
+  await page.setViewportSize({width:390,height:844});
+  await go(path(1));
+  await checkDockHighlight(nav,"Курсы");
+  state.membership=false;
+  await go("/");
+  assert.equal(await nav.getByRole("link").count(),4);
+  await checkDockHighlight(nav,"Главная");
+  state.author=true;
+  await go("/courses/resources");
+  await checkDockHighlight(nav,"Инструменты");
+  assert.equal(await nav.getByRole("link").count(),5);
+  const home=nav.getByRole("link",{name:"Главная"});
+  await home.focus();
+  await page.keyboard.press("Tab");
+  const courses=nav.getByRole("link",{name:"Курсы"});
+  assert.ok(await courses.evaluate(a=>a.matches(":focus-visible")&&getComputedStyle(a).outlineStyle!=="none"));
+  await page.keyboard.press("Enter");
+  await page.waitForURL(u=>u.pathname==="/courses");
+  await checkDockHighlight(nav,"Курсы");
+});
+
+test("reader dock has no false highlight without a selected section, even without scripts",async t=>{
+  const {page,go}=await openCourse(t,{membership:true,javaScriptEnabled:false});
+  const {cabinetPage}=await import("../dist/apps/web/cabinet-shell.js");
+  const cabinet={email:null,author:false,club:{lifetime:true,expires:null,previous:null},courses:[],mine:0,lives:false,navigator:false};
+  await page.route("**/no-section",r=>r.fulfill({contentType:"text/html",body:cabinetPage({cabinet,title:"Страница",body:""})}));
+  await go("/no-section");
+  const nav=page.locator("body > .nav");
+  assert.equal(await nav.getByRole("link").count(),5);
+  assert.equal(await nav.locator("[aria-current]").count(),0);
+  assert.equal((await nav.innerText()).trim(),"");
+  assert.equal(await nav.evaluate(bar=>getComputedStyle(bar,"::before").content),"none");
+  await nav.getByRole("link",{name:"Инструменты"}).click();
+  await page.waitForURL(u=>u.pathname==="/courses/resources");
+  await checkDockHighlight(nav,"Инструменты");
+});
+
+test("reader dock follows a tool from the home widget and opens the full list",async t=>{
+  const {page,go,set,state,bundle}=await showcase(t,{isMobile:true,hasTouch:true});
+  await page.setViewportSize({width:320,height:844});
+  state.featured=[{bundleId:bundle.id,version:bundle.version,id:"week",kind:"system",summary:"Учебная неделя",title:"План"}];
+  await go("/");
+  const nav=page.locator("body > .nav");
+  const before=await checkDockHighlight(nav,"Главная");
+  await page.locator(".hm-tools a").click();
+  await page.waitForURL(u=>u.pathname===set+"week");
+  const after=await checkDockHighlight(nav,"Инструменты");
+  assert.deepEqual(after.centers,before.centers);
+  const link=nav.getByRole("link",{name:"Инструменты"});
+  const pill=await link.locator(".tab-label").boundingBox();
+  const slot=await link.boundingBox();
+  assert.ok(pill.x<slot.x-2);
+  await page.touchscreen.tap(pill.x+2,pill.y+pill.height/2);
+  await page.waitForURL(u=>u.pathname==="/courses/resources");
+  await page.locator("[data-tool-list]").waitFor();
+  await go("/courses/resources/"+id(890));
+  await checkDockHighlight(nav,"Инструменты");
 });
 
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
@@ -2757,7 +2864,7 @@ for (const engine of engines) for(const width of [320,390,1320]) test(engine.nam
   await page.waitForURL(u=>u.pathname===path(3));
 });
 
-test("mobile studio keeps course filters, vertical cards and a sliding dock while navigating", async t => {
+test("mobile studio keeps course filters, vertical cards and stationary icons while navigating", async t => {
   const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
@@ -2779,7 +2886,19 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await page.screenshot({path:join(args.out,"mobile-personal.png")});
   await dock.locator('[href="/"]').tap();
   await page.locator(".hm").waitFor();
-  assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
+  const before=await checkDockHighlight(dock,"Главная");
+  await dock.evaluate(bar=>{
+    window.dockSamples=[];
+    function sample(){
+      const centers=[...bar.querySelectorAll("svg")].map(icon=>{
+        const box=icon.getBoundingClientRect();
+        return Math.round((box.left+box.width/2)*10)/10;
+      });
+      window.dockSamples.push({centers,labels:bar.innerText.trim()});
+      window.dockFrame=requestAnimationFrame(sample);
+    }
+    sample();
+  });
   const requests = [];
   const gate = Promise.withResolvers();
   await page.route("**/courses", async route => {
@@ -2794,12 +2913,8 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await started;
   await page.mouse.up();
   try {
-    await page.waitForFunction(() => {
-      const dock = document.querySelector("body > .nav");
-      const indicator = getComputedStyle(dock, "::before");
-      const matrix = new DOMMatrix(indicator.transform);
-      return matrix.m41 > 0.5 && matrix.m41 < parseFloat(indicator.width) - 0.5;
-    });
+    await page.waitForFunction(()=>window.dockSamples.length>=4);
+    assert.deepEqual((await checkDockHighlight(dock,"Главная")).centers,before.centers);
     assert.equal(new URL(page.url()).pathname, "/");
   } finally {
     gate.resolve();
@@ -2807,7 +2922,15 @@ test("mobile studio keeps course filters, vertical cards and a sliding dock whil
   await page.waitForURL("**/courses");
   assert.equal(requests.length,1);
   await page.emulateMedia({reducedMotion:"reduce"});
-  assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
+  assert.deepEqual((await checkDockHighlight(dock,"Курсы")).centers,before.centers);
+  const frames=await page.evaluate(()=>{
+    cancelAnimationFrame(window.dockFrame);
+    return window.dockSamples;
+  });
+  for(const frame of frames){
+    assert.deepEqual(frame.centers,before.centers);
+    assert.ok(["Главная","Курсы"].includes(frame.labels),frame.labels);
+  }
 });
 
 test("the author can move the cover to an earlier image and reload the saved draft", async t => {
@@ -3709,8 +3832,8 @@ for(const width of [390,1280]) test("club dependency context at "+width,async t=
   assert.equal(await page.locator("a[data-return]").getAttribute("href"),"/courses/resources"+filter);
 });
 
-async function showcase(t) {
-  const {page,go,state}=await openCourse(t,{membership:true});
+async function showcase(t,options={}) {
+  const {page,go,state}=await openCourse(t,{membership:true,...options});
   page.setDefaultTimeout(3500);
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text}}));

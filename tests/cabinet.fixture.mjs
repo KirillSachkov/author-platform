@@ -303,6 +303,8 @@ export async function openCourse(t, { funnel = false, localRoles = false, author
       });
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
+    if (url === "/api/v1/courses/club-library/featured")
+      return json(res,200,{tools:state.featured??[]});
     if (url === "/api/v1/courses/club-library/catalogue")
       return json(res,200,{bundles:(state.bundles??[]).map(({format,access,components,...rest})=>({
         ...rest,components:components.map(({instructions,examples,...part})=>part)
