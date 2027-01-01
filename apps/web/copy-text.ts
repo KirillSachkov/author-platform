@@ -20,12 +20,13 @@ function copySelected(text: string) {
   }
 }
 /** Whether the text is in the clipboard. A refusal leaves the caller to show it for copying by hand. */
-export async function copyText(text: string) {
+export async function copyText(text: string, current = () => true) {
   if (!window.isSecureContext) return copySelected(text);
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    return copySelected(text);
+    // Permission prompts may outlive the choice that was submitted.
+    return current() && copySelected(text);
   }
 }

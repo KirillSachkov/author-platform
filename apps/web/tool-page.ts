@@ -262,10 +262,12 @@ function strip(caption: string, tools: Tool[], inside = "") {
 /** Where a tool belongs and whom it calls: the same strip on every page. */
 function place({ bundle, entry, tool, tools }: ToolView) {
   if (entry.kind === "system") return "";
-  const pipelines = bundle.showcase.entries.filter(
-    (e): e is Entry<"pipeline"> =>
-      e.kind === "pipeline" && e.members.includes(entry.id),
-  );
+  const pipelines = [...tools.values()]
+    .map((t) => t.entry)
+    .filter(
+      (e): e is Entry<"pipeline"> =>
+        e?.kind === "pipeline" && e.members.includes(entry.id),
+    );
   const inPipelines = pipelines.map((p) => {
     const chain = chainOf(p.flow);
     return strip(

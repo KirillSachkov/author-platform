@@ -93,6 +93,7 @@ async function open(
   address: string,
   {
     edition = read("tools-edition"),
+    preceding = [] as Edition[],
     saved = [] as (string | undefined)[],
     cabinet = person(),
     status = 200,
@@ -118,8 +119,11 @@ async function open(
     const sent: unknown = body ? JSON.parse(body) : undefined;
     calls.push({ path, body: sent });
     let reply: unknown;
-    if (path.endsWith("/catalogue")) reply = feed(edition, saved);
-    else if (path.endsWith("/courses/resources")) reply = { resources: [] };
+    if (path.endsWith("/catalogue")) {
+      const catalogue = feed(edition, saved);
+      catalogue.bundles.unshift(...preceding.flatMap((e) => feed(e).bundles));
+      reply = catalogue;
+    } else if (path.endsWith("/courses/resources")) reply = { resources: [] };
     else if (path.endsWith("/file")) {
       const { target, path: name } = sent as {
         target: LibraryTarget;
@@ -133,13 +137,19 @@ async function open(
       )
         .components.flatMap((c) => c.files)
         .find((f) => f.path === name);
-    } else if (path.endsWith("/files"))
+    } else if (path.endsWith("/files")) {
+      const target = sent as LibraryTarget;
+      const selected =
+        "collectionId" in target
+          ? projectClubBundle(edition, { collectionId: target.collectionId })
+          : edition;
       reply = {
-        bundle: overview(edition),
-        files: edition.components.flatMap((c) =>
+        bundle: overview(selected),
+        files: selected.components.flatMap((c) =>
           c.files.map((file) => without(file, "data")),
         ),
       };
+    }
     return Promise.resolve(
       path.endsWith("/catalogue") && status !== 200
         ? Response.json({}, { status })
@@ -281,13 +291,17 @@ await test("featured cards respect the edition, their order and the full list at
   }
 });
 
-await test("a former whole bookmark opens and can be removed even without a system", async () => {
+function withoutSystem() {
   const edition = read("tools-edition");
   const view = edition.showcase!;
   view.entries[0] = { id: "week", kind: "service" };
   view.featured!.home = ["report"];
   delete view.retired![0]!.parts;
-  verifiedClubBundle.parse(edition);
+  return verifiedClubBundle.parse(edition);
+}
+
+await test("a former whole bookmark opens and can be removed even without a system", async () => {
+  const edition = withoutSystem();
   const { tools, saved } = sectionTools(feed(edition, [undefined]), []);
   assert.equal(saved.length, 1);
   assert.ok(!tools.includes(saved[0]!));
@@ -312,6 +326,96 @@ await test("a former whole bookmark opens and can be removed even without a syst
     alias.saved.map((t) => t.href),
     [set + "week"],
   );
+});
+
+await test("the current edition owns its system link on desktop and in the section tabs", async () => {
+  const first = read("tools-edition");
+  const second = read("tools-edition");
+  second.id = "second";
+  const options = { edition: second, preceding: [first] };
+  const system = "/club-library/set/second/week";
+  assert.equal(
+    (await open("/club-library/set/second", options)).location,
+    system,
+  );
+  assert.equal(
+    (await open("/club-library/collection/second/2.0.0/language", options))
+      .location,
+    system + "?part=language",
+  );
+  const page = await open(system, options);
+  assert.equal(page.status, 200);
+  assert.equal(
+    page.html.split('href="' + system + '" aria-current="page"').length - 1,
+    2,
+  );
+  assert.ok(!page.html.includes('href="' + set + 'week" aria-current="page"'));
+  const child = await open("/club-library/set/second/report", options);
+  assert.ok(child.html.includes('class="fmi" href="' + system + '"'));
+});
+
+await test("components determine cards and groups even when showcase entries are shuffled", () => {
+  const edition = read("tools-edition");
+  const show = (kind: string) =>
+    resourcesPage(
+      person(),
+      new URLSearchParams({ fragment: "results", kind }),
+      { resources: [] },
+      feed(edition),
+    );
+  const top = show("");
+  const skills = show("skill");
+  const view = edition.showcase!;
+  const picks = view.featured!;
+  delete view.featured;
+  const all = show("");
+  view.entries.reverse();
+  verifiedClubBundle.parse(edition);
+  assert.ok(show("") === all);
+  assert.ok(show("skill") === skills);
+  view.featured = picks;
+  assert.ok(show("") === top);
+  assert.ok(show("skill") === skills);
+});
+
+await test("a collection without a system keeps its own projection and the way back", async () => {
+  const edition = withoutSystem();
+  const path = "/club-library/collection/sample-week/2.0.0/language";
+  const target = {
+    id: edition.id,
+    version: edition.version,
+    collectionId: "language",
+  };
+  const page = await open(path + "?group=skills", { edition });
+  assert.equal(page.status, 200);
+  assert.deepEqual(
+    page.calls.find((c) => c.path.endsWith("/files"))?.body,
+    target,
+  );
+  assert.ok(
+    page.html.includes("&quot;collectionId&quot;:&quot;language&quot;"),
+  );
+  assert.match(
+    page.html,
+    /spelling\?group=skills&amp;fromCollection=language&amp;edition=2.0.0/,
+  );
+  const context = "?fromCollection=language&edition=2.0.0&group=skills";
+  const child = await open(set + "spelling" + context, { edition });
+  assert.ok(child.html.includes('href="' + path + '?group=skills"'));
+  assert.ok(
+    !(await open(set + "sheet-viewer" + context, { edition })).html.includes(
+      'href="' + path,
+    ),
+  );
+  for (const address of [
+    path.replace("2.0.0", "1.0.0"),
+    path.replace("language", "gone"),
+  ]) {
+    const stale = await open(address, { edition });
+    assert.equal(stale.status, 404);
+    assert.ok(!stale.calls.some((c) => c.path.endsWith("/files")));
+  }
+  assert.equal((await open(path, { edition, status: 403 })).status, 403);
 });
 
 await test("v1 editor and catalogue agree on visible components without a kind", async (t) => {

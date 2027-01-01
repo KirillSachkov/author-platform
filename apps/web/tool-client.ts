@@ -108,7 +108,14 @@ function nextNode(event: KeyboardEvent) {
 const composed = page.querySelector<HTMLElement>("[data-composition]");
 const composition =
   composed && (JSON.parse(composed.dataset.composition!) as Composition);
+let revision = 0;
 function chooseParts(whole: Composition, off: string[]) {
+  revision++;
+  page.dispatchEvent(new Event("composition-change"));
+  for (const detail of [copied, copyFailure])
+    document.dispatchEvent(
+      new CustomEvent("cabinet-toast-dismiss", { detail }),
+    );
   address({ without: off.join(",") });
   const choice = installChosen(whole, off);
   for (const control of all("[data-switch]"))
@@ -177,15 +184,11 @@ function mountTabs() {
 // ---- The text of a file ----
 
 const source = () => page.querySelector<HTMLElement>("[data-name]");
-function copy(text: string) {
-  copyText(text)
-    .catch(() => false)
-    .then((done) =>
-      toast(
-        done ? "Скопировано" : "Не удалось скопировать. Выдели текст вручную.",
-      ),
-    )
-    .catch(() => undefined);
+const copied = "Скопировано";
+const copyFailure = "Не удалось скопировать. Выдели текст вручную.";
+async function copy(text: string, current = () => true) {
+  const done = await copyText(text, current);
+  if (current()) toast(done ? copied : copyFailure);
 }
 // A fresh page checks access to the placement as well as to the edition.
 // Equal wording alone does not mean the edition is still current.
@@ -208,21 +211,21 @@ function wording(button: HTMLElement) {
 async function copyWording(button: HTMLElement) {
   const selector = "[data-copy-text]";
   const index = all(selector).indexOf(button);
-  const selection = page.dataset.download;
+  const selected = revision;
+  const active = () =>
+    selected === revision && button.isConnected && !button.closest("[hidden]");
   const text = wording(button);
   const next = await freshTool(new URL(location.href));
   const current = all(selector, next)[index];
   if (
     !current ||
-    !button.isConnected ||
-    selection !== page.dataset.download ||
+    !active() ||
     !text?.trim() ||
     text !== wording(current) ||
-    text !== wording(button) ||
-    button.closest("[hidden]")
+    text !== wording(button)
   )
     throw new Error();
-  copy(text);
+  await copy(text, active);
 }
 async function deliverFile(download: boolean) {
   const field = source();
@@ -244,7 +247,7 @@ async function deliverFile(download: boolean) {
     file.sha256 !== field.dataset.sha256
   )
     throw new Error();
-  if (!download) return copy(file.data);
+  if (!download) return copy(file.data, () => field.isConnected);
   const link = document.createElement("a");
   link.download = field.dataset.name!;
   link.href = URL.createObjectURL(

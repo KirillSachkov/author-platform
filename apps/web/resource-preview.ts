@@ -1,5 +1,5 @@
 // Both kinds of resource recheck access on each opening, before showing any text.
-export function mountPreview(load: () => Promise<string>) {
+export function mountPreview(load: () => Promise<string>, revision = () => 0) {
   const plain = document.querySelector<HTMLButtonElement>("[data-preview]");
   const more = document.querySelector<HTMLButtonElement>(".rs-more > button");
   const trigger = plain ?? more;
@@ -15,15 +15,17 @@ export function mountPreview(load: () => Promise<string>) {
     if (trigger!.hasAttribute("aria-disabled")) return;
     trigger!.setAttribute("aria-disabled", "true");
     status.textContent = "Проверяем доступ…";
+    const opened = revision();
     void load()
       .then((text) => {
-        if (!dialog.isConnected) return;
+        if (!dialog.isConnected || opened !== revision()) return;
         status.textContent = "";
         field.textContent = text;
         field.scrollTop = 0;
         dialog.showModal();
       })
       .catch(() => {
+        if (opened !== revision()) return;
         status.textContent =
           "Не удалось подтвердить доступ и актуальность. Обнови страницу.";
       })

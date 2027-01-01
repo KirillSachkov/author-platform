@@ -3849,9 +3849,15 @@ test("showcase never copies a previous choice while the approval request is pend
       await Promise.all([page.waitForRequest(endpoint),button.click()]);
       await page.locator('[data-node="language"]').click();
       await page.locator('[data-switch="language"]').click();
-      if(handover)assert.ok(await button.isDisabled());
+      if(handover){
+        assert.ok(await button.isDisabled());
+        await page.locator('[data-switch="language"]').click();
+      }
     }finally{proceed.resolve();}
-    if(handover)await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
+    if(handover){
+      await page.waitForFunction(()=>!document.querySelector("#cl-choice button").disabled);
+      assert.equal(await page.locator(".tl-hand [role=status]").textContent(),"");
+    }
     else await page.waitForFunction(()=>window.message);
     assert.equal(await page.evaluate(()=>window.copied),null);
   }
@@ -3877,6 +3883,73 @@ test("showcase one-time copy and preview reject revoked access and stale edition
     await page.locator("#cl-choice [data-preview]").click();
     await status.filter({hasText:"Не удалось подтвердить доступ"}).waitFor();
     assert.ok(await page.locator(".rs-preview").isHidden());
+  }
+});
+
+async function changingChoice(t){
+  const {page,go,set,bundle}=await showcase(t);
+  await page.route("**/club-library/select", route=>route.fulfill({json:{
+    bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
+  }}));
+  await go(set+"week");
+  await page.locator('[data-node="language"]').click();
+  await page.locator(".tl-hand summary").click();
+  const submit=page.locator("#cl-choice button[type=submit]");
+  const toggle=page.locator('[data-switch="language"]');
+  const manual=page.locator(".tl-hand [data-copy]");
+  const status=page.locator(".tl-hand [role=status]");
+  const cleared=async()=>{
+    assert.ok(await manual.isHidden());
+    assert.equal(await manual.inputValue(),"");
+    assert.equal(await status.textContent(),"");
+  };
+  return {page,submit,toggle,manual,status,cleared};
+}
+
+test("showcase clears the manual command and previous success when changing parts",async t=>{
+  const {page,submit,toggle,manual,status,cleared}=await changingChoice(t);
+  await page.evaluate(()=>{
+    document.execCommand=()=>false;
+    navigator.clipboard.writeText=async()=>{throw new Error()};
+  });
+  await submit.click();
+  await manual.waitFor();
+  assert.match(await manual.inputValue(),/--component=spelling/);
+  await toggle.click();
+  await cleared();
+  await submit.click();
+  await manual.waitFor();
+  assert.doesNotMatch(await manual.inputValue(),/--component=spelling/);
+  await page.evaluate(()=>navigator.clipboard.writeText=async text=>window.copied=text);
+  await submit.click();
+  await status.filter({hasText:"Скопировано"}).waitFor();
+  await toggle.click();
+  await cleared();
+});
+
+test("showcase ignores late clipboard completions and never retries a stale command",async t=>{
+  const {page,submit,toggle,cleared}=await changingChoice(t);
+  await page.evaluate(()=>document.addEventListener("cabinet-toast",event=>window.messages.push(event.detail)));
+  for(const button of [submit,page.locator("#by-agent button")]){
+    for(const outcome of ["reject","resolve"]){
+      await page.evaluate(()=>{
+        window.attempts=0;
+        window.messages=[];
+        document.execCommand=()=>{window.attempts++;return true};
+        window.pending=null;
+        navigator.clipboard.writeText=()=>new Promise((resolve,reject)=>window.pending={resolve,reject});
+      });
+      await button.click();
+      await page.waitForFunction(()=>window.pending);
+      await toggle.click();
+      await page.evaluate(async outcome=>{
+        window.pending[outcome]();
+        await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+      },outcome);
+      assert.equal(await page.evaluate(()=>window.attempts),0);
+      assert.deepEqual(await page.evaluate(()=>window.messages),[]);
+      await cleared();
+    }
   }
 });
 

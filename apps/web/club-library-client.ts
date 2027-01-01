@@ -47,19 +47,24 @@ function chooser(form: HTMLFormElement) {
     document.querySelector("[data-context]")
       ? (await fresh("[data-context]")).textContent
       : "";
-  const stillCurrent = (selection: string | undefined) => {
-    if (!article.isConnected || dataset.download !== selection)
-      throw new Error();
-  };
-  mountPreview(async () => {
-    const selection = dataset.download;
-    const note = await context();
-    const response = await post("/files", target);
-    if (!response.ok) throw new Error();
-    const { bundle } = libraryFiles.parse(await response.json());
-    stillCurrent(selection);
-    return clubTask(intent, bundle, note, location.origin, undefined, chosen());
-  });
+  let revision = 0;
+  mountPreview(
+    async () => {
+      const note = await context();
+      const response = await post("/files", target);
+      if (!response.ok) throw new Error();
+      const { bundle } = libraryFiles.parse(await response.json());
+      return clubTask(
+        intent,
+        bundle,
+        note,
+        location.origin,
+        undefined,
+        chosen(),
+      );
+    },
+    () => revision,
+  );
   const button = form.querySelector("button")!;
   const note = form
     .closest("article")!
@@ -67,25 +72,35 @@ function chooser(form: HTMLFormElement) {
   const fallback = form
     .closest("article")!
     .querySelector<HTMLTextAreaElement>("[data-copy]")!;
+  function clearCommand() {
+    fallback.value = "";
+    fallback.hidden = true;
+    note.textContent = "";
+  }
+  article.addEventListener("composition-change", () => {
+    revision++;
+    clearCommand();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (button.disabled) return;
-    const selection = dataset.download;
+    const submitted = revision;
+    const current = () => article.isConnected && revision === submitted;
+    clearCommand();
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     note.textContent = "Проверяем доступ…";
-    fallback.value = "";
-    fallback.hidden = true;
     void context()
       .then(async (local) => {
-        stillCurrent(selection);
+        if (!current()) return;
         const response = await post("/select", intent);
+        if (!current()) return;
         if (!response.ok) {
           note.textContent = libraryFailure(response.status);
           return;
         }
         const reply = intentReply.parse(await response.json());
-        stillCurrent(selection);
+        if (!current()) return;
         if (
           reply.componentId !== componentId ||
           reply.collectionId !== collectionId ||
@@ -101,7 +116,9 @@ function chooser(form: HTMLFormElement) {
           reply,
           chosen(),
         );
-        if (await copyText(text))
+        const copied = await copyText(text, current);
+        if (!current()) return;
+        if (copied)
           note.textContent =
             "Скопировано. Запросить файлы можно до " +
             when(reply.expiresAt) +
@@ -115,7 +132,7 @@ function chooser(form: HTMLFormElement) {
         }
       })
       .catch(() => {
-        note.textContent = libraryFailure(500);
+        if (current()) note.textContent = libraryFailure(500);
       })
       .finally(() => {
         button.removeAttribute("aria-busy");

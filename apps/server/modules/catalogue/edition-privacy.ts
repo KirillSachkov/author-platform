@@ -40,11 +40,16 @@ const rules: {
   { kind: "личный путь", pattern: /\/var\/folders\/\w+\/|(?<!\w)-Users-\w+-/g },
   {
     kind: "адрес почты",
-    pattern: /(?<![\w.+-])[\w.+-]+@((?:[a-z\d-]+\.)+[a-z]{2,})\b(?!:)/gi,
+    pattern: /(?<![\w.+-])[\w.+-]+@((?:[a-z\d-]+\.)+[a-z]{2,})\b/gi,
     real: (m) =>
       // A password inside a link is the next rule's finding.
       !/:\/\/[^\s/]*$/.test(
         m.input.slice(Math.max(0, m.index - 300), m.index),
+      ) &&
+      // SCP-style Git remotes use a colon before the repository path.
+      !(
+        /^git@/i.test(m[0]) &&
+        /^:[^\s/]+\//.test(m.input.slice(m.index + m[0].length))
       ) &&
       !example.test(m[1]!) &&
       !/^no-?reply@/i.test(m[0]) &&
@@ -52,7 +57,7 @@ const rules: {
   },
   {
     kind: "сетевой адрес",
-    pattern: /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g,
+    pattern: /(?<!\d|\d\.)\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)/g,
     real: (m) => network(m[0]),
   },
   {

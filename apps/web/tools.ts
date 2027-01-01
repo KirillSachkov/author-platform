@@ -174,7 +174,6 @@ export function editionTools(
     ),
   );
   const { id, version } = bundle;
-  const parts = new Map(bundle.components.map((c) => [c.id, c]));
   const tool = (
     part: Component,
     kind: Kind,
@@ -259,8 +258,9 @@ export function editionTools(
   }
   const tools: Tool[] = [];
   const quiet: Tool[] = systemOf(bundle) ? [] : [whole];
-  for (const entry of bundle.showcase.entries) {
-    const part = parts.get(entry.id)!;
+  const entries = new Map(bundle.showcase.entries.map((e) => [e.id, e]));
+  for (const part of bundle.components) {
+    const entry = entries.get(part.id)!;
     if (entry.kind === "service") quiet.push(tool(part, "service"));
     else
       tools.push(
@@ -310,8 +310,11 @@ export function toolsMenu(
   cabinet: Cabinet,
   { tools, saved }: Section,
   on?: Kind | "all" | "saved" | "mcp",
+  bundleId?: string,
 ): PanelItem[] {
-  const system = tools.find((t) => t.kind === "system");
+  const system = tools.find(
+    (t) => t.kind === "system" && (!bundleId || t.target?.id === bundleId),
+  );
   return [
     {
       label: "Все инструменты",

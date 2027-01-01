@@ -68,9 +68,9 @@ function choose(
     : primary
       ? "Инструмент"
       : "Весь комплект";
-  const guide = outline.components.find(
-    (c) => c.id === outline.guideComponentId,
-  );
+  const guide = outline.showcase
+    ? undefined
+    : outline.components.find((c) => c.id === outline.guideComponentId);
   const cardParams = new URLSearchParams(
     returnTo.includes("/lessons/") ? "" : returnTo.split("?")[1],
   );
@@ -281,18 +281,41 @@ const refusal = (status: number): Page => ({
   status,
 });
 
-/** A page of an edition with the showcase. Without an id it is the system. */
+function collectionContext(
+  bundle: Bundle,
+  params: URLSearchParams,
+  part?: string,
+  collectionId?: string,
+) {
+  const origin = collectionId ?? params.get("fromCollection");
+  if (!origin || (!collectionId && params.get("edition") !== bundle.version))
+    return;
+  const collection = bundle.collections?.find((c) => c.id === origin);
+  if (!collection) return;
+  const { selected } = requiredParts(bundle, collection.components);
+  if (part && !selected.has(part)) return;
+  return {
+    id: collection.id,
+    selected,
+    href: `${home}/collection/${bundle.id}/${bundle.version}/${collection.id}${catalogueQuery(params)}`,
+    label: collection.title,
+  };
+}
+
+/** A page of an edition with the showcase. */
 async function shelfPage(
   bundle: Shelf,
-  id: string | undefined,
+  wanted: string,
   { cabinet, request, params, bookmarks, lesson }: Place,
 ): Promise<Page> {
-  const wanted = id ?? systemOf(bundle)?.id;
   const { tools, quiet } = editionTools(bundle, bookmarks);
   const byId = new Map(tools.map((t) => [t.entry!.id, t]));
-  const tool = wanted && byId.get(wanted);
+  const tool = byId.get(wanted);
   const wayBack = (kind: Kind) => {
     if (lesson) return { href: lesson.back, label: "", lesson: true };
+    const origin =
+      !systemOf(bundle) && collectionContext(bundle, params, wanted);
+    if (origin) return origin;
     return listed.some((k) => k === kind)
       ? { href: toolsRoute + "?kind=" + kind, label: kindNames[kind].many }
       : { href: toolsRoute, label: "Инструменты" };
@@ -343,7 +366,7 @@ async function shelfPage(
   };
 }
 
-/** Editions of the first format: one page with the files and the composition. */
+/** Legacy addresses with their own file projection, including standalone collections. */
 async function plainPage(
   bundle: Bundle,
   address: { part?: string; version?: string; collectionId?: string },
@@ -357,22 +380,13 @@ async function plainPage(
     (collectionId && (!collection || bundle.version !== address.version))
   )
     return refusal(404);
-  let returnTo = toolsRoute + catalogueQuery(params);
-  const origin =
-    collection ??
-    bundle.collections?.find((c) => c.id === params.get("fromCollection"));
   // Navigation context never changes the target sent to /files or /select.
-  let parent;
-  if (origin && (collection || params.get("edition") === bundle.version)) {
-    const { selected } = requiredParts(bundle, origin.components);
-    if (!part || selected.has(part)) parent = { id: origin.id, selected };
-  }
-  if (parent && !collection)
-    returnTo = `${home}/collection/${bundle.id}/${bundle.version}/${parent.id}${catalogueQuery(params)}`;
-  if (lesson) {
-    parent = undefined;
-    returnTo = lesson.back;
-  }
+  const parent = lesson
+    ? undefined
+    : collectionContext(bundle, params, part, collectionId);
+  const returnTo =
+    lesson?.back ??
+    (parent && !collection ? parent.href : toolsRoute + catalogueQuery(params));
   const { id, version } = bundle;
   const target: LibraryTarget = collectionId
     ? { id, version, collectionId }
@@ -404,14 +418,6 @@ async function plainPage(
       parent,
     ),
   };
-}
-
-/** Where an address of the former format leads in an edition with the showcase. */
-function movedTo(bundle: Shelf, collectionId?: string) {
-  const system = systemOf(bundle);
-  if (!system) return toolsRoute;
-  const same = system.parts.some((p) => p.collectionId === collectionId);
-  return setRoute(bundle, system.id) + (same ? "?part=" + collectionId : "");
 }
 
 export async function serveLibrary(
@@ -464,7 +470,14 @@ export async function serveLibrary(
         cabinet,
         section: "resources",
         scripts: ["/club-library.js", "/resources.js", "/tools.js"],
-        menu: catalogue ? toolsMenu(cabinet, section, on) : [],
+        menu: catalogue
+          ? toolsMenu(
+              cabinet,
+              section,
+              on,
+              kind === "set" || kind === "collection" ? id : undefined,
+            )
+          : [],
         body: page.body,
       }),
     );
@@ -506,17 +519,20 @@ export async function serveLibrary(
       return show(refusal(404));
     place.lesson = ref;
   }
-  // A showcase without a system still has the old whole-edition address.
-  if (!showing(bundle) || (!collectionId && !part && !systemOf(bundle)))
-    return show(
-      await plainPage(
-        bundle,
-        collectionId ? { version: leaf!, collectionId } : part ? { part } : {},
-        place,
-      ),
+  if (part && showing(bundle))
+    return show(await shelfPage(bundle, part, place));
+  const system = systemOf(bundle);
+  if (system) {
+    const same = system.parts.some((p) => p.collectionId === collectionId);
+    return redirect(
+      setRoute(bundle, system.id) + (same ? "?part=" + collectionId : ""),
     );
-  // The whole edition and its former collections open as the system.
-  if (collectionId || (!part && !place.lesson))
-    return redirect(movedTo(bundle, collectionId));
-  show(await shelfPage(bundle, part, place));
+  }
+  show(
+    await plainPage(
+      bundle,
+      collectionId ? { version: leaf!, collectionId } : part ? { part } : {},
+      place,
+    ),
+  );
 }
