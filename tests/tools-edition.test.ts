@@ -18,7 +18,10 @@ import {
   prepareClubDelivery,
   verifiedClubBundle,
 } from "../apps/server/modules/catalogue/club-library-bundle.js";
-import { personalData } from "../apps/server/modules/catalogue/edition-privacy.js";
+import {
+  mentions,
+  personalData,
+} from "../apps/server/modules/catalogue/edition-privacy.js";
 
 const source = readFileSync("tests/fixtures/tools-edition.json", "utf8");
 const edition = () => verifiedClubBundle.parse(JSON.parse(source));
@@ -350,6 +353,34 @@ await test("personal paths, addresses and keys are found by place, in texts and 
     const bundle = edition();
     bundle.components[3]!.files[0]!.data += value;
     assert.deepEqual(personalData(bundle), [], value);
+  }
+});
+
+await test("a text of the greatest size is checked at once, whatever it repeats", () => {
+  for (const unit of [
+    "x",
+    "a.",
+    "a,",
+    "eyJ-",
+    "a@",
+    "a@b.",
+    "http://",
+    "token ",
+    "-----BEGIN ",
+    "/home/",
+    "~/",
+    "1.",
+    "\n",
+  ]) {
+    const bundle = edition();
+    bundle.components[0]!.files[0]!.data = unit.repeat(
+      Math.floor((128 * 1024) / unit.length),
+    );
+    const started = performance.now();
+    personalData(bundle);
+    mentions(bundle);
+    const spent = performance.now() - started;
+    assert.ok(spent < 1500, `${JSON.stringify(unit)}: ${Math.round(spent)} мс`);
   }
 });
 

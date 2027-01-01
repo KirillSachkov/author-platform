@@ -22,6 +22,8 @@ function network(address: string) {
 }
 
 // Each rule names only the kind. The value itself never reaches a reply or a log.
+// A text can be a run of 128 thousand signs: a pattern starts at the edge of a word
+// or has a limit, otherwise it walks the same run again from every sign.
 const rules: {
   kind: string;
   pattern: RegExp;
@@ -37,9 +39,12 @@ const rules: {
   { kind: "личный путь", pattern: /\/var\/folders\/\w+\/|(?<!\w)-Users-\w+-/g },
   {
     kind: "адрес почты",
-    // A password inside a link is the next rule's finding.
-    pattern: /(?<!:\/\/[^\s/]*)[\w.+-]+@((?:[a-z\d-]+\.)+[a-z]{2,})\b(?!:)/gi,
+    pattern: /(?<![\w.+-])[\w.+-]+@((?:[a-z\d-]+\.)+[a-z]{2,})\b(?!:)/gi,
     real: (m) =>
+      // A password inside a link is the next rule's finding.
+      !/:\/\/[^\s/]*$/.test(
+        m.input.slice(Math.max(0, m.index - 300), m.index),
+      ) &&
       !example.test(m[1]!) &&
       !/^no-?reply@/i.test(m[0]) &&
       !/\.(?:png|webp|jpe?g|svg|gif|m?[jt]s|md)$/i.test(m[1]!),
@@ -66,7 +71,7 @@ const rules: {
   {
     kind: "ключ доступа",
     pattern:
-      /\b(?:gh[opsur]_\w{30,}|github_pat_\w{30,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[A-Z\d]{16}|AIza[\w-]{35}|cl[a-z]_[\w-]{43}|\d{8,10}:[\w-]{35}|eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]+)/g,
+      /\b(?:gh[opsur]_\w{30,}|github_pat_\w{30,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[A-Z\d]{16}|AIza[\w-]{35}|cl[a-z]_[\w-]{43}|\d{8,10}:[\w-]{35}|eyJ[\w-]{8,512}\.eyJ[\w-]{8,4096}\.[\w-]+)/g,
   },
   {
     kind: "ключ доступа",
@@ -80,8 +85,15 @@ const rules: {
 ];
 
 type Visit = (text: string, place: string) => void;
-const at = (text: string, place: string, index: number) =>
-  `${place}, строка ${text.slice(0, index).split("\n").length}`;
+/** Matches come in order, so the lines are counted once for a whole text. */
+function lines(text: string, place: string) {
+  let line = 1;
+  let passed = 0;
+  return (index: number) => {
+    for (; passed < index; passed++) if (text[passed] === "\n") line++;
+    return `${place}, строка ${line}`;
+  };
+}
 
 // Every text of an edition with its place, the contents of files included.
 function everyText(bundle: ClubBundle, visit: Visit) {
@@ -117,10 +129,12 @@ function everyText(bundle: ClubBundle, visit: Visit) {
 export function personalData(bundle: ClubBundle): Finding[] {
   const findings: Finding[] = [];
   everyText(bundle, (text, place) => {
-    for (const { kind, pattern, real } of rules)
+    for (const { kind, pattern, real } of rules) {
+      const at = lines(text, place);
       for (const match of text.matchAll(pattern))
         if (!real || real(match))
-          findings.push({ place: at(text, place, match.index), kind });
+          findings.push({ place: at(match.index), kind });
+    }
   });
   return findings;
 }
@@ -135,10 +149,11 @@ export function mentions(bundle: ClubBundle) {
     text: string,
     place: string,
   ) => {
+    const at = lines(text, place);
     for (const match of text.matchAll(pattern)) {
       const value = match[0].replace(/[.,:;!?]+$/, "");
       const places = found.get(value) ?? [];
-      places.push(at(text, place, match.index));
+      places.push(at(match.index));
       found.set(value, places);
     }
   };
