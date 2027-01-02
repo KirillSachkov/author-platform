@@ -117,10 +117,11 @@ if (hold) {
     );
     assert.deepEqual(pending.methods, ["prodamus"]);
     await call("commerce/attempts", { ...checkout, connection: "tbank" }, 409);
-    await notify(id, external, "360.00", 400);
     for (const end of ["order_canceled", "order_denied"])
       await notify(id, external, price, 200, end);
     assert.equal(await state(), "awaiting");
+    await notify(id, external, "3.60", 400);
+    assert.equal(await state(), "unknown");
     process.env.BANK_DISABLED_METHODS = "prodamus";
     await notify(id, external, price, 200);
     await notify(id, external, price, 200);
