@@ -90,7 +90,12 @@ if (hold) {
   console.log("closed");
 } else if (late) {
   // The link has run out, and the money comes after the order was let go.
-  await notify(late.attempt, String(randomInt(10000000, 99999999)), late.price, 200);
+  await notify(
+    late.attempt,
+    String(randomInt(10000000, 99999999)),
+    late.price,
+    200,
+  );
   for (let i = 0; i < 6; i++) await processPurchases();
   console.log("late");
 } else {
