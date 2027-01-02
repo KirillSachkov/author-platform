@@ -474,68 +474,6 @@ document.addEventListener("keydown", (event) => {
   list.querySelector("summary")?.focus();
 });
 
-document.addEventListener("click", (event) => {
-  const target = event.target;
-  if (!(target instanceof Element)) return;
-  const opener = target.closest<HTMLElement>("[data-open-chapter]");
-  if (opener) {
-    const dialog = document.getElementById(opener.dataset.openChapter ?? "");
-    if (!(dialog instanceof HTMLDialogElement)) return;
-    opener.focus({ preventScroll: true });
-    dialog.showModal();
-    const lessons = dialog.querySelector(".chapter-lessons");
-    if (lessons) lessons.scrollTop = 0;
-    dialog.querySelector(".les.cur")?.scrollIntoView({ block: "nearest" });
-    return;
-  }
-  const dialog = target.closest<HTMLDialogElement>(".chapter-dialog");
-  if (dialog && (target === dialog || target.closest("[data-close-chapter]")))
-    dialog.close();
-});
-document.addEventListener("cabinet:before-visit", () => {
-  document.querySelector<HTMLDialogElement>(".chapter-dialog[open]")?.close();
-});
-
-document.addEventListener("pointerdown", (event) => {
-  if (
-    !event.isPrimary ||
-    event.button !== 0 ||
-    !(event.target instanceof Element)
-  )
-    return;
-  const grip = event.target.closest<HTMLElement>(".chapter-grip");
-  const dialog = grip?.closest<HTMLDialogElement>("dialog");
-  if (!grip || !dialog) return;
-  const start = event.clientY;
-  const listeners = new AbortController();
-  const options = { signal: listeners.signal };
-  grip.setPointerCapture(event.pointerId);
-  grip.addEventListener(
-    "pointermove",
-    (e) => {
-      if (e.pointerId === event.pointerId)
-        dialog.style.translate = `0 ${Math.max(0, e.clientY - start)}px`;
-    },
-    options,
-  );
-  const reset = () => {
-    listeners.abort();
-    dialog.style.removeProperty("translate");
-  };
-  grip.addEventListener(
-    "pointerup",
-    (e) => {
-      if (e.pointerId !== event.pointerId) return;
-      if (e.clientY - start > Math.min(96, dialog.clientHeight * 0.2))
-        dialog.close();
-      reset();
-    },
-    options,
-  );
-  grip.addEventListener("lostpointercapture", reset, options);
-  dialog.addEventListener("close", reset, options);
-});
-
 function mountRecordings(prose: Element) {
   for (const section of prose.querySelectorAll(".linked-recording")) {
     const video = section.querySelector("video");

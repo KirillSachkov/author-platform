@@ -68,21 +68,16 @@ html[data-cards] .app .view .page h1.nc-tab {
   transform: rotate(180deg);
 }
 
-.nc-next b {
-  color: var(--fg);
-  font-weight: 650;
-}
-
-/* A quiet header and the chapters as cards */
+/* The header: what the course is and how far the reader has come */
 .app .view .page .nc {
-  gap: 16px;
+  gap: 24px;
 }
 .ncc-head {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 18px 16px;
-  padding: 20px 22px;
+  gap: 14px 16px;
+  padding: 16px 22px;
   background: var(--card);
   border-radius: 24px;
   box-shadow: var(--lift);
@@ -106,24 +101,29 @@ html[data-cards] .app .view .page h1.nc-tab {
   min-height: 46px;
   padding: 10px 22px;
 }
-.ncc-bar {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: 9px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-.ncc-bar p {
+.ncc-total {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--mfg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.ncc-bar a {
-  color: var(--fg);
-  font-weight: 650;
+.ncc-total .nc-parts {
+  flex: 1;
+  width: auto;
 }
-.ncc-bar a:hover {
-  color: var(--acct);
+.ncc-total .nc-parts > i {
+  height: 6px;
+}
+.app.app .ncc-total .v4s {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: inherit;
+  text-align: left;
+  white-space: normal;
 }
 .ncc-live {
   display: flex;
@@ -154,126 +154,223 @@ html[data-cards] .app .view .page h1.nc-tab {
 .ncc-live:hover b {
   color: var(--acct);
 }
-.ncc-art {
-  --art-ink: #212327;
-  --art-paper: #fff;
-  --art-soft: #21232759;
-  --art-hot: #c9491f;
-  display: block;
-  flex: none;
-  aspect-ratio: 16 / 10;
-  background: #eee8db;
+/* The programme: a heading for each chapter on a thin line, a card for each lesson.
+   Colour marks only the place of the reader. */
+.app .nc .ncc-thread {
+  display: grid;
+  padding: 0;
+  list-style: none;
 }
-.ncc-art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.ncc-art .l {
-  fill: none;
-  stroke: var(--art-ink);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ncc-art .p {
-  fill: var(--art-paper);
-}
-.ncc-art .a {
-  fill: var(--art-hot);
-}
-.ncc-art .s {
-  stroke: var(--art-soft);
-}
-/* The names come from `tone` in chapter-art.ts. */
-.ncc-ink {
-  --art-ink: #f4f4f2;
-  --art-paper: #3a3d44;
-  --art-soft: #f4f4f266;
-  background: #25272d;
-}
-.ncc-coral {
-  background: #ffddd2;
-}
-.ncc-lavender {
-  background: #e9e2ff;
-}
-.ncc-good {
-  background: #dbefe6;
-}
-.ncc-blue {
-  background: #dceaff;
-}
-.ncc-art.planned {
-  --art-ink: #212327;
-  --art-paper: #fff;
-  --art-soft: #21232759;
-  background: var(--sec);
-}
-.planned svg {
-  filter: grayscale(1);
-  opacity: 0.45;
-}
-[data-scheme="dark"] .ncc-ink {
-  background: #34373f;
-}
-[data-scheme="dark"] .ncc-art.planned {
-  --art-ink: #f4f4f2;
-  --art-paper: #3a3d44;
-  --art-soft: #f4f4f266;
-}
-.app .nc .chapter-card {
-  border: 0;
-  border-radius: 20px;
-  box-shadow: var(--lift);
-}
-.app .nc .chapter-card .mhead {
+.ncc-knot {
   position: relative;
-  opacity: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 0 34px 28px;
 }
-.app .nc .mhead:disabled .chapter-copy {
-  color: var(--mfg);
+.ncc-knot:last-child {
+  padding-bottom: 0;
 }
-.ncc-badge {
+.ncc-knot:not(.is-loose)::before {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 4px 10px;
-  border-radius: 99px;
-  background: var(--card);
+  top: 9px;
+  left: 0;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid color-mix(in srgb, var(--mfg) 55%, transparent);
+  border-radius: 50%;
+  content: "";
+}
+.ncc-knot.is-done::before {
+  border: 0;
+  background: color-mix(in srgb, var(--mfg) 60%, transparent);
+}
+.ncc-knot.is-now::before {
+  border: 0;
+  background: var(--accb);
+}
+/* The line runs between the first chapter and the last one, past the lessons outside them. */
+.ncc-knot:has(~ .ncc-knot:not(.is-loose))::after {
+  position: absolute;
+  top: var(--line-top, 25px);
+  bottom: -2px;
+  left: 4px;
+  width: 1px;
+  background: color-mix(in srgb, var(--mfg) 28%, transparent);
+  content: "";
+}
+.ncc-knot.is-loose {
+  --line-top: -2px;
+}
+.ncc-knot.is-loose:first-child::after {
+  display: none;
+}
+.ncc-chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 20px;
+}
+.ncc-index {
+  display: block;
+  margin-bottom: -2px;
   color: var(--mfg);
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 27px;
+  letter-spacing: normal;
+}
+.app .nc .ncc-chapter h2 {
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.app .nc .is-planned h2 {
+  color: var(--mfg);
+}
+.ncc-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 3px;
+  color: var(--mfg);
+  font-size: 13.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:is(.ncc-count, .ncc-lesson) progress {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  background: var(--mut);
+}
+:is(.ncc-count, .ncc-lesson) progress::-webkit-progress-bar {
+  background: var(--mut);
+}
+:is(.ncc-count, .ncc-lesson) progress::-webkit-progress-value {
+  background: var(--acct);
+}
+:is(.ncc-count, .ncc-lesson) progress::-moz-progress-bar {
+  background: var(--acct);
+}
+.ncc-count progress {
+  width: 84px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 6px;
+}
+.ncc-lessons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+.ncc-lesson {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--lift);
+  color: var(--fg);
+}
+.ncc-lesson[aria-current] {
+  box-shadow:
+    0 0 0 1.5px var(--accb),
+    var(--lift);
+}
+.app .ncc-lesson:focus-visible {
+  outline: 2px solid var(--acct);
+  outline-offset: 3px;
+}
+.ncc-lesson .kc-art {
+  width: 112px;
+  margin: 8px 0 8px 8px;
+  border-radius: 10px;
+}
+.ncc-lesson .kc-art > progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 4px;
+}
+.ncc-about {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 12px;
+}
+.ncc-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 20px;
+  color: var(--mfg);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ncc-line > :first-child::after {
+  content: " ·";
+}
+.ncc-stop {
+  color: var(--acct);
+  font-weight: 650;
+}
+.ncc-title {
+  font-size: 15px;
   font-weight: 650;
   line-height: 1.3;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  hyphenate-limit-chars: 12 4 4;
 }
-.ncc-badge.here {
-  background: var(--accb);
-  color: #fff;
+.ncc-lesson.is-done:not([aria-current]) .ncc-title {
+  color: var(--mfg);
 }
-.ncc-done {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--fg);
-  font-weight: 650;
+.ncc-tick {
+  display: grid;
+  flex: none;
+  margin-right: 14px;
+  color: var(--mfg);
 }
-.ncc-done svg {
-  color: var(--acct);
+@media (hover: hover) {
+  .app .ncc-lesson:hover .ncc-title {
+    color: var(--acct);
+  }
 }
-.chapter-top .ncc-art {
-  width: 104px;
-  overflow: hidden;
-  border-radius: 12px;
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ncc-lesson {
+    transition: translate 0.18s;
+  }
+  .ncc-lesson:hover {
+    translate: 0 -2px;
+  }
 }
-.app.app.app .nc .cm {
-  grid-area: auto;
-}
-.app .nc .cm .prog {
-  margin-top: 0;
+@container (width < 560px) {
+  .ncc-knot {
+    padding: 0 0 28px 20px;
+  }
+  .app .nc .ncc-chapter h2 {
+    font-size: 19px;
+  }
+  .ncc-count progress {
+    width: 48px;
+  }
+  .ncc-lesson .kc-art {
+    width: 96px;
+  }
 }
 
 @media (width < 960px) {
-  .nc {
+  .app .view .page .nc {
     gap: 18px;
   }
   .app.app.nf .course-body > .section-tabs {
@@ -297,16 +394,4 @@ html[data-cards] .app .view .page h1.nc-tab {
   .ncc-live {
     padding-inline: 16px;
   }
-  .app [data-programme] .nc .cm .prog {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-}
-/* Long words of a narrow card break by syllables, its count stays whole. */
-.app .chapter-copy strong {
-  hyphens: auto;
-  hyphenate-limit-chars: 12 4 4;
-}
-.app .chapter-count {
-  white-space: nowrap;
 }

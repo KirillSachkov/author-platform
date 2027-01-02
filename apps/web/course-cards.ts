@@ -127,7 +127,7 @@ export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
 // What a card holds: its format and its length, 9:42 for a recording, 20 мин for a text.
-function cardFacts(
+export function cardFacts(
   card: Pick<KnowledgeCard, "id" | "fact"> & { live?: boolean },
 ): [format: string, length: string] {
   const fact = card.fact;
