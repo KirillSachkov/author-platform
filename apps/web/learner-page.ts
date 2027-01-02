@@ -1,32 +1,24 @@
 import { listSource } from "./lesson-source.js";
 import { libraryTools, matchesMaterialType } from "./library-tools.js";
-import { cabinetPage, clock } from "./cabinet-shell.js";
+import { cabinetPage } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   courseMenu,
   coursePanel,
-  lessonsCount,
   materialCard,
   materialsCount,
 } from "./course-cards.js";
-import {
-  lessonMark,
-  lessonsOf,
-  moduleOf,
-  type Place,
-} from "./chapter-block.js";
+import { lessonsOf, moduleOf } from "./chapter-block.js";
 import type { LiveItem } from "../../packages/contracts/live.js";
-import { chapterArt } from "./chapter-art.js";
 import { coursePage } from "./course-page.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import type { LearnerProgramme } from "../../packages/contracts/learning.js";
 import { onboarding } from "./onboarding.js";
-import { materialKind, recordedLesson } from "./linked-recording.js";
+import { materialKind } from "./linked-recording.js";
 
 type Progress = NonNullable<LearnerProgramme["progress"]>;
 type Lesson = LearnerProgramme["materials"][number];
-type Entry = LearnerProgramme["entries"][number];
 
 export function finishedNote(progress: Progress) {
   return progress.completedAt
@@ -43,7 +35,7 @@ function withPreview(route: string, preview: boolean) {
 export function lessonPlace(
   course: LearnerProgramme,
   id: string,
-  total = true,
+  { total = true, chapter = true } = {},
 ) {
   const modules = course.entries.filter((e) => "lessons" in e);
   for (const entry of course.entries) {
@@ -56,102 +48,12 @@ export function lessonPlace(
     ).filter((p) => !p.optional);
     const n = counted.findIndex((p) => p.materialId === id) + 1;
     const tail = total ? ` из ${counted.length}` : "";
-    return inModule
+    return inModule && chapter
       ? `Глава ${modules.findIndex((m) => m.id === entry.id) + 1} · урок ${n}${tail}`
       : `Урок ${n}${tail}`;
   }
   return "Материал";
 }
-function typeMark(lesson: Lesson) {
-  const fact = lesson.fact;
-  if (fact?.files.length) return icon("files", 15, { label: "Есть файлы" });
-  return lesson.video ||
-    materialKind(lesson.id, fact) === "video" ||
-    (!fact && recordedLesson(lesson.id))
-    ? icon("play", 13, { label: "Видео" })
-    : icon("text", 15, { label: "Текст", cls: "lesson-text" });
-}
-function programmeRows(course: LearnerProgramme, preview: boolean) {
-  const facts = new Map(course.materials.map((m) => [m.id, m]));
-  const resume = course.progress?.resume?.id;
-  function lesson(p: Place) {
-    const m = facts.get(p.materialId);
-    if (!m) return "";
-    // The current lesson stays marked out after it is done.
-    const active = m.id === resume;
-    const state = lessonMark({
-      completed: m.completed,
-      current: active,
-      optional: Boolean(p.optional),
-    });
-    const tag = !active
-      ? ""
-      : m.completed
-        ? "ты здесь"
-        : m.fact?.position
-          ? clock(m.fact.position)
-          : "дальше";
-    const route = m.route ?? "/courses/" + course.id + "/lessons/" + m.id;
-    return `<a class="les${active ? " cur" : ""}" href="${withPreview(route, preview)}"><span class="stc">${state}</span><span class="lt"><span class="ltt">${h(m.title)}</span>${tag ? `<span class="mono curm">${tag}</span>` : ""}</span>${m.completed ? '<span class="sr">Изучено</span>' : ""}<span class="tyi">${typeMark(m)}</span></a>`;
-  }
-  let number = 0;
-  // Neighbouring lessons outside modules form one list.
-  const groups: Entry[][] = [];
-  for (const entry of course.entries) {
-    const last = groups.at(-1)?.[0];
-    if (last && !("lessons" in last) && !("lessons" in entry))
-      groups.at(-1)?.push(entry);
-    else groups.push([entry]);
-  }
-  function module(entry: Extract<Entry, { lessons: unknown }>) {
-    number++;
-    const done = entry.lessons.filter(
-      (p) => facts.get(p.materialId)?.completed,
-    ).length;
-    const all = entry.lessons.length;
-    const here = resume && moduleOf(course, resume) === entry;
-    const list = `programme-${entry.id}`;
-    const art = chapterArt(number, !all);
-    const count = !all
-      ? "Скоро"
-      : done === all
-        ? `<span class="ncc-done">${icon("check", 13)}Изучено</span>`
-        : done
-          ? done + " из " + all
-          : lessonsCount(all);
-    const rows = entry.lessons.map(lesson).join("");
-    const panel = `<dialog class="chapter-dialog" id="${list}" aria-labelledby="${list}-title">
-        <div class="chapter-inner">
-          <div class="chapter-grip" aria-hidden="true"></div>
-          <div class="chapter-top">
-            ${art}
-            <div><span class="chapter-index">Глава ${number} · ${lessonsCount(all)}</span>
-            <h2 id="${list}-title">${h(entry.title)}</h2></div>
-            <button type="button" aria-label="Закрыть" data-close-chapter autofocus><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-          </div>
-          <div class="chapter-lessons">${rows}</div>
-        </div>
-      </dialog>`;
-    return `<div class="mod chapter-card">
-      <button type="button" class="mhead" aria-haspopup="dialog" data-open-chapter="${list}" ${all ? "" : "disabled"}>
-      ${art}${here || !all ? `<span class="ncc-badge${here ? " here" : ""}">${here ? "Сейчас" : "В планах"}</span>` : ""}
-      <span class="chapter-copy"><span class="chapter-index">Глава ${number}</span><strong>${h(entry.title)}</strong>
-      <span class="chapter-count">${count}${done && done < all ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon("chevron", 16, { cls: "chev" }) : ""}</span></span></button>
-      ${panel}</div>`;
-  }
-  return (
-    groups
-      .map((group) => {
-        const first = group[0];
-        if (first && "lessons" in first) return module(first);
-        const rows = group.flatMap(lessonsOf).map(lesson).join("");
-        return rows ? `<div class="mod">${rows}</div>` : "";
-      })
-      .join("") ||
-    '<p class="empty">В программе пока нет опубликованных уроков.</p>'
-  );
-}
-
 export interface ProgrammeView {
   steps?: string | undefined;
   course: LearnerProgramme;
@@ -230,7 +132,7 @@ export function courseMaterials(view: ProgrammeView) {
         { source, bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
-        h(lessonPlace(course, m.id, false)),
+        h(lessonPlace(course, m.id, { total: false })),
       ),
     )
     .join("");
@@ -269,7 +171,6 @@ export function programmePage(view: ProgrammeView) {
           lives: lives?.items ?? [],
           steps:
             course.full && !previewing ? onboarding(course.id, view.steps) : "",
-          cards: programmeRows(course, previewing),
           finished: p ? finishedNote(p) : "",
           fresh,
           route: (m) =>
@@ -277,6 +178,8 @@ export function programmePage(view: ProgrammeView) {
               m.route ?? `/courses/${course.id}/lessons/${m.id}`,
               previewing,
             ),
+          place: (m) =>
+            lessonPlace(course, m.id, { total: false, chapter: false }),
         })
       : `<h1 class="h1 nc-tab">${tab === "materials" ? "Материалы" : "Эфиры"}</h1>${tab === "materials" ? courseMaterials(view) : (lives?.body ?? "")}`;
   return cabinetPage({
@@ -290,7 +193,7 @@ export function programmePage(view: ProgrammeView) {
       previewing ? { route: `/author/courses/${course.id}?preview=1` } : {},
     ),
     body: (sectionTabs) =>
-      `<div class="page cpage course-page"><div class="course-body"${tab === "programme" ? " data-programme" : ""}>${sections(sectionTabs)}${content}</div></div>`,
+      `<div class="page cpage course-page"><div class="course-body">${sections(sectionTabs)}${content}</div></div>`,
     scripts: course.full && !previewing ? ["/community.js"] : [],
   });
 }

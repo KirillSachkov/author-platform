@@ -74,7 +74,7 @@ export function fallbackCover(
 export const wideCover =
   "(max-width: 700px) 100vw, (max-width: 1080px) 50vw, 400px";
 export function cardArt(
-  card: KnowledgeCard,
+  card: Pick<KnowledgeCard, "id" | "title" | "fact"> & { live?: boolean },
   accessible: boolean,
   sizes = wideCover,
 ) {

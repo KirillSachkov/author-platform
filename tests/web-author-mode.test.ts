@@ -110,7 +110,7 @@ await test("author edits and previews an unpublished lesson in its programme; th
       headers: { cookie: "author=1" },
     })
   ).text();
-  assert.match(programme, /class="prog"/);
+  assert.match(programme, /id="chapters"/);
   assert.ok(programme.includes('href="' + editor + '?preview=1"'));
   assert.equal((await fetch(web.url + route)).status, 404);
   // A link to a programme that never came out brings its author to the editor.

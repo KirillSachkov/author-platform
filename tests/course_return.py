@@ -26,7 +26,7 @@ def follow(page, selector, path):
 
 
 def programme_lesson_link(lesson):
-    return f'.prog a.les[href="{lesson}"]'
+    return f'a.ncc-lesson[href="{lesson}"]'
 
 
 def open_from_programme(page, lesson):
@@ -135,8 +135,8 @@ def open_studied_lesson(desktop, course, lesson, evidence, via, *, order, buyer)
     path = f"/courses/{course}?published=1"
     follow(desktop, f'.order-details a.row[href="{path}"]', path)
     link = programme_lesson_link(lesson)
-    reveal(desktop, link + " .sti.done")
-    reveal(desktop, link + " .ltt", "Как устроен курс")
+    reveal(desktop, link + " .ncc-tick")
+    reveal(desktop, link + " .ncc-title", "Как устроен курс")
     capture_viewport(desktop, evidence / f"{via}-to-programme-1440.png", 1440, 900)
 
     open_from_programme(desktop, lesson)

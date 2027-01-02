@@ -2186,7 +2186,7 @@ test("the states of a lesson differ without colour on every width and in both th
         reducedMotion: "reduce",
       });
       const read = (scope) =>
-        page.locator(scope + " a.les").evaluateAll((rows) => {
+        page.locator(scope + (scope === "#chapters" ? " a.ncc-lesson" : " a.les")).evaluateAll((rows) => {
           const canvas = document.createElement("canvas").getContext("2d");
           const rgb = (color, under) => {
             canvas.fillStyle = under;
@@ -2207,18 +2207,18 @@ test("the states of a lesson differ without colour on every width and in both th
             document.documentElement,
           ).getPropertyValue("--bg");
           return rows.map((row) => {
-            const title = row.querySelector(".ltt") ?? row.lastElementChild;
+            const title = row.querySelector(".ltt, .ncc-title") ?? row.lastElementChild;
             const ground = rgb(getComputedStyle(row).backgroundColor, page);
             const [a, b] = [
               light(rgb(getComputedStyle(title).color, page)),
               light(ground),
             ];
             return {
-              check: Boolean(row.querySelector(".sti.done svg")),
+              check: Boolean(row.querySelector(".sti.done svg, .ncc-tick svg")),
               bold: Number(getComputedStyle(title).fontWeight) >= 650,
               bar: getComputedStyle(row, "::before").content !== "none",
-              label: Boolean(row.querySelector(".curm")),
-              spoken: row.textContent.includes("Изучено"),
+              outline: / 0px 0px 0px 1\.5px/.test(getComputedStyle(row).boxShadow),
+              spoken: row.textContent.includes("Изучено") || Boolean(row.querySelector('[aria-label="Изучено"]')),
               color: getComputedStyle(title).color,
               background: getComputedStyle(row).backgroundColor,
               contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
@@ -2227,18 +2227,20 @@ test("the states of a lesson differ without colour on every width and in both th
         });
       const look = async (scope, currentDone) => {
         const [done, , current, todo] = await read(scope);
-        const pick = ({ check, bold, bar, label, spoken }) => [
+        const cards = scope === "#chapters";
+        const pick = ({ check, bold, bar, outline, spoken }) => [
           check,
           bold,
           bar,
-          label,
+          outline,
           spoken,
         ];
-        assert.deepEqual(pick(done), [true, false, false, false, true], scope);
+        // The title of a card is always bold.
+        assert.deepEqual(pick(done), [true, cards, false, false, true], scope);
         assert.deepEqual(
           pick(current),
-          scope === ".prog"
-            ? [currentDone, true, true, true, currentDone]
+          cards
+            ? [currentDone, true, false, true, currentDone]
             : scope === ".side"
               ? [currentDone, true, false, false, currentDone]
               : [currentDone, false, true, false, currentDone],
@@ -2246,11 +2248,11 @@ test("the states of a lesson differ without colour on every width and in both th
         );
         assert.deepEqual(
           pick(todo),
-          [false, false, false, false, false],
+          [false, cards, false, false, false],
           scope,
         );
         assert.notEqual(done.color, todo.color);
-        if (scope === ".prog") assert.equal(current.color, todo.color);
+        if (cards) assert.equal(current.color, todo.color);
         else assert.notEqual(current.background, todo.background);
         for (const row of [done, current, todo])
           assert.ok(
@@ -2270,7 +2272,7 @@ test("the states of a lesson differ without colour on every width and in both th
           await page.evaluate(() => document.documentElement.dataset.scheme),
           scheme,
         );
-        await look(".prog", currentDone);
+        await look("#chapters", currentDone);
         await go(path(3));
         if (width < 960)
           await page.locator('[data-open-sheet="programme-sheet"]').click();
@@ -2791,84 +2793,40 @@ for (const width of [390, 761, 1360]) test("studio stand opens the same page as 
   assert.deepEqual(chosen, [{ role: "ended" }, { role: "ended" }, { role: "telegram" }]);
 });
 
-for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
+for (const [width, columns] of [[390, 1], [768, 2], [1536, 3]]) test("the programme shows lessons as cards at " + width, async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    lessonCards: true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+    lessonCards: true, longChapter: true, viewport: { width, height: 900 }, hasTouch: width < 500,
   });
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(3500);
   await go(programme);
-  if(width>1000) {
-    const cards=page.locator(".chapter-card");
-    assert.equal((await cards.first().boundingBox()).y,(await cards.last().boundingBox()).y);
-  }
-  const button = page.locator(".chapter-card .mhead").first();
-  const dialog = page.getByRole("dialog", { name:/Замысел/ });
-  await button.focus();
-  const before = await button.boundingBox();
+  assert.deepEqual(await overflow(page), []);
+  const list = page.locator("#chapters");
+  const chapter = list.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /Замысел/ }) });
+  const boxes = await chapter.getByRole("link").evaluateAll(all => all.map(a => {
+    const { x, width, height } = a.getBoundingClientRect();
+    return { x: Math.round(x), width, height, clipped: a.scrollWidth > a.clientWidth };
+  }));
+  assert.equal(boxes.length, 12);
+  assert.equal(new Set(boxes.map(box => box.x)).size, columns);
+  for (const box of boxes) assert.ok(box.height >= 44 && !box.clipped, JSON.stringify(box));
+  // The line with a dot belongs to a chapter, a lesson outside chapters has no dot.
+  const marks = await list.getByRole("listitem").evaluateAll(all => all.map(el => getComputedStyle(el, "::before").content !== "none"));
+  assert.deepEqual(marks, [false, true, true, false]);
+  const current = list.locator("[aria-current=step]");
+  assert.equal(await current.getAttribute("href"), path(3));
+  const next = chapter.getByRole("link").first();
+  await next.focus();
   await page.keyboard.press("Enter");
-  await dialog.waitFor();
-  assert.ok(await dialog.evaluate(el => el.matches(":modal") && el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth));
-  assert.deepEqual(await button.boundingBox(), before);
-  const closeButton = dialog.getByRole("button", {name:"Закрыть"});
-  assert.ok(await closeButton.evaluate(button => {
-    const style = getComputedStyle(button);
-    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-    return button.getBoundingClientRect().top - ring >=
-      button.closest(".chapter-top").getBoundingClientRect().top;
-  }), "close button focus ring fits inside the scrolling header");
-  await closeButton.click();
-  assert.ok(await button.evaluate(el => el === document.activeElement));
-  assert.deepEqual(await button.boundingBox(), before);
-  if (width < 500) await button.tap();
-  else await button.click();
-  await dialog.waitFor();
-  await page.mouse.click(3, 3);
-  await dialog.waitFor({state:"hidden"});
-  await button.click();
-  await dialog.getByRole("link").last().click();
-  await page.waitForURL(u => u.pathname === path(3));
-  await page.goBack();
-  await button.waitFor();
-  assert.equal(await page.locator("dialog:modal").count(), 0);
-});
-
-for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
-  test("studio chapter size and scrolling at " + width, async t => {
-    const { page, go, programme } = await openCourse(t, {
-      lessonCards: true, longChapter:true, viewport:{ width,height },
-      hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
-    });
-    page.setDefaultTimeout(2500);
-    await go(programme);
-    assert.equal(await page.locator(".chapter-picker").count(),0);
-    const buttons = page.locator(".chapter-card .mhead");
-    const dialog = page.getByRole("dialog");
-    await buttons.first().click();
-    const box = await dialog.boundingBox();
-    assert.ok(Math.abs(box.height - (phone ? height * .92 : 640)) < 1);
-    if (phone) {
-      assert.equal(box.width,width);
-      assert.ok(Math.abs(box.y+box.height-height)<1);
-    }
-    const list=dialog.locator(".chapter-lessons");
-    const head=dialog.locator(".chapter-top");
-    const top=await head.boundingBox();
-    assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollTop>0));
-    await list.evaluate(el=>{el.scrollTop=0;});
-    assert.deepEqual(await head.boundingBox(),top);
-    await dialog.getByRole("button",{name:"Закрыть"}).click();
-    await buttons.last().click();
-    assert.deepEqual(await dialog.boundingBox(),box);
-    if(phone){
-      const grip=await dialog.locator(".chapter-grip").boundingBox();
-      await page.mouse.move(width/2,grip.y+8);
-      await page.mouse.down();
-      await page.mouse.move(width/2,grip.y+135,{steps:5});
-      await page.mouse.up();
-      await dialog.waitFor({state:"hidden"});
-    }
+  await page.waitForURL(u => u.pathname === path(2));
+  // Coming back from a lesson keeps the current one in sight.
+  await page.locator("a[data-return]:visible").first().click();
+  await page.waitForURL(u => u.pathname + u.search === programme);
+  await current.waitFor();
+  await page.waitForFunction(() => {
+    const box = document.querySelector("#chapters [aria-current=step]").getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
   });
-}
+});
 
 for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, rich:true, viewport:{width,height:800}});
@@ -2992,7 +2950,7 @@ for (const engine of engines) for(const width of [320,390,1320]) test(engine.nam
   assert.ok(button.height>=44);
   if(width<700) assert.ok(button.width>=width-80,"the button takes the width of the card on a phone");
   // The first chapter starts on the first screen.
-  assert.ok((await page.locator(".prog .mod").first().boundingBox()).y<820);
+  assert.ok((await page.locator(".ncc-lesson").first().boundingBox()).y<820);
   await action.click();
   await page.waitForURL(u=>u.pathname===path(3));
 });
@@ -3447,29 +3405,6 @@ test("studio the actions of a lesson stay in one row", async t => {
       }
   }
   assert.deepEqual(texts, ["Дальше", "Программа"]);
-});
-
-test("studio standalone text lessons keep one centered status mark", async t => {
-  const { page, go, programme, path } = await openCourse(t, {
-    lessonCards: true, viewport: { width: 390, height: 1100 },
-  });
-  await go(programme);
-  const lessons = page.locator(".prog > .mod > .les");
-  assert.equal(await lessons.count(), 2);
-  for (const lesson of await lessons.all()) {
-    const row = await lesson.boundingBox();
-    const mark = await lesson.locator(".sti").boundingBox();
-    assert.ok(Math.abs(mark.y + mark.height / 2 - row.y - row.height / 2) < 1);
-    assert.ok(mark.x - row.x >= 12);
-    assert.ok((await lesson.locator(".tyi").boundingBox()).width <= 1);
-    await lesson.getByRole("img", { name: "Текст" }).waitFor({timeout:1500});
-  }
-  const done = lessons.first().locator(".sti.done");
-  assert.ok(await done.isVisible());
-  assert.equal(await done.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
-  assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
-  await lessons.first().click();
-  await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });
 
 test("a member outside the community meets one small window a day in the middle of the screen", async t => {
