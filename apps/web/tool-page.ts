@@ -5,7 +5,7 @@ import { escapeHtml as h } from "./html.js";
 import { plural } from "./cabinet-shell.js";
 import { bookmark } from "./resource-tile.js";
 import { previewDialog } from "./resource-detail.js";
-import { installChosen } from "./tool-composition.js";
+import { begin, installChosen, offer, offerOne } from "./tool-composition.js";
 import { githubMark, sign } from "./tool-icons.js";
 import {
   chainOf,
@@ -15,6 +15,7 @@ import {
   performer,
   performerNode,
   person,
+  prose,
   sceneView,
   startNode,
   type Node,
@@ -23,6 +24,8 @@ import { exampleText, fileText } from "./tool-text.js";
 import {
   composition,
   entryIcon,
+  manualOf,
+  partRoute,
   setRoute,
   systemOf,
   type Shelf,
@@ -51,9 +54,6 @@ export interface ToolView {
   handover: boolean;
 }
 
-/** Plain text of an edition with its `names of files` set apart. */
-const prose = (text: string) =>
-  h(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const title = (text: string, id = "") =>
   `<h2 class="tl-h2"${id ? ` id="${id}"` : ""}>${text}</h2>`;
 const copy = (text: string | null, label: string, disabled = false) =>
@@ -100,6 +100,19 @@ const openWord = {
 };
 const head = (name: string, kind = "", href = "") =>
   `<div class="tl-ph"><h2>${href ? `<a href="${h(href)}" data-tool>${h(name)}</a>` : h(name)}</h2>${kind ? `<small class="tl-kind">${h(kind)}</small>` : ""}</div>`;
+
+/** A case of the author: the words, then the picture of it. */
+function usage({ entry, tool }: ToolView) {
+  const words = (entry.usage ?? "")
+    .split(/\n\s*\n/)
+    .filter((text) => text.trim())
+    .map((text) => `<p class="tl-p">${prose(text)}</p>`)
+    .join("");
+  return (
+    (words ? title("Как я этим пользуюсь") + words : "") +
+    sceneView(entry.scene, tool.icon(44))
+  );
+}
 
 /** The same page in another state. What came with the address stays in it. */
 function at(
@@ -151,6 +164,7 @@ function pipeline(view: ToolView, entry: Entry<"pipeline">) {
   add(person(place(finishNode, "Ты получаешь", flow.finish)));
   const rest = members.filter((id) => !shown.has(id));
   return (
+    title("Из чего состоит") +
     flowView(flow, nodes, view.params.get("node") ?? "") +
     (rest.length
       ? title("Остальные скиллы") +
@@ -167,56 +181,60 @@ function chosen(view: ToolView) {
   return { all, off, choice: installChosen(all, off) };
 }
 function system(view: ToolView, entry: Entry<"system">) {
-  const { all, off } = chosen(view);
-  const collections = new Map(view.bundle.collections?.map((c) => [c.id, c]));
-  const nodes = entry.parts.map(({ collectionId: id, icon, scene }): Node => {
-    const part = collections.get(id)!;
-    const inside = part.components.map((key) => view.tools.get(key)!);
-    const other = off.includes(id)
-      ? off.filter((key) => key !== id)
-      : [...off, id];
-    const toggle = at(view, { part: id, without: other.join(",") }, "scheme");
-    const drawing = entryIcon(
-      view.bundle,
-      "service",
-      icon ?? inside[0]?.entry?.icon,
-    );
-    return {
-      id,
-      href: at(view, { part: id, without: off.join(",") }, "scheme"),
-      label: part.title,
-      kind: "часть системы",
-      icon: drawing,
-      pane: `<div class="tl-ph"><h2>${h(part.title)}</h2><a class="tl-sw" role="switch" href="${h(toggle)}" data-switch="${id}" aria-checked="${!off.includes(id)}" aria-label="Ставлю: ${h(part.title)}"><i></i><span aria-hidden="true">Ставлю</span></a></div><p>${prose(part.purpose)}</p><div class="tl-parts">${inside.map((t) => `<a class="tl-part" href="${h(t.href)}" data-tool>${t.icon(34)}<span><b>${h(t.title)}</b><small>${partLabel(t)}</small></span></a>`).join("")}</div>${sceneView(scene, drawing(44))}`,
-    };
-  });
-  return `<div data-composition="${h(JSON.stringify(all))}">${partsView(nodes, view.params.get("part") ?? "", off)}</div>`;
+  const { bundle, tools } = view;
+  const collections = new Map(bundle.collections?.map((c) => [c.id, c]));
+  return (
+    title("Из чего состоит") +
+    partsView(
+      entry.parts.map(({ collectionId, icon }) => {
+        const part = collections.get(collectionId)!;
+        const inside = part.components.map((key) => tools.get(key)!);
+        return {
+          ...part,
+          icon: entryIcon(bundle, "service", icon ?? inside[0]?.entry?.icon),
+          tools: inside.map((t) => ({ ...t, label: partLabel(t) })),
+        };
+      }),
+    )
+  );
 }
-const partLabel = ({ entry, label }: Tool) =>
-  entry?.kind === "pipeline"
+/** The choice stands beside the request it changes. A switch is a link to the other choice. */
+function pick(view: ToolView) {
+  const { all, off } = chosen(view);
+  return `<p class="tl-p">Выключи лишнее. В архив попадёт остальное и то, без чего оно не работает.</p><div class="tl-pick" role="group" aria-label="Части системы" data-composition="${h(JSON.stringify(all))}">${all.parts
+    .map(({ id, title }) => {
+      const other = off.includes(id)
+        ? off.filter((key) => key !== id)
+        : [...off, id];
+      const href = at(view, { without: other.join(",") }, "install");
+      return `<a class="tl-sw" role="switch" href="${h(href)}" data-switch="${id}" aria-checked="${!off.includes(id)}"><i></i><span>${h(title)}</span></a>`;
+    })
+    .join("")}</div>`;
+}
+const partLabel = ({ entry, label }: Tool) => {
+  if (entry?.kind === "file") return "Файл";
+  return entry?.kind === "pipeline"
     ? label +
-      ", " +
-      plural(entry.members.length, ["скилл", "скилла", "скиллов"])
+        ", " +
+        plural(entry.members.length, ["скилл", "скилла", "скиллов"])
     : label;
+};
 
 function program(view: ToolView, entry: Entry<"program">) {
-  const { bundle, tool } = view;
+  const { bundle } = view;
   const image = bundle.showcase.images?.find((i) => i.id === entry.imageId);
   return (
     (image
       ? `<img class="tl-shot" src="${h(imageRoute(bundle, image.id))}" width="${image.width}" height="${image.height}" alt="${h(image.alt)}">`
-      : sceneView(entry.scene, tool.icon(44))) +
-    (entry.features ? title("Что умеет") + rows(entry.features) : "")
+      : "") + (entry.features ? title("Что умеет") + rows(entry.features) : "")
   );
 }
-function skill(view: ToolView, entry: Entry<"skill">) {
-  return (
-    sceneView(entry.scene, view.tool.icon(44)) +
-    (entry.steps
-      ? title("Что происходит") + rows(entry.steps, { ordered: true })
-      : "")
-  );
-}
+const skill = (entry: Entry<"skill">) =>
+  entry.steps
+    ? title("Что происходит") + rows(entry.steps, { ordered: true })
+    : "";
+const notes = (entry: Entry<"skill" | "file">) =>
+  entry.notes ? title("Что здесь написано") + rows(entry.notes) : "";
 const fileName = (path: string) => path.split("/").pop()!;
 // The tabs are links: a file is read without a script, one at a time.
 const fileTabs = (view: ToolView, paths: string[]) =>
@@ -225,24 +243,27 @@ const fileTabs = (view: ToolView, paths: string[]) =>
     : "";
 function fileBody(view: ToolView, entry: Entry<"file">) {
   const { file } = view;
-  if (!file) return unavailable;
+  if (!file) return notes(entry) + unavailable;
   return (
-    `<section id="text" data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-sha256="${h(file.sha256)}" data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
+    notes(entry) +
+    title("Куда положить") +
+    `<p class="tl-p">${prose(entry.where)}</p>` +
+    title("Сам файл", "text") +
+    `<section data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-sha256="${h(file.sha256)}" data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
     (entry.highlight
       ? '<p class="tl-note">Выделенное – пример, замени на своё.</p>'
-      : "") +
-    title("Куда положить") +
-    `<p class="tl-p">${prose(entry.where)}</p>`
+      : "")
   );
 }
 const unavailable =
   '<p class="tl-none">Не удалось открыть текст. Обнови страницу.</p>';
 function skillText(view: ToolView, entry: Entry<"skill">) {
   const { file, params } = view;
-  if (!entry.text) return "";
+  if (!entry.text) return notes(entry);
   const full = params.get("full") === "1";
   const other = at(view, { full: full ? "" : "1" }, "text");
   return (
+    notes(entry) +
     title("Сам скилл", "text") +
     (file
       ? `<div class="tl-file" data-file-region>${fileTabs(view, entry.text) || `<div class="tl-ft"><b>${h(fileName(file.path))}</b></div>`}<div class="tl-src${full ? "" : " tl-cut"}">${fileText(file.path, file.data)}</div><a class="tl-all" data-full href="${h(other)}">${full ? "Свернуть" : "Показать целиком"}</a></div>`
@@ -304,20 +325,38 @@ function place({ bundle, entry, tool, tools }: ToolView) {
   );
 }
 
+/** The files themselves are in the archive. For the rest it holds only a note. */
+const whole = (entry: Shown) =>
+  entry.kind === "pipeline" || (entry.kind === "skill" && !!entry.text);
+/** The archive comes first, unless the edition sends the agent to a source. */
+function packed(entry: Shown) {
+  if (entry.kind === "system") return true;
+  const own = "install" in entry ? entry.install : undefined;
+  const { repository, website } = sourceOf(entry);
+  return (
+    whole(entry) && !((own?.agent ?? own?.terminal) && (repository ?? website))
+  );
+}
 function prompt(view: ToolView) {
-  const { entry, tool } = view;
+  const { bundle, entry, tool } = view;
   if (entry.kind === "system") return chosen(view).choice.prompt;
   const own = "install" in entry ? entry.install?.agent : undefined;
   if (own || entry.kind === "file") return own ?? "";
   const { repository, website } = sourceOf(entry);
-  const source = repository ?? website;
-  const plan =
-    "Сначала посмотри, что у меня уже есть, и покажи план. Мои файлы не перезаписывай.";
-  return {
-    skill: `Добавь в мой проект скилл ${tool.title} из архива, который я скачал. До изменений покажи план.`,
-    pipeline: `Добавь в мой проект пайплайн ${tool.title} со всеми его скиллами из архива, который я скачал. ${plan}`,
-    program: `Поставь мне программу ${tool.title} ${source ? "из " + source : "по памятке из архива, который я скачал"}. ${plan}`,
-  }[entry.kind];
+  const end = entry.kind === "pipeline" ? offer : offerOne;
+  if (entry.kind === "program")
+    return `Помоги поставить программу ${tool.title} из ${repository ?? website}.\n${end}`;
+  const name = (entry.kind === "skill" ? "скилл " : "пайплайн ") + tool.title;
+  return packed(entry)
+    ? `Изучи ${name} из архива, который я скачал.${begin(manualOf(bundle, [entry.id, ...optionalMembers(view)]))}\n${end}`
+    : `Изучи ${name} по ссылке ${repository ?? website}.\n${end}`;
+}
+/** A standalone pipeline promises all its members. Selecting a system part
+    still follows the exact collection and required dependencies of that part. */
+function optionalMembers({ bundle, entry }: ToolView) {
+  if (entry.kind !== "pipeline") return [];
+  const { optional } = bundle.components.find((c) => c.id === entry.id)!;
+  return entry.members.filter((id) => optional.includes(id));
 }
 function install(view: ToolView) {
   const { entry } = view;
@@ -327,21 +366,27 @@ function install(view: ToolView) {
     "install" in entry && entry.install?.terminal
       ? withoutPersonalLinks(entry.install.terminal)
       : undefined;
+  const { count, added } =
+    entry.kind === "system"
+      ? chosen(view).choice
+      : { count: 1, added: undefined };
   const code = (text: string, id: string, label: string) =>
-    `<div class="tl-cod" id="${id}"${terminal ? ` role="tabpanel" aria-label="${label}"` : ""} data-copy-scope><div data-copy-source data-prompt>${h(text)}</div>${copy(null, "Скопировать", entry.kind === "system" && !chosen(view).choice.count)}</div>`;
+    `<div class="tl-cod" id="${id}"${terminal ? ` role="tabpanel" aria-label="${label}"` : ""} data-copy-scope><div data-copy-source data-prompt>${h(text)}</div>${copy(null, "Скопировать", !count)}</div>`;
   const tabs = terminal
     ? `<div class="tl-seg" role="tablist" aria-label="Способ установки" hidden><button type="button" role="tab" aria-selected="true" aria-controls="by-agent">Через агента</button><button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="by-terminal">Терминал</button></div>`
     : "";
-  const added = entry.kind === "system" ? chosen(view).choice.added : undefined;
-  const notes = [
-    added
-      ? `<p class="tl-note" data-added${added.length ? "" : " hidden"}>Добавлено, потому что без этого выбранное не работает: <span>${h(added.join(", "))}</span>.</p>`
-      : "",
-    entry.kind === "program" && entry.needs
-      ? `<p class="tl-note">Понадобится: ${prose(sentence(lower(entry.needs)))}</p>`
-      : "",
-  ];
-  return `${title("Установка", "install")}<div class="tl-inst">${tabs}${code(agent, "by-agent", "Через агента")}${terminal ? code(terminal, "by-terminal", "Терминал") : ""}${notes.join("")}</div>`;
+  const ways =
+    tabs +
+    code(agent, "by-agent", "Через агента") +
+    (terminal ? code(terminal, "by-terminal", "Терминал") : "");
+  const note = added
+    ? `<p class="tl-note" data-added${added.length ? "" : " hidden"}>Добавлено, потому что без этого выбранное не работает: <span>${h(added.join(", "))}</span>.</p>`
+    : "";
+  return `${title("Поставить себе", "install")}<div class="tl-inst">${entry.kind === "system" ? pick(view) : ""}${note}${
+    packed(entry)
+      ? `<ol class="tl-do"><li><b>Скачай архив</b>${archive("Скачать", !count)}</li><li><b>Отправь агенту архив и эту просьбу</b><p class="tl-note">В терминале вместо файла напиши путь к архиву.</p>${ways}</li></ol>`
+      : ways
+  }</div>`;
 }
 const archive = (label: string, empty = false) =>
   `<button type="button" class="btn btn-line" data-rs="archive"${empty ? " disabled" : ""}>${icon("download", 18)}${label}</button>`;
@@ -354,12 +399,11 @@ function handover(view: ToolView) {
   const { handover: allowed, entry } = view;
   const disabled =
     entry.kind === "system" && !chosen(view).choice.count ? " disabled" : "";
-  const { repository, website } = sourceOf(entry);
-  // A link to the source stands in the place of the archive above.
+  // The source stands in the place of the archive above.
   const files =
-    repository || website
-      ? `<p>В архиве – памятка по установке и настройке.</p>${archive("Скачать архив")}`
-      : "";
+    entry.kind === "file" || packed(entry)
+      ? ""
+      : `<p>В архиве – ${whole(entry) ? "сами файлы" : "памятка по установке и настройке"}.</p>${archive("Скачать архив")}`;
   if (!allowed && !files) return "";
   const request = allowed
     ? `<p>Агент может один раз запросить файлы сам. Скопируй ему поручение, а потом сверь код и состав здесь, в кабинете. Устанавливать и запускать что-либо это не разрешает.</p>
@@ -373,36 +417,29 @@ function actions(view: ToolView) {
   const { entry } = view;
   if (entry.kind === "file")
     return `<button type="button" class="btn btn-acc" data-copy-file>Скопировать</button><button type="button" class="btn btn-line" data-save-file>${icon("download", 18)}Скачать</button>`;
-  let label = "Поставить";
-  let empty = false;
-  if (entry.kind === "system") {
-    const { count, total } = chosen(view).choice;
-    empty = !count;
-    label =
-      count === total ? "Поставить всё" : `Поставить ${count} из ${total}`;
-  }
   const { repository: source, website: site } = sourceOf(entry);
   const outside = (href: string, inner: string) =>
     `<a class="btn btn-line" href="${h(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
   const github = source && new URL(source).hostname === "github.com";
   return (
-    `<a class="btn btn-acc" href="#install" data-install>${label}</a>` +
+    `<a class="btn btn-acc" href="#install" data-install>Поставить себе</a>` +
     (source
       ? outside(source, github ? githubMark(17) + "GitHub" : "Репозиторий")
       : "") +
-    (site ? outside(site, "Сайт") : "") +
-    (source || site ? "" : archive("Скачать", empty))
+    (site ? outside(site, "Сайт") : "")
   );
 }
 function audience(entry: Shown) {
   if (!("fit" in entry) && !("unfit" in entry)) return "";
   if (!entry.fit && !entry.unfit) return "";
-  return `${title("Кому подойдёт")}<ul class="tl-fit">${(entry.fit ?? []).map((t) => `<li>${sign("ok")}<span>${prose(t)}</span></li>`).join("")}${entry.unfit ? `<li class="tl-no">${sign("cross")}<span>Не нужен, если ${prose(lower(entry.unfit))}</span></li>` : ""}</ul>`;
+  return `${title("Кому подойдёт")}<ul class="tl-fit">${(entry.fit ?? []).map((t) => `<li>${sign("ok")}<span>${prose(t)}</span></li>`).join("")}${entry.unfit ? `<li class="tl-no">${sign("cross")}<span>Не понадобится, если ${prose(lower(entry.unfit))}</span></li>` : ""}</ul>`;
 }
-function limits(entry: Shown) {
-  return entry.kind === "program" && entry.limits
-    ? `${title("Ограничения")}<ul class="tl-fit tl-limits">${entry.limits.map((t) => `<li><i aria-hidden="true"></i><span>${prose(t)}</span></li>`).join("")}</ul>`
-    : "";
+function terms(entry: Shown) {
+  if (entry.kind !== "program" || !(entry.needs || entry.limits)) return "";
+  const limits = (entry.limits ?? [])
+    .map((t) => `<li><i aria-hidden="true"></i><span>${prose(t)}</span></li>`)
+    .join("");
+  return `<details class="tl-hand"><summary>${[entry.needs ? "Требования" : "", limits ? (entry.needs ? "ограничения" : "Ограничения") : ""].filter(Boolean).join(" и ")}</summary>${entry.needs ? `<p>Понадобится: ${prose(sentence(lower(entry.needs)))}</p>` : ""}${limits ? `<ul class="tl-fit tl-limits">${limits}</ul>` : ""}</details>`;
 }
 
 export function toolPage(view: ToolView) {
@@ -410,23 +447,19 @@ export function toolPage(view: ToolView) {
   const body = {
     system: () => system(view, entry as Entry<"system">),
     pipeline: () => pipeline(view, entry as Entry<"pipeline">),
-    skill: () => skill(view, entry as Entry<"skill">),
+    skill: () =>
+      skill(entry as Entry<"skill">) + skillText(view, entry as Entry<"skill">),
     program: () => program(view, entry as Entry<"program">),
     file: () => fileBody(view, entry as Entry<"file">),
   }[entry.kind]();
   const component = bundle.components.find((c) => c.id === entry.id)!;
-  // A standalone pipeline promises all its members. Selecting a system part
-  // still follows the exact collection and required dependencies of that part.
-  const optionalMembers =
-    entry.kind === "pipeline"
-      ? entry.members.filter((id) => component.optional.includes(id))
-      : [];
+  const members = optionalMembers(view);
   return article(
     tool,
     `${toolHeading(tool, view.back, view.note)}
   <p class="rs-lead">${prose(entry.lead ?? component.purpose)}</p>
   <div class="tl-act">${actions(view)}</div>
-  ${place(view)}${body}
+  ${place(view)}${usage(view)}${body}
   ${
     entry.asks
       ? title("Что сказать агенту") +
@@ -439,20 +472,19 @@ export function toolPage(view: ToolView) {
         )
       : ""
   }
-  ${audience(entry)}${limits(entry)}
-  ${entry.kind === "skill" ? skillText(view, entry) : ""}
-  ${install(view)}${handover(view)}`,
+  ${audience(entry)}
+  ${install(view)}${terms(entry)}${handover(view)}`,
     entry.kind === "system"
       ? {
           id: bundle.id,
           version: bundle.version,
           components: chosen(view).choice.components,
         }
-      : optionalMembers.length
+      : members.length
         ? {
             id: bundle.id,
             version: bundle.version,
-            components: [entry.id, ...optionalMembers],
+            components: [entry.id, ...members],
           }
         : undefined,
   );
@@ -496,7 +528,7 @@ export function retiredPage(
             title: part.title,
             summary: part.purpose,
             label: "Часть системы",
-            href: setRoute(bundle, whole.id) + "?part=" + key,
+            href: partRoute(bundle, whole.id, key),
             icon: entryIcon(bundle, "service", own?.icon),
           },
         ]

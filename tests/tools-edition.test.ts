@@ -173,6 +173,11 @@ await test("the showcase names only what the edition has, and every refusal says
       /Вид компонента start-here здесь не подходит/,
     ],
     [
+      "a file to begin with that nobody brings",
+      (b) => (b.showcase!.manual!.path = "INSTALL.md"),
+      /Нет такого файла у компонента/,
+    ],
+    [
       "a retired address that is in use",
       (b) => (b.showcase!.retired![0]!.id = "report"),
       /Адрес report занят/,

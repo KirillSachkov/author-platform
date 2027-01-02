@@ -12,6 +12,7 @@ import {
   entryIcon,
   kindNames,
   listed,
+  partRoute,
   plainKind,
   sectionTools,
   setRoute,
@@ -549,13 +550,24 @@ export async function serveLibrary(
       return show(refusal(404));
     place.lesson = ref;
   }
+  const system = systemOf(bundle);
+  // A former address of a part: the part now stands on the page itself.
+  const former = part && part === system?.id ? params.get("part") : null;
+  if (former && system?.parts.some((p) => p.collectionId === former)) {
+    params.delete("part");
+    const rest = params.size ? "?" + params.toString() : "";
+    return redirect(
+      partRoute(bundle, system.id, former).replace("#", rest + "#"),
+    );
+  }
   if (part && showing(bundle))
     return show(await shelfPage(bundle, part, place));
-  const system = systemOf(bundle);
   if (system) {
     const same = system.parts.some((p) => p.collectionId === collectionId);
     return redirect(
-      setRoute(bundle, system.id) + (same ? "?part=" + collectionId : ""),
+      same
+        ? partRoute(bundle, system.id, collectionId!)
+        : setRoute(bundle, system.id),
     );
   }
   show(

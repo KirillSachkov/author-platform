@@ -25,12 +25,32 @@ export const toolsRoute = "/courses/resources";
 export const listed = ["pipeline", "skill", "program", "file"] as const;
 export type Listed = (typeof listed)[number];
 export type Kind = Listed | "system" | "service" | "other";
-export const kindNames: Record<Kind, { one: string; many: string }> = {
+export const kindNames: Record<
+  Kind,
+  { one: string; many: string; about?: string }
+> = {
   system: { one: "Система", many: "Агентская система" },
-  pipeline: { one: "Пайплайн", many: "Пайплайны" },
-  skill: { one: "Скилл", many: "Скиллы" },
-  program: { one: "Программа", many: "Программы" },
-  file: { one: "Файл для агента", many: "Файлы для агента" },
+  pipeline: {
+    one: "Пайплайн",
+    many: "Пайплайны",
+    about:
+      "Несколько скиллов, то есть инструкций для агента, которые работают вместе.",
+  },
+  skill: {
+    one: "Скилл",
+    many: "Скиллы",
+    about: "Инструкция, по которой агент выполняет одну работу.",
+  },
+  program: {
+    one: "Программа",
+    many: "Программы",
+    about: "Ставится на компьютер. Запускаешь её ты или агент.",
+  },
+  file: {
+    one: "Файл для агента",
+    many: "Файлы для агента",
+    about: "Правила и настройки, которые агент читает перед работой.",
+  },
   service: { one: "Часть системы", many: "Части системы" },
   other: { one: "Материал", many: "Ещё" },
 };
@@ -137,6 +157,20 @@ export function resourceTool(r: PublishedResource & { saved?: boolean }): Tool {
 
 export const setRoute = (bundle: { id: string }, part?: string) =>
   "/club-library/set/" + bundle.id + (part ? "/" + part : "");
+/** A part stands on the page of the system under its own address. */
+export const partRoute = (
+  bundle: { id: string },
+  system: string,
+  part: string,
+) => setRoute(bundle, system) + "#part-" + part;
+/** The file an agent begins with, when it comes along with these components. */
+export function manualOf({ showcase, components }: Shelf, roots: string[]) {
+  const manual = showcase.manual;
+  return manual &&
+    requiredParts({ components }, roots).selected.has(manual.componentId)
+    ? manual.path
+    : undefined;
+}
 export function entryIcon(
   bundle: { id: string; version: string },
   kind: Kind,
@@ -223,11 +257,13 @@ export function editionTools(
       part.purpose,
       entry?.summary,
       entry?.lead,
+      entry?.usage,
       ...(part.matched ?? []),
       ...(entry?.asks ?? []).flatMap((a) => [a.say, a.result]),
       ...(entry && "fit" in entry ? (entry.fit ?? []) : []),
       ...(entry?.kind === "program" ? (entry.features ?? []) : [])
         .concat(entry?.kind === "skill" ? (entry.steps ?? []) : [])
+        .concat(entry && "notes" in entry ? (entry.notes ?? []) : [])
         .flatMap((p) => [p.title, p.text]),
     ].join(" "),
     ...(entry ? { entry } : {}),
@@ -279,8 +315,7 @@ export function editionTools(
           const collection = collections.get(collectionId);
           if (!collection?.components.includes(part.id)) continue;
           item.fileContext = {
-            href:
-              setRoute(bundle, system.id) + "?part=" + collectionId + "#scheme",
+            href: partRoute(bundle, system.id, collectionId),
             label: collection.title,
           };
           break;
@@ -434,11 +469,14 @@ export function composition(bundle: Shelf): Composition {
   const collections = new Map(bundle.collections?.map((c) => [c.id, c]));
   return {
     system: system.id,
+    title: withoutPersonalLinks(titles.get(system.id)!),
+    manual: bundle.showcase.manual,
     base: requiredParts(bundle, [system.id]).required,
     parts: system.parts.map(({ collectionId: id }) => {
-      const { components } = collections.get(id)!;
+      const { components, title } = collections.get(id)!;
       return {
         id,
+        title: withoutPersonalLinks(title),
         components,
         brings: requiredParts(bundle, components).required,
       };
@@ -451,7 +489,6 @@ export function composition(bundle: Shelf): Composition {
               [
                 e.id,
                 {
-                  kind: e.kind,
                   name: withoutPersonalLinks(titles.get(e.id)!),
                   ...(e.kind === "pipeline" ? { members: e.members } : {}),
                 },

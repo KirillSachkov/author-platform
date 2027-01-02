@@ -88,6 +88,15 @@ img.tl-ic {
   margin-bottom: 8px;
   white-space: nowrap;
 }
+.tl-about {
+  margin: -6px 0 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--mfg);
+}
+[data-tool-list] > .tl-about:first-child {
+  margin-top: -8px;
+}
 .tl-grid {
   gap: 12px;
   grid-template-columns: repeat(
@@ -399,6 +408,9 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   margin: 10px 0 0;
   line-height: 1.5;
 }
+.tl .tl-do .tl-note {
+  margin: 0 0 10px;
+}
 .tl-hand {
   margin-top: 26px;
   border-top: 1px solid var(--line);
@@ -406,10 +418,26 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   line-height: 1.5;
 }
 .tl-hand summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 14px 0;
   font-weight: 600;
   color: var(--mfg);
   cursor: pointer;
+}
+.tl-hand summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tl-hand[open] summary::after {
+  margin-top: 4px;
+  transform: rotate(-135deg);
 }
 .tl-hand p {
   max-width: 66ch;
@@ -432,11 +460,13 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   margin-top: 24px;
   scroll-margin-top: 16px;
 }
-.app .tl-page section#text {
+.app .tl-page section[data-file-region] {
   border: 0;
   padding: 0;
-  margin-top: 24px;
-  scroll-margin-top: 16px;
+  margin-top: 0;
+}
+.app .tl-page .tl-h2 + section.tl-box {
+  margin-top: 0;
 }
 .tl-line {
   display: grid;
@@ -485,12 +515,6 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
 .tl-sub[aria-current="true"] {
   color: var(--acct);
 }
-.tl-off {
-  opacity: 0.5;
-}
-.tl-off > span:first-of-type {
-  text-decoration: line-through;
-}
 @media (hover: hover) {
   .tl-nd:hover,
   .tl-sub:hover {
@@ -499,7 +523,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   .tl-nd:hover .tl-ic {
     transform: translateY(-2px);
   }
-  :is(.tl-lead, .tl-sys, .tl-part):hover b,
+  :is(.tl-lead, .tl-sys, .tl-whole a):hover b,
   .tl-place > a:hover,
   .tl-ph h2 a:hover {
     color: var(--acct);
@@ -511,7 +535,7 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   }
 }
 /* Without a script the steps of a chain follow each other by an arrow in a name. */
-.tl-line:not([data-laid], .tl-free) > li + li .tl-nd span::before {
+.tl-line:not([data-laid]) > li + li .tl-nd span::before {
   content: "→ ";
 }
 /* The arrows between the steps: right, left in a returning row, down at a turn. */
@@ -593,35 +617,99 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   display: inline-flex;
   width: auto;
 }
-.tl-parts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 15px;
+/* The parts of the system, all at once. */
+.tl-whole {
+  columns: 2 380px;
+  column-gap: 12px;
+  scroll-margin-top: 16px;
 }
-.tl-part {
+.tl-whole > li {
+  break-inside: avoid;
+  margin-bottom: 12px;
+  padding: 18px 18px 10px;
+  scroll-margin-top: 16px;
+}
+.tl-whole > li:target {
+  border-color: var(--accb);
+}
+.app .tl-page .tl-ph h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.tl-whole > li > p {
+  margin: 9px 0 8px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.tl-whole ul > li {
+  border-top: 1px solid var(--line);
+}
+.tl-whole a {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 15px 7px 8px;
-  border-radius: 13px;
-  background: var(--sec);
+  gap: 11px;
+  padding: 10px 0;
+  line-height: 1.35;
+}
+.tl-whole a span {
   min-width: 0;
 }
-.tl-part b {
-  display: block;
+.tl-whole b {
   font-size: 15px;
   font-weight: 650;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
-.tl-part small {
-  display: block;
+.tl-whole small {
   font-size: 12.5px;
-  color: var(--mfg);
   font-weight: 500;
-  line-height: 1.25;
-  margin-top: 1px;
+  letter-spacing: 0;
+  color: var(--mfg);
+}
+.tl-whole a > span > span {
+  display: block;
+  font-size: 14px;
+  color: var(--mfg);
+}
+/* The choice and the two steps of an install. */
+.tl-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 12px 0 0;
+}
+.tl-do {
+  counter-reset: step;
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+}
+.tl-do:first-child {
+  margin-top: 0;
+}
+.tl-do > li {
+  counter-increment: step;
+}
+.tl-do > li > b {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-bottom: 9px;
+}
+.tl-do > li > b::before {
+  content: counter(step) ". ";
+}
+.app .tl-do .btn {
+  display: inline-flex;
+  width: auto;
+}
+.tl-page .tl-p + .tl-p {
+  margin-top: 10px;
+}
+.tl-page .tl-p:has(+ .tl-scw) {
+  margin-bottom: 0;
 }
 /* The frame is the skill that leads the work. Inside are its steps. */
 .tl-fbox,
