@@ -15,6 +15,7 @@ export async function reconcileAttempt(
       // Only a never-released URL may be abandoned after a process crash.
       if (a.status === "unknown" && !a.payment_url)
         await db.recordMissing(a, () => Promise.resolve(true));
+      else await db.expirePayformLink(a.id);
       return;
     }
     const found = await reconcile(a, db.rememberReferences);

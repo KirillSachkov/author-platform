@@ -65,6 +65,10 @@ const attempt = () => ({
   email: "account@example.test",
 });
 await test("signed Payform link is foreign only and preserves the receipt destination", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2030-12-30T21:05:00.000Z"),
+  });
   const url = "https://payform.ru/abc/";
   const sent = t.mock.method(
     globalThis,
@@ -77,6 +81,8 @@ await test("signed Payform link is foreign only and preserves the receipt destin
       assert.equal(fields.get("products[0][price]"), "360.01");
       assert.equal(fields.get("order_id"), id);
       assert.equal(fields.get("payments_limit"), "1");
+      // A day later by Moscow time, as the provider writes dates.
+      assert.equal(fields.get("link_expired"), "01.01.2031 00:05");
       assert.equal(
         fields.get("available_payment_method_groups"),
         "world_payments",
@@ -107,7 +113,8 @@ await test("signed Payform link is foreign only and preserves the receipt destin
   );
   await assert.rejects(initialize(attempt()));
 });
-await test("only a signed final Payform success for this merchant in live RUB can settle", async () => {
+await test("only a signed final Payform success for this merchant in live RUB can settle", async (t) => {
+  const log = t.mock.method(console, "error", () => undefined);
   const fields = {
     currency: "rub",
     domain: merchant,
@@ -154,6 +161,37 @@ await test("only a signed final Payform success for this merchant in live RUB ca
     { demo_mode: "1" },
   ])
     assert.equal(await callback(change), undefined);
+  // A genuine notice that is refused may mean money without access: support finds it by number.
+  assert.equal(log.mock.callCount(), 6);
+  for (const { arguments: line } of log.mock.calls) {
+    assert.match(line.join(" "), new RegExp(`${id}.*1234`));
+    assert.doesNotMatch(line.join(" "), /@|\+7|payform\.ru/);
+  }
+  // Nothing was paid: a refusal would only make the provider repeat the notice.
+  for (const payment_status of ["order_canceled", "order_denied"])
+    assert.equal(await callback({ payment_status }), "noted");
+  // The documented sample of a notice has no currency.
+  const { currency, ...silent } = fields;
+  assert.equal(currency, "rub");
+  const sign = createHmac("sha256", secret)
+    .update(JSON.stringify(silent))
+    .digest("hex");
+  const bare = (headers: Record<string, string>) =>
+    payformNotice(
+      new Request(origin, {
+        method: "POST",
+        body: new URLSearchParams(silent),
+        headers,
+      }),
+    );
+  assert.deepEqual(await bare({ sign }), {
+    status: "paid",
+    external: "1234",
+    amount: 36001,
+    id,
+  });
+  assert.equal(await bare({ sign: "0".repeat(64) }), undefined);
+  assert.equal(log.mock.callCount(), 6, "an unsigned notice leaves no trace");
   assert.equal(await callback({}, "&sum=360.01"), undefined);
   assert.equal(await callback({}, "&extra=changed"), undefined);
 });

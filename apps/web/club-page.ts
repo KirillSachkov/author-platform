@@ -54,6 +54,7 @@ import {
   clubTerm,
   orderDate,
   orderState,
+  foreignLinkHold,
   renewalMessages,
   orderTitle,
   nextCharge,
@@ -131,7 +132,7 @@ function matters(sub: Subscription) {
   }[sub.state];
   const discount = discountLeft(sub);
   const next = sub.foreignOrder
-    ? "Списание приостановлено до сверки оплаты в Prodamus. Если передумали платить, обратитесь в поддержку для закрытия ссылки."
+    ? foreignLinkHold.replace(/\.$/, "")
     : sub.reconciling
       ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
       : sub.state === "active" && sub.next_due

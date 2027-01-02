@@ -9,7 +9,7 @@ import { processPurchases } from "../apps/server/purchases.js";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
-const { buyer, author, sale, club, hold, close } = JSON.parse(
+const { buyer, author, sales, hold, close, late } = JSON.parse(
   Buffer.concat(chunks).toString(),
 );
 const domain = "synthetic.payform.ru",
@@ -22,11 +22,13 @@ Object.assign(process.env, {
   PRODAMUS_SYS: sys,
   BANK_PUBLIC_ORIGIN: origin,
 });
-let links = 0;
+let links = 0,
+  price;
 globalThis.fetch = async (address, init) => {
   assert.equal(String(address), "https://" + domain + "/");
   const fields = new URLSearchParams(init.body);
-  assert.equal(fields.get("products[0][price]"), "360.01");
+  assert.equal(fields.get("products[0][price]"), price);
+  assert.match(fields.get("link_expired"), /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/);
   assert.equal(fields.get("available_payment_method_groups"), "world_payments");
   links++;
   return new Response("https://payform.ru/" + fields.get("order_id"));
@@ -48,13 +50,13 @@ async function call(path, cmd, code = 200, cookie = buyer) {
   );
   return response.json();
 }
-async function notify(id, external, sum, status) {
+async function notify(id, external, sum, status, payment_status = "success") {
   const data = {
     currency: "rub",
     domain,
     order_id: external,
     order_num: id,
-    payment_status: "success",
+    payment_status,
     sum,
     sys,
   };
@@ -70,9 +72,10 @@ async function notify(id, external, sum, status) {
   assert.equal(r.status, status);
 }
 if (hold) {
-  const { url } = await call("commerce/attempts", hold);
+  price = hold.price;
+  const { url } = await call("commerce/attempts", hold.checkout);
   const sub = await call("commerce/subscription?agreements=1");
-  assert.equal(sub.foreignOrder, hold.order);
+  if (sub) assert.equal(sub.foreignOrder, hold.checkout.order);
   console.log(new URL(url).pathname.slice(1));
 } else if (close) {
   const cmd = {
@@ -85,8 +88,14 @@ if (hold) {
   await call("support", cmd, 403);
   await call("support", cmd, 200, author);
   console.log("closed");
+} else if (late) {
+  // The link has run out, and the money comes after the order was let go.
+  await notify(late.attempt, String(randomInt(10000000, 99999999)), late.price, 200);
+  for (let i = 0; i < 6; i++) await processPurchases();
+  console.log("late");
 } else {
-  for (const checkout of [sale, club]) {
+  for (const { checkout, refund, ...sale } of sales) {
+    price = sale.price;
     const url = (await call("commerce/attempts", checkout)).url;
     const id = new URL(url).pathname.slice(1);
     const external = String(randomInt(10000000, 99999999));
@@ -99,31 +108,33 @@ if (hold) {
     assert.deepEqual(pending.methods, ["prodamus"]);
     await call("commerce/attempts", { ...checkout, connection: "tbank" }, 409);
     await notify(id, external, "360.00", 400);
+    for (const end of ["order_canceled", "order_denied"])
+      await notify(id, external, price, 200, end);
     assert.equal(await state(), "awaiting");
     process.env.BANK_DISABLED_METHODS = "prodamus";
-    await notify(id, external, "360.01", 200);
-    await notify(id, external, "360.01", 200);
+    await notify(id, external, price, 200);
+    await notify(id, external, price, 200);
     delete process.env.BANK_DISABLED_METHODS;
     for (let i = 0; i < 6 && (await state()) !== "issued"; i++)
       await processPurchases();
     assert.equal(await state(), "issued");
-    if (checkout === sale) {
+    if (refund) {
       const review = {
         action: "verifyProdamus",
         outcome: "refunded",
         attempt: id,
         externalId: external,
-        amount: 36001,
+        amount: Math.round(Number(price) * 100),
         verified: true,
       };
       await call("support", review, 403);
       await call("support", { ...review, amount: 1 }, 404, author);
       assert.equal(await state(), "issued");
       for (let i = 0; i < 2; i++) await call("support", review, 200, author);
-      await notify(id, external, "360.01", 200);
+      await notify(id, external, price, 200);
       assert.equal(await state(), "refunded");
     }
   }
-  assert.equal(links, 2);
+  assert.equal(links, sales.length);
   console.log("payform passed");
 }

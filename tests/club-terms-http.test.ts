@@ -547,3 +547,93 @@ await test("a payment offered anew has its terms, and a plan paid once says so b
   assert.doesNotMatch(await page("/orders/" + order), /Вернуться к начатой/);
   assert.doesNotMatch(await page("/offers/" + id), /Вернуться к начатой/);
 });
+
+await test("a buyer with a foreign card finds a single payment beside the renewal and keeps the choice", async (t) => {
+  const single = {
+    ...sale,
+    id: randomUUID(),
+    title: "Абонемент · без автопродления",
+    amount: 73000,
+    parts: [{ ...club, recurring: false, discount: undefined }],
+    methods: ["tbank", "prodamus"],
+    nextDate: undefined,
+    nextAmount: undefined,
+  };
+  const edition = {
+    ...doc,
+    plans: [...doc.plans, { months: 6 as const, recurring: false }],
+  };
+  let foreign = true;
+  const offers = () =>
+    [sale, single].map((o) => ({
+      ...o,
+      methods: foreign ? o.methods : ["tbank"],
+    }));
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    const path = req.url?.split("?")[0];
+    if (path === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: offers(), methods: [] });
+    const chosen = offers().find(
+      (o) => path === "/api/v1/commerce/offers/" + o.id,
+    );
+    if (chosen) return json(res, 200, { offers: [chosen], methods: [] });
+    if (path !== "/api/v1/commerce/club-presentation")
+      return json(res, 404, {});
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const { offer } = JSON.parse(Buffer.concat(chunks).toString()) as {
+        offer: string;
+      };
+      json(
+        res,
+        200,
+        offer === sale.id
+          ? shown(edition)
+          : {
+              ...shown(edition),
+              offer,
+              title: single.title,
+              amount: single.amount,
+              parts: single.parts,
+              calendar: null,
+              permission: null,
+              reminder: null,
+            },
+      );
+    });
+  });
+  t.after(web.close);
+  const page = async (path: string) =>
+    (await fetch(web.url + "/offers/" + path, get)).text();
+  const renewing = await page(sale.id + "?source=partner_128");
+  assert.match(
+    renewing,
+    /value="tbank" checked[^>]*>.*Карта российского банка</,
+  );
+  assert.ok(
+    renewing.includes(
+      `class="pway" href="/offers/${single.id}?source=partner_128&amp;pay=foreign"`,
+    ),
+  );
+  assert.match(renewing, /Разово за 730\s₽, без автопродления/);
+  assert.doesNotMatch(renewing, /value="prodamus"/);
+
+  const once = await page(single.id + "?pay=foreign");
+  assert.match(once, /value="prodamus" checked/);
+  assert.doesNotMatch(once, /value="tbank" checked|name="consent"/);
+  assert.match(once, /Карта российского банка или СБП/);
+  assert.match(
+    once,
+    /data-manual-renewal>Клуб до 15 июля[^<]*Напомним за 3 дня[^<]*по цене на день оплаты\. Скидка первых платежей действует только с автопродлением/,
+  );
+  assert.match(await page(single.id), /value="tbank" checked/);
+
+  foreign = false;
+  for (const o of [sale, single]) {
+    const html = await page(o.id + "?pay=foreign");
+    assert.match(html, /type="hidden" name="method" value="tbank"/);
+    assert.doesNotMatch(html, /зарубежного банка|pay=foreign/);
+  }
+});

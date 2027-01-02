@@ -90,7 +90,7 @@ import { resumeTerms, recordDisplay, resume } from "./adapters/resumption.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
-import { payformNotice } from "./adapters/prodamus.js";
+import { payformNotice, reportPayform } from "./adapters/prodamus.js";
 import { canResume, enabledMethods, terminalFor } from "./adapters/methods.js";
 import {
   chargeRenewal,
@@ -233,9 +233,11 @@ export async function handleCommerce(
   const path = new URL(req.url).pathname;
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
     const event = await payformNotice(req);
-    return event && (await acceptNotice("prodamus", event))
-      ? new Response("success")
-      : fail(400);
+    if (!event) return fail(400);
+    if (event === "noted" || (await acceptNotice("prodamus", event)))
+      return new Response("success");
+    reportPayform("order, sum or number", event.id, event.external);
+    return fail(400);
   }
   const callback =
     path === "/billing/tbank/notification"

@@ -287,6 +287,70 @@
   font-size: 15px;
 }
 
+/* How to pay: a real radio, or a link when another plan takes that card. */
+.pways {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pways legend {
+  padding: 0 0 8px;
+}
+.pway {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--bd);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.pway b {
+  font-weight: 600;
+}
+.pway small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mfg);
+  font-size: 15px;
+}
+.pway input,
+.pway .pdot {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+}
+.pway input {
+  appearance: none;
+  border: 2px solid var(--bd);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pway input:checked {
+  border: 6px solid var(--acc);
+}
+.pway:has(input:checked) {
+  border-color: var(--fg);
+  box-shadow: inset 0 0 0 1.5px var(--fg);
+}
+.pway:has(input:focus-visible) {
+  outline: 2px solid var(--accb);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .pway input {
+    appearance: auto;
+  }
+}
+
 /* A consent is a real checkbox. The whole line is its target. */
 .pcons {
   display: grid;

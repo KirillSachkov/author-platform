@@ -28,6 +28,7 @@ import {
   linkStatus,
   type LinkStatus,
   methods,
+  type Method,
   type OrderView,
   type Part,
 } from "../../packages/contracts/commerce.js";
@@ -66,6 +67,8 @@ import {
   renewalMessages,
   restoreUntil,
   discountTerms,
+  foreignLinkHold,
+  foreignLinkWait,
   clubTerm,
   coursesIn,
   partKind,
@@ -214,11 +217,50 @@ function listPage(
   });
 }
 
-const methodNames = {
-  tbank: "Карта РФ · Т-Банк",
-  prodamus: "Иностранная карта · Prodamus",
-  test: "Тестовая разовая оплата",
-};
+/** The same term paid once by a foreign card, when the plan on the page takes none. */
+interface ForeignWay {
+  href: string;
+  amount: number;
+}
+interface Ways {
+  /** The buyer came here for a foreign card. */
+  foreign?: boolean;
+  elsewhere?: ForeignWay | undefined;
+}
+const foreignCard = "Карта зарубежного банка";
+const foreignBrands = "Visa, Mastercard, Maestro";
+const way = (title: string, text: string) =>
+  `<span><b>${title}</b>${text ? `<small>${text}</small>` : ""}</span>`;
+// A saved card is charged later, so a plan with renewal is not paid through the SBP.
+function wayText(o: Payable, method: Method) {
+  const recurring = recurringClub(o.parts);
+  if (method === "test") return way("Тестовая разовая оплата", "");
+  if (method === "tbank")
+    return recurring
+      ? way("Карта российского банка", "С автопродлением")
+      : way("Карта российского банка или СБП", "");
+  const once = clubPart(o.parts)?.months ? " Разово, без автопродления." : "";
+  return way(
+    foreignCard,
+    `${foreignBrands}.${once} Сумму в валюте карты покажет страница оплаты.`,
+  );
+}
+function payWays(o: Payable, { foreign, elsewhere }: Ways) {
+  const [only] = o.methods;
+  if (!only) return "";
+  // One Russian way needs no choice.
+  if (o.methods.length === 1 && only !== "prodamus" && !elsewhere)
+    return `<input type="hidden" name="method" value="${only}">`;
+  const chosen = foreign && o.methods.includes("prodamus") ? "prodamus" : only;
+  const here = o.methods.map(
+    (m) =>
+      `<label class="pway"><input type="radio" name="method" value="${m}"${m === chosen ? " checked" : ""}>${wayText(o, m)}</label>`,
+  );
+  const other = elsewhere
+    ? `<a class="pway" href="${h(elsewhere.href)}"><span class="pdot"></span>${way(foreignCard, `${foreignBrands}. Разово за ${price(elsewhere.amount)}, без автопродления.`)}</a>`
+    : "";
+  return `<fieldset class="pways"><legend class="flab">Чем платишь</legend>${here.join("")}${other}</fieldset>`;
+}
 type Payable = Pick<
   OrderView,
   | "amount"
@@ -241,17 +283,27 @@ const lifetimeNote =
 // Said before the bank: its page does not tell a single payment from the first of many.
 const onceNote = (amount: number) =>
   `Спишем ${price(amount)} один раз, автопродление не включится.`;
-function clubDescription(o: Payable, view?: ClubPresentation) {
+function clubDescription(
+  o: Payable,
+  view?: ClubPresentation,
+  /** The same term costs less at first, but only with the renewal. */
+  discountWithRenewal = false,
+) {
   const club = clubPart(o.parts);
   const recurring = recurringClub(o.parts);
+  const foreign = o.methods.includes("prodamus");
   const once = more("once-more", "Разовая оплата", [
+    "<p>Продлить клуб можно до конца оплаченного срока, даже если набор закрыт. После него действуют правила для новых участников.</p>",
     "<p>Если автопродление клуба уже включено, после подтверждения оплаты оно отключится. Уже отправленный платёж будет учтён по результату банка.</p>",
+    foreign
+      ? `<p>Пока открыта неоплаченная ссылка для зарубежной карты, автосписание ждёт её результата, но не дольше ${foreignLinkWait}.</p>`
+      : "",
   ]);
   const switching =
     club?.months === null
       ? lifetimeNote
       : club && view && !recurring
-        ? `<p class="fine">${onceNote(o.amount)} ${once.button}</p>${once.text}`
+        ? `<p class="fine">${onceNote(o.amount)} ${once.button}</p>${view.expires ? `<p class="fine" data-manual-renewal>Клуб до ${membershipDate(view.expires)}. Напомним за 3 дня, продлить можно в «Подписке» по цене на день оплаты.${discountWithRenewal ? " Скидка первых платежей действует только с автопродлением." : ""}</p>` : ""}${once.text}`
         : "";
   return (
     (club?.discount && !view?.calendar
@@ -260,15 +312,13 @@ function clubDescription(o: Payable, view?: ClubPresentation) {
   );
 }
 // An order repeats the description here. On an offer it already sits beside the price.
-function terms(o: Payable, view?: ClubPresentation, description = "") {
+function terms(
+  o: Payable,
+  view?: ClubPresentation,
+  description = "",
+  ways: Ways = {},
+) {
   const club = clubPart(o.parts);
-  const [only] = o.methods;
-  const method =
-    o.methods.length > 1
-      ? `<label class="field"><span class="flab">Способ оплаты</span><select class="inp" name="method">${o.methods.map((m) => `<option value="${m}">${methodNames[m]}</option>`).join("")}</select></label>`
-      : only
-        ? `<input type="hidden" name="method" value="${only}">`
-        : "";
   const q = o.purchaseQuote;
   const purchase = q
     ? purchaseComponents(o.parts) +
@@ -295,13 +345,7 @@ function terms(o: Payable, view?: ClubPresentation, description = "") {
   return (
     existing +
     memberMark(o) +
-    method +
-    (o.methods.includes("prodamus")
-      ? '<p class="fine">Иностранные карты – через Prodamus, без автосписаний. Проверьте сумму после конвертации на странице оплаты.</p>' +
-        (club
-          ? '<p class="fine">Открытая ссылка Prodamus приостановит автосписание до сверки. Чтобы закрыть неоплаченную ссылку, обратитесь в поддержку.</p>'
-          : "")
-      : "") +
+    payWays(o, ways) +
     description +
     purchase +
     (view ? agreementForm(view) : club ? clubDocumentLink() : "")
@@ -455,10 +499,31 @@ export function offerPage(
   view?: ClubPresentation,
   free?: FreeClub,
   begun?: OrderView,
+  foreign = false,
 ) {
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
+  // Whoever pays by a foreign card keeps that choice on every plan that takes it.
+  const toForeign = (offer: string) =>
+    `/offers/${offer}${suffix}${suffix ? "&" : "?"}pay=foreign`;
   const club = clubPart(o.parts);
+  const termOffers = clubOffers.filter(
+    (other) =>
+      other.id !== o.id && clubPart(other.parts)?.months === club?.months,
+  );
+  const paidOnce = o.methods.includes("prodamus")
+    ? undefined
+    : termOffers.find((other) => other.methods.includes("prodamus"));
+  const ways: Ways = {
+    foreign,
+    elsewhere: paidOnce && {
+      href: toForeign(paidOnce.id),
+      amount: paidOnce.amount,
+    },
+  };
+  const discountWithRenewal = termOffers.some(
+    (other) => recurringClub(other.parts) && clubPart(other.parts)?.discount,
+  );
   const paused = pausedEnrollment(
     o,
     cabinet ? undefined : "/offers/" + o.id + suffix,
@@ -484,7 +549,7 @@ export function offerPage(
   const heading = o.restoration ? title : "Оплата";
   const periods =
     club && clubOffers.length > 1
-      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="${foreign && t.methods.includes("prodamus") ? h(toForeign(t.id)) : `/offers/${t.id}${suffix}`}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}${clubOffers.some((other) => other.id !== t.id && clubPart(other.parts)?.months === clubPart(t.parts)?.months) ? (recurringClub(t.parts) ? " · Автопродление" : " · Разово") : ""}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const other = o.renewalBlocked ? "" : begunNotice(begun);
   const warning = other + (free && cabinet && club ? freeClubNotice(free) : "");
@@ -493,7 +558,7 @@ export function offerPage(
   const guest = !cabinet && !o.renewalBlocked;
   const details =
     club && (guest || view)
-      ? `<div class="club-summary">${clubDescription(o, view)}${clubDocumentLink(view?.edition)}</div>`
+      ? `<div class="club-summary">${clubDescription(o, view, discountWithRenewal)}${clubDocumentLink(view?.edition)}</div>`
       : "";
   return checkoutPage({
     title,
@@ -518,7 +583,7 @@ export function offerPage(
             o.methods.length
               ? club && !view
                 ? noDocument
-                : `${terms(o, view)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
+                : `${terms(o, view, "", ways)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
               : '<p class="empty">Способы оплаты пока недоступны.</p>'
           }</form>`,
     aside: saleCard(o, cabinet, { details }),
@@ -609,7 +674,11 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
     : terms(o, view, clubDescription(o, view));
-  return `${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${once ? startAnew(o, "btn-line") : ""}${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  const link =
+    resumed && o.formOpen === "prodamus"
+      ? '<p class="psub">Ссылка для зарубежной карты действует сутки с начала оплаты. Чтобы раньше заплатить по-другому, напиши в поддержку.</p>'
+      : "";
+  return `${link}${single ? `<p class="psub">${onceNote(o.amount)}</p>` : charge}<form data-order="${o.id}"${resumed ? " data-resume" : ""}${once ? " data-once" : ""} class="pagain" novalidate>${choices}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${once ? startAnew(o, "btn-line") : ""}${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 // Two forms of one order could both be paid, so the old one is closed before the terms are shown.
 const startAnew = (o: OrderView, cls: string) =>
@@ -680,7 +749,8 @@ function unfinishedOrder(
     !o.link &&
     (!clubPart(o.parts) || !!view || resumed) &&
     o.methods.length > 0 &&
-    !o.methods.includes("prodamus");
+    // Only support can close a link for a foreign card before its time.
+    o.formOpen !== "prodamus";
   const notes =
     (termsChanged && !waitingForBank
       ? '<p role="status">Условия заказа обновились. Проверь их перед оплатой.</p>'
@@ -799,9 +869,15 @@ function unfinishedOrder(
         mark: ringIcon(o.formEnd ? "card" : "cross"),
         title: o.formEnd ? "Заказ не оплачен" : orderState(o),
         text: o.formEnd
-          ? o.formEnd === "closed"
-            ? "Прежняя форма банка закрыта, деньги не списаны."
-            : "Прошлый платёж банк вернул. Срок зачисления зависит от банка карты."
+          ? {
+              closed: "Прежняя форма банка закрыта, деньги не списаны.",
+              returned:
+                "Прошлый платёж банк вернул. Срок зачисления зависит от банка карты.",
+              lapsed:
+                "Ссылка на оплату больше не действует. Если деньги списаны, не плати второй раз: напиши в поддержку.",
+              unsent:
+                "Страница оплаты не открылась, деньги не списаны. Попробуй ещё раз.",
+            }[o.formEnd]
           : o.expired
             ? "Деньги не списаны." +
               (payableAnew ? " Оплату можно оформить заново." : "")
@@ -880,7 +956,7 @@ export function renewalOutcome(
     ? renewalMessages.reconciling
     : sub.state === "active"
       ? sub.foreignOrder
-        ? "Автопродление включено, но списание приостановлено до сверки оплаты в Prodamus."
+        ? `Автопродление включено. ${foreignLinkHold}`
         : sub.next_due
           ? `Автопродление включено. ${nextCharge(sub.amount, sub.next_due, sub.discounted_remaining ? 1 : sub.months)}.`
           : ""
@@ -1294,6 +1370,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       cabinet && clubPart(item.parts)
         ? begunClub(await readOrders(cookie).catch(() => []))
         : undefined,
+      url.searchParams.get("pay") === "foreign",
     ),
   );
 }
