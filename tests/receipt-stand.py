@@ -179,7 +179,7 @@ def browser_checkout(
                 browser("check", "[name=clubAcceptance]")
             browser("check", '[name="' + consent + '"]')
             if consent == "purchaseAcceptance":
-                browser("select", '[name="method"]', "tbank")
+                browser("check", '[name="method"][value="tbank"]')
             if member:
                 capture("receipt-member-email" if login_email else "receipt-member-telegram")
             else:
@@ -291,7 +291,7 @@ def wrong_offer_link(buyer, order, contact):
         login(buyer, f"/offers/{other}#order-{order}")
         browser("wait", '[name="receiptContact"]')
         browser("fill", '[name="receiptContact"]', contact)
-        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="method"][value="tbank"]')
         browser("check", '[name="purchaseAcceptance"]')
         submit_checkout(browser)
         browser("wait", "[data-error]:not([hidden])")
@@ -310,7 +310,7 @@ def interrupted_edit(buyer, order, offer, contact):
         browser("wait", '[name="receiptContact"]')
         browser("eval", f"location.hash='order-{order}'")
         browser("fill", '[name="receiptContact"]', contact)
-        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="method"][value="tbank"]')
         browser("check", '[name="purchaseAcceptance"]')
         browser("cookies", "clear")
         submit_checkout(browser)
@@ -363,7 +363,7 @@ def bank_return():
         browser("find", "text", "Изменить заказ", "click")
         browser("wait", '[name="receiptContact"]')
         browser("fill", '[name="receiptContact"]', next_contact)
-        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="method"][value="tbank"]')
         browser("check", '[name="purchaseAcceptance"]')
         capture("receipt-retry")
         browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')

@@ -114,7 +114,13 @@ const connectionName = {
   test: "Тестовый платёж",
 };
 
-function attemptLabel(status: string) {
+function attemptLabel(
+  status: string,
+  connection: SupportDetail["attempts"][number]["connection"],
+) {
+  // A declined card leaves the link open, so only a closed link fails.
+  if (connection === "prodamus" && status === "failed")
+    return "Ссылка закрыта без оплаты";
   const labels = new Map([
     ["created", "Создана"],
     ["pending", "Ожидает оплаты"],
@@ -174,10 +180,10 @@ function payformReview(attempt: string, amount: number, external?: string) {
     ? "В кабинете Prodamus подтверждён полный возврат " +
       money(amount) +
       ". Отозвать доступ по этой оплате."
-    : "В Prodamus проверено, что ссылка закрыта и платежа нет. Разрешить новую оплату.";
+    : "В Prodamus проверено, что ссылка закрыта и платежа нет или он полностью возвращён. Разрешить новую оплату.";
   return `<details><summary class="btn sm line">${external ? "Сверить возврат Prodamus" : "Сверить закрытую ссылку"}</summary>
  <form class="refund-form adm-form" method="post">
- <p class="fine">Сначала проверь результат в Prodamus. Эта форма только записывает результат. Если платёж прошёл, а заказа нет, повтори отправку уведомления в Prodamus.</p>
+ <p class="fine">Сначала проверь результат в Prodamus. Эта форма только записывает результат. Если платёж прошёл, а заказа нет, повтори отправку уведомления в Prodamus. Если сумма или валюта платежа другая, сначала верни его полностью.</p>
  <input type="hidden" name="attempt" value="${escapeHtml(attempt)}">
  <input type="hidden" name="amount" value="${amount}">
  ${external ? `<input type="hidden" name="external_id" value="${escapeHtml(external)}">` : ""}
@@ -243,14 +249,14 @@ function detailPage(detail: SupportDetail) {
               ? "Тестовая разовая оплата"
               : escapeHtml(attempt.method),
       ],
-      ["Статус", escapeHtml(attemptLabel(attempt.status))],
+      ["Статус", escapeHtml(attemptLabel(attempt.status, attempt.connection))],
       ["Номер попытки", escapeHtml(attempt.id)],
       [
         "Номер у провайдера",
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
-    ${attempt.connection === "prodamus" && attempt.status === "pending" ? payformReview(attempt.id, order.amount) : ""}
+    ${attempt.connection === "prodamus" && ["pending", "unknown"].includes(attempt.status) ? payformReview(attempt.id, order.amount) : ""}
     ${attempt.binding ? emailRefusal(order.id, attempt.binding) : ""}
     ${attempt.acceptance ? `<details class="purchase-terms"><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,

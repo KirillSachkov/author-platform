@@ -79,6 +79,11 @@ import {
 import { configuredCommunityIds } from "../../community/index.js";
 import { canResume, enabledMethods, terminalFor } from "./methods.js";
 import {
+  payformLinkHours,
+  payformOlder,
+  payformSettledHours,
+} from "./prodamus.js";
+import {
   receiptDestination,
   type FiscalOrder,
   type OrderContacts,
@@ -449,7 +454,7 @@ export async function orders(account: string, order?: string) {
           editable: boolean;
           form: OpenForm | null;
           expired: boolean;
-          formEnd: "closed" | "returned" | null;
+          formEnd: "closed" | "returned" | "lapsed" | "unsent" | null;
           restore_parent: string | null;
           automatic: boolean;
           acceptedTerms: unknown;
@@ -467,8 +472,10 @@ export async function orders(account: string, order?: string) {
         }
     >(
       `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,
- ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,
- (SELECT CASE WHEN a.status='refunded' THEN 'returned' WHEN a.status='failed' AND NOT a.expired AND a.close_requested_at IS NOT NULL THEN 'closed' END
+ ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired AND a.connection<>'prodamus' FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,
+ (SELECT CASE WHEN a.status='refunded' THEN 'returned'
+  WHEN a.status='failed' AND a.connection='prodamus' THEN CASE WHEN a.payment_url IS NULL THEN 'unsent' ELSE 'lapsed' END
+  WHEN a.status='failed' AND NOT a.expired AND a.close_requested_at IS NOT NULL THEN 'closed' END
   FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1) AS "formEnd",o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
@@ -482,7 +489,7 @@ export async function orders(account: string, order?: string) {
  FROM commerce_support_receipts r JOIN commerce_attempts a ON a.id=r.attempt_id
  WHERE a.order_id=o.id AND r.kind=CASE WHEN p.revoked_at IS NULL THEN 'payment' ELSE 'refund' END) AS receipt,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
- CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (recheck_order OR status=ANY($2::text[]) OR (status='pending' AND acceptance_id IS NULL
+ CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (${payformOlder("commerce_attempts", payformLinkHours)} OR recheck_order OR status=ANY($2::text[]) OR (status='pending' AND acceptance_id IS NULL
  AND o.parts @> '[{"kind":"course"}]'::jsonb))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' WHEN 'refunded' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
  FROM commerce_orders o ${editionJoin("o.offer_id")} LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
       [account, blockingStates, order ?? null],
@@ -1577,7 +1584,7 @@ export async function nextRefundRecheck() {
 export async function nextRecheck(queue: "active" | "history") {
   const due =
     queue === "active"
-      ? "(connection<>'prodamus' OR status='unknown') AND commerce_needs_recheck(status,recheck_order) AND checked_at<now()-interval '15 seconds'"
+      ? `(connection<>'prodamus' OR status='unknown' OR ${payformOlder("commerce_attempts", payformSettledHours)}) AND commerce_needs_recheck(status,recheck_order) AND checked_at<now()-interval '15 seconds'`
       : `connection='tbank' AND NOT commerce_needs_recheck(status,recheck_order)
         AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
           OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
@@ -1766,6 +1773,23 @@ async function failUnsent(c: PoolClient, id: string) {
   );
 }
 
+/** Nobody can pay by the link any more. A confirmation that comes late is still accepted. */
+export async function expirePayformLink(id: string) {
+  await db.query(
+    `UPDATE commerce_attempts a SET status='failed',expired=true,checked_at=now()
+     WHERE a.id=$1 AND a.external_id IS NULL AND ${payformOlder("a", payformSettledHours)}`,
+    [id],
+  );
+}
+
+/** Payform took money that does not fit the order. Only support may let such an order go. */
+export async function holdPayform(id: string) {
+  await db.query(
+    "UPDATE commerce_attempts SET status='unknown' WHERE id=$1 AND connection='prodamus' AND status='pending'",
+    [id],
+  );
+}
+
 // No Payform refund endpoint. The author attests to a final result in the
 // merchant cabinet. A lost notification must instead be resent by Payform.
 export async function verifyProdamus(
@@ -1787,7 +1811,10 @@ export async function verifyProdamus(
         )
           return false;
         if (review.outcome === "closed") {
-          if (a.external_id || !["pending", "failed"].includes(a.status))
+          if (
+            a.external_id ||
+            !["pending", "unknown", "failed"].includes(a.status)
+          )
             return false;
           await failUnsent(c, a.id);
         } else {

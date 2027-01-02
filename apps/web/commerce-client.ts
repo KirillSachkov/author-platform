@@ -187,9 +187,7 @@ function prepare(form: HTMLFormElement) {
         ...confirmation,
         order,
         receiptContact: contact,
-        connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
-          '[name="method"]',
-        )?.value,
+        connection: new FormData(form).get("method"),
       },
       // The page opened again shows what became of the bank form.
       resume ? undefined : order,

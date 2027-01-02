@@ -289,8 +289,9 @@ export const orderView = offer.extend({
   // The last form was closed by its time, not by a declined card.
   expired: z.literal(true).optional(),
   // How the last form ended without a purchase: the buyer had it closed, or the bank returned
-  // the money of a card that went through at that very moment.
-  formEnd: z.enum(["closed", "returned"]).optional(),
+  // the money of a card that went through at that very moment. A link for a foreign card may also
+  // have run out with no word about a payment, or never have been received.
+  formEnd: z.enum(["closed", "returned", "lapsed", "unsent"]).optional(),
   // The open form can be closed at the bank, and the order can then be paid by new terms.
   closable: z.literal(true).optional(),
   acceptedTerms: z
