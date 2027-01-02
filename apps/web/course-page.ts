@@ -1,14 +1,17 @@
-// The page of a course: where the reader is, what comes next and the chapters.
-// Its sections and lessons live in the sidebar, so the page has no switch of its own.
+// The page of a course: where the reader is and its programme. Chapters are headings on a
+// thin line, every lesson is a card. The sections of the course live in the sidebar.
 import type { LearnerProgramme } from "../../packages/contracts/learning.js";
 import type { LiveItem } from "../../packages/contracts/live.js";
 import { longDate, plural, progressOf } from "./cabinet-shell.js";
-import { chaptersOf } from "./chapter-block.js";
-import { lessonsCount } from "./course-cards.js";
+import { cardArt, fallbackCover } from "./catalogue-cover.js";
+import { chaptersOf, moduleCount } from "./chapter-block.js";
+import { cardFacts, lessonsCount } from "./course-cards.js";
 import { nextSession, piece, whenSession } from "./live-parts.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { cover } from "./course-art.js";
+import { materialKind, recordedLesson } from "./linked-recording.js";
+import { moment } from "./video-time.js";
 
 type Lesson = LearnerProgramme["materials"][number];
 interface CourseScene {
@@ -16,12 +19,12 @@ interface CourseScene {
   lives: LiveItem[];
   // The first steps of the course and its chats, drawn by the platform.
   steps: string;
-  // Chapters as cards that open in a dialog.
-  cards: string;
   fresh: string;
   // When the whole course was finished.
   finished: string;
   route: (lesson: Lesson) => string;
+  // The number of a lesson as its own page tells it.
+  place: (lesson: Lesson) => string;
 }
 const part = (n: number, all: number) =>
   all ? Math.round((100 * n) / all) : 0;
@@ -38,7 +41,7 @@ function scene({ course }: CourseScene) {
       now: lessons.some((m) => m.id === resume?.id),
     };
   });
-  const { started, pct } = progressOf(course);
+  const { started } = progressOf(course);
   const total = course.progress?.total ?? course.materials.length;
   const done = course.progress?.done ?? 0;
   const over = total > 0 && done === total;
@@ -47,8 +50,6 @@ function scene({ course }: CourseScene) {
     chapters,
     resume: facts.get(resume?.id ?? "") ?? course.materials[0],
     action: over ? "Повторить" : started ? "Продолжить" : "Начать",
-    started,
-    pct,
     total,
     done,
     meta: [
@@ -60,16 +61,81 @@ function scene({ course }: CourseScene) {
   };
 }
 type Scene = ReturnType<typeof scene>;
-// One line of progress, a part for each chapter.
+type Chapter = Scene["chapters"][number];
+// One line of progress, a part for each chapter. The words stand beside it.
 const byChapter = (s: Scene) =>
-  `<span class="nc-parts" role="img" aria-label="Пройдено ${s.done} из ${s.total}">${s.chapters
+  `<span class="nc-parts" aria-hidden="true">${s.chapters
     .filter((c) => c.lessons.length)
     .map(
       (c) =>
         `<i style="flex:${c.lessons.length}"><b style="width:${part(c.done, c.lessons.length)}%"></b></i>`,
     )
     .join("")}</span>`;
-// The chapters are cards, their lessons open in a window.
+
+function lessonCard(m: Lesson, view: CourseScene) {
+  const { fact } = m;
+  // The draft of an author comes without facts.
+  const kind = fact
+    ? materialKind(m.id, fact)
+    : m.video || recordedLesson(m.id)
+      ? "video"
+      : "text";
+  const [format, length] = fact
+    ? cardFacts(m)
+    : [kind === "video" ? "Видео" : "Текст", ""];
+  const current = m.id === view.course.progress?.resume?.id;
+  const position =
+    current && !m.completed && kind === "video" ? fact?.position : 0;
+  const watched =
+    position && fact?.seconds
+      ? `<progress aria-hidden="true" value="${position}" max="${fact.seconds}"></progress>`
+      : "";
+  const about =
+    position && length
+      ? `<span class="ncc-stop"><span class="sr">Остановка на </span>${moment(position)} из ${length}</span>`
+      : `<span>${length ? `<span class="sr">${format}, </span>${length}` : format}</span>`;
+  const art = fact
+    ? cardArt(m, true, "112px")
+    : fallbackCover(m.title, m.id, kind);
+  const done = m.completed
+    ? `<span class="ncc-tick">${icon("check", 15, { label: "Изучено", style: "stroke-width: 2" })}</span>`
+    : "";
+  return `<a class="ncc-lesson${m.completed ? " is-done" : ""}" href="${view.route(m)}"${current ? ' aria-current="step"' : ""}><span class="kc-art">${art}${watched}</span><span class="ncc-about"><span class="ncc-line"><span>${view.place(m)}</span>${about}</span><span class="ncc-title">${h(m.title)}</span></span>${done}</a>`;
+}
+function chapterHead(c: Chapter) {
+  const all = c.lessons.length;
+  const state = !all
+    ? "В планах"
+    : c.done === all
+      ? `${icon("check", 13)}Изучено`
+      : c.done
+        ? `<progress aria-hidden="true" value="${c.done}" max="${all}"></progress>${moduleCount(c.done, all)}`
+        : lessonsCount(all);
+  return `<header class="ncc-chapter"><span class="ncc-index">Глава ${c.number}</span><h2>${h(c.title)}</h2><span class="ncc-count">${state}</span></header>`;
+}
+function programme(s: Scene, view: CourseScene) {
+  const cards = (c: Chapter) =>
+    c.lessons.length
+      ? `<div class="ncc-lessons">${c.lessons.map((m) => lessonCard(m, view)).join("")}</div>`
+      : "";
+  const shown = s.chapters.filter((c) => c.number || c.lessons.length);
+  if (!shown.length)
+    return '<p class="empty">В программе пока нет опубликованных уроков.</p>';
+  // The line leads from chapter to chapter, so a course without chapters has none.
+  if (!shown.some((c) => c.number))
+    return `<section aria-label="Уроки">${shown.map(cards).join("")}</section>`;
+  const state = (c: Chapter) =>
+    !c.number
+      ? " is-loose"
+      : !c.lessons.length
+        ? " is-planned"
+        : c.done === c.lessons.length
+          ? " is-done"
+          : c.now
+            ? " is-now"
+            : "";
+  return `<ol class="ncc-thread">${shown.map((c) => `<li class="ncc-knot${state(c)}">${c.number ? chapterHead(c) : ""}${cards(c)}</li>`).join("")}</ol>`;
+}
 export function coursePage(view: CourseScene) {
   const { course } = view;
   const s = scene(view);
@@ -78,7 +144,7 @@ export function coursePage(view: CourseScene) {
     ? `<a class="iprimary" href="${view.route(s.resume)}">${icon("play", 15)}${s.action}</a>`
     : "";
   const progress = course.progress?.total
-    ? `<div class="ncc-bar"><p><span>Изучено ${s.done} из ${s.total}</span><b>${s.pct}%</b></p>${byChapter(s)}${view.finished || (s.resume ? `<p class="nc-next"><span>${s.started ? "Дальше" : "Первый урок"}: <a href="${view.route(s.resume)}">${h(s.resume.title)}</a></span></p>` : "")}</div>`
+    ? `<div class="ncc-total">${byChapter(s)}<span>Изучено ${s.done} из ${s.total}</span>${view.finished}</div>`
     : "";
-  return `<div class="nc"><header class="ncc-head"><span class="ncc-mark">${cover(course.cover ?? "first")}</span><div class="ncc-name"><h1 class="h1">${h(course.title)}</h1><p>${s.meta}</p></div>${go}${progress}</header>${event ? `<a class="ncc-live" href="/courses/live/${event.id}?from=course">${icon("radio", 18)}<span><b>${h(event.title)}</b><small>Эфир ${whenSession(event)} · ${longDate(event.at)}, ${piece(event.at, { hour: "2-digit", minute: "2-digit" })} МСК</small></span>${icon("chevron", 18)}</a>` : ""}${view.steps}${view.fresh}<div class="cm" id="chapters"><div class="prog">${view.cards}</div></div></div>`;
+  return `<div class="nc"><header class="ncc-head"><span class="ncc-mark">${cover(course.cover ?? "first")}</span><div class="ncc-name"><h1 class="h1">${h(course.title)}</h1><p>${s.meta}</p></div>${go}${progress}</header>${event ? `<a class="ncc-live" href="/courses/live/${event.id}?from=course">${icon("radio", 18)}<span><b>${h(event.title)}</b><small>Эфир ${whenSession(event)} · ${longDate(event.at)}, ${piece(event.at, { hour: "2-digit", minute: "2-digit" })} МСК</small></span>${icon("chevron", 18)}</a>` : ""}${view.steps}${view.fresh}<div id="chapters">${programme(s, view)}</div><!--/programme--></div>`;
 }

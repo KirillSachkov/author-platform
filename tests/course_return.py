@@ -26,7 +26,7 @@ def follow(page, selector, path):
 
 
 def programme_lesson_link(lesson):
-    return f'.prog a.les[href="{lesson}"]'
+    return f'a.ncc-lesson[href="{lesson}"]'
 
 
 def open_from_programme(page, lesson):

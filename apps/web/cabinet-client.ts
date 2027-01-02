@@ -424,7 +424,7 @@ function restorePlace() {
   try {
     if (sessionStorage.getItem(returnKey) === thisPage()) {
       const y = places()[thisPage()];
-      const current = document.querySelector(".prog .les.cur");
+      const current = document.querySelector(".ncc-lesson[aria-current]");
       if (y) {
         const view = scrollWorkspace();
         // Filtering can leave a shorter list. Keep the same room that the

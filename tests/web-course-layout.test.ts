@@ -4,6 +4,7 @@ import type { ReaderGuide } from "../packages/contracts/club-guides.js";
 import type {
   KnowledgeCard,
   LearnerProgramme,
+  PublicationFact,
 } from "../packages/contracts/learning.js";
 import { people } from "../apps/web/home-blocks.js";
 import type { HomeData } from "../apps/web/home-data.js";
@@ -44,15 +45,38 @@ async function pages(
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
     cards?: KnowledgeCard[];
+    // What is known of a lesson, by its number.
+    facts?: Record<number, Partial<PublicationFact>>;
+    done?: number[];
+    resume?: number;
+    completedAt?: string;
   } = {},
 ) {
   const entries = options.entries ?? chapters;
+  const done = options.done ?? [2];
   const materials = titles.map((title, i) => ({
     id: id(201 + i),
     title,
     open: true,
-    completed: i === 1,
+    completed: done.includes(i + 1),
+    ...(options.facts?.[i + 1]
+      ? {
+          fact: {
+            kind: "video",
+            excerpt: null,
+            files: [],
+            minutes: 0,
+            publishedAt: "2026-12-01T10:00:00.000Z",
+            seconds: null,
+            position: 0,
+            topic: null,
+            image: null,
+            ...options.facts[i + 1],
+          },
+        }
+      : {}),
   }));
+  const resume = options.resume ?? 4;
   const programme = {
     id: course,
     title: "Подкаст с нуля",
@@ -63,13 +87,13 @@ async function pages(
       ? {}
       : {
           progress: {
-            done: 1,
+            done: done.length,
             total: 6,
-            completedAt: null,
+            completedAt: options.completedAt ?? null,
             visitedAt: null,
             newLessons: [],
             missing: null,
-            resume: { ...materials[3], route: route(4) },
+            resume: { ...materials[resume - 1], route: route(resume) },
           },
         }),
   };
@@ -666,6 +690,100 @@ await test("the pages of a course keep its sidebar without repeating the chapter
     ]);
     assert.doesNotMatch(menu, /aria-label="Главы курса"|\/lessons\//);
   }
+});
+
+const programmeUrl = `/courses/${course}?published=1`;
+const programmeOf = (html: string) =>
+  part(html, 'id="chapters"', "<!--/programme-->");
+const lessonCards = (html: string) =>
+  [
+    ...programmeOf(html).matchAll(/<a\b([^>]*\/lessons\/[^>]*)>([^]*?)<\/a>/g),
+  ].map(([, tag, body]) => ({
+    href: attribute(tag!, "href"),
+    current: attribute(tag!, "aria-current"),
+    text: words(body!.replace(/<svg[^]*?<\/svg>/g, "")),
+    body: body!,
+  }));
+
+await test("the programme shows its chapters as headings and every lesson as a card", async (t) => {
+  const open = await pages(t, {
+    entries: [
+      ...chapters,
+      { id: id(13), title: "Выпуск", lessons: [] },
+    ] satisfies LearnerProgramme["entries"],
+    done: [2, 4, 5],
+    resume: 3,
+    facts: {
+      1: { kind: "text", minutes: 7 },
+      2: { seconds: 62, image: id(900) },
+      3: { seconds: 859, position: 252 },
+    },
+  });
+  const html = await open(programmeUrl);
+  const programme = programmeOf(html);
+  assert.deepEqual(
+    [...programme.matchAll(/<header[^>]*>([^]*?)<\/header>/g)].map(([, head]) =>
+      words(head!),
+    ),
+    [
+      "Глава 1 Замысел 1 из 2",
+      "Глава 2 Запись Изучено",
+      "Глава 3 Выпуск В планах",
+    ],
+  );
+  const cards = lessonCards(html);
+  assert.deepEqual(
+    cards.map((c) => c.href),
+    [1, 2, 3, 4, 5, 6].map(route),
+  );
+  assert.deepEqual(
+    cards.slice(0, 3).map((c) => c.text),
+    [
+      "Урок 1 Текст, 7 мин Вводный урок",
+      "Урок 1 Видео, 1:02 Тема выпуска",
+      "Урок 2 Остановка на 4:12 из 14:19 Портрет слушателя",
+    ],
+  );
+  assert.deepEqual(
+    cards.map((c) => c.body.includes('aria-label="Изучено"')),
+    [false, true, false, true, true, false],
+  );
+  assert.deepEqual(
+    cards.map((c) => c.current),
+    [undefined, undefined, "step", undefined, undefined, undefined],
+  );
+  // A lesson without a cover keeps a drawing with its title.
+  assert.ok(cards[1]!.body.includes(`/assets/${id(900)}`));
+  assert.ok(cards[2]!.body.includes("<text"));
+  assert.doesNotMatch(programme, /<button|<dialog/);
+  assert.match(words(html), /Изучено 3 из 6/);
+});
+
+await test("a course without chapters is one list of cards", async (t) => {
+  const entries = [1, 2, 3, 4, 5, 6].map(lesson);
+  const html = await (await pages(t, { entries }))(programmeUrl);
+  assert.doesNotMatch(programmeOf(html), /<h2|<li|<ol/);
+  assert.match(programmeOf(html), /aria-label="Уроки"/);
+  assert.deepEqual(
+    lessonCards(html).map((c) => c.text.slice(0, 6)),
+    [1, 2, 3, 4, 5, 6].map((n) => `Урок ${n}`),
+  );
+  const empty = await (await pages(t, { entries: [] }))(programmeUrl);
+  assert.match(empty, /В программе пока нет опубликованных уроков/);
+});
+
+await test("a finished course tells its date and a guest sees no progress", async (t) => {
+  const finished = await (
+    await pages(t, {
+      done: [1, 2, 3, 4, 5, 6],
+      completedAt: "2026-12-20T10:00:00.000Z",
+    })
+  )(programmeUrl);
+  assert.match(words(finished), /Изучено 6 из 6 Курс пройден 20 декабря/);
+  assert.equal(lessonCards(finished)[3]!.current, "step");
+  const guest = await (await pages(t, { guest: true, done: [] }))(programmeUrl);
+  assert.equal(lessonCards(guest).length, 6);
+  assert.doesNotMatch(guest, /Изучено|aria-current="step"/);
 });
 
 await test("a lesson keeps the page it was opened from through its steps", async (t) => {
