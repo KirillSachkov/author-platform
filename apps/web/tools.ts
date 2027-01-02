@@ -33,7 +33,8 @@ export const kindNames: Record<
   pipeline: {
     one: "Пайплайн",
     many: "Пайплайны",
-    about: "Несколько скиллов, которые работают друг за другом.",
+    about:
+      "Несколько скиллов, то есть инструкций для агента, которые работают вместе.",
   },
   skill: {
     one: "Скилл",
@@ -469,7 +470,7 @@ export function composition(bundle: Shelf): Composition {
   return {
     system: system.id,
     title: withoutPersonalLinks(titles.get(system.id)!),
-    manual: manualOf(bundle, [system.id]),
+    manual: bundle.showcase.manual,
     base: requiredParts(bundle, [system.id]).required,
     parts: system.parts.map(({ collectionId: id }) => {
       const { components, title } = collections.get(id)!;

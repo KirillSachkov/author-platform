@@ -312,11 +312,15 @@ page.addEventListener("click", (event) => {
     unfold(control as HTMLAnchorElement);
   } else if ("install" in dataset) {
     answer();
-    document.getElementById("install")!.scrollIntoView({
+    const place = document.getElementById("install")!;
+    place.scrollIntoView({
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
         : "smooth",
     });
+    // The keyboard goes on from there as well, past everything the system holds.
+    place.tabIndex = -1;
+    place.focus({ preventScroll: true });
   } else if (control.role === "tab") openTab(control);
 });
 page.addEventListener("keydown", (event) => {
@@ -337,10 +341,6 @@ page.addEventListener("keydown", (event) => {
 mountTabs();
 layAll();
 new ResizeObserver(layAll).observe(page);
-// A former address of a part: the part now stands on the page itself.
-const part = new URLSearchParams(location.search).get("part");
-if (part && !location.hash)
-  document.getElementById("part-" + part)?.scrollIntoView();
 const view = document.querySelector<HTMLElement>("main.view");
 const state = history.state as { toolTop?: number } | null;
 if (view && state?.toolTop && page.isConnected) view.scrollTop = state.toolTop;

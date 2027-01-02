@@ -408,6 +408,9 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   margin: 10px 0 0;
   line-height: 1.5;
 }
+.tl .tl-do .tl-note {
+  margin: 0 0 10px;
+}
 .tl-hand {
   margin-top: 26px;
   border-top: 1px solid var(--line);
@@ -415,10 +418,26 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   line-height: 1.5;
 }
 .tl-hand summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 14px 0;
   font-weight: 600;
   color: var(--mfg);
   cursor: pointer;
+}
+.tl-hand summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tl-hand[open] summary::after {
+  margin-top: 4px;
+  transform: rotate(-135deg);
 }
 .tl-hand p {
   max-width: 66ch;
@@ -441,11 +460,13 @@ html[data-cards] .app .page.tl-page > .hero.object-heading,
   margin-top: 24px;
   scroll-margin-top: 16px;
 }
-.app .tl-page section#text {
+.app .tl-page section[data-file-region] {
   border: 0;
   padding: 0;
-  margin-top: 24px;
-  scroll-margin-top: 16px;
+  margin-top: 0;
+}
+.app .tl-page .tl-h2 + section.tl-box {
+  margin-top: 0;
 }
 .tl-line {
   display: grid;

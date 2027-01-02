@@ -8,11 +8,12 @@ export const offerOne =
   "Посмотри, нет ли у меня уже похожего, и предложи, как это встроить. До моего согласия ничего не меняй.";
 /** An edition names the file to begin with. Without it the agent finds its way itself. */
 export const begin = (manual: string | undefined) =>
-  manual ? ` Начни с ${manual}.` : "";
+  // An archive keeps the files of the edition in this folder.
+  manual ? ` Начни с files/${manual}.` : "";
 export interface Composition {
   system: string;
   title: string;
-  manual?: string | undefined;
+  manual?: { componentId: string; path: string } | undefined;
   /** What the system itself always brings. */
   base: string[];
   /** A part with its requirements, those from other parts included. */
@@ -40,13 +41,12 @@ export function installChosen(all: Composition, off: string[]) {
   );
   return {
     count: parts.length,
-    total: all.parts.length,
     components: parts.length ? [all.system, ...chosen] : [],
     /** Came by a requirement from a part that is switched off. */
     added: added.map((id) => all.names[id]!.name),
     prompt: parts.length
       ? [
-          `Изучи архив «${all.title}», который я скачал.${begin(all.manual)}`,
+          `Изучи архив «${all.title}», который я скачал.${begin(all.manual && delivered.has(all.manual.componentId) ? all.manual.path : undefined)}`,
           ...(off.length
             ? [`Меня интересует: ${parts.map((p) => p.title).join(", ")}.`]
             : []),

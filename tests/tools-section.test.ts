@@ -261,7 +261,7 @@ await test("a file shown in a system part keeps its address, search, bookmark an
   ]) {
     assert.ok(page(query).includes(set + "agenda-file"), query);
   }
-  const part = await open(set + "week?part=notes");
+  const part = await open(set + "week");
   assert.ok(part.html.includes('href="' + set + 'agenda-file" data-tool'));
   const file = await open(set + "agenda-file");
   assert.ok(
@@ -771,8 +771,8 @@ await test("every page says what it is and how it is used before what it consist
     (await open(set + "agenda-file")).html,
     used,
     ">Что здесь написано</h2>",
-    ">Сам файл</h2>",
     ">Куда положить</h2>",
+    ">Сам файл</h2>",
   );
   // An edition of the same format made before these fields keeps its pages.
   const before = read("tools-edition");
@@ -967,23 +967,30 @@ await test("the prompt names the chosen parts and keeps what they require", () =
   // The agent begins with the file the edition names, looks first and offers.
   assert.match(
     whole.prompt,
-    /^Изучи архив «Рабочая неделя», который я скачал\. Начни с start\/README\.md\.\nПосмотри, .*До моего согласия ничего не меняй\.$/,
+    /^Изучи архив «Рабочая неделя», который я скачал\. Начни с files\/start\/README\.md\.\nПосмотри, .*До моего согласия ничего не меняй\.$/,
   );
   const report = installChosen(all, ["notes", "language"]);
   assert.deepEqual(report.components, ["week", "report", "sheet-viewer"]);
   assert.match(report.prompt, /\nМеня интересует: Отчёт\.\n/);
   assert.doesNotMatch(report.prompt, /spelling|Повестка|CLAUDE|клуб/i);
   const edition = read("tools-edition");
-  edition.components.find((c) => c.id === "spelling")!.required = [
-    "agenda-file",
-  ];
+  // The file to begin with is named only where it comes along.
+  const needs = (id: string) =>
+    edition.components.find((c) => c.id === id)!.required;
+  needs("week").splice(needs("week").indexOf("start-here"), 1);
+  needs("report").push("start-here");
+  needs("spelling").push("agenda-file");
   const [linked] = feed(edition).bundles;
   assert.ok(linked && showing(linked));
   const kept = installChosen(composition(linked), ["notes", "weekly-report"]);
   assert.deepEqual(kept.added, ["Повестка встречи"]);
+  assert.doesNotMatch(kept.prompt, /Начни с/);
+  assert.match(
+    installChosen(composition(linked), ["notes", "language"]).prompt,
+    /Начни с files\/start\/README\.md\./,
+  );
   assert.deepEqual(installChosen(all, ["notes", "language", "weekly-report"]), {
     count: 0,
-    total: 3,
     components: [],
     added: [],
     prompt: "Ничего не выбрано",
@@ -1004,6 +1011,24 @@ await test("one skill or program asks whether the person already has something l
   assert.match(html, /предложи, что взять/);
 });
 
+await test("a request of the edition stands alone and the archive waits below", async () => {
+  const edition = read("tools-edition");
+  const entry = (id: string) =>
+    edition.showcase!.entries.find((e) => e.id === id)!;
+  const own = "Открой https://github.com/example/report и покажи план.";
+  Object.assign(entry("report"), { install: { agent: own } });
+  const { html } = await open(set + "report", { edition });
+  assert.ok(html.includes(own));
+  assert.doesNotMatch(html, /Скачай архив/);
+  assert.match(html, /В архиве – сами файлы/);
+  // What is written about the original is shown even when the text is elsewhere.
+  Object.assign(entry("spelling"), {
+    notes: [{ title: "Когда звать", text: "Перед отправкой" }],
+  });
+  const skill = await open(set + "spelling", { edition });
+  assert.match(skill.html, /Что здесь написано[\s\S]*Перед отправкой/);
+});
+
 await test("old addresses of an edition lead to the system, its part or a page that explains", async () => {
   const where = async (address: string) => {
     const { status, location } = await open(address);
@@ -1022,6 +1047,12 @@ await test("old addresses of an edition lead to the system, its part or a page t
     await where("/club-library/collection/sample-week/1.0.0/gone"),
     [303, system],
   );
+  // The choice made on the page stays in the address of its part.
+  assert.deepEqual(await where(system + "?part=language&without=notes"), [
+    303,
+    system + "?without=notes#part-language",
+  ]);
+  assert.equal((await open(system + "?part=gone")).status, 200);
   const retired = await open(set + "old-table", { saved: ["old-table"] });
   assert.equal(retired.status, 200);
   assert.match(retired.html, /Раньше здесь была общая таблица/);

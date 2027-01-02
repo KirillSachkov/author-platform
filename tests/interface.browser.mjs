@@ -3953,15 +3953,18 @@ test("showcase diagram and nested bookmarks stay independent",async t=>{
 for(const width of [390,1280]) test("showcase explains the system whole and keeps the former address of a part at "+width,async t=>{
   const {page,go,set}=await showcase(t);
   await page.setViewportSize({width,height:844});
-  await go(set+"week?part=language");
+  await go(set+"week?part=language#scheme");
   const part=page.locator("#part-language");
   const inView=()=>part.evaluate(el=>{const {top,bottom}=el.getBoundingClientRect();return top>=0&&bottom<=innerHeight});
   await page.waitForFunction(()=>document.querySelector("#part-language").getBoundingClientRect().bottom<=innerHeight);
   assert.ok(await inView());
   assert.equal(await page.locator(".tl-whole > li:visible").count(),3);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.locator("[data-install]").click();
+  await page.locator("[data-install]").press("Enter");
   await page.waitForFunction(()=>document.querySelector("#install").getBoundingClientRect().top<innerHeight);
+  // The keyboard goes on from the choice, not through everything the system holds.
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(()=>document.activeElement.hasAttribute("data-switch")),true);
   await page.locator('[data-switch="language"]').click();
   assert.match(await page.locator("#by-agent [data-prompt]").textContent(),/Меня интересует: Заметки, Отчёт\./);
   await part.getByRole("link").click();

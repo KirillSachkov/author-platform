@@ -15,6 +15,7 @@ import {
   performer,
   performerNode,
   person,
+  prose,
   sceneView,
   startNode,
   type Node,
@@ -53,9 +54,6 @@ export interface ToolView {
   handover: boolean;
 }
 
-/** Plain text of an edition with its `names of files` set apart. */
-const prose = (text: string) =>
-  h(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const title = (text: string, id = "") =>
   `<h2 class="tl-h2"${id ? ` id="${id}"` : ""}>${text}</h2>`;
 const copy = (text: string | null, label: string, disabled = false) =>
@@ -203,7 +201,7 @@ function system(view: ToolView, entry: Entry<"system">) {
 /** The choice stands beside the request it changes. A switch is a link to the other choice. */
 function pick(view: ToolView) {
   const { all, off } = chosen(view);
-  return `<p class="tl-p">Отметь, что интересно. В архив попадёт только это.</p><div class="tl-pick" data-composition="${h(JSON.stringify(all))}">${all.parts
+  return `<p class="tl-p">Выключи лишнее. В архив попадёт остальное и то, без чего оно не работает.</p><div class="tl-pick" role="group" aria-label="Части системы" data-composition="${h(JSON.stringify(all))}">${all.parts
     .map(({ id, title }) => {
       const other = off.includes(id)
         ? off.filter((key) => key !== id)
@@ -248,20 +246,20 @@ function fileBody(view: ToolView, entry: Entry<"file">) {
   if (!file) return notes(entry) + unavailable;
   return (
     notes(entry) +
-    title("Сам файл") +
-    `<section id="text" data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-sha256="${h(file.sha256)}" data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
+    title("Куда положить") +
+    `<p class="tl-p">${prose(entry.where)}</p>` +
+    title("Сам файл", "text") +
+    `<section data-file-region>${fileTabs(view, entry.text)}<div class="tl-cod tl-tp" data-copy-scope><b>${h(fileName(file.path))}</b><div data-copy-source data-sha256="${h(file.sha256)}" data-path="${h(file.path)}" data-name="${h(fileName(file.path))}">${exampleText(file.data, entry.highlight)}</div>${copy(null, "Скопировать файл")}</div></section>` +
     (entry.highlight
       ? '<p class="tl-note">Выделенное – пример, замени на своё.</p>'
-      : "") +
-    title("Куда положить") +
-    `<p class="tl-p">${prose(entry.where)}</p>`
+      : "")
   );
 }
 const unavailable =
   '<p class="tl-none">Не удалось открыть текст. Обнови страницу.</p>';
 function skillText(view: ToolView, entry: Entry<"skill">) {
   const { file, params } = view;
-  if (!entry.text) return "";
+  if (!entry.text) return notes(entry);
   const full = params.get("full") === "1";
   const other = at(view, { full: full ? "" : "1" }, "text");
   return (
@@ -327,25 +325,38 @@ function place({ bundle, entry, tool, tools }: ToolView) {
   );
 }
 
-/** A program comes from its source. Everything else is in the archive of the page. */
-const packed = (entry: Shown) =>
-  entry.kind === "system" || entry.kind === "pipeline"
-    ? true
-    : entry.kind === "skill" && !!entry.text;
+/** The files themselves are in the archive. For the rest it holds only a note. */
+const whole = (entry: Shown) =>
+  entry.kind === "pipeline" || (entry.kind === "skill" && !!entry.text);
+/** The request is about the archive. An edition that names another way keeps its own. */
+function packed(entry: Shown) {
+  if (entry.kind === "system") return true;
+  const own = "install" in entry ? entry.install : undefined;
+  const { repository, website } = sourceOf(entry);
+  return (
+    whole(entry) && !own?.agent && !(own?.terminal && (repository ?? website))
+  );
+}
 function prompt(view: ToolView) {
   const { bundle, entry, tool } = view;
   if (entry.kind === "system") return chosen(view).choice.prompt;
   const own = "install" in entry ? entry.install?.agent : undefined;
   if (own || entry.kind === "file") return own ?? "";
   const { repository, website } = sourceOf(entry);
-  const from = begin(manualOf(bundle, [entry.id]));
+  const end = entry.kind === "pipeline" ? offer : offerOne;
   if (entry.kind === "program")
-    return `Помоги поставить программу ${tool.title} из ${repository ?? website}.\n${offerOne}`;
+    return `Помоги поставить программу ${tool.title} из ${repository ?? website}.\n${end}`;
+  const name = (entry.kind === "skill" ? "скилл " : "пайплайн ") + tool.title;
   return packed(entry)
-    ? entry.kind === "skill"
-      ? `Изучи скилл ${tool.title} из архива, который я скачал.${from}\n${offerOne}`
-      : `Изучи пайплайн ${tool.title} из архива, который я скачал.${from}\n${offer}`
-    : `Изучи скилл ${tool.title} по ссылке ${repository ?? website}.\n${offerOne}`;
+    ? `Изучи ${name} из архива, который я скачал.${begin(manualOf(bundle, [entry.id, ...optionalMembers(view)]))}\n${end}`
+    : `Изучи ${name} по ссылке ${repository ?? website}.\n${end}`;
+}
+/** A standalone pipeline promises all its members. Selecting a system part
+    still follows the exact collection and required dependencies of that part. */
+function optionalMembers({ bundle, entry }: ToolView) {
+  if (entry.kind !== "pipeline") return [];
+  const { optional } = bundle.components.find((c) => c.id === entry.id)!;
+  return entry.members.filter((id) => optional.includes(id));
 }
 function install(view: ToolView) {
   const { entry } = view;
@@ -373,7 +384,7 @@ function install(view: ToolView) {
     : "";
   return `${title("Поставить себе", "install")}<div class="tl-inst">${entry.kind === "system" ? pick(view) : ""}${note}${
     packed(entry)
-      ? `<ol class="tl-do"><li><b>Скачай архив</b>${archive("Скачать", !count)}</li><li><b>Отправь его агенту с этой просьбой</b>${ways}</li></ol>`
+      ? `<ol class="tl-do"><li><b>Скачай архив</b>${archive("Скачать", !count)}</li><li><b>Отправь агенту архив и эту просьбу</b><p class="tl-note">В терминале вместо файла напиши путь к архиву.</p>${ways}</li></ol>`
       : ways
   }</div>`;
 }
@@ -392,7 +403,7 @@ function handover(view: ToolView) {
   const files =
     entry.kind === "file" || packed(entry)
       ? ""
-      : `<p>В архиве – памятка по установке и настройке.</p>${archive("Скачать архив")}`;
+      : `<p>В архиве – ${whole(entry) ? "сами файлы" : "памятка по установке и настройке"}.</p>${archive("Скачать архив")}`;
   if (!allowed && !files) return "";
   const request = allowed
     ? `<p>Агент может один раз запросить файлы сам. Скопируй ему поручение, а потом сверь код и состав здесь, в кабинете. Устанавливать и запускать что-либо это не разрешает.</p>
@@ -421,7 +432,7 @@ function actions(view: ToolView) {
 function audience(entry: Shown) {
   if (!("fit" in entry) && !("unfit" in entry)) return "";
   if (!entry.fit && !entry.unfit) return "";
-  return `${title("Кому подойдёт")}<ul class="tl-fit">${(entry.fit ?? []).map((t) => `<li>${sign("ok")}<span>${prose(t)}</span></li>`).join("")}${entry.unfit ? `<li class="tl-no">${sign("cross")}<span>Не нужен, если ${prose(lower(entry.unfit))}</span></li>` : ""}</ul>`;
+  return `${title("Кому подойдёт")}<ul class="tl-fit">${(entry.fit ?? []).map((t) => `<li>${sign("ok")}<span>${prose(t)}</span></li>`).join("")}${entry.unfit ? `<li class="tl-no">${sign("cross")}<span>Не понадобится, если ${prose(lower(entry.unfit))}</span></li>` : ""}</ul>`;
 }
 function terms(entry: Shown) {
   if (entry.kind !== "program" || !(entry.needs || entry.limits)) return "";
@@ -442,12 +453,7 @@ export function toolPage(view: ToolView) {
     file: () => fileBody(view, entry as Entry<"file">),
   }[entry.kind]();
   const component = bundle.components.find((c) => c.id === entry.id)!;
-  // A standalone pipeline promises all its members. Selecting a system part
-  // still follows the exact collection and required dependencies of that part.
-  const optionalMembers =
-    entry.kind === "pipeline"
-      ? entry.members.filter((id) => component.optional.includes(id))
-      : [];
+  const members = optionalMembers(view);
   return article(
     tool,
     `${toolHeading(tool, view.back, view.note)}
@@ -474,11 +480,11 @@ export function toolPage(view: ToolView) {
           version: bundle.version,
           components: chosen(view).choice.components,
         }
-      : optionalMembers.length
+      : members.length
         ? {
             id: bundle.id,
             version: bundle.version,
-            components: [entry.id, ...optionalMembers],
+            components: [entry.id, ...members],
           }
         : undefined,
   );

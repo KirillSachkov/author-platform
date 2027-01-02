@@ -6,6 +6,10 @@ import type {
 import { escapeHtml as h } from "./html.js";
 import { performerIcon, personIcon } from "./tool-icons.js";
 
+/** Plain text of an edition with its `names of files` set apart. */
+export const prose = (text: string) =>
+  h(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+
 // The pictures and the diagrams of the section. An edition chooses a block and
 // gives its words, all markup is written here.
 const states = {
@@ -140,7 +144,7 @@ export function flowView(flow: Flow, nodes: Map<string, Node>, chosen: string) {
           lead,
           current,
           "tl-lead",
-          `${lead.icon(32)}<b>${h(lead.label)}</b><span>${h(lead.kind)}, вызывает остальных по очереди</span>`,
+          `${lead.icon(32)}<b>${h(lead.label)}</b><span>${h(lead.kind)}, ведёт работу по шагам</span>`,
         )
       : ""
   }<ol class="tl-line" data-min="${lead ? 112 : 104}">${steps.join("")}</ol></div>${box(node(finishNode), current)}</div>${panes([...nodes.values()], current)}</section>`;
@@ -163,7 +167,7 @@ export function partsView(parts: Part[]) {
   return `<ul class="tl-whole" id="scheme">${parts
     .map(
       (part) =>
-        `<li class="tl-box" id="part-${part.id}"><div class="tl-ph">${part.icon(38)}<h3>${h(part.title)}</h3></div><p>${h(part.purpose)}</p><ul>${part.tools.map((t) => `<li><a href="${h(t.href)}" data-tool>${t.icon(32)}<span><b>${h(t.title)} <small>${h(t.label)}</small></b><span>${h(t.summary)}</span></span></a></li>`).join("")}</ul></li>`,
+        `<li class="tl-box" id="part-${part.id}"><div class="tl-ph">${part.icon(38)}<h3>${h(part.title)}</h3></div><p>${prose(part.purpose)}</p><ul>${part.tools.map((t) => `<li><a href="${h(t.href)}" data-tool>${t.icon(32)}<span><b>${h(t.title)} <small>${h(t.label)}</small></b><span>${h(t.summary)}</span></span></a></li>`).join("")}</ul></li>`,
     )
     .join("")}</ul>`;
 }
