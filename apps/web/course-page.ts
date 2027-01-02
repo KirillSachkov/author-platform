@@ -111,7 +111,7 @@ function chapterHead(c: Chapter) {
       : c.done
         ? `<progress aria-hidden="true" value="${c.done}" max="${all}"></progress>${moduleCount(c.done, all)}`
         : lessonsCount(all);
-  return `<header class="ncc-chapter"><span class="ncc-index">Глава ${c.number}</span><h2>${h(c.title)}</h2><span class="ncc-count">${state}</span></header>`;
+  return `<header class="ncc-chapter"><h2><span class="ncc-index">Глава ${c.number}</span> ${h(c.title)}</h2><span class="ncc-count">${state}</span></header>`;
 }
 function programme(s: Scene, view: CourseScene) {
   const cards = (c: Chapter) =>

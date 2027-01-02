@@ -210,15 +210,16 @@ html[data-cards] .app .view .page h1.nc-tab {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 2px 20px;
+  gap: 20px;
 }
 .ncc-index {
-  grid-column: 1 / -1;
-  margin-bottom: -4px;
+  display: block;
+  margin-bottom: -2px;
   color: var(--mfg);
   font-size: 13px;
   font-weight: 550;
   line-height: 27px;
+  letter-spacing: normal;
 }
 .app .nc .ncc-chapter h2 {
   font-size: 21px;
@@ -242,19 +243,19 @@ html[data-cards] .app .view .page h1.nc-tab {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ncc-thread progress {
+:is(.ncc-count, .ncc-lesson) progress {
   appearance: none;
   overflow: hidden;
   border: 0;
   background: var(--mut);
 }
-.ncc-thread progress::-webkit-progress-bar {
+:is(.ncc-count, .ncc-lesson) progress::-webkit-progress-bar {
   background: var(--mut);
 }
-.ncc-thread progress::-webkit-progress-value {
+:is(.ncc-count, .ncc-lesson) progress::-webkit-progress-value {
   background: var(--acct);
 }
-.ncc-thread progress::-moz-progress-bar {
+:is(.ncc-count, .ncc-lesson) progress::-moz-progress-bar {
   background: var(--acct);
 }
 .ncc-count progress {
