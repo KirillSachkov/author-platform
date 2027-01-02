@@ -34,7 +34,7 @@ export const nextCharge = (
   `${price(amount)} спишем ${membershipDate(date)}${months === 1 ? "" : `, дальше ${cadence(months)}`}`;
 /** As long as an unpaid link holds its order: `payformSettledHours` of the server. */
 export const foreignLinkWait = "30 часов";
-export const foreignLinkHold = `Списание ждёт результата оплаты зарубежной картой. Неоплаченная ссылка закроется сама не позже чем через ${foreignLinkWait}.`;
+export const foreignLinkHold = `Списание ждёт результата оплаты зарубежной картой. Если платежа не было, ссылка закроется сама не позже чем через ${foreignLinkWait}.`;
 export const orderStates = {
   awaiting: "Не оплачен",
   unknown: "Проверяем оплату",

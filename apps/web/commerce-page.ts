@@ -674,7 +674,10 @@ function payment(o: OrderView, label: string, view?: ClubPresentation) {
       : `<p class="psub">${nextCharge(o.nextAmount, o.clubExpiry ?? o.nextDate, club?.discount ? 1 : (club?.months ?? 1))}. Автопродление можно отключить после оплаты.</p>`;
   const choices = resumed
     ? `<input type="hidden" name="method" value="${o.formOpen}">${memberMark(o)}`
-    : terms(o, view, clubDescription(o, view));
+    : // A foreign link that ended unpaid is tried again with the same card.
+      terms(o, view, clubDescription(o, view), {
+        foreign: o.formEnd === "lapsed" || o.formEnd === "unsent",
+      });
   const link =
     resumed && o.formOpen === "prodamus"
       ? '<p class="psub">Ссылка для зарубежной карты действует сутки с начала оплаты. Чтобы раньше заплатить по-другому, напиши в поддержку.</p>'
