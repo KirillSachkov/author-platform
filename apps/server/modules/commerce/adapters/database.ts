@@ -474,7 +474,7 @@ export async function orders(account: string, order?: string) {
       `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,
  ${openForm} AS form,coalesce((SELECT a.status='failed' AND a.expired AND a.connection<>'prodamus' FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1),false) AS expired,
  (SELECT CASE WHEN a.status='refunded' THEN 'returned'
-  WHEN a.status='failed' AND a.connection='prodamus' THEN CASE WHEN a.expired THEN 'lapsed' WHEN a.payment_url IS NULL THEN 'unsent' ELSE 'closed' END
+  WHEN a.status='failed' AND a.connection='prodamus' THEN CASE WHEN a.payment_url IS NULL THEN 'unsent' ELSE 'lapsed' END
   WHEN a.status='failed' AND NOT a.expired AND a.close_requested_at IS NOT NULL THEN 'closed' END
   FROM commerce_attempts a WHERE a.order_id=o.id ORDER BY a.created_at DESC LIMIT 1) AS "formEnd",o.restore_parent,${sellingOrder} AS selling,e.edition,e.terms,
  ARRAY(SELECT a.connection FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)) AS "pendingMethods",

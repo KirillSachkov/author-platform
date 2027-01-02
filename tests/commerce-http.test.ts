@@ -870,7 +870,7 @@ await test("an unpaid club order goes on from the order, the club and another pl
   change = { state: "unknown", formOpen: "prodamus" };
   assert.match(
     await page(),
-    /Уточняем оплату[\s\S]*не плати второй раз[\s\S]*через несколько часов/,
+    /Уточняем оплату[\s\S]*не плати второй раз[\s\S]*напиши в поддержку/,
   );
   change = { state: "failed", formEnd: "returned" };
   const back = await page();

@@ -193,6 +193,13 @@ export function reportPayform(reason: string, order: unknown, id: unknown) {
     JSON.stringify({ reason, order_num: number(order), order_id: number(id) }),
   );
 }
+function misfit(reason: string, fields: Record<string, unknown>): Misfit {
+  reportPayform(reason, fields.order_num, fields.order_id);
+  const paid = fields.payment_status === "success";
+  return {
+    misfit: paid ? z.uuid().safeParse(fields.order_num).data : undefined,
+  };
+}
 function confirm(entries: FormData, headers: Headers): Notice | undefined {
   const profile = payform();
   const signature = headers.get("sign")?.toLowerCase();
@@ -213,12 +220,11 @@ function confirm(entries: FormData, headers: Headers): Notice | undefined {
     parsed.sys !== profile.sys
   ) {
     const reason = error?.issues.map((issue) => issue.path[0]).join(", ");
-    reportPayform(reason ?? "domain or sys", fields.order_num, fields.order_id);
-    return { misfit: z.uuid().safeParse(fields.order_num).data };
+    return misfit(reason ?? "domain or sys", fields);
   }
   const [rub, kop = ""] = parsed.sum.split(".");
   const amount = Number(rub) * 100 + Number(kop.padEnd(2, "0"));
-  if (amount <= 0 || amount > 2147483647) return;
+  if (amount <= 0 || amount > 2147483647) return misfit("sum", fields);
   return {
     id: parsed.order_num,
     external: parsed.order_id,

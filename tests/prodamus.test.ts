@@ -154,15 +154,19 @@ await test("only a signed final Payform success for this merchant in live RUB ca
   });
   for (const change of [
     { sum: "360.001" },
+    { sum: "0.00" },
     { domain: "other.payform.ru" },
     { sys: "other" },
     { currency: "usd" },
-    { payment_status: "pending" },
     { demo_mode: "1" },
   ])
     assert.deepEqual(await callback(change), { misfit: id });
+  // No money is promised yet, so nothing is held.
+  assert.deepEqual(await callback({ payment_status: "waiting" }), {
+    misfit: undefined,
+  });
   // A genuine notice that is refused may mean money without access: support finds it by number.
-  assert.equal(log.mock.callCount(), 6);
+  assert.equal(log.mock.callCount(), 7);
   for (const { arguments: line } of log.mock.calls) {
     assert.match(line.join(" "), new RegExp(`${id}.*1234`));
     assert.doesNotMatch(line.join(" "), /@|\+7|payform\.ru/);
@@ -191,7 +195,7 @@ await test("only a signed final Payform success for this merchant in live RUB ca
     id,
   });
   assert.equal(await bare({ sign: "0".repeat(64) }), undefined);
-  assert.equal(log.mock.callCount(), 6, "an unsigned notice leaves no trace");
+  assert.equal(log.mock.callCount(), 7, "an unsigned notice leaves no trace");
   assert.equal(await callback({}, "&sum=360.01"), undefined);
   assert.equal(await callback({}, "&extra=changed"), undefined);
 });

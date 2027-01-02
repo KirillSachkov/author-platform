@@ -19,7 +19,7 @@ const pendingClubIssues = `SELECT o.account_id,p.order_id,p.paid_at
   WHERE NOT p.issued AND p.revoked_at IS NULL AND o.parts @> '[{"kind":"club"}]'::jsonb`;
 
 export const pendingForeignOrder = `SELECT o2.account_id,o2.id FROM commerce_attempts a JOIN commerce_orders o2 ON o2.id=a.order_id
-      WHERE a.connection='prodamus' AND a.status='pending' AND o2.parts @> '[{"kind":"club"}]'`;
+      WHERE a.connection='prodamus' AND a.status IN ('pending','unknown') AND o2.parts @> '[{"kind":"club"}]'`;
 export function noUnsettledPrepayment(
   account: "o.account_id" | "s.account_id",
 ) {

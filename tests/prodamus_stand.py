@@ -155,6 +155,23 @@ def verify():
         assert order_of(puzzled, odd["order"])["state"] == "unknown"
         assert run(late=dict(attempt=attempt, price="300.01")) == "late"
         assert order_of(puzzled, odd["order"])["state"] == "issued"
+
+        # It also keeps the saved card from a second charge, until support gives the order up.
+        _, member = account()
+        parent = subscribe(member)
+        odd = checkout(prepaid, member)
+        attempt = run(buyer=member, hold=dict(checkout=odd, price="360.01"))
+        assert run(misfit=dict(attempt=attempt, price="3.60")) == "misfit"
+        sql("UPDATE commerce_attempts SET created_at=now()-interval '40 hours',checked_at='epoch' WHERE id=:'a'", a=attempt)
+        sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'p'", p=parent)
+        workers()
+        assert not renewal()
+        assert expect(200, "commerce/subscription?agreements=1", session=member)[1]["foreignOrder"] == odd["order"]
+        assert run(buyer=member, close=attempt).endswith("closed")
+        given = order_of(member, odd["order"])
+        assert (given["state"], given["formEnd"]) == ("failed", "lapsed")
+        workers()
+        wait(renewal)
         print("Prodamus – курс, месяц с ручным продлением, бессрочный клуб, отказ, истёкшая ссылка, повтор, проверка суммы и полный возврат прошли")
     finally:
         output(*role, "revoke", data=email)
