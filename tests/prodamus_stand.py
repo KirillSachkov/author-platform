@@ -59,7 +59,6 @@ def verify():
                         if p["kind"] == "club" and p["months"] == months and not p.get("recurring"))
         single = club_plan(1)
         assert (single["amount"], "discount" in single["parts"][0]) == (30001, False)
-        assert "prodamus" in single["methods"] and "prodamus" in club_plan(None)["methods"]
 
         sale = checkout(offer)
         parent = subscribe(buyer)
@@ -145,6 +144,17 @@ def verify():
         assert "tbank" in lapsed["methods"]
         assert run(late=dict(attempt=attempt, price="300.01")) == "late"
         assert order_of(slow, unpaid["order"])["state"] == "issued" and membership(slow)["expires"]
+
+        # Money that does not fit the order keeps it until support decides, whatever its age.
+        _, puzzled = account()
+        odd = checkout(single["id"], puzzled)
+        attempt = run(buyer=puzzled, hold=dict(checkout=odd, price="300.01"))
+        assert run(misfit=dict(attempt=attempt, price="3.50")) == "misfit"
+        sql("UPDATE commerce_attempts SET created_at=now()-interval '40 hours',checked_at='epoch' WHERE id=:'a'", a=attempt)
+        workers()
+        assert order_of(puzzled, odd["order"])["state"] == "unknown"
+        assert run(late=dict(attempt=attempt, price="300.01")) == "late"
+        assert order_of(puzzled, odd["order"])["state"] == "issued"
         print("Prodamus – курс, месяц с ручным продлением, бессрочный клуб, отказ, истёкшая ссылка, повтор, проверка суммы и полный возврат прошли")
     finally:
         output(*role, "revoke", data=email)

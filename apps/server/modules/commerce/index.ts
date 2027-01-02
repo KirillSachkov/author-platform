@@ -234,9 +234,14 @@ export async function handleCommerce(
   if (path === "/integrations/payments/prodamus" && req.method === "POST") {
     const event = await payformNotice(req);
     if (!event) return fail(400);
-    if (event === "noted" || (await acceptNotice("prodamus", event)))
-      return new Response("success");
+    if (event === "noted") return new Response("success");
+    if ("misfit" in event) {
+      if (event.misfit) await db.holdPayform(event.misfit);
+      return fail(400);
+    }
+    if (await acceptNotice("prodamus", event)) return new Response("success");
     reportPayform("order, sum or number", event.id, event.external);
+    await db.holdPayform(event.id);
     return fail(400);
   }
   const callback =

@@ -1782,6 +1782,14 @@ export async function expirePayformLink(id: string) {
   );
 }
 
+/** Payform took money that does not fit the order. Only support may let such an order go. */
+export async function holdPayform(id: string) {
+  await db.query(
+    "UPDATE commerce_attempts SET status='unknown' WHERE id=$1 AND connection='prodamus' AND status='pending'",
+    [id],
+  );
+}
+
 // No Payform refund endpoint. The author attests to a final result in the
 // merchant cabinet. A lost notification must instead be resent by Payform.
 export async function verifyProdamus(
@@ -1803,7 +1811,10 @@ export async function verifyProdamus(
         )
           return false;
         if (review.outcome === "closed") {
-          if (a.external_id || !["pending", "failed"].includes(a.status))
+          if (
+            a.external_id ||
+            !["pending", "unknown", "failed"].includes(a.status)
+          )
             return false;
           await failUnsent(c, a.id);
         } else {

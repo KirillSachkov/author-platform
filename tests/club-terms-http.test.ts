@@ -564,10 +564,11 @@ await test("a buyer with a foreign card finds a single payment beside the renewa
     plans: [...doc.plans, { months: 6 as const, recurring: false }],
   };
   let foreign = true;
+  let russian = true;
   const offers = () =>
     [sale, single].map((o) => ({
       ...o,
-      methods: foreign ? o.methods : ["tbank"],
+      methods: o.methods.filter((m) => (m === "tbank" ? russian : foreign)),
     }));
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
@@ -630,6 +631,12 @@ await test("a buyer with a foreign card finds a single payment beside the renewa
   );
   assert.match(await page(single.id), /value="tbank" checked/);
 
+  russian = false;
+  const closed = await page(sale.id);
+  assert.match(closed, /class="pway" href="\/offers\/[^"]*pay=foreign"/);
+  assert.doesNotMatch(closed, /Способы оплаты пока недоступны|name="consent"/);
+
+  russian = true;
   foreign = false;
   for (const o of [sale, single]) {
     const html = await page(o.id + "?pay=foreign");

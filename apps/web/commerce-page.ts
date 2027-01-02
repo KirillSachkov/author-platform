@@ -228,7 +228,7 @@ interface Ways {
   elsewhere?: ForeignWay | undefined;
 }
 const foreignCard = "Карта зарубежного банка";
-const foreignBrands = "Visa, Mastercard, Maestro";
+const foreignBrands = "Visa, Mastercard";
 const way = (title: string, text: string) =>
   `<span><b>${title}</b>${text ? `<small>${text}</small>` : ""}</span>`;
 // A saved card is charged later, so a plan with renewal is not paid through the SBP.
@@ -247,7 +247,7 @@ function wayText(o: Payable, method: Method) {
 }
 function payWays(o: Payable, { foreign, elsewhere }: Ways) {
   const [only] = o.methods;
-  if (!only) return "";
+  if (!only && !elsewhere) return "";
   // One Russian way needs no choice.
   if (o.methods.length === 1 && only !== "prodamus" && !elsewhere)
     return `<input type="hidden" name="method" value="${only}">`;
@@ -584,7 +584,8 @@ export function offerPage(
               ? club && !view
                 ? noDocument
                 : `${terms(o, view, "", ways)}<span class="ferr" role="alert" data-error hidden></span>${payButton(`Оплатить ${price(o.amount)}`)}${club || courses.length ? "" : offerTerms()}`
-              : '<p class="empty">Способы оплаты пока недоступны.</p>'
+              : payWays(o, ways) ||
+                '<p class="empty">Способы оплаты пока недоступны.</p>'
           }</form>`,
     aside: saleCard(o, cabinet, { details }),
     entryFirst: guest && !!club,
@@ -832,8 +833,15 @@ function unfinishedOrder(
         {
           ring: "mutr",
           mark: ringIcon("bank"),
-          title: "Банк ещё не ответил",
-          text: "Платить второй раз не нужно. Результат появится здесь.",
+          ...(o.formOpen === "prodamus"
+            ? {
+                title: "Уточняем оплату",
+                text: "Если деньги списаны, не плати второй раз: доступ откроется здесь. Если платежа не было, новую оплату можно начать через несколько часов.",
+              }
+            : {
+                title: "Банк ещё не ответил",
+                text: "Платить второй раз не нужно. Результат появится здесь.",
+              }),
           actions: `<a class="btn btn-line" href="${path}">Проверить ещё раз</a>${notes}`,
         },
         "slow",

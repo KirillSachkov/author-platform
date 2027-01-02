@@ -160,7 +160,7 @@ await test("only a signed final Payform success for this merchant in live RUB ca
     { payment_status: "pending" },
     { demo_mode: "1" },
   ])
-    assert.equal(await callback(change), undefined);
+    assert.deepEqual(await callback(change), { misfit: id });
   // A genuine notice that is refused may mean money without access: support finds it by number.
   assert.equal(log.mock.callCount(), 6);
   for (const { arguments: line } of log.mock.calls) {

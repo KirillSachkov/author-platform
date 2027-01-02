@@ -867,6 +867,11 @@ await test("an unpaid club order goes on from the order, the club and another pl
   const lapsed = await page();
   assert.match(lapsed, /Заказ не оплачен[\s\S]*не плати второй раз/);
   assert.doesNotMatch(lapsed, /Банк отклонил|деньги не списаны/);
+  change = { state: "unknown", formOpen: "prodamus" };
+  assert.match(
+    await page(),
+    /Уточняем оплату[\s\S]*не плати второй раз[\s\S]*через несколько часов/,
+  );
   change = { state: "failed", formEnd: "returned" };
   const back = await page();
   assert.match(back, /Заказ не оплачен[\s\S]*Прошлый платёж банк вернул/);

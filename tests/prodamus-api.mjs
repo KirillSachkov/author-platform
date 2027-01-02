@@ -9,7 +9,7 @@ import { processPurchases } from "../apps/server/purchases.js";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
-const { buyer, author, sales, hold, close, late } = JSON.parse(
+const { buyer, author, sales, hold, close, late, misfit } = JSON.parse(
   Buffer.concat(chunks).toString(),
 );
 const domain = "synthetic.payform.ru",
@@ -88,6 +88,11 @@ if (hold) {
   await call("support", cmd, 403);
   await call("support", cmd, 200, author);
   console.log("closed");
+} else if (misfit) {
+  // Money came, but not the sum of the order.
+  const external = String(randomInt(10000000, 99999999));
+  await notify(misfit.attempt, external, misfit.price, 400);
+  console.log("misfit");
 } else if (late) {
   // The link has run out, and the money comes after the order was let go.
   await notify(

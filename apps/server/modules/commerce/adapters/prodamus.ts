@@ -7,8 +7,8 @@ import { receiptDestination, type FiscalOrder } from "../receipt.js";
 export const minimumPayformAmount = 10000;
 /** How long a link can be paid. */
 export const payformLinkHours = 24;
-/** When an unpaid link lets its order go. Payform repeats a lost notice in this time, and a
- *  confirmation that comes even later still opens the purchase. */
+/** When an unpaid link lets its order go. Payform repeats a lost notice for a day, mostly in the
+ *  first hours. A confirmation that comes even later still opens the purchase. */
 export const payformSettledHours = 30;
 /** An unpaid link older than this, for a query over `commerce_attempts`. */
 export const payformOlder = (a: string, hours: number) =>
@@ -169,10 +169,15 @@ const confirmation = z.object({
 const unpaid = z.object({
   payment_status: z.enum(["order_canceled", "order_denied"]),
 });
+/** A genuine notice about money that does not fit the order. Its attempt must not be let go. */
+interface Misfit {
+  misfit: string | undefined;
+}
 /** "noted" is a genuine notice that changes nothing: a refusal would make Payform repeat it. */
+type Notice = Result | Misfit | "noted";
 export async function payformNotice(
   request: Request,
-): Promise<Result | "noted" | undefined> {
+): Promise<Notice | undefined> {
   try {
     return confirm(await request.formData(), request.headers);
   } catch {
@@ -188,10 +193,7 @@ export function reportPayform(reason: string, order: unknown, id: unknown) {
     JSON.stringify({ reason, order_num: number(order), order_id: number(id) }),
   );
 }
-function confirm(
-  entries: FormData,
-  headers: Headers,
-): Result | "noted" | undefined {
+function confirm(entries: FormData, headers: Headers): Notice | undefined {
   const profile = payform();
   const signature = headers.get("sign")?.toLowerCase();
   if (!profile || !signature || !/^[a-f0-9]{64}$/.test(signature)) return;
@@ -212,7 +214,7 @@ function confirm(
   ) {
     const reason = error?.issues.map((issue) => issue.path[0]).join(", ");
     reportPayform(reason ?? "domain or sys", fields.order_num, fields.order_id);
-    return;
+    return { misfit: z.uuid().safeParse(fields.order_num).data };
   }
   const [rub, kop = ""] = parsed.sum.split(".");
   const amount = Number(rub) * 100 + Number(kop.padEnd(2, "0"));

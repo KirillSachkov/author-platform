@@ -144,7 +144,7 @@ def retry_payment():
     # The failed-payment form replaces the polling document. Wait for the
     # replacement and use the same explicit bank as for the original attempt.
     wait_for_layout(browser)
-    browser("select", "form[data-order] select", "test")
+    browser("check", "form[data-order] [name=method][value=test]")
     browser("check", "form[data-order] [name=purchaseAcceptance]")
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
     button = "form[data-order] button[type=submit]"
@@ -249,10 +249,10 @@ try:
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
     assert browser("get", "value", "[name=receiptContact]") == buyer_email
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
-    browser("select", "form[data-offer] select", "test")
+    browser("check", "form[data-offer] [name=method][value=test]")
     browser("check", "[name=purchaseAcceptance]")
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
-    assert evaluate("document.querySelector('form[data-offer] select').value") == "test"
+    assert evaluate("document.querySelector('form[data-offer] [name=method]:checked').value") == "test"
     reveal(browser, "form[data-offer] .v4")
     browser("focus", "form[data-offer] .v4")
     browser("press", "Enter")
