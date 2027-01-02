@@ -328,13 +328,13 @@ function place({ bundle, entry, tool, tools }: ToolView) {
 /** The files themselves are in the archive. For the rest it holds only a note. */
 const whole = (entry: Shown) =>
   entry.kind === "pipeline" || (entry.kind === "skill" && !!entry.text);
-/** The request is about the archive. An edition that names another way keeps its own. */
+/** The archive comes first, unless the edition sends the agent to a source. */
 function packed(entry: Shown) {
   if (entry.kind === "system") return true;
   const own = "install" in entry ? entry.install : undefined;
   const { repository, website } = sourceOf(entry);
   return (
-    whole(entry) && !own?.agent && !(own?.terminal && (repository ?? website))
+    whole(entry) && !((own?.agent ?? own?.terminal) && (repository ?? website))
   );
 }
 function prompt(view: ToolView) {

@@ -1016,11 +1016,22 @@ await test("a request of the edition stands alone and the archive waits below", 
   const entry = (id: string) =>
     edition.showcase!.entries.find((e) => e.id === id)!;
   const own = "Открой https://github.com/example/report и покажи план.";
-  Object.assign(entry("report"), { install: { agent: own } });
+  Object.assign(entry("report"), {
+    repository: "https://github.com/example/report",
+    install: { agent: own },
+  });
   const { html } = await open(set + "report", { edition });
   assert.ok(html.includes(own));
   assert.doesNotMatch(html, /Скачай архив/);
   assert.match(html, /В архиве – сами файлы/);
+  // Without a source the archive is the only way, so it stays the first step.
+  const kept = "Покажи план установки из моего архива.";
+  Object.assign(entry("check-facts"), { install: { agent: kept } });
+  const packed = await open(set + "check-facts", { edition });
+  assert.match(
+    packed.html,
+    /Скачай архив[\s\S]*Покажи план установки из моего/,
+  );
   // What is written about the original is shown even when the text is elsewhere.
   Object.assign(entry("spelling"), {
     notes: [{ title: "Когда звать", text: "Перед отправкой" }],

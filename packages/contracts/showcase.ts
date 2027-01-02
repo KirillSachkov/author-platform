@@ -207,7 +207,7 @@ const shown = {
 };
 const audience = {
   fit: z.array(line(160)).min(1).max(4).optional(),
-  // The rest of the sentence «Не нужен, если …».
+  // The rest of the sentence «Не понадобится, если …».
   unfit: line(160).optional(),
 };
 const source = {
