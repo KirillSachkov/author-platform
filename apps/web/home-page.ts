@@ -72,9 +72,9 @@ export function homePage(data: HomeData) {
   const body =
     top(data) +
       (errors ? `<div class="hm-errors">${errors}</div>` : "") +
-      tools(data) +
-      sessions(data) +
       shelf(data) +
+      sessions(data) +
+      tools(data) +
       own(data) ||
     `<div class="emptycard hm-empty"><span>${artwork("cover-first")}</span><div>${heading("Здесь появятся твои курсы и материалы")}<a class="hm-go" href="/courses">Посмотреть курсы</a></div></div>`;
   return cabinetPage({
