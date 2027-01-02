@@ -265,9 +265,7 @@ await test("a file shown in a system part keeps its address, search, bookmark an
   assert.ok(part.html.includes('href="' + set + 'agenda-file" data-tool'));
   const file = await open(set + "agenda-file");
   assert.ok(
-    file.html.includes(
-      'data-tool-back href="' + set + 'week?part=notes#scheme"',
-    ),
+    file.html.includes('data-tool-back href="' + set + 'week#part-notes"'),
   );
   assert.doesNotMatch(file.html, /kind=file/);
   assert.deepEqual(file.calls.at(-1)?.body, {
@@ -417,7 +415,7 @@ await test("the current edition owns its system link on desktop and in the secti
   assert.equal(
     (await open("/club-library/collection/second/2.0.0/language", options))
       .location,
-    system + "?part=language",
+    system + "#part-language",
   );
   const page = await open(system, options);
   assert.equal(page.status, 200);
@@ -681,10 +679,15 @@ await test("search puts names first, forgives endings and the letter ё", () => 
 
 await test("a page of each kind shows its own blocks and marks its kind in the menu", async () => {
   for (const [id, kind, has, not] of [
-    ["week", "Агентская система", /data-composition|data-part/, /tl-none/],
+    ["week", "Агентская система", /data-composition/, /tl-none/],
     ["report", "Пайплайны", /Отдельный исполнитель/, /Понадобится/],
     ["group-topics", "Скиллы", /topics\.md/, /Ограничения/],
-    ["sheet-viewer", "Программы", /Ограничения[\s\S]*до 1000 строк/, /tl-ft/],
+    [
+      "sheet-viewer",
+      "Программы",
+      /<summary>Требования и ограничения<\/summary>[\s\S]*до 1000 строк/,
+      /tl-ft/,
+    ],
     ["agenda-file", "Агентская система", /data-copy-file/, /id="install"/],
   ] as const) {
     const { status, html } = await open(set + id);
@@ -725,7 +728,89 @@ await test("a page of each kind shows its own blocks and marks its kind in the m
   assert.ok(!JSON.stringify(foreign.calls).includes("secret"));
 });
 
-await test("a node, a part and a switch work by their address, without a script", async () => {
+await test("every page says what it is and how it is used before what it consists of", async () => {
+  const order = (html: string, ...words: string[]) => {
+    const places = words.map((word) => html.indexOf(word));
+    assert.ok(!places.includes(-1), words[places.indexOf(-1)]);
+    assert.deepEqual(
+      places,
+      places.toSorted((a, b) => a - b),
+    );
+  };
+  const used = ">Как я этим пользуюсь</h2>";
+  const own = ">Поставить себе</h2>";
+  const system = (await open(set + "week")).html;
+  order(
+    system,
+    "Учебная система на одну неделю",
+    used,
+    "В пятницу прошу отчёт",
+    "Отправляю отчёт сам.</p>",
+    ">Из чего состоит</h2>",
+    own,
+  );
+  order(
+    (await open(set + "report-lead")).html,
+    "Начинает с записей",
+    used,
+    'class="tl-scw"',
+    ">Что здесь написано</h2>",
+    "<code>notes list</code>",
+    ">Сам скилл</h2>",
+    own,
+  );
+  order(
+    (await open(set + "sheet-viewer")).html,
+    used,
+    ">Что умеет</h2>",
+    own,
+    "Требования и ограничения",
+    "Другие способы получить файлы",
+  );
+  order(
+    (await open(set + "agenda-file")).html,
+    used,
+    ">Что здесь написано</h2>",
+    ">Сам файл</h2>",
+    ">Куда положить</h2>",
+  );
+  // An edition of the same format made before these fields keeps its pages.
+  const before = read("tools-edition");
+  delete before.showcase!.manual;
+  for (const entry of before.showcase!.entries) {
+    if ("usage" in entry) delete entry.usage;
+    if ("notes" in entry) delete entry.notes;
+  }
+  for (const id of ["week", "report-lead", "sheet-viewer", "agenda-file"]) {
+    const { status, html } = await open(set + id, { edition: before });
+    assert.equal(status, 200, id);
+    assert.doesNotMatch(
+      html,
+      /Как я этим пользуюсь|Что здесь написано|Начни с|undefined/,
+      id,
+    );
+  }
+});
+
+await test("the system shows every part at once with what each thing does", async () => {
+  const { html } = await open(set + "week");
+  const parts = html.split('<li class="tl-box" id="part-').slice(1);
+  assert.deepEqual(
+    parts.map((part) => part.split('"')[0]),
+    ["notes", "weekly-report", "language"],
+  );
+  assert.match(
+    parts[0]!,
+    /Записи и план встречи лежат рядом[\s\S]*Собирает записи за неделю[\s\S]*План короткой встречи/,
+  );
+  assert.match(
+    parts[1]!,
+    /Отчёт недели <small>Пайплайн, 6 скиллов<\/small>[\s\S]*Открывает таблицу рядом с отчётом/,
+  );
+  assert.match(parts[2]!, /Отчёт без опечаток/);
+});
+
+await test("a node and a switch work by their address, without a script", async () => {
   const chosen = (await open(set + "report?node=check-facts")).html;
   assert.match(
     chosen,
@@ -733,32 +818,39 @@ await test("a node, a part and a switch work by their address, without a script"
   );
   assert.match(chosen, /<div data-pane="check-facts">/);
   assert.match(chosen, /<div data-pane="_start" hidden>/);
-  const part = (await open(set + "week?part=language")).html;
-  assert.match(part, /Отчёт без опечаток/);
-  assert.ok(part.includes("<small>часть системы</small>"));
   const off = (await open(set + "week?without=language,notes")).html;
-  assert.match(off, /Поставить 1 из 3/);
+  assert.match(off, /Меня интересует: Отчёт\./);
+  assert.match(
+    off,
+    /href="\?without=notes#install" data-switch="language" aria-checked="false"/,
+  );
   const none = (await open(set + "week?without=language,notes,weekly-report"))
     .html;
   assert.match(none, /Ничего не выбрано/);
 });
 
-await test("a scene connects the two captions through the icon of the selected part", async () => {
-  const { html } = await open(set + "week?part=notes");
-  const part = html.split('<div data-pane="notes">')[1]!.split("</figure>")[0]!;
-  const tile = html.split('data-node="notes"')[1]!.match(/<svg.*?<\/svg>/)?.[0];
+await test("a scene connects the two captions through the icon of its tool", async () => {
+  const { html } = await open(set + "collect-notes");
+  const scene = html
+    .split('<figure class="tl-scw">')[1]!
+    .split("</figure>")[0]!;
+  const tile = html
+    .split('class="hero object-heading"')[1]!
+    .split("</a>")[1]!
+    .match(/<svg.*?<\/svg>/)?.[0];
   assert.ok(tile);
-  const [before, rest] = part.split('<span class="sc-m" aria-hidden="true">');
-  assert.ok(before?.includes("Записи за день"));
-  assert.ok(rest && rest.startsWith(tile));
-  const [arrow, after] = rest.slice(tile.length).split("</span>");
-  assert.ok(arrow);
-  assert.match(arrow, /^<svg class="sc-tip"[^>]*><path d="M5 2l5 5-5 5"/);
-  assert.match(arrow, /width="14" height="14" viewBox="0 0 14 14"/);
-  assert.match(arrow, /stroke="currentColor"/);
-  const opacity = arrow.match(/stroke-opacity="([^"]+)"/)?.[1] ?? "1";
-  assert.ok(Number(opacity) > 0, "The arrowhead must be visible");
-  assert.ok(after?.startsWith("<small>Всё в одной повестке</small>"));
+  const [before, rest] = scene.split('<span class="sc-m" aria-hidden="true">');
+  assert.ok(before?.includes("Разные записи"));
+  const [arrow, after] = rest!.split("</span>");
+  assert.match(
+    arrow!,
+    /<svg class="sc-tip"[^>]*stroke="currentColor"[^>]*><path d="M5 2l5 5-5 5"/,
+  );
+  // The picture is the same as in the heading, only of another size.
+  const drawing = (svg: string) =>
+    svg.split("</svg>")[0]!.replace(/^[^>]*>/, "");
+  assert.equal(drawing(arrow!.slice(arrow!.indexOf("<svg"))), drawing(tile));
+  assert.ok(after?.startsWith("<small>Одна папка</small>"));
 });
 
 // Check the shipped styles alongside the rendered connector. A narrow scene
@@ -790,9 +882,13 @@ await test("the arrow points right in a row and down in a narrow scene", () => {
 });
 
 await test("the weekly report graph draws its connections in the theme's text colour", async () => {
-  const { html } = await open(set + "week?part=weekly-report");
+  const edition = read("tools-edition");
+  const entry = edition.showcase!.entries.find((e) => e.id === "draw-chart");
+  assert.ok(entry?.kind === "skill" && entry.scene);
+  entry.scene.after = { caption: "Связи видны", block: { type: "graph" } };
+  const { html } = await open(set + "draw-chart", { edition });
   const graph = html
-    .split('<div data-pane="weekly-report">')[1]!
+    .split('<figure class="tl-scw">')[1]!
     .split("</figure>")[0]!;
   assert.match(graph, /class="sc-g"><svg[^>]*><g stroke="currentColor"/);
   const css = readFileSync("dist/browser/cabinet.css", "utf8");
@@ -868,10 +964,14 @@ await test("the prompt names the chosen parts and keeps what they require", () =
   const whole = installChosen(all, []);
   assert.equal(whole.count, 3);
   assert.deepEqual(whole.added, []);
+  // The agent begins with the file the edition names, looks first and offers.
+  assert.match(
+    whole.prompt,
+    /^Изучи архив «Рабочая неделя», который я скачал\. Начни с start\/README\.md\.\nПосмотри, .*До моего согласия ничего не меняй\.$/,
+  );
   const report = installChosen(all, ["notes", "language"]);
   assert.deepEqual(report.components, ["week", "report", "sheet-viewer"]);
-  assert.match(report.prompt, /пайплайны: Отчёт недели/);
-  assert.match(report.prompt, /программы: Sheet Viewer/);
+  assert.match(report.prompt, /\nМеня интересует: Отчёт\.\n/);
   assert.doesNotMatch(report.prompt, /spelling|Повестка|CLAUDE|клуб/i);
   const edition = read("tools-edition");
   edition.components.find((c) => c.id === "spelling")!.required = [
@@ -881,7 +981,6 @@ await test("the prompt names the chosen parts and keeps what they require", () =
   assert.ok(linked && showing(linked));
   const kept = installChosen(composition(linked), ["notes", "weekly-report"]);
   assert.deepEqual(kept.added, ["Повестка встречи"]);
-  assert.match(kept.prompt, /файлы: Повестка встречи/);
   assert.deepEqual(installChosen(all, ["notes", "language", "weekly-report"]), {
     count: 0,
     total: 3,
@@ -889,6 +988,20 @@ await test("the prompt names the chosen parts and keeps what they require", () =
     added: [],
     prompt: "Ничего не выбрано",
   });
+});
+
+await test("one skill or program asks whether the person already has something like it", async () => {
+  const edition = read("tools-edition");
+  // Without words of its own the request is written by the platform.
+  for (const e of edition.showcase!.entries)
+    if ("install" in e) delete e.install;
+  for (const id of ["draw-chart", "spelling", "sheet-viewer"]) {
+    const { html } = await open(set + id, { edition });
+    assert.match(html, /Посмотри, нет ли у меня уже похожего/, id);
+    assert.doesNotMatch(html, /предложи, что взять/, id);
+  }
+  const { html } = await open(set + "report", { edition });
+  assert.match(html, /предложи, что взять/);
 });
 
 await test("old addresses of an edition lead to the system, its part or a page that explains", async () => {
@@ -903,7 +1016,7 @@ await test("old addresses of an edition lead to the system, its part or a page t
   for (const version of ["1.0.0", "2.0.0"])
     assert.deepEqual(
       await where(`/club-library/collection/sample-week/${version}/language`),
-      [303, system + "?part=language"],
+      [303, system + "#part-language"],
     );
   assert.deepEqual(
     await where("/club-library/collection/sample-week/1.0.0/gone"),
@@ -912,7 +1025,7 @@ await test("old addresses of an edition lead to the system, its part or a page t
   const retired = await open(set + "old-table", { saved: ["old-table"] });
   assert.equal(retired.status, 200);
   assert.match(retired.html, /Раньше здесь была общая таблица/);
-  assert.match(retired.html, /week\?part=notes/);
+  assert.match(retired.html, /week#part-notes/);
   assert.match(retired.html, /sheet-viewer/);
   // It offers the nearest and gives no files of another tool.
   assert.doesNotMatch(

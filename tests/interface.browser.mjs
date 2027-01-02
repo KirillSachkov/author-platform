@@ -3950,6 +3950,24 @@ test("showcase diagram and nested bookmarks stay independent",async t=>{
   assert.deepEqual(sent,["report","old-table"]);
 });
 
+for(const width of [390,1280]) test("showcase explains the system whole and keeps the former address of a part at "+width,async t=>{
+  const {page,go,set}=await showcase(t);
+  await page.setViewportSize({width,height:844});
+  await go(set+"week?part=language");
+  const part=page.locator("#part-language");
+  const inView=()=>part.evaluate(el=>{const {top,bottom}=el.getBoundingClientRect();return top>=0&&bottom<=innerHeight});
+  await page.waitForFunction(()=>document.querySelector("#part-language").getBoundingClientRect().bottom<=innerHeight);
+  assert.ok(await inView());
+  assert.equal(await page.locator(".tl-whole > li:visible").count(),3);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator("[data-install]").click();
+  await page.waitForFunction(()=>document.querySelector("#install").getBoundingClientRect().top<innerHeight);
+  await page.locator('[data-switch="language"]').click();
+  assert.match(await page.locator("#by-agent [data-prompt]").textContent(),/Меня интересует: Заметки, Отчёт\./);
+  await part.getByRole("link").click();
+  await page.getByRole("heading",{level:1,name:/^spelling/}).waitFor();
+});
+
 test("showcase lets a member remove a whole bookmark after the system is gone",async t=>{
   const {page,go,state,bundle}=await showcase(t);
   const {showcase:view}=state.bundles[0];
@@ -3987,7 +4005,6 @@ test("showcase copies the actual instructions, including changes and both progra
   };
   await go(set+"week");
   const original=await check("by-agent");
-  await page.locator('[data-node="language"]').click();
   await page.locator('[data-switch="language"]').click();
   const changed=await check("by-agent");
   assert.notEqual(changed,original);
@@ -4050,7 +4067,6 @@ test("showcase ignores late access checks after a change with or without a new c
     },status);
     await button.click();
     await page.waitForFunction(()=>window.finish);
-    await page.locator('[data-node="language"]').click();
     await page.locator('[data-switch="language"]').click();
     const text=await page.locator("#by-agent [data-copy-source]").textContent();
     if(again){
@@ -4078,7 +4094,6 @@ test("showcase never copies a previous choice while the approval request is pend
   await page.evaluate(()=>window.copied=null);
   try{
     await Promise.all([page.waitForRequest(endpoint),button.click()]);
-    await page.locator('[data-node="language"]').click();
     await page.locator('[data-switch="language"]').click();
     assert.ok(await button.isDisabled());
     await page.locator('[data-switch="language"]').click();
@@ -4117,7 +4132,6 @@ async function changingChoice(t){
     bundle,selectionId:"sel_example",expiresAt:"2030-01-01T10:00:00.000Z",
   }}));
   await go(set+"week");
-  await page.locator('[data-node="language"]').click();
   await page.locator(".tl-hand summary").click();
   const submit=page.locator("#cl-choice button[type=submit]");
   const toggle=page.locator('[data-switch="language"]');
@@ -4186,7 +4200,6 @@ test("showcase selection recovers after reloading an empty system",async t=>{
   await go(set+"week");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const toggle=async id=>{
-    await page.locator('[data-node="'+id+'"]').click();
     await page.locator('[data-switch="'+id+'"]').press("Space");
   };
   for(const id of ["language","notes","weekly-report"])await toggle(id);

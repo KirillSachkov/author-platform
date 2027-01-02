@@ -194,6 +194,8 @@ const shown = {
   // One line of a card. The page opens with lead, or with the purpose.
   summary: line(160),
   lead: line(420).optional(),
+  // How the author uses it, in the first person. An empty line parts paragraphs.
+  usage: prose(1200).optional(),
   icon: icon.optional(),
   keywords: line(300).optional(),
   scene: scene.optional(),
@@ -219,6 +221,8 @@ const source = {
     .optional(),
 };
 const path = z.string().min(1).max(160);
+// What the original says, in the language of the reader. It stands above the text.
+const original = { notes: pairs };
 const text = z
   .array(path)
   .min(1)
@@ -257,6 +261,7 @@ const entry = z.discriminatedUnion("kind", [
     calls: ids(16).optional(),
     steps: pairs,
     text: text.optional(),
+    ...original,
   }),
   z.strictObject({
     kind: z.literal("program"),
@@ -274,6 +279,7 @@ const entry = z.discriminatedUnion("kind", [
     text,
     where: line(200),
     highlight: z.array(line(160)).min(1).max(24).optional(),
+    ...original,
   }),
   // Delivered as a requirement, but has no card, search result or count.
   z.strictObject({ kind: z.literal("service"), id: libraryId }),
@@ -312,6 +318,8 @@ export const showcase = z.strictObject({
     .max(64)
     .optional(),
   images: z.array(image).max(24).optional(),
+  // The file an agent opens first. A prompt names it where its component comes along.
+  manual: z.strictObject({ componentId: libraryId, path }).optional(),
 });
 export type Showcase = z.infer<typeof showcase>;
 // The pages of the section ask for a picture by its address, never for all of them.
@@ -386,6 +394,14 @@ export function showcaseProblems(view: Showcase, edition: Edition) {
         say(path, `Вид компонента ${diagnosticId(id)} здесь не подходит`);
     }
   }
+  const { manual } = view;
+  if (
+    manual &&
+    !components
+      .get(manual.componentId)
+      ?.files.some((f) => f.path === manual.path)
+  )
+    say(["manual"], "Нет такого файла у компонента");
   const visible = toolKinds.filter((kind) => kind !== "service");
   const parts = new Set<string>();
   view.entries.forEach((e, index) => {

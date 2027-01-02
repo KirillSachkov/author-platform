@@ -1,22 +1,29 @@
-// What one prompt installs. Runs on the server and, when a part is switched, in
+// What one prompt asks for. Runs on the server and, when a part is switched, in
 // the browser: it holds no markup and reads no edition.
-const groups = [
-  ["pipeline", "пайплайны"],
-  ["skill", "скиллы"],
-  ["program", "программы"],
-  ["file", "файлы"],
-] as const;
+/** The end of every request: the agent looks first and offers, the person decides. */
+export const offer =
+  "Посмотри, как у меня всё устроено, и предложи, что взять, что у меня уже есть и что не нужно. До моего согласия ничего не меняй.";
+/** The same end for one skill or one program, where there is nothing to choose from. */
+export const offerOne =
+  "Посмотри, нет ли у меня уже похожего, и предложи, как это встроить. До моего согласия ничего не меняй.";
+/** An edition names the file to begin with. Without it the agent finds its way itself. */
+export const begin = (manual: string | undefined) =>
+  manual ? ` Начни с ${manual}.` : "";
 export interface Composition {
   system: string;
+  title: string;
+  manual?: string | undefined;
   /** What the system itself always brings. */
   base: string[];
   /** A part with its requirements, those from other parts included. */
-  parts: { id: string; components: string[]; brings: string[] }[];
-  /** What can be named in a prompt. Members come under the name of a pipeline. */
-  names: Record<
-    string,
-    { kind: (typeof groups)[number][0]; name: string; members?: string[] }
-  >;
+  parts: {
+    id: string;
+    title: string;
+    components: string[];
+    brings: string[];
+  }[];
+  /** What can be named on the page. Members come under the name of a pipeline. */
+  names: Record<string, { name: string; members?: string[] }>;
 }
 /** The prompt and the exact delivery of the chosen parts, in the browser as on the server. */
 export function installChosen(all: Composition, off: string[]) {
@@ -31,14 +38,6 @@ export function installChosen(all: Composition, off: string[]) {
   const added = [...delivered].filter(
     (id) => !chosen.has(id) && !members.has(id) && all.names[id],
   );
-  const named = [...chosen, ...added];
-  const lists = groups.flatMap(([kind, title]) => {
-    const names = named.flatMap((id) => {
-      const item = all.names[id];
-      return item?.kind === kind ? [item.name] : [];
-    });
-    return names.length ? [`– ${title}: ${names.join(", ")}`] : [];
-  });
   return {
     count: parts.length,
     total: all.parts.length,
@@ -47,9 +46,11 @@ export function installChosen(all: Composition, off: string[]) {
     added: added.map((id) => all.names[id]!.name),
     prompt: parts.length
       ? [
-          "Поставь из скачанного архива:",
-          ...lists,
-          "Сначала посмотри, что у меня уже есть, и покажи план. Мои файлы не перезаписывай.",
+          `Изучи архив «${all.title}», который я скачал.${begin(all.manual)}`,
+          ...(off.length
+            ? [`Меня интересует: ${parts.map((p) => p.title).join(", ")}.`]
+            : []),
+          offer,
         ].join("\n")
       : "Ничего не выбрано",
   };

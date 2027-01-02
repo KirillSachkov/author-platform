@@ -32,7 +32,6 @@ function address(change: Record<string, string>) {
 /** A chain that does not fit in a row goes on in the next one, back and forth. */
 function layOut(line: HTMLElement) {
   const cells = [...line.children] as HTMLElement[];
-  const free = line.classList.contains("tl-free");
   const style = getComputedStyle(line);
   const width =
     line.clientWidth -
@@ -44,7 +43,7 @@ function layOut(line: HTMLElement) {
   if (rows > 1) columns = Math.ceil(cells.length / rows);
   line.dataset.laid = "";
   line.style.gridTemplateColumns =
-    rows === 1 && !free
+    rows === 1
       ? cells
           .map(
             (c) => `minmax(0,${c.classList.contains("tl-has") ? 1.55 : 1}fr)`,
@@ -54,11 +53,11 @@ function layOut(line: HTMLElement) {
   cells.forEach((cell, index) => {
     const row = Math.floor(index / columns);
     const at = index % columns;
-    const reverse = !free && row % 2 === 1;
+    const reverse = row % 2 === 1;
     cell.style.gridRow = String(row + 1);
     cell.style.gridColumn = String(reverse ? columns - at : at + 1);
     cell.dataset.dir =
-      free || index === cells.length - 1
+      index === cells.length - 1
         ? ""
         : at === columns - 1
           ? "d"
@@ -66,7 +65,6 @@ function layOut(line: HTMLElement) {
             ? "l"
             : "r";
   });
-  if (free) return;
   const middles = cells.map((cell) => {
     const box = cell.getBoundingClientRect();
     return box.left + box.width / 2;
@@ -88,7 +86,7 @@ function openNode(id: string) {
     if (node.dataset.node === id) node.setAttribute("aria-current", "true");
     else node.removeAttribute("aria-current");
   for (const pane of all("[data-pane]")) pane.hidden = pane.dataset.pane !== id;
-  address({ [composition ? "part" : "node"]: id });
+  address({ node: id });
 }
 function nextNode(event: KeyboardEvent) {
   const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -123,15 +121,6 @@ function chooseParts(whole: Composition, off: string[]) {
       "aria-checked",
       String(!off.includes(control.dataset.switch!)),
     );
-  for (const node of nodes()) {
-    const left = off.includes(node.dataset.node!);
-    node.classList.toggle("tl-off", left);
-    node.querySelector<HTMLElement>("[data-off]")!.hidden = !left;
-  }
-  page.querySelector("[data-install]")!.textContent =
-    choice.count === choice.total
-      ? "Поставить всё"
-      : `Поставить ${choice.count} из ${choice.total}`;
   page.querySelector("[data-prompt]")!.textContent = choice.prompt;
   const added = page.querySelector<HTMLElement>("[data-added]")!;
   added.hidden = !choice.added.length;
@@ -348,6 +337,10 @@ page.addEventListener("keydown", (event) => {
 mountTabs();
 layAll();
 new ResizeObserver(layAll).observe(page);
+// A former address of a part: the part now stands on the page itself.
+const part = new URLSearchParams(location.search).get("part");
+if (part && !location.hash)
+  document.getElementById("part-" + part)?.scrollIntoView();
 const view = document.querySelector<HTMLElement>("main.view");
 const state = history.state as { toolTop?: number } | null;
 if (view && state?.toolTop && page.isConnected) view.scrollTop = state.toolTop;

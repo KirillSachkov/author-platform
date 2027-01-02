@@ -19,6 +19,7 @@ import {
   toolsMenu,
   toolsRoute,
   type Catalogue,
+  type Kind,
   type Listed,
   type Section,
   type Tool,
@@ -45,6 +46,11 @@ const nothing = (text: string, link = "") =>
   `<div class="tl-none"><p>${text}</p>${link}</div>`;
 const groupTitle = (title: string, link = "") =>
   `<div class="tl-sh"><h2 class="tl-h2">${h(title)}</h2>${link}</div>`;
+/** What a word of the menu means, for a person who meets it for the first time. */
+const about = (kind: Kind) =>
+  kindNames[kind].about
+    ? `<p class="tl-about">${kindNames[kind].about}</p>`
+    : "";
 
 /** Skills stand by what they are for, in the order of the edition. */
 function byGroup(tools: Tool[]) {
@@ -108,6 +114,7 @@ function overview(
         : "";
     return (
       groupTitle(kindNames[kind].many, link) +
+      about(kind) +
       toolGrid(shown, { kinds: kind === "other" })
     );
   });
@@ -209,7 +216,7 @@ function results(
         ? section.tools.filter((t) => t.kind === kind)
         : shelf;
     if (!tools.length) return nothing("Здесь пока пусто", all);
-    return kind === "skill" ? byGroup(tools) : toolGrid(tools);
+    return about(kind) + (kind === "skill" ? byGroup(tools) : toolGrid(tools));
   }
   if (!section.tools.length) return nothing("Здесь появятся инструменты");
   return (

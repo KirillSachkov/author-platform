@@ -145,8 +145,25 @@ export function flowView(flow: Flow, nodes: Map<string, Node>, chosen: string) {
       : ""
   }<ol class="tl-line" data-min="${lead ? 112 : 104}">${steps.join("")}</ol></div>${box(node(finishNode), current)}</div>${panes([...nodes.values()], current)}</section>`;
 }
-/** Parts of the system in a row, without an order between them. */
-export function partsView(nodes: Node[], chosen: string, off: string[]) {
-  const current = nodes.some((n) => n.id === chosen) ? chosen : nodes[0]!.id;
-  return `<section class="tl-box" id="scheme" aria-label="Из чего состоит" data-scheme-nodes><ul class="tl-line tl-free" data-min="98">${nodes.map((n) => `<li><a class="tl-nd${off.includes(n.id) ? " tl-off" : ""}" href="${h(n.href)}" data-node="${n.id}" aria-controls="tl-pane"${n.id === current ? ' aria-current="true"' : ""}>${n.icon(44)}${caption(n)}<span class="visually-hidden" data-off${off.includes(n.id) ? "" : " hidden"}>, не ставлю</span></a></li>`).join("")}</ul>${panes(nodes, current)}</section>`;
+export interface Part {
+  id: string;
+  title: string;
+  purpose: string;
+  icon: (size: number) => string;
+  tools: {
+    title: string;
+    label: string;
+    summary: string;
+    href: string;
+    icon: (size: number) => string;
+  }[];
+}
+/** All the parts of the system at once, each with what is inside. */
+export function partsView(parts: Part[]) {
+  return `<ul class="tl-whole" id="scheme">${parts
+    .map(
+      (part) =>
+        `<li class="tl-box" id="part-${part.id}"><div class="tl-ph">${part.icon(38)}<h3>${h(part.title)}</h3></div><p>${h(part.purpose)}</p><ul>${part.tools.map((t) => `<li><a href="${h(t.href)}" data-tool>${t.icon(32)}<span><b>${h(t.title)} <small>${h(t.label)}</small></b><span>${h(t.summary)}</span></span></a></li>`).join("")}</ul></li>`,
+    )
+    .join("")}</ul>`;
 }

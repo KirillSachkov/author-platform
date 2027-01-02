@@ -12,6 +12,7 @@ import {
   entryIcon,
   kindNames,
   listed,
+  partRoute,
   plainKind,
   sectionTools,
   setRoute,
@@ -555,7 +556,9 @@ export async function serveLibrary(
   if (system) {
     const same = system.parts.some((p) => p.collectionId === collectionId);
     return redirect(
-      setRoute(bundle, system.id) + (same ? "?part=" + collectionId : ""),
+      same
+        ? partRoute(bundle, system.id, collectionId!)
+        : setRoute(bundle, system.id),
     );
   }
   show(
